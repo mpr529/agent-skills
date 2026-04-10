@@ -1,13 +1,123 @@
+# agent-skills
 
-### Utilization of the Infrastructure Provisioning System (IPS) is recommended.
-Management of AWS resources and Helm charts for Kubernetes resources should be done with [workiva.yml](https://github.com/Workiva/wk/blob/master/docs/workiva-yml.md) if possible.
+A curated repository of **recommended, vetted and supported agent skills** for engineering, product, and UX.
 
-IPS documentation can be found here: https://wiki.atl.workiva.net/pages/viewpage.action?pageId=176753272
+## Purpose
 
-### 🚀 Start with the TypeScript Golden Path
+This repository defines the **standard, endorsed way of working with AI agents** at Workiva.
 
-If you're building a new TypeScript microfrontend, deliver faster using our 
-[Golden Path templates](https://frontend.workiva.dev/topics/typescript/golden-paths/delivering-a-new-microfrontend/1-introduction.html)
- — a preconfigured, supported starting point with testing, logging, feature flags, and more wired in.
+---
 
-Questions? Drop into [#support-frontend-dx](https://slack.com/app_redirect?channel=support-frontend-dx) on Slack!
+## Installing skills
+
+To install all skills from this repository locally, run:
+
+```sh
+pnpx skills add workiva/agent-skills
+```
+
+---
+
+If a skill is in this repo, it is:
+- ✅ Vetted
+- ✅ Reviewed by domain owners
+- ✅ Maintained
+- ✅ Safe to recommend broadly
+
+This is **not** a general-purpose or experimental repository.
+
+---
+
+## What belongs here
+
+This repo contains skills that:
+- Represent **best practices ("the Workiva way")**
+- Provide **broad value across teams**
+- Work across supported tools (e.g. Claude Code, Cursor, Copilot)
+- Have clear ownership and maintenance expectations
+
+Examples:
+- Technology standards
+- Common development or debugging patterns
+- Incident investigation workflows
+- Shared engineering/product/UX workflows
+
+---
+
+## What does NOT belong here
+
+This repo is **not a playground**.
+
+Do NOT add:
+- Experimental or unproven skills
+- Team-specific or niche workflows
+- One-off scripts or personal utilities
+- Skills without clear ownership
+
+👉 Experimental and team-specific skills should live in:
+- Team repositories
+- Community / low-governance repos (e.g. WKAI coding repo)
+
+---
+
+## How to contribute
+
+All contributions go through pull requests and must meet the standards in [`CONTRIBUTING.md`](./CONTRIBUTING.md).
+
+---
+
+## Governance
+
+This repository uses **lightweight but intentional governance**:
+- Domain-based ownership
+- PR reviews for all changes
+- Clear promotion criteria
+- Ongoing maintenance expectations
+
+See [`CONTRIBUTING.md`](./CONTRIBUTING.md) for contribution requirements, review criteria, ownership expectations, and removal guidance.
+
+---
+
+## Lifecycle
+
+Skills typically follow this path:
+
+Experiment (elsewhere)
+→ Proven useful
+→ Submitted here
+→ Reviewed + approved
+→ Recommended
+
+
+This repo is the **final stage** — not the starting point.
+
+---
+
+## Guiding principles
+
+- **Clarity over completeness**  
+  This repo should stay small and high-signal.
+
+- **Quality over quantity**  
+  A few great skills are better than many mediocre ones.
+
+- **Adoption over theory**  
+  Skills should reflect real usage, not ideas.
+
+- **Ownership matters**  
+  Every skill must have a clear maintainer.
+
+---
+
+## Future considerations
+
+We will continue evolving:
+- Skill discoverability and organization
+- Adoption tracking
+- Tooling/framework support
+
+---
+
+## Questions / Discussion
+
+Use Issues, PRs or async discussion in [#ai-code-assistant-community](https://slack.com/app_redirect?channel=ai-code-assistant-community) to propose changes or improvements.
