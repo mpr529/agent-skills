@@ -29,7 +29,7 @@ We will establish a single internal repository — `skills` — structured aroun
 
 ### Example Folder Hierarchy
 
-```plaintext
+```
 skills/
 ├── engineering/
 │   ├── frontend/
@@ -52,6 +52,8 @@ skills/
 ### Key Structural Principles
 
 **Org topology over technology.** Top-level folders map to recognizable teams and disciplines. This makes ownership intuitive, contribution straightforward, and governance tractable.
+
+**Use depth intentionally.** Prefer two levels (`domain/capability`) by default, and add a third level only when it improves discoverability for multiple related skills (for example, `devex/documentation/adr-authoring` and `devex/documentation/api-guidelines`).
 
 **`quality/` is org-wide, not nested under `engineering/`.** Test generation and QA practices span every discipline. Elevating quality to a top-level folder signals shared ownership and avoids duplication.
 
@@ -109,3 +111,4 @@ A `CODEOWNERS` file at the root mirrors the folder hierarchy, assigning each top
 - [ ] What evidence of real-world use is required before a skill can be promoted to this registry?
 - [ ] How will deprecated skills be handled — archived folder, status field in `skill.yaml`, or deleted?
 - [ ] Should team-owned skill repos follow a common structure to ease future promotion into this registry?
+- [ ] How and when will we track and adopt `pnpx skills` support for targeted nested-folder installation?

@@ -108,7 +108,7 @@ When preparing a new ADR:
 
 Produce one markdown ADR draft at `/docs/adr/{{NNNN-kebab-case-title}}.md` with:
 
-- `# ADR-XXXX: {{title}}`
+- `# ADR-NNNN: {{title}}`
 - `## Status` set to `Proposed`
 - `## Date` as `{{YYYY-MM-DD}}`
 - `## Authors` (or `<!-- TODO: List authors here -->` when missing)
