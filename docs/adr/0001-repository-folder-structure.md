@@ -29,7 +29,7 @@ We will establish a single internal repository — `skills` — structured aroun
 
 ### Example Folder Hierarchy
 
-```text
+```plaintext
 skills/
 ├── engineering/
 │   ├── frontend/
@@ -68,7 +68,7 @@ name: string               # Unique identifier, lowercase with hyphens
 description: string        # What the skill does and when to use it
 
 # Internal extensions
-version: string            # skill release version (e.g., "1.0.0") used by internal tooling for update checks
+version: string            # skill release version (e.g., "1.0.0")
 owner: string              # Team or individual GitHub handle
 ---
 ```
