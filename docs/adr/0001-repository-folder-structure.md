@@ -35,15 +35,10 @@ skills/
 │   ├── frontend/
 │   └── backend/
 ├── platform/
-│   ├── infrastructure-as-code/
 │   └── observability/
 ├── devex/
-│   ├── ci-cd/
 │   └── documentation/
 │       └── adr-authoring/
-├── security/
-│   ├── dependency-scanning/
-│   └── compliance/
 └── quality/
     ├── test-generation/
     └── performance-testing/
@@ -102,7 +97,7 @@ A `CODEOWNERS` file at the root mirrors the folder hierarchy, assigning each top
 **Negative / Trade-offs**
 - The repository may grow slowly at first while teams work to meet the bar for inclusion; empty folders should be avoided — folders should only be created when a skill is ready to land
 - A single monorepo for endorsed skills may become a coordination bottleneck at very large scale; a federated model should be revisited if the repo exceeds ~200 skills
-- `pnpx skills` (the package runner command used to install skills) currently does not support targeted installation from nested folder paths, so users must install broader paths (for example, `devex/` instead of `devex/documentation/adr-authoring`) until tooling support improves
+- `pnpx skills` (the package runner command used to install skills) currently does not support targeted installation from nested folder paths, so users must install narrower paths (for example, `devex/documentation/` instead of `devex/`) until tooling support improves
 
 ---
 
