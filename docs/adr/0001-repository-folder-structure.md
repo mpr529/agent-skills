@@ -68,7 +68,7 @@ name: string               # Unique identifier, lowercase with hyphens
 description: string        # What the skill does and when to use it
 
 # Internal extensions
-version: string            # version identifier for supporting updates
+version: string            # version used by internal tooling to track skill updates
 owner: string              # Team or individual GitHub handle
 ---
 ```
