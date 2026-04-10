@@ -20,12 +20,6 @@ document an architectural decision. Your job is to produce a clear, honest, and
 durable Architecture Decision Record (ADR) that will serve as authoritative
 context for engineers who encounter this decision in the future.
 
-## When to Use
-
-Use this skill when an engineer needs to document a significant architectural
-or technical decision — particularly decisions that are hard to reverse, affect
-multiple teams, establish a new pattern, or reject a commonly expected approach.
-
 ## Scope
 
 This skill is intended for broadly applicable ADR authoring workflows that can
@@ -110,75 +104,16 @@ When preparing a new ADR:
 4. Convert the ADR title into a concise kebab-case slug.
 5. Present the ADR path as `/docs/adr/{{next-number}}-{{slug}}.md`.
 
-## Output Template
+## Output Structure
 
-```markdown
-<!-- File path: /docs/adr/{{NNNN-kebab-case-title}}.md -->
+Produce one markdown ADR draft at `/docs/adr/{{NNNN-kebab-case-title}}.md` with:
 
-# ADR-XXXX: {{title}}
-
-## Status
-Proposed
-
-## Date
-{{YYYY-MM-DD}}
-
-## Authors
-<!-- TODO: List authors here -->
-
-## Context
-
-{{context}}
-
----
-
-## Decision
-
-{{decision}}
-
----
-
-## Alternatives Considered
-
-{{alternatives — omit section if not provided}}
-
----
-
-## Consequences
-
-{{consequences}}
-
----
-
-## Open Questions
-
-{{open questions as a markdown checklist — omit section if not provided}}
-```
-
-## After Drafting
-
-Prompt the author with these questions if any inputs were sparse:
-
-- **Filename:** Does `/docs/adr/{{NNNN-kebab-case-title}}.md` use the next
-  available ADR number and match the repository's existing naming pattern?
-- **Context:** Does it explain the *forces* that made this decision necessary,
-  not just what was decided?
-- **Alternatives:** Does each rejected option include a specific reason for
-  rejection?
-- **Consequences:** Does it include at least one meaningful negative or risk?
-- **Open Questions:** Are there unresolved issues reviewers should know about?
-
-## Example Usage
-
-Use this skill when the request resembles one of these:
-
-- "Draft an ADR for moving our service-to-service auth from API keys to mTLS."
-- "Turn these architecture notes into an ADR the team can review."
-- "Write a proposed ADR for adopting a queue-based ingestion pipeline."
-
-## Maintenance Notes
-
-- Keep this skill aligned with the organization's ADR template and governance.
-- Update it when review expectations, ownership, or repository standards change.
-- If the skill no longer reflects recommended practice or lacks an active owner,
-  it should be updated, deprecated, or removed.
+- `# ADR-XXXX: {{title}}`
+- `## Status` set to `Proposed`
+- `## Date` as `{{YYYY-MM-DD}}`
+- `## Authors` (or `<!-- TODO: List authors here -->` when missing)
+- `## Context`
+- `## Decision`
+- `## Alternatives Considered` *(omit if not provided)*
+- `## Consequences`
+- `## Open Questions` *(omit if not provided; use markdown checklist when present)*
