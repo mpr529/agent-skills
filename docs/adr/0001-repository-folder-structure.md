@@ -68,7 +68,7 @@ name: string               # Unique identifier, lowercase with hyphens
 description: string        # What the skill does and when to use it
 
 # Internal extensions
-version: string            # skill release version string used by internal update tooling
+version: string            # skill release version (e.g., "1.0.0") used by internal update tooling
 owner: string              # Team or individual GitHub handle
 ---
 ```
@@ -100,7 +100,7 @@ A `CODEOWNERS` file at the root mirrors the folder hierarchy, assigning each top
 **Negative / Trade-offs**
 - The repository may grow slowly at first while teams work to meet the bar for inclusion; empty folders should be avoided — folders should only be created when a skill is ready to land
 - A single monorepo for endorsed skills may become a coordination bottleneck at very large scale; a federated model should be revisited if the repo exceeds ~200 skills
-- `pnpx skills` currently does not support targeted installation from nested folder paths, so users must install at broader folder boundaries until tooling support improves
+- `pnpx skills` currently does not support targeted installation from nested folder paths, so users must install broader paths (for example, `devex/` instead of `devex/documentation/adr-authoring`) until tooling support improves
 
 ---
 
