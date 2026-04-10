@@ -1,0 +1,30 @@
+name: CI
+
+on:
+  push:
+    branches: 
+      - "master"
+      - "experiments/**/*"
+      - "_integration/**/*"
+    tags:
+      - "*"
+  pull_request:
+    branches: 
+      - "*"
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  build-and-test:
+    runs-on: small-al2023
+    steps:
+      - uses: Workiva/gha-setup-credentials@v2.1.5
+      - uses: actions/checkout@v6
+
+      - name: Store Build Artifacts
+        uses: Workiva/gha-store-artifacts@v2.0.28
+
+      - name: Upload Test Artifacts
+        uses: Workiva/gha-upload-test-reports@v2.0.21
