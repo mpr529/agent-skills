@@ -1,7 +1,10 @@
 ---
-name: wk-monitor-ci
+name: monitor-ci
 description: Monitor CI status and automatically resolve failures as they occur. Use when the user wants to watch CI and fix issues as they appear.
 allowed-tools: Bash(pnpm:*), Bash(git status*), Bash(git diff*), Bash(git log*), Bash(git branch*), Bash(gh pr checks*), Bash(gh run list*), Bash(gh run view*), Bash(gh run rerun*), Bash(sleep:*)
+metadata:
+  owner: scottnedderman-wk
+  version: "1.0.0"
 ---
 
 # CI Monitor & Auto-Resolver

@@ -1,7 +1,10 @@
 ---
-name: wk-resolve-ci-failure
+name: resolve-ci-failure
 description: Fetch state of CI from GitHub, evaluate failures, and attempt to resolve. Use when CI checks have failed and need investigation or fixing.
 allowed-tools: Bash(pnpm:*), Bash(git status*), Bash(git diff*), Bash(git log*), Bash(git branch*), Bash(gh pr checks*), Bash(gh run list*), Bash(gh run view*)
+metadata:
+  owner: scottnedderman-wk
+  version: "1.0.0"
 ---
 
 # CI Failure Resolver

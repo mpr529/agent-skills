@@ -1,5 +1,5 @@
 ---
-name: wk-fe-migrate-vite7-to-vite8
+name: migrate-vite7-to-vite8
 description: >-
   Migrate a project from Vite 7 to Vite 8. Covers dependency updates,
   removing @vitejs/plugin-react in favor of native JSX support, replacing
@@ -8,7 +8,6 @@ description: >-
   Vite 8, or removing @vitejs/plugin-react.
 metadata:
   author: Matthew Nitschke
-  domain: frontend
   version: "1.1"
 ---
 
