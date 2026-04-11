@@ -8,7 +8,6 @@ description: >-
   Vite 8, or removing @vitejs/plugin-react.
 metadata:
   author: Matthew Nitschke
-  domain: frontend
   version: "1.1"
 ---
 
