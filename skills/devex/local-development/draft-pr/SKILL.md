@@ -1,7 +1,10 @@
 ---
-name: wk-draft-pr
+name: draft-pr
 description: Create a draft pull request against master with proper formatting. Use when the user wants to create a PR for their current branch.
 allowed-tools: Bash(pnpm:*), Bash(git:*), Bash(gh:*)
+metadata:
+  owner: scottnedderman-wk
+  version: "1.0.0"
 ---
 
 # Draft Pull Request Creator

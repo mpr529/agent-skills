@@ -1,7 +1,10 @@
 ---
-name: wk-project-intro
+name: project-intro
 description: Introduce the user to an unfamiliar project. Gives a concise description of what the project does, its tech stack, structure overview, and how to run things.
 allowed-tools: Bash(ls:*), Bash(tree:*), Bash(git:*), Read, Glob, Grep, Agent
+metadata:
+  owner: scottnedderman-wk
+  version: "1.0.0"
 ---
 
 # Project Introduction

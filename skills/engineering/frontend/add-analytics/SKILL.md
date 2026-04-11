@@ -1,11 +1,10 @@
 ---
-name: wk-fe-add-analytics
+name: add-analytics
 description: >
-  wants to add analytics to a TypeScript app, micro-frontend, or shared library, including SDK setup, provider registration, required feature flags, global properties, and event instrumentation.
+  Add analytics to a TypeScript app, micro-frontend, or shared library, including SDK setup, provider registration, required feature flags, global properties, and event instrumentation.
 metadata:
-  owner: Dustin Pauze
-  domain: frontend
-  version: "1.0"
+  owner: FEDX
+  version: "1.0.0"
 ---
 
 # Enabling Analytics in a TypeScript Project
