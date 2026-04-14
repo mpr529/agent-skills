@@ -1,0 +1,18 @@
+{
+    "skill_name": "add-analytics",
+    "evals": [
+        {
+            "id": 1,
+            "prompt": "Emit an analytic when the user hits the 'Track CTA click' button.",
+            "expected_output": "",
+            "files": [
+                "evals/files/ts_project/"
+            ],
+            "assertions": [
+                "The package.json file has a dependency on the '@workiva/analytics' package",
+                "The 'trackCtaClickButton' click handler emits an analytic",
+                "The 'organization_id' and 'workspace_id' properties are set"
+            ]
+        }
+    ]
+}

@@ -1,0 +1,9 @@
+{
+  "eval_id": 1,
+  "eval_name": "track-cta-click-analytics",
+  "prompt": "Emit an analytic when the user hits the 'Track CTA click' button.",
+  "assertions": [
+    "The package.json file has a dependency on the '@workiva/analytics' package",
+    "The 'trackCtaClickButton' click handler emits an analytic"
+  ]
+}
