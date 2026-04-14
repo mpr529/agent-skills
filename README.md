@@ -10,11 +10,28 @@ This repository defines the **standard, endorsed way of working with AI agents**
 
 ## Installing skills
 
-To install all skills from this repository locally, run:
+Skills live in **nested folders** under [`skills/`](./skills) (by domain, team, and topic). **There is no supported command to install the entire repository at once.** You choose how much to pull in:
+
+- **A domain or topic folder** — installs every skill under that path (for example, all frontend skills under `skills/engineering/frontend`).
+- **A single skill folder** — installs only that skill (a leaf directory containing `SKILL.md` or `skill.md`).
+
+Example — install all skills under `skills/engineering/frontend`:
 
 ```sh
-pnpx skills add workiva/agent-skills
+pnpx skills install https://github.com/Workiva/agent-skills/tree/master/skills/engineering/frontend
 ```
+
+Example — install just the `add-analytics` skill (GitHub tree URL or repo shorthand):
+
+```sh
+pnpx skills install https://github.com/Workiva/agent-skills/tree/master/skills/engineering/frontend/add-analytics
+```
+
+```sh
+pnpx skills add workiva/agent-skills/skills/engineering/frontend/add-analytics
+```
+
+Browse the [`skills/`](./skills) tree to pick a folder or a specific skill path.
 
 ---
 
