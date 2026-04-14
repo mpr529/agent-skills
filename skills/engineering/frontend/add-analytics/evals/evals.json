@@ -1,0 +1,31 @@
+{
+    "skill_name": "add-analytics",
+    "evals": [
+        {
+            "id": 1,
+            "prompt": "This Vite app is a standalone browser application. Use the Workiva application analytics pattern (ESM provider): enable @workiva/analytics, set organization_id and workspace_id as global event properties, and emit an analytic when the user hits the 'Track CTA click' button.",
+            "expected_output": "Adds @workiva/analytics; registers AmplitudeESMProvider with global properties including organization_id and workspace_id; the trackCtaClickButton click handler emits an analytic.",
+            "files": [
+                "evals/files/ts_project/"
+            ],
+            "assertions": [
+                "The package.json file has a dependency on the '@workiva/analytics' package",
+                "The 'trackCtaClickButton' click handler emits an analytic",
+                "The 'organization_id' and 'workspace_id' properties are set as global analytics properties (e.g. via the ESM provider)"
+            ]
+        },
+        {
+            "id": 2,
+            "prompt": "This package is a Workiva micro-frontend. Emit a precision analytic when MyMessage first mounts.",
+            "expected_output": "Adds @workiva/analytics; entrypoint registers AmplitudeMFEProvider; MyMessage emits an analytic on mount (e.g. useEffect).",
+            "files": [
+                "evals/files/reference_mfe_ts/"
+            ],
+            "assertions": [
+                "The package.json file has a dependency on the '@workiva/analytics' package",
+                "The entrypoint registers AmplitudeMFEProvider from @workiva/analytics/browser-sdk",
+                "MyMessage emits an analytic when the component mounts"
+            ]
+        }
+    ]
+}

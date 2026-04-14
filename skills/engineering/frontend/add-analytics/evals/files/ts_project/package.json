@@ -1,0 +1,16 @@
+{
+  "name": "@workiva/analytics-browser-example",
+  "version": "1.0.0",
+  "description": "Browser example for testing the @workiva/analytics library",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview"
+  },
+  "devDependencies": {
+    "typescript": "^6.0.2",
+    "vite": "^8.0.8"
+  }
+}
