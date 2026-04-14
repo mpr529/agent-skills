@@ -1,0 +1,8 @@
+{
+  "extends": "@workiva/tsconfig/browser",
+  "compilerOptions": {
+    "types": ["vite/client"]
+  },
+  "include": ["src/**/*"],
+  "exclude": ["src/**/*.test.ts", "src/**/*.test.tsx"]
+}
