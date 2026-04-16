@@ -3,13 +3,13 @@
 This walkthrough covers how to use `@skills/devex/local-development/general-skill-creator/SKILL.md` to test and improve a skill before submitting it to this repository.
 This Workiva-maintained skill is derived from Anthropic's `skill-creator` and adapted for Workiva's local development workflows.
 
-`CONTRIBUTING.md` requires that skills be "developed and validated outside this repository" with "repeatable value in real workflows." `general-skill-creator` is the recommended way to do that validation rigorously.
+`CONTRIBUTING.md` requires that skills be "developed and validated outside this repository" with "repeatable value in real workflows." `skill-creator` is the recommended way to do that validation rigorously.
 
 ---
 
-## What general-skill-creator does
+## What skill-creator does
 
-`general-skill-creator` gives you a structured loop for iterating on a skill:
+`skill-creator` gives you a structured loop for iterating on a skill:
 
 1. Write a draft skill
 2. Run a small set of test prompts — once *with* the skill and once *without* (baseline)
@@ -23,7 +23,7 @@ The key artifact is the **eval viewer** — a browser UI that lets you compare o
 
 ## When to use it
 
-Use `general-skill-creator` any time you are:
+Use `skill-creator` any time you are:
 
 - Writing a new skill for this repository
 - Improving an existing skill that has received bug reports or feedback
@@ -85,11 +85,11 @@ Then tell it what you want — for example:
 Evaluate the test cases for the 'add-analytics' skill
 ```
 
-`general-skill-creator` will find your `evals.json`, read your skill, set up a workspace, and run the evaluations.
+`skill-creator` will find your `evals.json`, read your skill, set up a workspace, and run the evaluations.
 
 ### 3. What happens during a run
 
-`general-skill-creator` launches two agents **in parallel** for each test case:
+`skill-creator` launches two agents **in parallel** for each test case:
 
 - **with-skill**: reads your `SKILL.md` and completes the task following it
 - **without-skill** (baseline): completes the same task with no skill, relying only on general knowledge
@@ -111,11 +111,11 @@ add-analytics-workspace/
             └── timing.json
 ```
 
-After the runs complete, `general-skill-creator` grades each run against your assertions and generates a `benchmark.json` with pass rates, timing, and token usage.
+After the runs complete, `skill-creator` grades each run against your assertions and generates a `benchmark.json` with pass rates, timing, and token usage.
 
 ### 4. Review the results in the eval viewer
 
-`general-skill-creator` opens a browser-based viewer at a local port. It has two tabs:
+`skill-creator` opens a browser-based viewer at a local port. It has two tabs:
 
 **Outputs tab** — one test case at a time. For each, you see:
 - The prompt
@@ -155,14 +155,14 @@ For the `add-analytics` skill, the right assertions would be:
 
 ### 6. Iterate
 
-After reviewing, tell `general-skill-creator` what to improve:
+After reviewing, tell `skill-creator` what to improve:
 
 ```
 The assertions aren't strong enough — add checks for provider registration and
 global properties. Then run another iteration.
 ```
 
-`general-skill-creator` will update your `evals.json`, revise the skill if needed, and rerun — this time showing the previous iteration's output alongside the new one so you can see whether things got better.
+`skill-creator` will update your `evals.json`, revise the skill if needed, and rerun — this time showing the previous iteration's output alongside the new one so you can see whether things got better.
 
 Keep iterating until:
 - The with-skill run consistently outperforms the baseline
@@ -183,7 +183,7 @@ This generates 20 trigger/no-trigger eval queries, lets you review and edit them
 
 ## Tips from real runs
 
-**Both agents hit permission restrictions.** Sub-agents launched by `general-skill-creator` may not have Write or Bash permissions depending on your agent settings. If this happens, `general-skill-creator` will reconstruct the outputs from what the agent described. You can prevent it by allowing those permissions upfront.
+**Both agents hit permission restrictions.** Sub-agents launched by `skill-creator` may not have Write or Bash permissions depending on your agent settings. If this happens, `skill-creator` will reconstruct the outputs from what the agent described. You can prevent it by allowing those permissions upfront.
 
 **Baseline agents know more than you expect.** Modern coding agents have broad knowledge of popular libraries. For a well-known package, the baseline might produce passable code even without the skill. Your skill needs to add something the model genuinely wouldn't do on its own — internal patterns, required config, non-obvious decisions.
 
