@@ -1,2 +1,4 @@
 fsevents
 **/node_modules/**
+/skills/**/*-workspace
+**/__pycache__
