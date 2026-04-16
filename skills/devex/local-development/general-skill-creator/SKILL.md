@@ -1,6 +1,9 @@
 ---
 name: general-skill-creator
 description: Create new skills, modify and improve existing skills, and measure skill performance across Cursor, Claude, or Copilot style environments. Use when users want to create a skill from scratch, edit or optimize an existing skill, run evals to test a skill, benchmark skill performance with variance analysis, or improve a skill description for better triggering accuracy.
+metadata:
+  owner: FEDX
+  version: "1.0.0"
 ---
 
 # General Skill Creator
