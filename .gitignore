@@ -2,3 +2,4 @@ fsevents
 **/node_modules/**
 /skills/**/*-workspace
 **/__pycache__
+.claude
