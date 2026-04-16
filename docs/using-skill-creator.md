@@ -1,6 +1,7 @@
-# Using general-skill-creator to validate a skill before contributing
+# Using skill-creator to validate a skill before contributing
 
 This walkthrough covers how to use `@skills/devex/local-development/general-skill-creator/SKILL.md` to test and improve a skill before submitting it to this repository.
+This Workiva-maintained skill is derived from Anthropic's `skill-creator` and adapted for Workiva's local development workflows.
 
 `CONTRIBUTING.md` requires that skills be "developed and validated outside this repository" with "repeatable value in real workflows." `general-skill-creator` is the recommended way to do that validation rigorously.
 
@@ -70,9 +71,9 @@ skills/engineering/frontend/add-analytics/
 
 **Write 2–4 test cases** that cover realistic user requests — not textbook examples. Include input files when your skill involves modifying an existing codebase.
 
-### 2. Invoke general-skill-creator
+### 2. Invoke skill-creator
 
-In Cursor, reference the local skill directly:
+In Cursor or Claude Code, reference the local skill directly:
 
 ```
 @skills/devex/local-development/general-skill-creator/SKILL.md
@@ -170,7 +171,7 @@ Keep iterating until:
 
 ### 7. Optimize the skill description (optional)
 
-The `description` field in your `SKILL.md` frontmatter controls when Claude decides to use the skill. After the skill content is solid, you can run the description optimizer:
+The `description` field in your `SKILL.md` frontmatter controls when your agent decides to use the skill. After the skill content is solid, you can run the description optimizer:
 
 ```
 Run the description optimizer for add-analytics
@@ -184,7 +185,7 @@ This generates 20 trigger/no-trigger eval queries, lets you review and edit them
 
 **Both agents hit permission restrictions.** Sub-agents launched by `general-skill-creator` may not have Write or Bash permissions depending on your agent settings. If this happens, `general-skill-creator` will reconstruct the outputs from what the agent described. You can prevent it by allowing those permissions upfront.
 
-**Baseline agents know more than you expect.** Claude has broad knowledge of popular libraries. For a well-known package, the baseline might produce passable code even without the skill. Your skill needs to add something the model genuinely wouldn't do on its own — internal patterns, required config, non-obvious decisions.
+**Baseline agents know more than you expect.** Modern coding agents have broad knowledge of popular libraries. For a well-known package, the baseline might produce passable code even without the skill. Your skill needs to add something the model genuinely wouldn't do on its own — internal patterns, required config, non-obvious decisions.
 
 **Start with 2–3 test cases, not 10.** A small set lets you iterate quickly. Expand the test set once the skill is stable and you want confidence it generalizes.
 
