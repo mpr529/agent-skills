@@ -22,6 +22,7 @@ Produce an evidence-backed dependency audit from a production Vite build. Focus 
 ## Rules
 
 - Use the repo's existing package manager. If unclear, prefer `pnpm` for this workflow.
+- **CHECKPOINT — App confirmation is mandatory.** You MUST stop and explicitly ask the user which app to analyze before installing anything, editing config, or running a build. If you detect a likely app, present your guess and wait for a yes/no. Do not proceed on silence or assumption.
 - Install project dependencies first with `pnpm install` before adding the analyzer or running bundle analysis.
 - Install `vite-bundle-analyzer` locally. Do not rely on a global install.
 - Prefer temporary, minimal config changes. If you only changed Vite config to generate the report, revert those edits unless the user wants to keep them.
@@ -33,19 +34,32 @@ Produce an evidence-backed dependency audit from a production Vite build. Focus 
 
 ## Generate the report
 
-1. Install project dependencies:
+1. **Identify the app, then STOP and ask the user to confirm before continuing.**
+
+   Search order:
+   - Check the current directory for a Vite config (`vite.config.ts`, `vite.config.mts`, `vite.config.js`, `vite.config.mjs`).
+   - If none, check `app/` or `apps/` directories for a Vite config.
+   - If still none, ask the user which app or directory to analyze.
+
+   Once you have a candidate (or no candidate), **you MUST present your finding to the user and explicitly ask them to confirm or redirect you.** Use phrasing like:
+
+   > "I found a Vite config at `apps/my-app/vite.config.ts`. Is this the app you'd like me to analyze, or should I look elsewhere?"
+
+   **Do not proceed to step 2 until the user responds with confirmation.** No installs, no config edits, no builds.
+
+2. Install project dependencies:
 
 ```bash
 pnpm install
 ```
 
-2. Install the analyzer:
+3. Install the analyzer:
 
 ```bash
 pnpm add -D vite-bundle-analyzer
 ```
 
-3. Add the analyzer to `vite.config.ts`, `vite.config.mts`, or the active Vite config:
+4. Add the analyzer to the confirmed app's active Vite config:
 
 ```ts
 import { analyzer } from 'vite-bundle-analyzer'
@@ -62,13 +76,13 @@ export default defineConfig({
 })
 ```
 
-4. Run the production build:
+5. Run the production build for the confirmed app:
 
 ```bash
 pnpm build
 ```
 
-5. Read `bundle-analysis/stats.json`. If it does not exist, inspect the Vite config and build output before continuing.
+6. Read `bundle-analysis/stats.json`. If it does not exist, inspect the Vite config and build output before continuing.
 
 ## Investigation workflow
 
@@ -79,7 +93,7 @@ pnpm build
    - Why is it included?
    - Where is it imported or re-exported?
    - Is it ESM and therefore tree-shakeable?
-   - Is usage fine-grained, or is a namespace/barrel pattern forcing extra code in?
+   - Is usage fine-grained, or is a namespace re-export or barrel pattern forcing extra code in?
    - If the dependency is `@workiva/unify`, is the installed version at least `2.26.0`?
 
 Use these commands repeatedly:
@@ -93,7 +107,7 @@ Use source search to find import sites and re-export patterns:
 
 ```bash
 rg "from ['\"]<package-name>['\"]|require\\(['\"]<package-name>['\"]\\)" src app lib packages
-rg "import \\* as .* from ['\"][^'\"]+['\"]|export \\* as .* from ['\"][^'\"]+['\"]|export \\* from ['\"][^'\"]+['\"]" src app lib packages
+rg "export \\* as .* from ['\"][^'\"]+['\"]|export \\* from ['\"][^'\"]+['\"]|import \\* as .* from ['\"][^'\"]+['\"].*(\\n|.){0,400}export" src app lib packages
 ```
 
 If the repo uses different source roots, adapt the search paths.
@@ -106,21 +120,21 @@ Flag a dependency when one or more of these are true:
 
 - `pnpx is-esm <package-name>` reports that it is not ESM
 - Most of the package is present in the bundle despite a narrow usage surface
-- The app imports it through `import * as ...`
 - A local barrel does `export *` or `export * as ...` from the package
+- The app imports a package namespace and then re-exports that namespace through a local module
 
 Recommend:
 
 - Replacing CJS-only packages with ESM alternatives
 - Importing specific subpaths or named exports
-- Removing namespace imports and namespace re-exports
+- Removing namespace re-exports and broad barrel re-exports
 
 Special case for `@workiva/unify`:
 
 - Do not default to recommending removal.
 - First confirm whether the installed version is below `2.26.0`.
 - If it is below `2.26.0`, recommend upgrading before drawing stronger conclusions about tree shaking.
-- If it is already `2.26.0+`, focus on import patterns, namespace imports, barrel re-exports, and actual usage shape.
+- If it is already `2.26.0+`, focus on import patterns, namespace re-exports, barrel re-exports, and actual usage shape.
 
 ### Large dependencies
 
@@ -187,7 +201,7 @@ Search for local patterns like:
 - `export * as pkg from 'pkg'`
 - `import * as pkg from 'pkg'` followed by re-exporting that namespace
 
-These patterns often keep more of the dependency live than direct named imports.
+Do not flag plain `import * as pkg from 'pkg'` by itself. Only flag namespace patterns when the namespace is re-exported, since that is the pattern that can keep more of the dependency live than direct named imports.
 
 ## Reporting format
 
