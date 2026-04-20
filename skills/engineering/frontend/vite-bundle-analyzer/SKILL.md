@@ -1,6 +1,9 @@
 ---
 name: vite-dependency-analyzer
 description: Analyzes TypeScript Vite production bundles with vite-bundle-analyzer JSON output and recommends dependency reductions. Use when auditing bundle size, tree shaking, duplicate dependencies, browser-native replacements, production bundle leaks, or namespace re-exports in a Vite project.
+metadata:
+  author: Corwin Weber
+  version: "0.1"
 ---
 
 # Vite Dependency Analyzer
