@@ -31,6 +31,7 @@ Produce an evidence-backed dependency audit from a production Vite build. Focus 
 - Treat `@workiva/unify` as a special case. It is a strategic design-system dependency and is unlikely to be removable.
 - For `@workiva/unify`, check version first. Recommend upgrading if it is below `2.26.0`, since `2.26.0+` is the target baseline for tree shakability.
 - For `@workiva/unify`, prefer recommendations about version upgrades, narrower imports, and namespace/barrel cleanup instead of removal.
+- Do not report a dependency problem from a single weak signal. A valid finding should explain the symptom, provenance, source pattern, and likely mechanism.
 
 ## Generate the report
 
@@ -88,13 +89,21 @@ pnpm build
 
 1. Identify the largest third-party entries in `bundle-analysis/stats.json`.
 2. Separate app code from dependency code. Focus on packages coming from `node_modules`.
-3. For each suspicious dependency, answer:
-   - How much `stat`, `gzip`, and `brotli` size does it contribute?
-   - Why is it included?
-   - Where is it imported or re-exported?
-   - Is it ESM and therefore tree-shakeable?
-   - Is usage fine-grained, or is a namespace re-export or barrel pattern forcing extra code in?
-   - If the dependency is `@workiva/unify`, is the installed version at least `2.26.0`?
+3. Treat every initial signal as a hypothesis, not a finding.
+4. For each suspicious dependency, collect these evidence types:
+   - Bundle evidence: how much `stat`, `gzip`, and `brotli` size it contributes, and which chunks contain it
+   - Provenance evidence: why it is included
+   - Source evidence: where it is imported or re-exported
+   - Format evidence: whether it is ESM and plausibly tree-shakeable
+   - Mechanism evidence: the concrete code pattern that explains the bundle outcome
+   - Special-case evidence for `@workiva/unify`: whether the installed version is at least `2.26.0`
+5. Before writing a finding, answer all of these:
+   - What is the symptom in the bundle?
+   - Why is the dependency present at all?
+   - Where is the relevant import or re-export site?
+   - What exact mechanism most likely caused the bundle symptom?
+   - What evidence is still missing, if any?
+6. Only promote a hypothesis to a finding when you have at least 2 independent evidence types, and at least 1 of them is provenance or source evidence.
 
 Use these commands repeatedly:
 
@@ -112,16 +121,63 @@ rg "export \\* as .* from ['\"][^'\"]+['\"]|export \\* from ['\"][^'\"]+['\"]|im
 
 If the repo uses different source roots, adapt the search paths.
 
+## Evidence standard
+
+Valid evidence types:
+
+- Bundle evidence from `bundle-analysis/stats.json`
+- Provenance evidence from `pnpm why -r -P <package-name>`
+- Source evidence from import or re-export sites in app code
+- Format evidence from `pnpx is-esm <package-name>` or package metadata
+- Mechanism evidence that explains how the source pattern causes the bundle outcome
+
+Minimum bar for a finding:
+
+- At least 2 independent evidence types
+- At least 1 provenance or source evidence type
+- A short root-cause explanation connecting the source pattern to the bundle symptom
+
+If that bar is not met, keep the item as a hypothesis and state what evidence is missing.
+
+## Root-cause validation loop
+
+For every candidate issue:
+
+1. Identify the bundle symptom
+2. Identify why the dependency is present
+3. Identify the exact import or re-export path in source
+4. Explain the mechanism connecting the source pattern to the bundle symptom
+5. Check for counterevidence that weakens the claim
+6. Only then recommend a fix
+
+## Avoid weak findings
+
+Do not conclude a root issue from:
+
+- Package name alone
+- Large size alone
+- Non-ESM status alone
+- `export *` alone without showing that it is relevant to the retained package
+- A guessed browser-native replacement without checking actual call sites
+- A duplicate-dependency claim based only on both packages existing in the lockfile
+
 ## What to look for
 
 ### Untree-shakeable dependencies
 
-Flag a dependency when one or more of these are true:
+Use these as suspicion signals:
 
 - `pnpx is-esm <package-name>` reports that it is not ESM
 - Most of the package is present in the bundle despite a narrow usage surface
 - A local barrel does `export *` or `export * as ...` from the package
 - The app imports a package namespace and then re-exports that namespace through a local module
+
+Only report a finding when you can show:
+
+- Bundle evidence that the package is materially present
+- Format evidence that it is non-ESM, or source evidence that import shape prevents effective tree shaking
+- Provenance or source evidence showing how it enters the bundle
+- A mechanism explaining why the current import or re-export pattern retains extra code
 
 Recommend:
 
@@ -138,7 +194,11 @@ Special case for `@workiva/unify`:
 
 ### Large dependencies
 
-Flag a dependency when it is among the largest third-party contributors or dominates a chunk.
+Size alone is not a root cause. Only report a finding when you can show:
+
+- Bundle evidence that the dependency is among the largest contributors or dominates a chunk
+- Provenance or source evidence for why it is included
+- A concrete recommendation tied to usage shape, loading strategy, or replacement options
 
 Recommend:
 
@@ -159,7 +219,12 @@ Look for overlapping packages in categories such as:
 - Event emitter helpers
 - Markdown, parsing, or sanitization libraries
 
-Only report duplicates if both packages are actually imported by app code or are clearly retained through transitive usage that can be consolidated.
+Only report duplicates when you can show:
+
+- Both packages are in the production bundle
+- Both packages are actually imported by app code, or are clearly retained through transitive usage that can be consolidated
+- The packages overlap in responsibility based on actual usage, not just package descriptions
+- There is a plausible consolidation target
 
 ### Browser-native replacement candidates
 
@@ -173,7 +238,13 @@ Check whether current usage can be replaced by platform APIs such as:
 - `EventTarget`
 - `structuredClone`
 
-Common candidates include small wrappers around URL parsing, HTTP calls, UUID generation, deep cloning, and event emitters. Only suggest removal after checking real call sites.
+Common candidates include small wrappers around URL parsing, HTTP calls, UUID generation, deep cloning, and event emitters.
+
+Only suggest removal when you can show:
+
+- Real call sites using a small subset of the dependency
+- A modern browser primitive that covers that exact usage
+- No obvious compatibility or ergonomics blocker for that replacement
 
 ### Test-only dependencies in the production bundle
 
@@ -192,6 +263,7 @@ Before flagging them, confirm:
 - They appear in the production bundle JSON
 - Their import path is reachable from production source
 - `pnpm why -r -P <package-name>` explains the production path
+- You can name the concrete path by which production code reaches the test dependency
 
 ### Namespace re-exports blocking tree shaking
 
@@ -201,7 +273,11 @@ Search for local patterns like:
 - `export * as pkg from 'pkg'`
 - `import * as pkg from 'pkg'` followed by re-exporting that namespace
 
-Do not flag plain `import * as pkg from 'pkg'` by itself. Only flag namespace patterns when the namespace is re-exported, since that is the pattern that can keep more of the dependency live than direct named imports.
+Do not flag plain `import * as pkg from 'pkg'` by itself. Only report a finding when:
+
+- You found a local namespace re-export or broad barrel re-export
+- The dependency is materially present in the bundle
+- You can explain why consumers of that local module are likely retaining more of the package than direct named imports would
 
 ## Reporting format
 
@@ -215,12 +291,23 @@ Use this structure:
 
 ## Detailed findings
 ### package-name
-- Bundle impact: stat/gzip/brotli sizes from the JSON report
-- Why included: summary from `pnpm why -r -P`
-- Import sites: key source files or barrel files
-- Tree-shakeability: result from `pnpx is-esm`
-- Recommendation: remove, replace, split, or narrow imports
-- Confidence: confirmed | likely | hypothesis
+- Claim: one-sentence description of the suspected root issue
+- Evidence:
+  - Bundle: stat/gzip/brotli sizes from the JSON report, plus relevant chunk names
+  - Provenance: summary from `pnpm why -r -P`
+  - Source: key import sites or barrel files
+  - Format: result from `pnpx is-esm` if relevant
+- Root cause:
+  - Explain the mechanism, not just the symptom
+- Counterevidence checked:
+  - What would weaken this claim, and whether you found it
+- Recommendation: remove, replace, split, narrow imports, or upgrade
+- Confidence:
+  - Confirmed: at least 3 evidence types, including source or provenance
+  - Likely: at least 2 evidence types, but one important gap remains
+  - Hypothesis: interesting signal, but not enough proof yet
+- Verification step:
+  - The smallest follow-up check or code change that would confirm the recommendation
 
 ## Quick wins
 - Smallest-effort, highest-impact changes
@@ -236,3 +323,4 @@ Use this structure:
 - Separate confirmed issues from likely opportunities.
 - If a dependency is only transitively present, say so explicitly.
 - If a package seems replaceable by browser primitives, cite the exact usage pattern that makes that true.
+- Root-cause explanations are more important than raw bundle rankings.
