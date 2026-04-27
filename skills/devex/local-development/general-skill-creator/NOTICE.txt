@@ -1,0 +1,7 @@
+This product includes software derived from:
+
+Anthropic skill-creator
+https://github.com/anthropics/skills/tree/main/skills/skill-creator
+
+Copyright (c) Anthropic PBC.
+Licensed under the MIT License (see LICENSE.txt).

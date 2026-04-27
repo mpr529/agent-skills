@@ -17,7 +17,7 @@ Do not open a PR for skills that are experimental, unproven, team-specific, dupl
 
 ## Contribution Flow
 
-1. Develop and validate the skill outside this repository. See [Using skill-creator to validate a skill before contributing](docs/using-skill-creator.md) for a concrete workflow.
+1. Develop and validate the skill outside this repository. See [Using general-skill-creator to validate a skill before contributing](docs/using-skill-creator.md) for a concrete workflow.
 2. Confirm the skill has repeatable value in real workflows.
 3. Make sure the skill has a primary owner and, ideally, a backup owner.
 4. Submit a pull request with the required context.
@@ -29,7 +29,7 @@ The standard is simple: if we would not confidently recommend the skill to most 
 
 Contributors are expected to:
 
-- Read [Using skill-creator to validate a skill before contributing](docs/using-skill-creator.md) when you want a structured validation loop before opening a PR
+- Read [Using general-skill-creator to validate a skill before contributing](docs/using-skill-creator.md) when you want a structured validation loop before opening a PR
 - Test the skill with multiple models and supported agent environments when possible
 - Provide clear instructions, examples, and intended scope
 - Show that the skill is broadly useful and not just tailored to one team

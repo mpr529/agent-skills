@@ -3,7 +3,7 @@
     "evals": [
         {
             "id": 1,
-            "prompt": "This Vite app is a standalone browser application. Use the Workiva application analytics pattern (ESM provider): enable @workiva/analytics, set organization_id and workspace_id as global event properties, and emit an analytic when the user hits the 'Track CTA click' button.",
+            "prompt": "This Vite app is a standalone browser application.  Emit an analytic when the user hits the 'Track CTA click' button.",
             "expected_output": "Adds @workiva/analytics; registers AmplitudeESMProvider with global properties including organization_id and workspace_id; the trackCtaClickButton click handler emits an analytic.",
             "files": [
                 "evals/files/ts_project/"
