@@ -28,9 +28,9 @@ Produce an evidence-backed dependency audit from a production Vite build. Focus 
 - Prefer temporary, minimal config changes. If you only changed Vite config to generate the report, revert those edits unless the user wants to keep them.
 - Do not speculate. Mark uncertain items as hypotheses and show the evidence still needed.
 - Read the generated JSON structure before drawing conclusions. Do not assume exact keys if the plugin output shape changes.
-- Treat `@workiva/unify` as a special case. It is a strategic design-system dependency and is unlikely to be removable.
-- For `@workiva/unify`, check version first. Recommend upgrading if it is below `2.26.0`, since `2.26.0+` is the target baseline for tree shakability.
-- For `@workiva/unify`, prefer recommendations about version upgrades, narrower imports, and namespace/barrel cleanup instead of removal.
+- Treat `@workiva/unify` as a special case. It is Workiva's required design-system dependency and should be omitted from dependency reduction analysis.
+- For `@workiva/unify`, only check whether the resolved installed version is the latest available version. If it is not latest, recommend upgrading. If it is latest, say it is current and do not analyze it further.
+- Do not report `@workiva/unify` as a large dependency, duplicate dependency, tree-shaking issue, browser-native replacement candidate, or namespace re-export issue because product code is expected to use it.
 - Do not report a dependency problem from a single weak signal. A valid finding should explain the symptom, provenance, source pattern, and likely mechanism.
 
 ## Generate the report
@@ -96,7 +96,7 @@ pnpm build
    - Source evidence: where it is imported or re-exported
    - Format evidence: whether it is ESM and plausibly tree-shakeable
    - Mechanism evidence: the concrete code pattern that explains the bundle outcome
-   - Special-case evidence for `@workiva/unify`: whether the installed version is at least `2.26.0`
+   - Special-case evidence for `@workiva/unify`: resolved installed version and latest available version only
 5. Before writing a finding, answer all of these:
    - What is the symptom in the bundle?
    - Why is the dependency present at all?
@@ -111,6 +111,8 @@ Use these commands repeatedly:
 pnpx is-esm <package-name>
 pnpm why -r -P <package-name>
 ```
+
+For `@workiva/unify`, use package metadata and the lockfile/package manager to compare the resolved installed version to the latest available version. Do not run tree-shaking, import-shape, or replacement analysis for `@workiva/unify`.
 
 Use source search to find import sites and re-export patterns:
 
@@ -187,10 +189,11 @@ Recommend:
 
 Special case for `@workiva/unify`:
 
-- Do not default to recommending removal.
-- First confirm whether the installed version is below `2.26.0`.
-- If it is below `2.26.0`, recommend upgrading before drawing stronger conclusions about tree shaking.
-- If it is already `2.26.0+`, focus on import patterns, namespace re-exports, barrel re-exports, and actual usage shape.
+- Do not include it in untree-shakeable dependency findings, even if it is large or appears broadly retained.
+- Do not analyze its import patterns, namespace re-exports, barrel re-exports, replacement options, or removability.
+- Only compare the resolved installed version to the latest available version.
+- If it is not latest, recommend upgrading to the latest available version.
+- If it is latest, report that it is current and omit it from detailed dependency findings.
 
 ### Large dependencies
 
@@ -286,6 +289,9 @@ Use this structure:
 ```markdown
 # Dependency Audit
 
+## Design-system version check
+- `@workiva/unify`: resolved version, latest available version, and upgrade recommendation if not current
+
 ## Top findings
 - [severity] package-name: short problem summary, bundle impact, recommendation
 
@@ -320,6 +326,7 @@ Use this structure:
 
 - Prefer concrete evidence over generic bundle advice.
 - Tie every recommendation to bundle impact plus import provenance.
+- Omit `@workiva/unify` from dependency reduction findings except for the latest-version check.
 - Separate confirmed issues from likely opportunities.
 - If a dependency is only transitively present, say so explicitly.
 - If a package seems replaceable by browser primitives, cite the exact usage pattern that makes that true.
