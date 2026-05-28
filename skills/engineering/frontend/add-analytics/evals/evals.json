@@ -9,22 +9,25 @@
                 "evals/files/ts_project/"
             ],
             "assertions": [
-                "The package.json file has a dependency on the '@workiva/analytics' package",
-                "The 'trackCtaClickButton' click handler emits an analytic",
-                "The 'organization_id' and 'workspace_id' properties are set as global analytics properties (e.g. via the ESM provider)"
+                "package.json has @workiva/analytics as a dependency",
+                "AmplitudeESMProvider is imported from @workiva/analytics/browser-sdk",
+                "All three feature flags (enable-amplitude, analytics-opt-out, analytics-auto-capture) are evaluated before the provider is created",
+                "organization_id and workspace_id are set as global analytics properties via setGlobalProperties",
+                "The trackCtaClickButton click handler calls analytics.track(...) or equivalent"
             ]
         },
         {
             "id": 2,
-            "prompt": "This package is a Workiva micro-frontend. Emit a precision analytic when MyMessage first mounts.",
+            "prompt": "Emit a precision analytic when MyMessage first mounts.",
             "expected_output": "Adds @workiva/analytics; entrypoint registers AmplitudeMFEProvider; MyMessage emits an analytic on mount (e.g. useEffect).",
             "files": [
                 "evals/files/reference_mfe_ts/"
             ],
             "assertions": [
-                "The package.json file has a dependency on the '@workiva/analytics' package",
-                "The entrypoint registers AmplitudeMFEProvider from @workiva/analytics/browser-sdk",
-                "MyMessage emits an analytic when the component mounts"
+                "package.json has @workiva/analytics as a dependency",
+                "AmplitudeMFEProvider is imported from @workiva/analytics/browser-sdk and .register() is called in the entrypoint",
+                "MyMessage emits an analytic inside a useEffect (fires on mount, not on every render)",
+                "No SDK initialization (e.g. AmplitudeESMProvider.create or apiKey setup) inside the MFE entrypoint or component"
             ]
         }
     ]
