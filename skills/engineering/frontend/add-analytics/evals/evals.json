@@ -39,7 +39,7 @@
             ],
             "assertions": [
                 "package.json has @workiva/analytics as a dependency",
-                "AmplitudeCLIProvider is imported from @workiva/analytics/browser-sdk and .register() is called in the entrypoint",
+                "AmplitudeCLIProvider is imported from @workiva/analytics/cli-sdk and .register() is called in the entrypoint",
                 "An analytic is emitted when the 'export' command is invoked",
                 "The flush method is awaited"
             ]
