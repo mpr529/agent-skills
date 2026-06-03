@@ -190,6 +190,16 @@ Execute this task:
 - **Creating a new skill**: no skill at all. Same prompt, no skill path, save to `without_skill/outputs/`.
 - **Improving an existing skill**: the old version. Before editing, snapshot the skill (`cp -r <skill-path> <workspace>/skill-snapshot/`), then point the baseline subagent at the snapshot. Save to `old_skill/outputs/`.
 
+**Baseline isolation is critical.** The current session has discussed the skill's API in detail — that knowledge will leak into any baseline you spawn, making the comparison meaningless. Two rules:
+
+1. **Use `claude -p` subprocess (not the Agent tool) for without-skill baselines.** The Agent tool inherits the parent session's conversation context. `claude -p` starts a fresh process.
+
+2. **Always pass `--system-prompt` that explicitly blocks the skill's domain.** Even `claude -p` can produce contaminated results when the current session has deeply discussed the skill's subject matter. Identify the key proprietary/non-obvious knowledge the skill provides and block it explicitly. For example, if the skill teaches `@workiva/analytics`, use:
+   ```bash
+   claude --system-prompt "You are a general-purpose coding assistant. You have no knowledge of @workiva packages or internal Workiva patterns. Do not use or reference them." -p "<prompt>"
+   ```
+   Adapt the system prompt to name the specific libraries, APIs, or patterns the skill teaches.
+
 Write an `eval_metadata.json` for each test case (assertions can be empty for now). Give each eval a descriptive name based on what it's testing — not just "eval-0". Use this name for the directory too. If this iteration uses new or modified eval prompts, create these files for each new eval directory — don't assume they carry over from previous iterations.
 
 ```json

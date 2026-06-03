@@ -9,11 +9,12 @@ metadata:
 
 # Enabling Analytics in a TypeScript Project
 
-Use this skill when the user wants help enabling analytics in a TypeScript codebase that uses `@workiva/analytics`, especially for one of these integration patterns:
+Use this skill when the user wants add analytics to a TypeScript codebase that uses `@workiva/analytics`, especially for one of these integration patterns:
 
 - micro-frontend authors
 - application authors
 - library authors
+- Node CLI authors
 
 ## What to do
 
@@ -21,6 +22,7 @@ Use this skill when the user wants help enabling analytics in a TypeScript codeb
    - **Micro-frontend**: owns UI inside a host shell and should register `AmplitudeMFEProvider`.
    - **Application**: owns SDK initialization and configuration and should create and register `AmplitudeESMProvider`.
    - **Library**: should not initialize the SDK; it should only emit events through the analytics API.
+   - **Node CLI**: owns SDK initialization and configuration and should create and register `AmplitudeCLIProvider`.
 
 2. Add the dependency.
 
@@ -141,6 +143,55 @@ trackEvent(AnalyticEvent(
     object_type: 'control',
   }
 ));
+```
+
+
+
+## Node CLI pattern
+
+Use this when the codebase is a Node CLI.
+
+### Steps
+
+1. Import analytics early in the CLI entrypoint.
+2. Register the provider with `AmplitudeCLIProvider`.
+3. Add event instrumentation.
+4. Await the `flush` method.
+
+### Example
+
+```ts
+import { analytics } from '@workiva/analytics';
+import { AmplitudeCLIProvider } from '@workiva/analytics/cli-sdk'
+
+const apiKey = process.env.AMPLITUDE_API_KEY
+if (apiKey) {
+  // logLevel 1 = Error (numeric LogLevel enum from @amplitude/analytics-core)
+  new AmplitudeCLIProvider({ apiKey, appName: 'JiraAgentGHA', logLevel: 1 as never }).register()
+}
+```
+
+### Tracking events
+
+Explicit precision events can be sent with either a string or an object:
+
+```ts
+analytics.track('Add Process to Risk');
+
+analytics.track({
+  event_type: 'Create Spreadsheet',
+  event_properties: {
+    initialized_from: 'toolbar',
+  },
+});
+```
+
+### Flushing events
+
+Flush events before the Node CLI process terminates:
+
+```ts
+await analytics.flush();
 ```
 
 ## Output guidelines

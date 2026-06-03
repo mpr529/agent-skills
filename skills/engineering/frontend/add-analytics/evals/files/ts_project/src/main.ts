@@ -9,9 +9,6 @@ if (!app) {
 app.innerHTML = `
   <main style="font-family: Inter, Arial, sans-serif; margin: 0 auto; max-width: 840px; padding: 32px 20px 48px; color: #111827;">
     <h1 style="margin-bottom: 8px;">Analytics Browser Example</h1>
-    <p style="margin-top: 0; color: #4b5563; line-height: 1.5;">
-      This example registers a browser analytics provider and sends a few representative events.
-    </p>
 
     <section style="border: 1px solid #d1d5db; border-radius: 12px; padding: 16px; margin-bottom: 20px; background: #f9fafb;">
       <div style="font-size: 14px; color: #6b7280; margin-bottom: 8px;">Active provider</div>
