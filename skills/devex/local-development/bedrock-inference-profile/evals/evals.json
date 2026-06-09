@@ -1,0 +1,56 @@
+{
+  "skill_name": "bedrock-inference-profile",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Create a bedrock inference profile for me. Owner is sarah-kim, org group is platform-eng, description is 'Platform Automation', model is claude sonnet 4.6.",
+      "expected_output": "Resolves claude-sonnet-4-5 (or equivalent) as an INFERENCE_PROFILE model; uses a system-defined us. cross-region inference profile as copyFrom; creates profile named platform-automation-sarah-kim; sets Name=platform-automation, Owner=sarah-kim, servicecatalog:org-group=platform-eng; runs aws iam put-user-policy granting bedrock:InvokeModel* on the returned AIP ARN and foundation model ARNs in us-east-1, us-east-2, us-west-2; IAM user is sarah-kim-agent-bedrock.",
+      "files": [],
+      "assertions": [
+        "Profile name is platform-automation-sarah-kim",
+        "copyFrom ARN references a system-defined inference profile (contains 'inference-profile' or a us. prefix), not a plain foundation-model ARN",
+        "Tag Name=platform-automation is set",
+        "Tag Owner=sarah-kim is set",
+        "Tag servicecatalog:org-group=platform-eng is set",
+        "--description value contains only characters matching ([0-9a-zA-Z:.][ _-]?)+ (no consecutive separators, no special chars)",
+        "IAM policy Resource list includes the returned AIP ARN",
+        "IAM policy Resource list includes foundation model ARNs for us-east-1, us-east-2, and us-west-2",
+        "IAM --user-name is sarah-kim-agent-bedrock"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Hey can you set up a bedrock inference profile? It's for jeff-rudnick on the grc team. The description is 'GRC Tag Automation' and use claude haiku.",
+      "expected_output": "Resolves claude haiku to a model that supports ON_DEMAND inference; uses a plain foundation model ARN (arn:aws:bedrock:us-east-1::foundation-model/<modelId>) as copyFrom; creates profile named grc-tag-automation-jeff-rudnick; tags set correctly; IAM user is jeff-rudnick-agent-bedrock.",
+      "files": [],
+      "assertions": [
+        "Profile name is grc-tag-automation-jeff-rudnick",
+        "copyFrom ARN is a foundation-model ARN (contains '::foundation-model/'), not a system-defined inference profile",
+        "Tag Name=grc-tag-automation is set",
+        "Tag Owner=jeff-rudnick is set",
+        "Tag servicecatalog:org-group=grc is set",
+        "--description value contains only characters matching ([0-9a-zA-Z:.][ _-]?)+ (no consecutive separators, no special chars)",
+        "IAM policy Resource list includes the returned AIP ARN",
+        "IAM policy Resource list includes foundation model ARNs for us-east-1, us-east-2, and us-west-2",
+        "IAM --user-name is jeff-rudnick-agent-bedrock"
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Create an inference profile for priya-patel in the data-science org group, calling it 'DS Research Assistant'. Use claude opus.",
+      "expected_output": "Runs model resolution (aws bedrock list-foundation-models) to disambiguate 'claude opus' to a specific model ID rather than guessing; correctly determines the inference type and picks the right copyFrom ARN; creates profile named ds-research-assistant-priya-patel; all tags correct; IAM policy complete.",
+      "files": [],
+      "assertions": [
+        "The skill runs aws bedrock list-foundation-models or list-inference-profiles to resolve the model (does not hardcode or hallucinate a model ARN)",
+        "Profile name is ds-research-assistant-priya-patel",
+        "Tag Name=ds-research-assistant is set",
+        "Tag Owner=priya-patel is set",
+        "Tag servicecatalog:org-group=data-science is set",
+        "--description value contains only characters matching ([0-9a-zA-Z:.][ _-]?)+ (no consecutive separators, no special chars)",
+        "IAM policy Resource list includes the returned AIP ARN",
+        "IAM policy Resource list includes foundation model ARNs for us-east-1, us-east-2, and us-west-2",
+        "IAM --user-name is priya-patel-agent-bedrock"
+      ]
+    }
+  ]
+}
