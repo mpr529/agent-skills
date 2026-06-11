@@ -1,21 +1,15 @@
-# Test keyword → service / team map
+# Test name → service and owner map
 
-Use the test name slug (normalized via `re.sub(r'[^a-z0-9]+', '_', name.lower())`) to identify affected services and primary owner teams.
+When identifying impacted services from failing browser tests, use this map as a starting point. Match test names by extracting recognizable keywords — exact slug matching is not required.
+
+For tests not covered here, extract nouns from the test name and search the service catalog via Datadog MCP tools or `wk.cat.maintainer` / `service` tags.
 
 ## Known mappings
 
-| Test keyword | Service names to search in catalog | Primary owner teams |
+| Test name pattern | Backing services | Primary owner teams |
 |---|---|---|
-| `xbrl_financial_reporting` | `xbrl-orchestrator`, `xbrl-data-server`, `xbrl-translator`, `xbrl2-validation-agent`, `xbrl-importer` | **sgf**, **speed** |
-| `financial_reporting` | `financial-reporting`, `wdesk` (generic) | look up in catalog |
-| `integrated_risk` | `integrated-risk`, look up in catalog | look up in catalog |
-| `operational_reporting` | `operational-reporting`, look up in catalog | look up in catalog |
-| `home` | `content-management-service`, `frontend-shell` | **account-security**, **frontend-shell** |
-
-For any keyword not in the table above, extract nouns from the test name and search the catalog:
-
-```
-rg -i "<noun>" data/repositories.yaml
-```
-
-Then read the matching repo's `owners:` field to identify the team.
+| `xbrl` / `xbrl financial reporting` | `xbrl-orchestrator`, `xbrl-data-server`, `xbrl-translator`, `xbrl2-validation-agent`, `xbrl-importer` | **sgf**, **speed** |
+| `financial reporting` (non-XBRL) | `financial-reporting`, `wdesk` | look up in catalog |
+| `integrated risk` | `integrated-risk` | look up in catalog |
+| `operational reporting` | `operational-reporting` | look up in catalog |
+| `home` / login flow | `content-management-service`, `frontend-shell` | **account-security**, **frontend-shell** |
