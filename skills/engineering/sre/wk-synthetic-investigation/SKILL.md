@@ -1,16 +1,24 @@
 ---
 name: wk-synthetic-investigation
 description: >-
-  Investigates Datadog Synthetics **browser** test failures only (ignore API, mobile, and other types).
-  Considers **enabled** tests only (ignore paused/disabled synthetics). Fetches failed runs
-  for a given date window via REST, clusters error messages into root-cause groups and produces a BLUF report
-  with root cause first, next steps, and team contacts with Slack links.
+  Investigates Datadog Synthetics **browser** test failures only (ignore API, mobile, and other types)
+  via the Datadog MCP server. Considers **enabled** tests only (ignore paused/disabled synthetics).
+  Fetches failed runs for a given date window, clusters error messages into root-cause groups,
+  and produces a BLUF report with root cause first, next steps, and team contacts with Slack links.
   Use when a user asks why synthetic checks failed or to generate a synthetics failure report for a date range.
 ---
 
 # Synthetics Failure Investigation
 
-Investigate browser synthetic test failures using the Datadog MCP tools. Produce a report that is concise, evidence-backed, and structured with clear section headers so it can be split across Slack messages.
+Investigate browser synthetic test failures using the Datadog MCP server. Produce a report that is concise, evidence-backed, and structured with clear section headers so it can be split across Slack messages.
+
+## Datadog MCP
+
+Use the Datadog MCP server for all data access — synthetics tests and results, events, monitors, metrics, and APM traces.
+
+- Do **not** use the Datadog Pup CLI, curl, or direct REST calls.
+- Authentication is handled by the MCP server — do not ask for Personal Access Tokens, API keys, or Application keys.
+- If Datadog MCP tools are unavailable, report error and exit.
 
 ## Report goals
 
@@ -40,7 +48,7 @@ These override default assumptions. Follow them even when they feel counterintui
 
 ## Redaction
 
-No API keys, tokens, or PII in output. Test IDs, service names, error messages, and deployment tags are fine. Slack channel handles are fine; private on-call details beyond what OpsGenie would show a teammate are not.
+No secrets or PII in output. Test IDs, service names, error messages, and deployment tags are fine. Slack channel handles are fine; private on-call details beyond what OpsGenie would show a teammate are not.
 
 ## References
 

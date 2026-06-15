@@ -1,7 +1,7 @@
 ---
 name: slo-investigation
 description: >-
-  Investigates unhealthy Datadog SLOs to produce a structured analysis with
+  Investigates unhealthy Datadog SLOs via the Datadog MCP server to produce a structured analysis with
   root cause attribution. Covers breach assessment, failure attribution from
   metrics and APM spans, environment comparison, and escalation routing.
   Use when an SLO is breached, degrading, or flaky, for environment comparison
@@ -13,7 +13,15 @@ metadata:
 
 # SLO Investigation
 
-Investigate an unhealthy Datadog SLO using the Datadog MCP tools. Produce a report that is concise, evidence-backed, and structured with clear section headers so it can be split across Slack messages.
+Investigate an unhealthy Datadog SLO using the Datadog MCP server. Produce a report that is concise, evidence-backed, and structured with clear section headers so it can be split across Slack messages.
+
+## Datadog MCP
+
+Use the **`plugin-datadog-datadog`** Datadog MCP server for all data access — SLO search and history, metrics, APM traces, events, and monitors.
+
+- Do **not** use the Datadog Pup CLI, curl, or direct REST calls.
+- Authentication is handled by the MCP server — do not ask for Personal Access Tokens, API keys, or Application keys.
+- If Datadog MCP tools are unavailable, report error and exit.
 
 ## Report goals
 
@@ -48,7 +56,7 @@ These override default assumptions. Follow them even when they feel counterintui
 
 ## Redaction
 
-No API keys, tokens, or PII in output. SLO ids, trace ids, version tags, exception classes, and deployment names are fine. Slack channel handles are fine; private on-call details beyond what OpsGenie would show a teammate are not.
+No secrets or PII in output. SLO ids, trace ids, version tags, exception classes, and deployment names are fine. Slack channel handles are fine; private on-call details beyond what OpsGenie would show a teammate are not.
 
 ## References
 
