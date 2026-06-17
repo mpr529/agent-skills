@@ -1,0 +1,41 @@
+{
+  "skill_name": "fetch-quality-docs",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "can you check quality.workiva.dev/playwright/image-builder.html and tell me how to configure the image builder action for my repo? I'm in test/signals/ and keep getting browser binary errors in CI",
+      "expected_output": "Fetches the image-builder page from quality docs and explains the playwright-image-builder GitHub Action setup",
+      "files": [],
+      "assertions": [
+        "The skill fetched the quality docs artifact using the gh CLI",
+        "The response references the playwright-image-builder GitHub Action",
+        "The response includes YAML configuration for the action",
+        "The response mentions docker.workiva.net as the image registry"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "I need to create a shared playwright test utility package for my team's service — something like @workiva/wdesk-test that exports page objects other repos can import. whats the right way to set that up?",
+      "expected_output": "Fetches the test-utility page from quality docs and walks through package setup",
+      "files": [],
+      "assertions": [
+        "The skill fetched the quality docs artifact using the gh CLI",
+        "The response includes package.json configuration with the playwright-utilities keyword",
+        "The response mentions peer dependency on @playwright/test",
+        "The response covers TypeScript configuration for the utility package"
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "what playwright utilities does workiva have? I need something for accessibility scanning in our e2e tests",
+      "expected_output": "Fetches the test-utilities page and describes available shared packages including accessibility helpers",
+      "files": [],
+      "assertions": [
+        "The skill fetched the quality docs artifact using the gh CLI",
+        "The response mentions @workiva/playwright-utils",
+        "The response describes the AccessibilityHelper class and its analyzePage() function",
+        "The response explains how to install the package"
+      ]
+    }
+  ]
+}
