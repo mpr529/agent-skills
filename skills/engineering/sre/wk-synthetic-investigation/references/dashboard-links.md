@@ -4,44 +4,49 @@ Fill all `<…>` placeholders before rendering. Always render as a named markdow
 
 ## Base URL
 
-Use `https://app.ddog-gov.com` for Gov environments, `https://app.datadoghq.com` for commercial. Match the org being investigated.
+| Datadog Org | Base URL |
+|-------------|----------|
+| Gov | `https://app.ddog-gov.com` |
+| Commercial | `https://app.datadoghq.com` |
+
+Determine which org the target cluster belongs to from the Datadog MCP server instructions (the `RULE:` block lists clusters per org). Use the matching base URL for all dashboard links.
 
 ## Templates
 
 ### Synthetic test
 
 ```
-https://app.ddog-gov.com/synthetics/details/<PUBLIC_ID>
+<BASE_URL>/synthetics/details/<PUBLIC_ID>
 ```
 
 ### Synthetic result
 
 ```
-https://app.ddog-gov.com/synthetics/details/<PUBLIC_ID>/result/<RESULT_ID>
+<BASE_URL>/synthetics/details/<PUBLIC_ID>/result/<RESULT_ID>
 ```
 
 ### PSRE Wdesk Availability dashboard
 
 ```
-https://app.ddog-gov.com/dashboard/rzw-fwr-swe/psre-wdesk-availability-synthetic-dashboard
+<BASE_URL>/dashboard/rzw-fwr-swe/psre-wdesk-availability-synthetic-dashboard
 ```
 
 ### Monitor
 
 ```
-https://app.ddog-gov.com/monitors/<MONITOR_ID>
+<BASE_URL>/monitors/<MONITOR_ID>
 ```
 
 ### Event explorer
 
 ```
-https://app.ddog-gov.com/event/explorer?from=<EPOCH_MS_START>&to=<EPOCH_MS_END>
+<BASE_URL>/event/explorer?from=<EPOCH_MS_START>&to=<EPOCH_MS_END>
 ```
 
 ### K8s Pods Overview
 
 ```
-https://app.ddog-gov.com/orchestration/overview/pod?pc=kube_cluster%3A<CLUSTER>
+<BASE_URL>/orchestration/overview/pod?pc=kube_cluster%3A<CLUSTER>
 ```
 
 Scope to the affected cluster. Omit `pc=` to show all clusters.
@@ -49,11 +54,11 @@ Scope to the affected cluster. Omit `pc=` to show all clusters.
 ### APM service map
 
 ```
-https://app.ddog-gov.com/apm/map
+<BASE_URL>/apm/map
 ```
 
 ### Synthetics test list
 
 ```
-https://app.ddog-gov.com/synthetics/tests
+<BASE_URL>/synthetics/tests
 ```
