@@ -2,6 +2,9 @@
 name: migrate-pnpm10-to-pnpm11
 description: Migrate the current repository to pnpm v11
 user_invocable: true
+metadata:
+  author: Matthew Nitschke
+  version: "1.0"
 ---
 
 # Migrate to pnpm v11
