@@ -1,8 +1,8 @@
 # Report example
 
-This is an example of a good investigation report. Match this style and density — concise, evidence-backed, structured with clear headers. This is not a template to fill in; adapt the structure to what the investigation actually finds.
+This is an example of a good investigation report. Match this style and density — concise, evidence-backed, structured with clear headers. Every section must contain inline Datadog links so the reader can verify claims in one click. This is not a template to fill in; adapt the structure to what the investigation actually finds.
 
----
+**Formatting rules:** Do not use `---` horizontal rules — they break in Slack. Use `###` headers to separate sections.
 
 ## Synthetics failure report: 2026-05-14 (UTC)
 
@@ -10,9 +10,9 @@ This is an example of a good investigation report. Match this style and density 
 
 Platform incident — APAC login path degradation. 4 browser tests targeting `apac.wdesk.com` failed a combined 83 runs between 18:33–20:11 UTC, all with `Login UI element missing` or `Page load timeout` errors. No other environments were affected.
 
-A Monitor Alert on `iam-service` APAC latency fired at 18:31 UTC ([IAM – APAC login latency p99](https://app.ddog-gov.com/monitors/12345678)), 2 minutes before the first synthetic failure. A Watchdog anomaly flagged `endpoints-gateway` elevated error rate at 18:44 UTC. The correlation between iam-service degradation and synthetic login failures is strong — the tests couldn't reach the password field because the login page was timing out upstream.
+A Monitor Alert on [`iam-service`](https://h.plat.workiva.net/s/catalog/catalog/default/system/iam-service) APAC latency fired at 18:31 UTC ([IAM – APAC login latency p99](https://app.ddog-gov.com/monitors/12345678)), 2 minutes before the first synthetic failure. A Watchdog anomaly flagged [`endpoints-gateway`](https://h.plat.workiva.net/s/catalog/catalog/default/system/endpoints-gateway) elevated error rate at 18:44 UTC. The correlation between iam-service degradation and synthetic login failures is strong — the tests couldn't reach the password field because the login page was timing out upstream.
 
-No recent deploy of `iam-service` was found in the 24h before onset. The `xbrl-module` is CDN-deployed with no Datadog deploy observability — GitHub tags show the last release was 3 days prior, unlikely to be causal.
+No recent deploy of `iam-service` was found in the 24h before onset ([deploy events](https://app.ddog-gov.com/event/explorer?from=1747158000000&to=1747244400000)). The `xbrl-module` is CDN-deployed with no Datadog deploy observability — GitHub tags show the last release was 3 days prior, unlikely to be causal.
 
 ### Cross-environment isolation
 
@@ -24,7 +24,7 @@ No recent deploy of `iam-service` was found in the 24h before onset. The `xbrl-m
 | Demo | 0 |
 | Sandbox | 0 |
 
-APAC-isolated — regional infrastructure issue, not a code regression.
+APAC-isolated — regional infrastructure issue, not a code regression. ([Synthetics overview](https://app.ddog-gov.com/synthetics/tests))
 
 ### Failed tests
 
@@ -41,9 +41,9 @@ APAC-isolated — regional infrastructure issue, not a code regression.
 
 | Service | Criticality | Owner | Slack |
 |---------|-------------|-------|-------|
-| `iam-service` | 1 | account-security | [#account-security-alerts](https://slack.com/archives/C0EXAMPLE1) |
-| `endpoints-gateway` | 1 | platform-networking | [#plat-networking-alerts](https://slack.com/archives/C0EXAMPLE2) |
-| `content-management-service` | 1 | account-security | [#account-security-alerts](https://slack.com/archives/C0EXAMPLE1) |
+| [`iam-service`](https://h.plat.workiva.net/s/catalog/catalog/default/system/iam-service) | 1 | [account-security](https://h.plat.workiva.net/s/catalog/catalog/default/group/account-security) | [#account-security-alerts](https://slack.com/archives/C0EXAMPLE1) |
+| [`endpoints-gateway`](https://h.plat.workiva.net/s/catalog/catalog/default/system/endpoints-gateway) | 1 | [platform-networking](https://h.plat.workiva.net/s/catalog/catalog/default/group/platform-networking) | [#plat-networking-alerts](https://slack.com/archives/C0EXAMPLE2) |
+| [`content-management-service`](https://h.plat.workiva.net/s/catalog/catalog/default/system/content-management-service) | 1 | [account-security](https://h.plat.workiva.net/s/catalog/catalog/default/group/account-security) | [#account-security-alerts](https://slack.com/archives/C0EXAMPLE1) |
 
 ### Next steps
 

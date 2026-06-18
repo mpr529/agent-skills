@@ -71,3 +71,27 @@ Same placeholders as error rate; only `exp_group` changes. Include when one reso
 ```
 
 Narrow with `resource_name:<OP>` or `@error.message:<text>` when the concentration is known. For HTTP SLOs, add `operation_name:http.server.request` to surface server entry spans.
+
+## Software Catalog
+
+When mentioning a system or a team, always hyperlink the name to the Software Catalog.
+
+### System page
+
+```
+https://h.plat.workiva.net/s/catalog/catalog/default/system/<WK_CAT_SYSTEM>
+```
+
+| Placeholder | Source |
+|-------------|--------|
+| `WK_CAT_SYSTEM` | `wk.cat.system` tag on the service |
+
+### Team page
+
+```
+https://h.plat.workiva.net/s/catalog/catalog/default/group/<WK_CAT_MAINTAINER>
+```
+
+| Placeholder | Source |
+|-------------|--------|
+| `WK_CAT_MAINTAINER` | `wk.cat.maintainer` tag on the service |
