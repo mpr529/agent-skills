@@ -32,11 +32,15 @@ These override default assumptions. Follow them even when they feel counterintui
 
 4. **CDN deploy blind spot.** CDN-deployed frontend modules (e.g. `xbrl-module`) have no Datadog deploy observability — no `kube_deployment` tag, no deployment events. Check GitHub tags and rmconsole instead of concluding no deploy occurred. Note the gap in the report.
 
-5. **Link every claim.** Every factual claim in the report must include an inline Datadog link so the reader can verify the finding in one click. See [dashboard-links.md](references/dashboard-links.md) for URL templates.
+5. **Link every claim.** Every factual claim in the report must include an inline Datadog link so the reader can verify the finding in one click. This is non-negotiable — a report section without at least one inline link is incomplete. When you reference a synthetic test, link to its detail page. When you cite a monitor alert, link to the monitor. When you name a service, link to the relevant dashboard or APM view. When you suggest investigating K8s pods, link to K8s Pods Overview scoped to the cluster. See [dashboard-links.md](references/dashboard-links.md) for URL templates.
 
 6. **Never invent data.** When data is unavailable (rate limits, permissions, no spans, MCP gaps), state what's missing and why. Surface it as an unknown, don't fill in blanks.
 
 7. **All times in UTC.**
+
+8. **No horizontal rules.** Never use `---` in the report output. These do not render correctly in Slack. Use section headers (`###`) to separate sections instead.
+
+9. **Link systems and teams to the Software Catalog.** When mentioning a system or owning team by name, hyperlink it to its Software Catalog page using the `wk.cat.system` or `wk.cat.maintainer` tag. See [dashboard-links.md](references/dashboard-links.md) for URL templates.
 
 ## Redaction
 

@@ -40,11 +40,15 @@ These override default assumptions. Follow them even when they feel counterintui
 
 6. **Workiva K8s: memory request = limit.** Either metric works as the ceiling. Use requests in prose: "usage vs request (request = limit)."
 
-7. **Link every claim.** Every factual claim in the report must include an inline Datadog link (Metrics Explorer, Trace Explorer, SLO page, or K8s dashboard) so the reader can verify the finding in one click. See [dashboard-links.md](references/dashboard-links.md) for URL templates.
+7. **Link every claim.** Every factual claim in the report must include an inline Datadog link (Metrics Explorer, Trace Explorer, SLO page, or K8s dashboard) so the reader can verify the finding in one click. This is non-negotiable — a report section without at least one inline link is incomplete. When you reference an SLO, link to its SLO page. When you cite a metric value, link to Metrics Explorer with the query pre-filled. When you mention traces, link to Trace Explorer filtered to the relevant service/env/status. When you name a K8s resource concern, link to the K8s Pods Overview scoped to the cluster. See [dashboard-links.md](references/dashboard-links.md) for URL templates.
 
 8. **Never invent data.** When data is unavailable (429, permissions, no spans, APM gap), state what's missing and why. Surface it as an unknown, don't fill in blanks.
 
 9. **All times in UTC.**
+
+10. **No horizontal rules.** Never use `---` in the report output. These do not render correctly in Slack. Use section headers (`###`) to separate sections instead.
+
+11. **Link systems and teams to the Software Catalog.** When mentioning a system or owning team by name, hyperlink it to its Software Catalog page using the `wk.cat.system` or `wk.cat.maintainer` tag. See [dashboard-links.md](references/dashboard-links.md) for URL templates.
 
 ## Redaction
 

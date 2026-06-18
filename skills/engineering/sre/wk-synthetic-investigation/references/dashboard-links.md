@@ -62,3 +62,27 @@ Scope to the affected cluster. Omit `pc=` to show all clusters.
 ```
 <BASE_URL>/synthetics/tests
 ```
+
+## Software Catalog
+
+When mentioning a system or a team, always hyperlink the name to the Software Catalog.
+
+### System page
+
+```
+https://h.plat.workiva.net/s/catalog/catalog/default/system/<WK_CAT_SYSTEM>
+```
+
+| Placeholder | Source |
+|-------------|--------|
+| `WK_CAT_SYSTEM` | `wk.cat.system` tag on the service |
+
+### Team page
+
+```
+https://h.plat.workiva.net/s/catalog/catalog/default/group/<WK_CAT_MAINTAINER>
+```
+
+| Placeholder | Source |
+|-------------|--------|
+| `WK_CAT_MAINTAINER` | `wk.cat.maintainer` tag on the service |
