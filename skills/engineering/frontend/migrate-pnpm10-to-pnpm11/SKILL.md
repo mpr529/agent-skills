@@ -74,3 +74,16 @@ Follow the prompts to approve the dependency builds, then re-run `pnpm install`.
 ## 5. Verify
 
 Run `pnpm install` one final time and confirm it completes without errors.
+
+## 6. Update dependabot to respect minimumReleaseAge
+
+the npm package-ecosystem should be updated to include a `cooldown` of `1` and exclude workiva deps
+
+```yaml
+updates:
+  - package-ecosystem: npm
+    # ...
+    cooldown:
+      default-days: 1
+      exclude: ["@workiva/*"]
+```
