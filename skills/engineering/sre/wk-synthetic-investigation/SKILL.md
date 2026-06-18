@@ -40,7 +40,7 @@ These override default assumptions. Follow them even when they feel counterintui
 
 8. **No horizontal rules.** Never use `---` in the report output. These do not render correctly in Slack. Use section headers (`###`) to separate sections instead.
 
-9. **Link systems and teams to the Software Catalog.** When mentioning a system or owning team by name, hyperlink it to its Software Catalog page using the `wk.cat.system` or `wk.cat.maintainer` tag. See [dashboard-links.md](references/dashboard-links.md) for URL templates.
+9. **Link systems and teams to the Software Catalog.** When mentioning a system or owning team by name, hyperlink it to its Software Catalog page using the `wk.cat.system` or `wk.cat.maintainer` tag. If these tags are not present on the service's metrics or traces, do not guess the slug — render the name as plain text and note the missing catalog tag in the Unknowns section. See [dashboard-links.md](references/dashboard-links.md) for URL templates.
 
 ## Redaction
 
