@@ -23,11 +23,7 @@ dist.integrity = 'sha512-<hash>'
 Add the following to the root `pnpm-workspace.yaml`, at the end of the file, based on the version and dist.integrity provided by the above command
 ```yaml
 configDependencies:
-  # This can be updated to `'@workiva/pnpm-plugin-config': "<version>+<integrity>"` once CID-21854 is addressed
-  '@workiva/pnpm-plugin-config':
-      tarball: "https://workivaeast.jfrog.io/workivaeast/api/npm/npm-prod/Workiva/tsconfig/workiva-pnpm-plugin-config-{{version}}.tgz"
-      integrity: "{{version}}+{{dist.integrity}}"
-
+  '@workiva/pnpm-plugin-config': "{{version}}+{{dist.integrity}}"
 ```
 
 ## 2. Update pnpm version to v11
@@ -97,15 +93,13 @@ pnpx zx --install "${CLAUDE_SKILL_DIR}/scripts/update-versions-for-min-release-a
 
 ## 5. Run `pnpm install`
 
-Run `pnpm install` and handle any errors:
+Run `pnpm clean --lockfile && pnpm install` and handle any errors:
 
 ### `[ERR_PNPM_IGNORED_BUILDS]`
 
-If you see this error, `allowBuilds` isn't set correctly. Run:
-```
-pnpm approve-builds
-```
-Follow the prompts to approve the dependency builds, then re-run `pnpm install`.
+If you see this error, `allowBuilds` needs to be updated. 
+
+DO NOT DO THIS. Tell the user that they need to run `pnpm approve-builds` themselves and manually audit the list of dependencies to install. Explain that this is a vitally important step to validate as all of the major supply chain attacks have leveraged these build scripts
 
 ## 6. Verify
 
