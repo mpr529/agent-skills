@@ -72,7 +72,9 @@ peerDependencyRules:
 
 ## 4. Update dependabot to respect minimumReleaseAge
 
-the npm package-ecosystem should be updated to include a `cooldown` of `1` and exclude workiva deps
+The npm package-ecosystem should be updated to include a `cooldown` of `1` and exclude workiva deps
+
+Do not add this if there is not an existing npm package-ecosystem. Assume dependencies are bumped other ways
 
 ```yaml
 updates:
