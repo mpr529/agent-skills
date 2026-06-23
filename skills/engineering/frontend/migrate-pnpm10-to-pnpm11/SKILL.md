@@ -13,9 +13,20 @@ Follow these steps in order. Complete each step fully before moving to the next.
 
 ## 1. Adopt `@workiva/pnpm-plugin-config`
 
-Run:
+First determine the necessary metadata using the following pnpm command:
+```console
+$ pnpm view @workiva/pnpm-plugin-config version dist.integrity
+version = '<latest version>'
+dist.integrity = 'sha512-<hash>'
 ```
-pnpm add --config @workiva/pnpm-plugin-config
+
+Add the following to the root `pnpm-workspace.yaml`, at the end of the file, based on the version and dist.integrity provided by the above command
+```yaml
+configDependencies:
+  '@workiva/tsconfig':
+      tarball: "https://workivaeast.jfrog.io/workivaeast/api/npm/npm-prod/Workiva/tsconfig/workiva-pnpm-plugin-config-{{version}}.tgz"
+      integrity: "{{version}}+{{dist.integrity}}"
+
 ```
 
 ## 2. Update pnpm version to v11
@@ -58,27 +69,7 @@ peerDependencyRules:
     - bar
 ```
 
-## 4. Run `pnpm install`
-
-Run `pnpm install` and handle any errors:
-
-### `minimumReleaseAge` violations
-
-If you see output stating some versions do not meet the `minimumReleaseAge` constraint, it means dependencies violate `minReleaseAge: 1440`. **Downgrade the offending dependency to an older version** rather than writing custom `minimumReleaseAgeExclude` entries. Only add exclusions if absolutely vital — and even then, it's probably better to just wait a day.
-
-### `[ERR_PNPM_IGNORED_BUILDS]`
-
-If you see this error, `allowBuilds` isn't set correctly. Run:
-```
-pnpm approve-builds
-```
-Follow the prompts to approve the dependency builds, then re-run `pnpm install`.
-
-## 5. Verify
-
-Run `pnpm install` one final time and confirm it completes without errors.
-
-## 6. Update dependabot to respect minimumReleaseAge
+## 4. Update dependabot to respect minimumReleaseAge
 
 the npm package-ecosystem should be updated to include a `cooldown` of `1` and exclude workiva deps
 
@@ -90,3 +81,30 @@ updates:
       default-days: 1
       exclude: ["@workiva/*"]
 ```
+
+## 5. Fix `minimumReleaseAge` violations
+
+Run:
+```
+pnpx zx --install `${CLAUDE_SKILL_DIR}/scripts/update-versions-for-min-release-age.js --exclude="@workiva/*"`
+```
+
+## 5. Run `pnpm install`
+
+Run `pnpm install` and handle any errors:
+
+### `[ERR_PNPM_IGNORED_BUILDS]`
+
+If you see this error, `allowBuilds` isn't set correctly. Run:
+```
+pnpm approve-builds
+```
+Follow the prompts to approve the dependency builds, then re-run `pnpm install`.
+
+## 6. Verify
+
+Run `pnpm install` one final time and confirm it completes without errors.
+
+## Important
+- Do not use corepack, simply run `pnpm` install
+- Do not add the full integrity hash to `packageManager`
