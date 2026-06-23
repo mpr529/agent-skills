@@ -1,7 +1,7 @@
 #!/usr/bin/env zx
 
-import pacote from 'pacote' // @*
-import semver from 'semver' // @*
+import pacote from 'pacote' // @22.0.0
+import semver from 'semver' // @7.8.5
 
 $.verbose = false;
 
