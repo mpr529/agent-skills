@@ -95,6 +95,15 @@ pnpx zx --install "${CLAUDE_SKILL_DIR}/scripts/update-versions-for-min-release-a
 
 Run `pnpm clean --lockfile && pnpm install` and handle any errors:
 
+### `x version does not meet the minimumReleaseAge constraint`
+
+The `update-versions-for-min-release-age.js` script only checks direct dependencies, not transitive ones. There's a chance some transitive dependencies will violate the new pnpm settings. For these, add them to the `minimumReleaseAgeExclude` with their version pinned
+
+```
+minimumReleaseAgeExclude:
+  - '{{depname}}@x.x.x
+```
+
 ### `[ERR_PNPM_IGNORED_BUILDS]`
 
 If you see this error, `allowBuilds` needs to be updated. 
