@@ -70,11 +70,14 @@ peerDependencyRules:
     - bar
 ```
 
+Do not move `onlyBuiltDependencies`, this setting is removed in pnpm v11 and will be handled by a different step. Simply remove it from `package.json` and `pnpm-workspace.yaml`
+
 ## 4. Update dependabot to respect minimumReleaseAge
 
 The npm package-ecosystem should be updated to include a `cooldown` of `1` and exclude workiva deps
 
-Do not add this if there is not an existing npm package-ecosystem. Assume dependencies are bumped other ways
+* Do not add this if there is not an existing npm package-ecosystem. Assume dependencies are bumped other ways
+* Do not change cooldown if its already specified. Skip these package-ecosystems
 
 ```yaml
 updates:
@@ -89,7 +92,7 @@ updates:
 
 Run:
 ```
-pnpx zx --install `${CLAUDE_SKILL_DIR}/scripts/update-versions-for-min-release-age.js --exclude="@workiva/*"`
+pnpx zx --install "${CLAUDE_SKILL_DIR}/scripts/update-versions-for-min-release-age.js" --exclude="@workiva/*"
 ```
 
 ## 5. Run `pnpm install`
