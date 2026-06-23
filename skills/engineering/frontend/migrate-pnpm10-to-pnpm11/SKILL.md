@@ -110,6 +110,8 @@ If you see this error, `allowBuilds` needs to be updated.
 
 DO NOT DO THIS. Tell the user that they need to run `pnpm approve-builds` themselves and manually audit the list of dependencies to install. Explain that this is a vitally important step to validate as all of the major supply chain attacks have leveraged these build scripts
 
+Do a quick audit of the dependencies that require auditing, and briefly explain to the user why their lifecycle script exists
+
 ## 6. Verify
 
 Run `pnpm install` one final time and confirm it completes without errors.
