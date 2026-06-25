@@ -30,19 +30,25 @@ configDependencies:
 
 ## 2. Update pnpm version to v11
 
+First determine the latest version of pnpm. Use this version in both `2a.` and `2b.` steps below
+
+```console
+$ pnpm view pnpm version
+```
+
 ### 2a. Update `packageManager` in package.json
 
 Find all `package.json` files targeted by `gha-ts/setup-node` (typically the root `package.json`) and set:
 
 ```json
-"packageManager": "pnpm@11.7.0"
+"packageManager": "pnpm@{{version}}"
 ```
 
 ### 2b. Update `.tool-versions` (if applicable)
 
 If `.tool-versions` exists and manages pnpm via asdf, update the pnpm line to:
 ```
-pnpm 11.7.0
+pnpm {{version}}
 ```
 
 ## 3. Migrate `"pnpm"` config from `package.json` to `pnpm-workspace.yaml`
@@ -112,12 +118,19 @@ If you see this error, `allowBuilds` needs to be updated.
 
 DO NOT DO THIS. Tell the user that they need to run `pnpm approve-builds` themselves and manually audit the list of dependencies to install. Explain that this is a vitally important step to validate as all of the major supply chain attacks have leveraged these build scripts
 
-Do a quick audit of the dependencies that require auditing, and briefly explain to the user why their lifecycle script exists
+`@workiva/pnpm-plugin-config` does override some common allowBuilds settings, but `pnpm install` will automatically populate all fields still in pnpm-workspace.yaml. To keep things clean, analyze the `allowBuilds` that `@workiva/pnpm-plugin-config` writes, and remove them from the pnpm-workspace.yaml file. Use the following node script to determine which builds pnpm-plugin-config handles:
 
-## 6. Verify
+```console
+$ node --input-type=module --eval "
+import { hooks } from './node_modules/.pnpm-config/@workiva/pnpm-plugin-config/pnpmfile.mjs';
+const { allowBuilds } = hooks.updateConfig({});
+console.log(Object.keys(allowBuilds).join('\n'));
+"
+```
 
-Run `pnpm install` one final time and confirm it completes without errors.
+Finally, do a quick audit of the dependencies that require auditing, and briefly explain to the user why their lifecycle script exists
 
 ## Important
 - Do not use corepack, simply run `pnpm` install
 - Do not add the full integrity hash to `packageManager`
+- Never add a `@workiva/` dependency to minimumReleaseAgeExclude. If this is a _requirement_ tell the user that they should reach out to #support-frontend-dx
