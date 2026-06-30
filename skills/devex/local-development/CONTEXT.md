@@ -48,6 +48,32 @@ _Avoid_: Migration doc, runbook
 The planning skill's interaction pattern. The skill runs a deep audit first so it understands the repo's test landscape, then walks the user through every planning decision one question at a time — offering recommendations backed by audit findings but never deciding unilaterally. The plan is co-created.
 _Avoid_: Auto-plan, draft-and-approve
 
+### Test busting concepts
+
+**Mutation strategy**:
+A specific type of defect the test busting skill introduces into application code. Four strategies exist: ID/locator rename, element removal, text change, and handler break. The user selects which strategies to apply per session.
+_Avoid_: Mutation type, defect type
+
+**Mutation manifest**:
+The table the test busting skill produces showing every mutation it introduced — which file, which element, which strategy, and which old tests are expected to fail. Produced before test results are available and included in the final report.
+_Avoid_: Mutation log, change list
+
+**Coverage gap**:
+A mutation caught by the old test suite but not by the Playwright tests. The primary finding the test busting skill is designed to surface. Each gap includes a suggested fix.
+_Avoid_: Missing coverage (too vague), test gap
+
+**Failure category**:
+A classification of why a test failed: element not found, element not interactable, assertion mismatch, action no effect, timeout, or navigation failure. Used to compare failures across frameworks with close-enough matching.
+_Avoid_: Error type, failure reason
+
+**Close-enough matching**:
+When comparing failure categories across frameworks, some categories are treated as equivalent even though they differ. For example, "element not found" in PuppeteerDart maps to "timeout" in Playwright because Playwright's auto-wait locators convert missing elements into timeouts. Close-enough matches are flagged as "likely equivalent" for user review.
+_Avoid_: Fuzzy matching
+
+**Test busting report**:
+A markdown file written to `docs/playwright-test-busting-report.md` containing per-file comparison tables, failure classifications, gap analysis with suggested fixes, and a summary. Serves as persistent state between test busting sessions — a subsequent invocation can re-check only the gaps from a previous report.
+_Avoid_: Equivalence report, coverage report
+
 ### Source frameworks
 
 **PuppeteerDart**:

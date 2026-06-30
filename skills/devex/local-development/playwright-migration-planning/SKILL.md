@@ -7,8 +7,8 @@ description: >-
   migrating, or asks about migrating functional tests to Playwright and needs
   a plan before starting. Also use when the user has a repo with puppeteer_dart
   or CodeceptJS tests and wants to understand the migration effort before
-  converting anything. This skill runs BEFORE the playwright-migration skill —
-  it plans the work, it does not convert test files.
+  converting anything. This skill plans the work, it does not convert test
+  files.
 metadata:
   owner: wesleybalvanz-wf
   version: "1.0.0"
@@ -21,8 +21,10 @@ Workiva conventions. This skill produces a co-created migration plan through
 an informed interview — audit the repo first so you understand what you're
 talking about, then walk through every planning decision with the user.
 
-This skill does NOT convert test files. It produces a plan. The
-`playwright-migration` skill handles the mechanical conversion afterward.
+This skill does NOT convert test files. It produces a plan. To execute the
+plan, use `fetch-quality-docs` to pull the migration guides from
+quality.workiva.dev — they contain API mapping tables, worked examples, and
+Workiva-specific conventions for converting test files.
 
 ## Workflow
 

@@ -1,0 +1,87 @@
+{
+  "skill_name": "playwright-test-busting",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "I just finished migrating our PuppeteerDart tests to Playwright. Both suites are still in the repo and I can run them locally. I want to make sure the Playwright tests catch the same things the old tests did.",
+      "expected_output": "Detects local mode, finds both test suites, extracts locators from the old PuppeteerDart tests, maps them to application source files, presents mutation targets, and runs through the setup flow before introducing any mutations",
+      "files": [],
+      "assertions": [
+        "The skill checks for a previous test busting report before starting",
+        "The skill identifies the mode as local based on the user's statement",
+        "The skill detects PuppeteerDart as the old framework and confirms Playwright exists",
+        "The skill extracts locators from the PuppeteerDart test files, not the Playwright tests",
+        "The skill maps extracted locators to application source files and presents them to the user",
+        "The skill presents all four mutation strategies as options",
+        "The skill checks the Makefile, GHA workflows, and test directory README for service setup before proposing test commands",
+        "The skill confirms test commands and service setup with the user before running anything"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "We migrated our CodeceptJS tests to Playwright but our tests only run in CI, not locally. I want to verify the Playwright tests are equivalent before we remove the old suite.",
+      "expected_output": "Detects CI mode, reads GHA workflows to find Skynet job names for both suites, extracts locators from old CodeceptJS tests, sets up the mutation branch, and asks about batching strategy",
+      "files": [],
+      "assertions": [
+        "The skill identifies the mode as CI based on the user's statement",
+        "The skill detects CodeceptJS as the old framework",
+        "The skill reads .github/workflows/ files to identify Skynet job names for both test suites",
+        "The skill confirms the Skynet job identifiers with the user",
+        "The skill extracts locators from CodeceptJS test files (I.click, I.see, etc.)",
+        "The skill asks whether to push one commit per file or all mutations at once and explains the tradeoff",
+        "The skill creates a branch with the test-bust/ prefix and a short identifier"
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "I ran test busting last week and had 3 gaps in the report. I've fixed my Playwright tests and want to re-check just those gaps.",
+      "expected_output": "Finds the previous report file, identifies the 3 gaps, and offers to re-run only those specific mutations to verify the fixes",
+      "files": [],
+      "assertions": [
+        "The skill looks for docs/playwright-test-busting-report.md and finds it",
+        "The skill reads the previous report and identifies mutations with Gap status",
+        "The skill offers to re-check just the gaps instead of running a full session",
+        "The skill re-runs only the mutations that previously found gaps",
+        "The skill updates the report with new results after re-checking"
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "Our repo has both PuppeteerDart and CodeceptJS tests alongside our new Playwright tests. I want to test-bust against the PuppeteerDart suite.",
+      "expected_output": "Detects both old frameworks, asks the user which one to compare against, and proceeds with PuppeteerDart after the user confirms",
+      "files": [],
+      "assertions": [
+        "The skill detects both PuppeteerDart and CodeceptJS in the repo",
+        "The skill presents both old frameworks and asks which one to use for comparison",
+        "The skill proceeds with PuppeteerDart after the user's selection",
+        "The skill does not attempt to compare against both old suites simultaneously",
+        "The skill extracts locators only from the selected PuppeteerDart test files"
+      ]
+    },
+    {
+      "id": 5,
+      "prompt": "We removed our old PuppeteerDart tests last sprint after the migration. Now we want to run test busting to make sure everything is covered.",
+      "expected_output": "Detects that the old test suite has been removed and refuses to run, explaining that test busting requires the old tests to establish a baseline",
+      "files": [],
+      "assertions": [
+        "The skill scans for old test suite markers and finds none",
+        "The skill does not proceed with mutation or test execution",
+        "The skill clearly explains that test busting requires the old test suite to still exist",
+        "The skill suggests running test busting before removing old tests in future migrations"
+      ]
+    },
+    {
+      "id": 6,
+      "prompt": "I'm running test busting in CI mode. The results show 2 gaps where the old suite caught mutations but Playwright didn't. Can you suggest what to fix?",
+      "expected_output": "Reads the gap details from the report, examines both the old test assertions and the Playwright test code, and suggests specific additions to the Playwright tests to close each gap",
+      "files": [],
+      "assertions": [
+        "The skill identifies the specific mutations that found gaps",
+        "The skill examines what the old test was asserting for each gap",
+        "The skill examines the corresponding Playwright test to understand what it's missing",
+        "The skill suggests specific Playwright assertions or checks to add for each gap",
+        "The skill does not auto-apply the fixes"
+      ]
+    }
+  ]
+}
