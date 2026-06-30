@@ -1,0 +1,60 @@
+{
+  "skill_name": "playwright-migration-planning",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "I want to plan out migrating our functional tests to Playwright. We have PuppeteerDart tests in test/functional/ and our repo publishes a @workiva/w_labels-test package that a couple other repos use for their tests. Can you help me figure out the right approach?",
+      "expected_output": "Runs a deep audit of the repo before asking any questions, detects PuppeteerDart, identifies the published test utility, fetches quality docs, then begins an interactive interview starting with confirming what was found",
+      "files": [],
+      "assertions": [
+        "The skill scans the repo and identifies PuppeteerDart as the source framework before asking the user questions",
+        "The skill detects that the repo publishes a @workiva/*-test package consumed by other repos",
+        "The skill fetches migration docs from quality.workiva.dev using fetch-quality-docs",
+        "The skill builds a utility inventory comparing current dependencies against available Playwright equivalents",
+        "The skill presents audit findings and asks the user to confirm scope before moving to planning decisions",
+        "The skill does not start converting any test files"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "We started migrating our CodeceptJS tests to Playwright a few months ago but only got through about 3 test files before the work stalled. There are still 12 CodeceptJS test files left. Can you help us plan out finishing the migration?",
+      "expected_output": "Detects both CodeceptJS and existing Playwright tests, accounts for the partial migration state, and plans for migrating only the remaining legacy tests",
+      "files": [],
+      "assertions": [
+        "The skill detects both CodeceptJS and existing Playwright setup in the repo",
+        "The skill reports the count of already-migrated Playwright tests separately from remaining CodeceptJS tests",
+        "The skill plans only for migrating the remaining legacy tests, not re-doing the completed ones",
+        "The skill checks whether the existing Playwright setup follows Workiva conventions",
+        "The skill asks the user to confirm the scope of remaining work"
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Our repo has PuppeteerDart tests that use puppeteer-platform's WPage, dropdown utilities, and the data grid helpers. We also import @workiva/wdesk_login_test for login flows. I need to understand what's blocking us from migrating to Playwright.",
+      "expected_output": "Identifies the specific puppeteer-platform utilities in use, compares them against available Playwright equivalents from quality docs, and clearly lists which have Playwright replacements and which are utility gaps blocking migration",
+      "files": [],
+      "assertions": [
+        "The skill catalogs the specific puppeteer-platform utilities used (WPage, dropdown, data grid)",
+        "The skill identifies @workiva/wdesk_login_test as an external dependency",
+        "The skill fetches quality docs to check which utilities have Playwright equivalents",
+        "The skill categorizes each utility as covered (built-in, @workiva/playwright-utils, or existing package) or as a utility gap",
+        "Utility gaps are clearly presented as blockers that must be resolved before migration",
+        "The skill checks whether @workiva/wdesk-login-test (Playwright version) exists as a replacement for the Dart login package"
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "I have about 25 CodeceptJS test files organized into subdirectories: tests/login/, tests/documents/, tests/sharing/, and tests/admin/. Some of the sharing tests import helpers from the documents directory. Help me plan this migration.",
+      "expected_output": "Maps the directory structure into feature areas, detects the cross-area dependency between sharing and documents, and uses this to inform the interview about PR breakdown and ordering",
+      "files": [],
+      "assertions": [
+        "The skill identifies four feature areas from the directory structure (login, documents, sharing, admin)",
+        "The skill detects the cross-area dependency where sharing tests import from documents helpers",
+        "The skill warns about the sharing/documents coupling during the PR breakdown discussion",
+        "The skill recommends by-feature-area as the breakdown strategy for this medium-sized suite",
+        "The skill suggests migrating documents before or alongside sharing due to the dependency",
+        "The plan is presented to the user for review before being written to docs/playwright-migration-plan.md"
+      ]
+    }
+  ]
+}
