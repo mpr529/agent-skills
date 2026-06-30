@@ -23,9 +23,7 @@ dist.integrity = 'sha512-<hash>'
 Add the following to the root `pnpm-workspace.yaml`, at the end of the file, based on the version and dist.integrity provided by the above command
 ```yaml
 configDependencies:
-  '@workiva/pnpm-plugin-config': 
-    tarball: "https://workivaeast.jfrog.io/workivaeast/api/npm/npm-prod/Workiva/tsconfig/workiva-pnpm-plugin-config-{{version}}.tgz"
-    integrity: "{{version}}+{{dist.integrity}}"
+  "@workiva/pnpm-plugin-config": {{version}}+{{dist.integrity}}
 ```
 
 ## 2. Update pnpm version to v11
@@ -116,9 +114,7 @@ minimumReleaseAgeExclude:
 
 If you see this error, `allowBuilds` needs to be updated. 
 
-DO NOT DO THIS. Tell the user that they need to run `pnpm approve-builds` themselves and manually audit the list of dependencies to install. Explain that this is a vitally important step to validate as all of the major supply chain attacks have leveraged these build scripts
-
-`@workiva/pnpm-plugin-config` does override some common allowBuilds settings, but `pnpm install` will automatically populate all fields still in pnpm-workspace.yaml. To keep things clean, analyze the `allowBuilds` that `@workiva/pnpm-plugin-config` writes, and remove them from the pnpm-workspace.yaml file. Use the following node script to determine which builds pnpm-plugin-config handles:
+Run the following command
 
 ```console
 $ node --input-type=module --eval "
@@ -127,6 +123,10 @@ const { allowBuilds } = hooks.updateConfig({});
 console.log(Object.keys(allowBuilds).join('\n'));
 "
 ```
+
+For each of the packages in the output, remove them from the `pnpm-workspace.yaml` `allowBuilds` field
+
+DO NOT RUN `pnpm approve-build`. Tell the user that they need to run it themselves and manually audit the list of dependencies to install. Explain that this is a vitally important step to validate as all of the major supply chain attacks have leveraged these build scripts
 
 Finally, do a quick audit of the dependencies that require auditing, and briefly explain to the user why their lifecycle script exists
 
