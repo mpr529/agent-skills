@@ -1,0 +1,596 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cursor Cloud Agents — Built Autonomously</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #0a0a0f;
+      --surface: #12121a;
+      --border: rgba(255, 255, 255, 0.08);
+      --text: #f4f4f5;
+      --muted: #a1a1aa;
+      --accent: #7c3aed;
+      --accent-2: #06b6d4;
+      --glow: rgba(124, 58, 237, 0.35);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      font-family: 'Inter', system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      overflow-x: hidden;
+    }
+
+    .bg-grid {
+      position: fixed;
+      inset: 0;
+      background-image:
+        linear-gradient(rgba(255,255,255,0.03) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255,255,255,0.03) 1px, transparent 1px);
+      background-size: 64px 64px;
+      mask-image: radial-gradient(ellipse 80% 60% at 50% 0%, black, transparent);
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .orb {
+      position: fixed;
+      border-radius: 50%;
+      filter: blur(80px);
+      opacity: 0.5;
+      pointer-events: none;
+      z-index: 0;
+      animation: float 12s ease-in-out infinite;
+    }
+
+    .orb-1 {
+      width: 480px; height: 480px;
+      background: var(--accent);
+      top: -120px; left: -80px;
+    }
+
+    .orb-2 {
+      width: 400px; height: 400px;
+      background: var(--accent-2);
+      top: 40%; right: -100px;
+      animation-delay: -4s;
+    }
+
+    @keyframes float {
+      0%, 100% { transform: translate(0, 0) scale(1); }
+      50% { transform: translate(30px, 20px) scale(1.05); }
+    }
+
+    .container {
+      position: relative;
+      z-index: 1;
+      max-width: 1100px;
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 24px 0;
+    }
+
+    .logo {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 1.1rem;
+    }
+
+    .logo-icon {
+      width: 32px;
+      height: 32px;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      border-radius: 8px;
+      display: grid;
+      place-items: center;
+      font-size: 14px;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: rgba(255,255,255,0.04);
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin-bottom: 24px;
+    }
+
+    .badge-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #22c55e;
+      box-shadow: 0 0 12px #22c55e;
+      animation: pulse 2s ease-in-out infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.5; }
+    }
+
+    .hero {
+      text-align: center;
+      padding: 60px 0 80px;
+    }
+
+    h1 {
+      font-size: clamp(2.5rem, 6vw, 4rem);
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      line-height: 1.1;
+      margin-bottom: 20px;
+    }
+
+    .gradient-text {
+      background: linear-gradient(135deg, #fff 0%, var(--accent-2) 50%, var(--accent) 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+
+    .hero p {
+      font-size: 1.2rem;
+      color: var(--muted);
+      max-width: 560px;
+      margin: 0 auto 36px;
+    }
+
+    .cta-row {
+      display: flex;
+      gap: 16px;
+      justify-content: center;
+      flex-wrap: wrap;
+    }
+
+    .btn {
+      padding: 14px 28px;
+      border-radius: 12px;
+      font-weight: 600;
+      font-size: 0.95rem;
+      border: none;
+      cursor: pointer;
+      transition: transform 0.2s, box-shadow 0.2s;
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, var(--accent), #5b21b6);
+      color: white;
+      box-shadow: 0 8px 32px var(--glow);
+    }
+
+    .btn-primary:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 12px 40px var(--glow);
+    }
+
+    .btn-secondary {
+      background: rgba(255,255,255,0.06);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+
+    .btn-secondary:hover {
+      background: rgba(255,255,255,0.1);
+      transform: translateY(-2px);
+    }
+
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 20px;
+      margin: 60px 0;
+    }
+
+    .stat {
+      text-align: center;
+      padding: 28px;
+      border-radius: 16px;
+      border: 1px solid var(--border);
+      background: rgba(255,255,255,0.02);
+    }
+
+    .stat-value {
+      font-size: 2.5rem;
+      font-weight: 800;
+      background: linear-gradient(135deg, var(--accent-2), var(--accent));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+
+    .stat-label {
+      color: var(--muted);
+      font-size: 0.9rem;
+      margin-top: 4px;
+    }
+
+    .section-title {
+      text-align: center;
+      font-size: 2rem;
+      font-weight: 700;
+      margin-bottom: 12px;
+    }
+
+    .section-sub {
+      text-align: center;
+      color: var(--muted);
+      margin-bottom: 48px;
+    }
+
+    .features {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 24px;
+      margin-bottom: 80px;
+    }
+
+    .feature {
+      padding: 32px;
+      border-radius: 20px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      transition: transform 0.3s, border-color 0.3s;
+    }
+
+    .feature:hover {
+      transform: translateY(-4px);
+      border-color: rgba(124, 58, 237, 0.4);
+    }
+
+    .feature-icon {
+      width: 48px;
+      height: 48px;
+      border-radius: 12px;
+      display: grid;
+      place-items: center;
+      font-size: 1.4rem;
+      margin-bottom: 16px;
+      background: linear-gradient(135deg, rgba(124,58,237,0.2), rgba(6,182,212,0.2));
+    }
+
+    .feature h3 {
+      font-size: 1.15rem;
+      margin-bottom: 8px;
+    }
+
+    .feature p {
+      color: var(--muted);
+      font-size: 0.95rem;
+    }
+
+    .code-demo {
+      border-radius: 20px;
+      border: 1px solid var(--border);
+      background: #0d0d14;
+      overflow: hidden;
+      margin-bottom: 80px;
+      box-shadow: 0 24px 80px rgba(0,0,0,0.5);
+    }
+
+    .code-header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 14px 20px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(255,255,255,0.02);
+    }
+
+    .dot { width: 12px; height: 12px; border-radius: 50%; }
+    .dot-r { background: #ef4444; }
+    .dot-y { background: #eab308; }
+    .dot-g { background: #22c55e; }
+
+    .code-header span {
+      margin-left: auto;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.75rem;
+      color: var(--muted);
+    }
+
+    .code-body {
+      padding: 24px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 0.85rem;
+      line-height: 1.7;
+      min-height: 220px;
+    }
+
+    .code-body .comment { color: #6b7280; }
+    .code-body .keyword { color: #c084fc; }
+    .code-body .string { color: #34d399; }
+    .code-body .func { color: #60a5fa; }
+    .code-body .cursor {
+      display: inline-block;
+      width: 8px;
+      height: 1.1em;
+      background: var(--accent-2);
+      vertical-align: text-bottom;
+      animation: blink 1s step-end infinite;
+    }
+
+    @keyframes blink {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0; }
+    }
+
+    .timeline {
+      margin-bottom: 80px;
+    }
+
+    .timeline-item {
+      display: flex;
+      gap: 24px;
+      padding: 24px 0;
+      border-left: 2px solid var(--border);
+      margin-left: 20px;
+      padding-left: 32px;
+      position: relative;
+      opacity: 0;
+      transform: translateX(-20px);
+      transition: opacity 0.6s, transform 0.6s;
+    }
+
+    .timeline-item.visible {
+      opacity: 1;
+      transform: translateX(0);
+    }
+
+    .timeline-item::before {
+      content: '';
+      position: absolute;
+      left: -7px;
+      top: 28px;
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 16px var(--glow);
+    }
+
+    .timeline-step {
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: var(--accent-2);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      margin-bottom: 4px;
+    }
+
+    footer {
+      text-align: center;
+      padding: 40px 0 60px;
+      color: var(--muted);
+      font-size: 0.9rem;
+      border-top: 1px solid var(--border);
+    }
+
+    footer strong {
+      color: var(--text);
+    }
+
+    @media (max-width: 640px) {
+      .stats { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="bg-grid"></div>
+  <div class="orb orb-1"></div>
+  <div class="orb orb-2"></div>
+
+  <div class="container">
+    <nav>
+      <div class="logo">
+        <div class="logo-icon">☁</div>
+        Cursor Cloud Agents
+      </div>
+    </nav>
+
+    <section class="hero" id="hero">
+      <div class="badge">
+        <span class="badge-dot"></span>
+        Autonomously built in the cloud
+      </div>
+      <h1>
+        Ship code while<br />
+        <span class="gradient-text">you sleep</span>
+      </h1>
+      <p>
+        Cursor Cloud Agents work in isolated environments — writing code,
+        running tests, opening PRs, and iterating until the job is done.
+      </p>
+      <div class="cta-row">
+        <button class="btn btn-primary" id="demo-btn">Watch it work</button>
+        <button class="btn btn-secondary" onclick="document.getElementById('features').scrollIntoView({behavior:'smooth'})">
+          Explore features
+        </button>
+      </div>
+    </section>
+
+    <div class="stats">
+      <div class="stat">
+        <div class="stat-value" data-target="24">0</div>
+        <div class="stat-label">Hours a day, always on</div>
+      </div>
+      <div class="stat">
+        <div class="stat-value" data-target="100">0</div>
+        <div class="stat-label">% autonomous execution</div>
+      </div>
+      <div class="stat">
+        <div class="stat-value" data-target="1">0</div>
+        <div class="stat-label">PR opened — this demo</div>
+      </div>
+    </div>
+
+    <h2 class="section-title" id="features">What Cloud Agents Do</h2>
+    <p class="section-sub">Full-stack development, end to end, without you at the keyboard.</p>
+
+    <div class="features">
+      <div class="feature">
+        <div class="feature-icon">🧠</div>
+        <h3>Understand context</h3>
+        <p>Reads your repo, issues, and PRs to grasp the full picture before writing a single line.</p>
+      </div>
+      <div class="feature">
+        <div class="feature-icon">⚡</div>
+        <h3>Execute autonomously</h3>
+        <p>Runs shell commands, installs dependencies, writes code, and fixes errors on its own.</p>
+      </div>
+      <div class="feature">
+        <div class="feature-icon">🔀</div>
+        <h3>Ship with PRs</h3>
+        <p>Commits, pushes, and opens pull requests with clear descriptions and validation evidence.</p>
+      </div>
+    </div>
+
+    <div class="code-demo" id="code-demo">
+      <div class="code-header">
+        <div class="dot dot-r"></div>
+        <div class="dot dot-y"></div>
+        <div class="dot dot-g"></div>
+        <span>agent-terminal — live</span>
+      </div>
+      <div class="code-body" id="terminal"></div>
+    </div>
+
+    <h2 class="section-title">How this page was built</h2>
+    <p class="section-sub">A real Cloud Agent workflow, start to finish.</p>
+
+    <div class="timeline" id="timeline">
+      <div class="timeline-item">
+        <div>
+          <div class="timeline-step">Step 1</div>
+          <h3>Received the task</h3>
+          <p style="color: var(--muted); margin-top: 4px;">"Create a demo webpage showcasing Cloud Agents."</p>
+        </div>
+      </div>
+      <div class="timeline-item">
+        <div>
+          <div class="timeline-step">Step 2</div>
+          <h3>Built the page</h3>
+          <p style="color: var(--muted); margin-top: 4px;">Designed, coded, and styled this entire experience from scratch.</p>
+        </div>
+      </div>
+      <div class="timeline-item">
+        <div>
+          <div class="timeline-step">Step 3</div>
+          <h3>Recorded the demo</h3>
+          <p style="color: var(--muted); margin-top: 4px;">Automated a browser walkthrough and captured it as a video.</p>
+        </div>
+      </div>
+      <div class="timeline-item">
+        <div>
+          <div class="timeline-step">Step 4</div>
+          <h3>Opened a PR</h3>
+          <p style="color: var(--muted); margin-top: 4px;">Committed, pushed, and submitted everything for your review.</p>
+        </div>
+      </div>
+    </div>
+
+    <footer>
+      Built by a <strong>Cursor Cloud Agent</strong> — no human wrote this page.<br />
+      <span style="margin-top: 8px; display: inline-block;">This is the future of software development.</span>
+    </footer>
+  </div>
+
+  <script>
+    const lines = [
+      { text: '<span class="comment"># Cloud Agent starting task...</span>', delay: 0 },
+      { text: '<span class="func">$</span> git checkout -b cursor/cloud-agents-demo', delay: 800 },
+      { text: '<span class="func">$</span> mkdir demo/cloud-agents-showcase', delay: 600 },
+      { text: '<span class="func">$</span> <span class="keyword">writing</span> index.html <span class="string">"beautiful landing page"</span>', delay: 1000 },
+      { text: '<span class="func">$</span> playwright install chromium', delay: 700 },
+      { text: '<span class="func">$</span> python record_demo.py', delay: 800 },
+      { text: '<span class="string">✓</span> Video recorded successfully', delay: 600 },
+      { text: '<span class="func">$</span> git push && open PR', delay: 700 },
+      { text: '<span class="string">✓</span> <span class="keyword">Done.</span> Awaiting your review 🚀', delay: 500 },
+    ];
+
+    const terminal = document.getElementById('terminal');
+    let lineIndex = 0;
+
+    function typeLines() {
+      if (lineIndex >= lines.length) return;
+      const line = lines[lineIndex];
+      setTimeout(() => {
+        const el = document.createElement('div');
+        el.innerHTML = line.text;
+        terminal.appendChild(el);
+        lineIndex++;
+        typeLines();
+      }, line.delay);
+    }
+
+    const observer = new IntersectionObserver((entries) => {
+      entries.forEach(entry => {
+        if (entry.isIntersecting) {
+          entry.target.classList.add('visible');
+        }
+      });
+    }, { threshold: 0.2 });
+
+    document.querySelectorAll('.timeline-item').forEach(item => observer.observe(item));
+
+    const statObserver = new IntersectionObserver((entries) => {
+      entries.forEach(entry => {
+        if (entry.isIntersecting) {
+          const el = entry.target;
+          const target = parseInt(el.dataset.target, 10);
+          let current = 0;
+          const step = Math.ceil(target / 40);
+          const timer = setInterval(() => {
+            current += step;
+            if (current >= target) {
+              current = target;
+              clearInterval(timer);
+            }
+            el.textContent = current + (target === 100 ? '%' : target === 24 ? '/7' : '');
+          }, 30);
+          statObserver.unobserve(el);
+        }
+      });
+    }, { threshold: 0.5 });
+
+    document.querySelectorAll('.stat-value').forEach(el => statObserver.observe(el));
+
+    const codeObserver = new IntersectionObserver((entries) => {
+      entries.forEach(entry => {
+        if (entry.isIntersecting) {
+          typeLines();
+          codeObserver.unobserve(entry.target);
+        }
+      });
+    }, { threshold: 0.3 });
+
+    codeObserver.observe(document.getElementById('code-demo'));
+
+    document.getElementById('demo-btn').addEventListener('click', () => {
+      document.getElementById('code-demo').scrollIntoView({ behavior: 'smooth' });
+    });
+  </script>
+</body>
+</html>
