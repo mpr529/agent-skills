@@ -113,8 +113,8 @@ console.log(minimumReleaseAge);
 ```
 
 Then run:
-```
-pnpx zx --install "${CLAUDE_SKILL_DIR}/scripts/update-versions-for-min-release-age.js" "{{result from script}}" --exclude="@workiva/*"
+```console
+$ pnpx zx --install "${CLAUDE_SKILL_DIR}/scripts/update-versions-for-min-release-age.js" "{{result from script}}" --exclude="@workiva/*"
 ```
 
 ## 5. Run `pnpm install`
@@ -125,7 +125,7 @@ Run `pnpm clean --lockfile && pnpm install` and handle any errors:
 
 The `update-versions-for-min-release-age.js` script only checks direct dependencies, not transitive ones. There's a chance some transitive dependencies will violate the new pnpm settings. For these, add them to the `minimumReleaseAgeExclude` with their version pinned
 
-```
+```yaml
 minimumReleaseAgeExclude:
   - '{{depname}}@x.x.x
 ```
