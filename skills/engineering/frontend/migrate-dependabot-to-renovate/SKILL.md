@@ -1,6 +1,6 @@
 ---
 name: migrate-dependabot-to-renovate
-description: Migrate the current repository to Renovate
+description: Migrate the current repository from dependabot to Renovate
 user_invocable: true
 metadata:
   author: Fiona Matthews
