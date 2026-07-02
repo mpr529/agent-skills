@@ -76,25 +76,45 @@ Do not move `onlyBuiltDependencies`, this setting is removed in pnpm v11 and wil
 
 ## 4. Update dependabot to respect minimumReleaseAge
 
-The npm package-ecosystem should be updated to include a `cooldown` of `1` and exclude workiva deps
+Run the following command
+
+```console
+$ node --input-type=module --eval "
+import { hooks } from './node_modules/.pnpm-config/@workiva/pnpm-plugin-config/pnpmfile.mjs';
+const { minimumReleaseAge = 1440 } = hooks.updateConfig({});
+const days = Math.ceil(minimumReleaseAge / 1440);
+console.log(days);
+"
+```
+
+The npm package-ecosystem should be updated to include a `cooldown` of the above output number and exclude workiva deps
 
 * Do not add this if there is not an existing npm package-ecosystem. Assume dependencies are bumped other ways
-* Do not change cooldown if its already specified. Skip these package-ecosystems
 
 ```yaml
 updates:
   - package-ecosystem: npm
     # ...
     cooldown:
-      default-days: 1
+      default-days: {{result from script}}
       exclude: ["@workiva/*"]
 ```
 
 ## 5. Fix `minimumReleaseAge` violations
 
-Run:
+Run the following command to retrieve the configured `minimumReleaseAge`
+
+```console
+$ node --input-type=module --eval "
+import { hooks } from './node_modules/.pnpm-config/@workiva/pnpm-plugin-config/pnpmfile.mjs';
+const { minimumReleaseAge = 1440 } = hooks.updateConfig({});
+console.log(minimumReleaseAge);
+"
 ```
-pnpx zx --install "${CLAUDE_SKILL_DIR}/scripts/update-versions-for-min-release-age.js" --exclude="@workiva/*"
+
+Then run:
+```
+pnpx zx --install "${CLAUDE_SKILL_DIR}/scripts/update-versions-for-min-release-age.js" "{{minimumReleaseAge from the script run}}" --exclude="@workiva/*"
 ```
 
 ## 5. Run `pnpm install`
