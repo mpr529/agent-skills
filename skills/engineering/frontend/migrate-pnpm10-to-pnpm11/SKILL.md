@@ -114,7 +114,7 @@ console.log(minimumReleaseAge);
 
 Then run:
 ```
-pnpx zx --install "${CLAUDE_SKILL_DIR}/scripts/update-versions-for-min-release-age.js" "{{minimumReleaseAge from the script run}}" --exclude="@workiva/*"
+pnpx zx --install "${CLAUDE_SKILL_DIR}/scripts/update-versions-for-min-release-age.js" "{{result from script}}" --exclude="@workiva/*"
 ```
 
 ## 5. Run `pnpm install`
