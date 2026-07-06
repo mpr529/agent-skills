@@ -189,6 +189,21 @@ Auto-detect test commands and service dependencies:
    instructions
 4. **Propose the full sequence**: service startup → old suite command → stop →
    Playwright command, and confirm with the user
+5. **Ensure headless mode** — before running any tests, verify both suites
+   will run headless. The user should not see a browser window during test
+   busting — only pass/fail results matter.
+   - **Playwright**: Headless by default. Verify the proposed command does
+     not include `--headed`. If `playwright.config.ts` sets
+     `headless: false`, override with env var or note the issue to the user.
+   - **CodeceptJS**: Headless by default (`show: false`). Check
+     `codecept.conf.js` helpers config for `show: true` and if found, add
+     `--override '{"helpers":{"Puppeteer":{"show":false}}}'` to the command.
+   - **PuppeteerDart**: No CLI flag — headless is set in Dart code at
+     `puppeteer.launch()`. Search the test files for the `launch(` call and
+     check the `headless` parameter. If it reads from an env var (e.g.,
+     `HEADLESS`), include that env var in the proposed command. If hardcoded
+     to `false`, warn the user that the launch call needs `headless: true`
+     for test busting.
 
 ### 9. Execute mutations and run tests
 
@@ -331,7 +346,9 @@ should fail) regardless of whether results are available yet.
 ### 12. Persist and offer re-run
 
 Display the report in the conversation. Then offer to write it to
-`docs/playwright-test-busting-report.md`.
+`docs/playwright-test-busting-report.md`. Do NOT commit the report file
+without explicitly asking the user — they may want it for local reference
+only and not checked into the repo.
 
 Stay in the conversation for iterative re-checks. If the user fixes
 Playwright tests and says "re-check" or "re-run":

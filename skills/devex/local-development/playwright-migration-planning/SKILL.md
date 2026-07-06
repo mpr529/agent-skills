@@ -213,7 +213,9 @@ present again. Don't write the file until the user confirms.
 
 
 Write the plan to `docs/playwright-migration-plan.md`. Create `docs/` if it
-doesn't exist.
+doesn't exist. Do NOT commit the plan file without explicitly asking the
+user — they may want it for local reference only and not checked into the
+repo.
 
 #### Plan structure
 
