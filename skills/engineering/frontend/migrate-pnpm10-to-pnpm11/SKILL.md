@@ -42,7 +42,25 @@ Find all `package.json` files targeted by `gha-ts/setup-node` (typically the roo
 "packageManager": "pnpm@{{version}}"
 ```
 
-### 2b. Update `.tool-versions` (if applicable)
+### 2b. Update `pnpm/action-setup` in CI workflows (if applicable)
+
+Search `.github/workflows/` for uses of `pnpm/action-setup` with a hardcoded `version` (e.g. `version: ^10.5.0`). If found, remove the `version` parameter so the action reads from the `packageManager` field in `package.json` instead.
+
+For example, replace:
+```yaml
+- uses: pnpm/action-setup@v3.0.0
+  with:
+    version: ^10.5.0
+```
+
+with:
+```yaml
+- uses: pnpm/action-setup@v3.0.0
+```
+
+Skip this step if CI already uses `gha-ts/setup-node`, which reads `packageManager` automatically.
+
+### 2c. Update `.tool-versions` (if applicable)
 
 If `.tool-versions` exists and manages pnpm via asdf, update the pnpm line to:
 ```
