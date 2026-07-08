@@ -42,12 +42,15 @@ Find all `package.json` files targeted by `gha-ts/setup-node` (typically the roo
 "packageManager": "pnpm@{{version}}"
 ```
 
-### 2b. Update `pnpm/action-setup` in CI workflows (if applicable)
+### 2b. Migrate CI workflows to `gha-ts/setup-node` (if applicable)
 
-Search `.github/workflows/` for uses of `pnpm/action-setup` with a hardcoded `version` (e.g. `version: ^10.5.0`). If found, remove the `version` parameter so the action reads from the `packageManager` field in `package.json` instead.
+Search `.github/workflows/` for uses of `actions/setup-node` and `pnpm/action-setup`. If found, replace both steps with a single `Workiva/gha-ts/setup-node` step, which reads both the Node version (from `engines.node`) and pnpm version (from `packageManager`) from `package.json` automatically.
 
 For example, replace:
 ```yaml
+- uses: actions/setup-node@v4.0.2
+  with:
+    node-version: 20.11.0
 - uses: pnpm/action-setup@v3.0.0
   with:
     version: ^10.5.0
@@ -55,10 +58,15 @@ For example, replace:
 
 with:
 ```yaml
-- uses: pnpm/action-setup@v3.0.0
+- uses: Workiva/gha-ts/setup-node@{{latest version}}
 ```
 
-Skip this step if CI already uses `gha-ts/setup-node`, which reads `packageManager` automatically.
+To find the latest version tag, run:
+```console
+$ gh api repos/Workiva/gha-ts/tags --jq '.[0].name'
+```
+
+Skip this step if CI already uses `gha-ts/setup-node`.
 
 ### 2c. Update `.tool-versions` (if applicable)
 
