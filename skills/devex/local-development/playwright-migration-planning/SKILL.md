@@ -251,13 +251,15 @@ setup steps. Include CI setup as a step in the migration sequence — tests
 should run in CI from the first batch of migrated tests.
 
 **How do we verify the migration?**
-Actively recommend test busting: "I recommend including a test busting step
-using `/playwright-test-busting` to verify equivalence before removing the
-old suite. It introduces deliberate defects into the application code, then
-runs both the old test suite and the new Playwright tests to verify they
-detect the same failures." If the user agrees, discuss which feature areas
-or test files to test-bust and when in the sequence — e.g., after migrating
-wave 1, run test busting on those files before proceeding to wave 2.
+Actively recommend test busting: "I recommend using `/playwright-test-busting`
+to verify equivalence before opening each migration PR. It introduces
+deliberate defects into the application code, then runs both the old test
+suite and the new Playwright tests to verify they detect the same failures.
+If it finds gaps, you fix them before the PR goes up."
+
+If the user agrees, walk through each PR in the plan and ask whether they
+want test busting before opening that PR. Some PRs may be trivial enough
+to skip. Record the decision per PR in the plan.
 
 **Does the plan look right?**
 Present the complete plan in the conversation before writing it to a file.
@@ -298,17 +300,28 @@ areas, existing Playwright setup if any]
 ## Migration sequence
 
 [Ordered list of PRs agreed on during the interview. Each entry includes
-the PR scope, files involved, and any dependencies. Example:
+the PR scope, files involved, dependencies, and whether to test-bust
+before opening. Format:
+
+### Wave N — [description]
+PR N: [description] ([N] files[, depends on [blocker]])
+  - Test bust: [yes/no]
+
+Example:
 
 ### Wave 1 — unblocked tests
 PR 1: CI setup — add Playwright CI workflow (webkit in CI guide)
+  - Test bust: no
 PR 2: Login tests + login page object (3 files)
+  - Test bust: yes
 PR 3: Reports tests (2 files)
-PR 4: Test busting — verify equivalence on wave 1 tests
+  - Test bust: no
 
 ### Wave 2 — after w_outline_test gap is filled
-PR 5: Data grid tests (5 files, depend on w_outline_test)
-PR 6: Cleanup — remove old framework deps, old test files, old CI steps]
+PR 4: Data grid tests (5 files, depend on w_outline_test)
+  - Test bust: yes
+PR 5: Cleanup — remove old framework deps, old test files, old CI steps
+  - Test bust: no]
 
 ## Decisions made
 
