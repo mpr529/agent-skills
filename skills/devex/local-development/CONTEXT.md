@@ -48,6 +48,14 @@ _Avoid_: Migration doc, runbook
 The planning skill's interaction pattern. The skill runs a deep audit first so it understands the repo's test landscape, then walks the user through every planning decision one question at a time — offering recommendations backed by audit findings but never deciding unilaterally. The plan is co-created.
 _Avoid_: Auto-plan, draft-and-approve
 
+**Wave**:
+A phase of migration work grouped by blocker status. Wave 1 migrates tests that are unblocked — they have no utility gaps preventing migration. Subsequent waves migrate tests as their blocking utility gaps are filled. Within each wave, any PR breakdown strategy (by feature area, by file, etc.) can apply.
+_Avoid_: Phase (too generic), sprint (implies time-boxing)
+
+**Blocker-to-test tracing**:
+The step that maps each utility gap to the specific tests it blocks, producing a raw count. This mapping drives wave planning — a gap that blocks 5 tests is different from one that blocks 64. Performed after building the utility inventory by searching test files for imports or usage of the missing utility.
+_Avoid_: Dependency analysis (too broad), impact analysis
+
 ### Test busting concepts
 
 **Mutation strategy**:
