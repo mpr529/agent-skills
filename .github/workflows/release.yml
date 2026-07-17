@@ -1,0 +1,60 @@
+# Packages and publishes @workiva/agent-skills to the Workiva Artifactory NPM
+# registry whenever a semver tag (e.g. 1.2.3) is pushed.
+#
+# Triggered by: git tag v<semver> && git push --tags
+name: Release
+
+on:
+  push:
+    tags: ["*"]
+
+permissions:
+  contents: write      # needed to create the GitHub Release
+  id-token: write      # needed by gha-store-artifacts (OIDC)
+
+jobs:
+  release:
+    name: Package and Publish NPM
+    runs-on: small-al2023
+    steps:
+      - uses: Workiva/gha-setup-credentials@v2.1.15
+
+      - uses: actions/checkout@v7
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          package_json_file: package.json
+
+      # Stamp package.json with the release tag version (strips leading "v")
+      - name: Set package version from tag
+        run: |
+          TAG="${GITHUB_REF_NAME#v}"
+          npm version --no-git-tag-version "$TAG"
+          echo "RELEASE_VERSION=$TAG" >> "$GITHUB_ENV"
+
+      # Pack produces workiva-agent-skills-<version>.tgz with only skills/promoted
+      - name: Pack NPM tarball
+        run: |
+          npm pkg set 'files=["skills/promoted"]'
+          pnpm pack
+
+      # Upload to Workiva Build / Artifactory — same pattern as intl_tools and
+      # troubleshooting_services_mfe.
+      - name: Store NPM Artifact
+        uses: Workiva/gha-store-artifacts@v2.0.55
+        with:
+          NPM: workiva-agent-skills-*.tgz
+
+      # Attach the tarball to the GitHub Release so consumers can also
+      # download it directly, matching the intl_tools GITHUB_RELEASE_ASSETS pattern.
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: workiva-agent-skills-*.tgz
