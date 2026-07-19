@@ -20,11 +20,11 @@ jobs:
   build-and-test:
     runs-on: small-al2023
     steps:
-      - uses: Workiva/gha-setup-credentials@v2.1.15
+      - uses: Workiva/gha-setup-credentials@v2.1.16
       - uses: actions/checkout@v7
 
       - name: Store Build Artifacts
-        uses: Workiva/gha-store-artifacts@v2.0.55
+        uses: Workiva/gha-store-artifacts@v2.0.56
 
       - name: Upload Test Artifacts
-        uses: Workiva/gha-upload-test-reports@v2.0.45
+        uses: Workiva/gha-upload-test-reports@v2.0.47
