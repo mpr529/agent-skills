@@ -1,12 +1,14 @@
 # Packages and publishes @workiva/agent-skills to the Workiva Artifactory NPM
 # registry whenever a semver tag (e.g. 1.2.3) is pushed.
 #
-# Triggered by: git tag v<semver> && git push --tags
+# Triggered by: git tag <semver> && git push --tags
 name: Release
 
 on:
   push:
-    tags: ["*"]
+    # Only run for bare semver tags like 0.1.0 (MAJOR.MINOR.PATCH)
+    tags:
+      - "[0-9]+.[0-9]+.[0-9]+"
 
 permissions:
   contents: write      # needed to create the GitHub Release
