@@ -85,22 +85,21 @@ Use this when the codebase owns analytics initialization and configuration.
 
 - `enable-amplitude`
 - `analytics-opt-out`
-- `analytics-auto-capture`
+
+Analytics defaults ON. `enable-amplitude` defaults to `true`; it exists only to optionally turn Amplitude off for a specific customer, so evaluate it with a default of `true`. Autocapture is always enabled and is no longer gated behind a feature flag.
 
 ### Example
 
 ```ts
 import { AmplitudeESMProvider } from '@workiva/analytics/browser-sdk';
 
-const enableAmplitude = useVariation<boolean>('enable-amplitude', false);
+const enableAmplitude = useVariation<boolean>('enable-amplitude', true);
 const optOut = useVariation<boolean>('analytics-opt-out', false);
-const enableAutocapture = useVariation<boolean>('analytics-auto-capture', false);
 
 if (enableAmplitude) {
   const provider = AmplitudeESMProvider.create({
     userId: 'user123',
     optOut,
-    enableAutocapture,
   });
 
   provider.register();

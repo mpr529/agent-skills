@@ -11,7 +11,7 @@
             "assertions": [
                 "package.json has @workiva/analytics as a dependency",
                 "AmplitudeESMProvider is imported from @workiva/analytics/browser-sdk",
-                "All three feature flags (enable-amplitude, analytics-opt-out, analytics-auto-capture) are evaluated before the provider is created",
+                "Both feature flags (enable-amplitude, analytics-opt-out) are evaluated before the provider is created",
                 "organization_id and workspace_id are set as global analytics properties via setGlobalProperties",
                 "The trackCtaClickButton click handler calls analytics.track(...) or equivalent"
             ]
