@@ -123,6 +123,36 @@ $ pnpm format:check
 
 This should exit with code 0 and no output. If any files are flagged, run `pnpm format` again and check `.oxfmtrc.json`'s `ignorePatterns` for files that should not be formatted.
 
+## 8. Update AGENTS.md / CLAUDE.md references to Prettier
+
+Search the repo for any `AGENTS.md` or `CLAUDE.md` files that still reference Prettier:
+
+```console
+$ find . -name "AGENTS.md" -o -name "CLAUDE.md" | xargs grep -l -i "prettier" 2>/dev/null
+```
+
+For each file found, update the three places where Prettier commonly appears:
+
+**Commands section** — the format line often has a `# Prettier` comment:
+```diff
+-  "format": "pnpm --filter . exec prettier --write .",  # Prettier
++  "format": "pnpm format",
+```
+
+**Code Style section** — replace the Prettier entry with oxfmt:
+```diff
+-**Prettier**: Default settings
++**oxfmt**: Configured via `.oxfmtrc.json` (golden-path defaults)
+```
+
+**Pre-Push Checklist** — the formatting step label:
+```diff
+-# 1. Auto-fix formatting (Prettier)
++# 1. Auto-fix formatting (oxfmt)
+```
+
+The exact wording varies by repo — search for `prettier` (case-insensitive) within each file and update any doc prose that still points agents at Prettier.
+
 ## Important notes
 
 - Do **not** remove `eslint-config-prettier` from devDependencies or the ESLint config — it disables ESLint rules that conflict with formatters and is still needed.
