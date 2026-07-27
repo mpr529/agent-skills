@@ -1,0 +1,16 @@
+{
+    "name": "@workiva/example-document-share",
+    "version": "0.1.0",
+    "description": "Example app that shares a document with a recipient",
+    "private": true,
+    "type": "module",
+    "scripts": {
+        "build": "tsc",
+        "dev": "tsx src/shareDocument.ts"
+    },
+    "devDependencies": {
+        "@types/node": "^22.0.0",
+        "tsx": "^4.19.0",
+        "typescript": "^6.0.0"
+    }
+}

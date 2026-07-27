@@ -1,10 +1,10 @@
 ---
 name: add-analytics
 description: >
-  Add analytics to a TypeScript app, micro-frontend, or shared library, including SDK setup, provider registration, required feature flags, global properties, and event instrumentation.
+  Add analytics to a TypeScript app, micro-frontend, or shared library, including SDK setup, provider registration, required feature flags, global properties, event instrumentation, and the Data Collection Guidelines that govern which event properties may be collected.
 metadata:
   owner: FEDX
-  version: "1.0.0"
+  version: "1.1.0"
 ---
 
 # Enabling Analytics in a TypeScript Project
@@ -15,6 +15,19 @@ Use this skill when the user wants add analytics to a TypeScript codebase that u
 - application authors
 - library authors
 - Node CLI authors
+
+## Data collection guidelines
+
+Every event and property added through this skill must follow the **Data Collection Guidelines**, which are linked from the [Amplitude Playbook](https://github.com/Workiva/analytics/tree/master/docs/playbook) and the "Enabling Analytics" tutorial. Read [references/data-collection-guidelines.md](references/data-collection-guidelines.md) before writing instrumentation.
+
+Customers place contractual restrictions on identifiable usage data, and some contracts allow Workiva to use only de-identified or anonymized usage data outside of providing customer services and support. That makes the following non-negotiable:
+
+- **Do not** add identifiable, sensitive, contractually restricted, or otherwise unauthorized data to an event. This includes names, emails, user-typed text, document or file titles, cell values, search queries, credentials, and financial or other regulated data.
+- **Do** use de-identified or anonymized values instead: approved opaque identifiers such as `organization_id` and `workspace_id`, hashed or surrogate ids, counts, durations, booleans, enums, and bucketed ranges.
+- **Do** follow the [Amplitude Playbook](https://github.com/Workiva/analytics/tree/master/docs/playbook) taxonomy and the event and property patterns already used in the codebase rather than inventing new ones.
+- **Ask for human review** when a proposed event or property may be sensitive, identifiable, contractually restricted, or outside approved patterns. Flag the uncertainty, leave the questionable property out, and say what you omitted and why. Never invent a property to make an event look more complete.
+
+New events and properties are expected to be reviewed against customer data-use restrictions and approved data collection patterns before they ship. When in doubt, stop and ask.
 
 ## What to do
 
@@ -65,6 +78,8 @@ analytics.track({
   },
 });
 ```
+
+Event properties must satisfy the [data collection guidelines](references/data-collection-guidelines.md).
 
 ### Important note
 
@@ -144,6 +159,8 @@ trackEvent(AnalyticEvent(
 ));
 ```
 
+Event properties must satisfy the [data collection guidelines](references/data-collection-guidelines.md).
+
 
 
 ## Node CLI pattern
@@ -185,6 +202,8 @@ analytics.track({
 });
 ```
 
+Event properties must satisfy the [data collection guidelines](references/data-collection-guidelines.md).
+
 ### Flushing events
 
 Flush events before the Node CLI process terminates:
@@ -202,6 +221,7 @@ When helping a user, produce:
 - any required feature flags or global properties
 - a note about localhost testing behavior when relevant
 - event instrumentation examples when they ask how to track usage
+- an explicit callout of any property you left out, or any question that needs human review, because the data may be identifiable, sensitive, contractually restricted, or outside approved patterns
 
 ## Common pitfalls
 
@@ -209,6 +229,9 @@ When helping a user, produce:
 - Forgetting to register the provider early in app startup
 - Omitting `organization_id` and `workspace_id` from global properties in app integrations
 - Expecting `AmplitudeMFEProvider` to register on localhost
+- Putting identifiable, sensitive, or customer-content-derived values in `event_properties`
+- Inventing event or property names instead of reusing the Amplitude Playbook taxonomy
+- Guessing at a questionable property instead of omitting it and asking for review
 
 ## Decision guide
 
@@ -221,4 +244,6 @@ When helping a user, produce:
 
 ## References
 
+- [Data collection guidelines](references/data-collection-guidelines.md)
+- [Amplitude Playbook](https://github.com/Workiva/analytics/tree/master/docs/playbook)
 - [Testing notes](references/testing-notes.md)
