@@ -6,10 +6,19 @@ Source: https://v7.vite.dev/guide/migration.html
 
 Node.js 20.19+ or 22.12+ is required. Node.js 18 is no longer supported.
 
-Check and update:
-- `.nvmrc` / `.node-version` file
-- `engines` field in root `package.json`
-- CI pipeline Node.js version (GitHub Actions, etc.)
+Update the `engines` field in the root `package.json`:
+
+```json
+{
+  "engines": {
+    "node": "^20.19.0"
+  }
+}
+```
+
+Also update the Node.js version in your CI pipeline (GitHub Actions, etc.).
+
+If the project has a `.nvmrc` or `.node-version` file, this is a good opportunity to remove it — the Workiva golden path manages Node via the `engines` field and `pnpm runtime set node` rather than nvm. The `packageManager` field in `package.json` handles pnpm version enforcement.
 
 ## 1. Update core dependencies
 
@@ -102,7 +111,9 @@ pnpm test
 
 ## Checklist
 
-- [ ] Node.js updated to 20.19+ in `.nvmrc`, CI, and `engines` field
+- [ ] `engines.node` updated to `^20.19.0` in root `package.json`
+- [ ] CI pipeline Node.js version updated
+- [ ] `.nvmrc` / `.node-version` removed if present (use `engines` + `pnpm runtime set node` instead)
 - [ ] `vite` bumped to `^7.0.0` in all package.json files
 - [ ] `vitest` bumped to `^4.0.0` if used
 - [ ] `@vitejs/plugin-react` bumped to `^5.0.0`

@@ -1,0 +1,16 @@
+{
+  "name": "@workiva/my-app",
+  "private": true,
+  "scripts": {
+    "build": "vite build",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^5.0.0",
+    "@vitest/coverage-v8": "^4.0.0",
+    "@workiva/w_intl_ts": "^3.0.0",
+    "babel-plugin-formatjs": "^11.2.4",
+    "vite": "^7.0.0",
+    "vitest": "^4.0.0"
+  }
+}

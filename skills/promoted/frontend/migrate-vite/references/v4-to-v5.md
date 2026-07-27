@@ -72,7 +72,9 @@ pnpm test
 
 ## Checklist
 
-- [ ] Node.js updated to 18+ in `.nvmrc`, CI, and `engines` field
+- [ ] `engines.node` updated to `^18.0.0` in root `package.json`
+- [ ] CI pipeline Node.js version updated
+- [ ] `.nvmrc` / `.node-version` removed if present (use `engines` + `pnpm runtime set node` instead)
 - [ ] `vite` bumped to `^5.0.0` in all package.json files
 - [ ] `vitest` bumped to `^2.0.0` if used
 - [ ] `worker.plugins` wrapped in a function if used
