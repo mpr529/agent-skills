@@ -1,0 +1,113 @@
+# Vite 6 → 7 Migration
+
+Source: https://v7.vite.dev/guide/migration.html
+
+## Prerequisites
+
+Node.js 20.19+ or 22.12+ is required. Node.js 18 is no longer supported.
+
+Check and update:
+- `.nvmrc` / `.node-version` file
+- `engines` field in root `package.json`
+- CI pipeline Node.js version (GitHub Actions, etc.)
+
+## 1. Update core dependencies
+
+Bump in every `package.json` that references them:
+
+| Package | Old | New |
+|---------|-----|-----|
+| `vite` | `^6.x` | `^7.0.0` |
+| `vitest` | `^3.x` | `^4.0.0` |
+| `@vitejs/plugin-react` | `^4.x` | `^5.0.0` |
+| `@vitest/coverage-v8` | `^3.x` | `^4.0.0` |
+
+## 2. Remove Sass legacy API config
+
+Vite 7 drops the Sass legacy API entirely. Remove any `api: 'legacy'` option that may have been added during the v6 migration:
+
+```ts
+// Remove this:
+css: {
+  preprocessorOptions: {
+    scss: { api: 'legacy' },
+    sass: { api: 'legacy' },
+  },
+}
+```
+
+If your Sass code uses legacy syntax that doesn't work with the modern API, migrate it now (or upgrade to `sass` 1.57+).
+
+## 3. Browser target changes
+
+The default `build.target` minimum versions have been raised:
+
+| Browser | v6 min | v7 min |
+|---------|--------|--------|
+| Chrome | 87 | 107 |
+| Edge | 88 | 107 |
+| Firefox | 78 | 104 |
+| Safari | 14.0 | 16.0 |
+
+If you explicitly set `build.target` to `'modules'`, replace it with `'baseline-widely-available'` — the `'modules'` target alias was removed.
+
+## 4. Remove `splitVendorChunkPlugin`
+
+If your config imports or uses `splitVendorChunkPlugin` from `vite`, remove it. Use `build.rollupOptions.output.manualChunks` directly:
+
+```ts
+// Before
+import { splitVendorChunkPlugin } from 'vite'
+plugins: [splitVendorChunkPlugin()]
+
+// After
+build: {
+  rollupOptions: {
+    output: {
+      manualChunks: { vendor: ['react', 'react-dom'] },
+    },
+  },
+}
+```
+
+## 5. Update `transformIndexHtml` hook syntax (plugin authors only)
+
+If you maintain a Vite plugin that uses the `transformIndexHtml` hook, update the option names:
+
+```ts
+// Before
+transformIndexHtml: {
+  enforce: 'pre',
+  transform(html) { ... }
+}
+
+// After
+transformIndexHtml: {
+  order: 'pre',
+  handler(html) { ... }
+}
+```
+
+## 6. Remove `legacy.proxySsrExternalModules`
+
+If your config has `legacy.proxySsrExternalModules: true`, remove it — it's been a no-op since v6.
+
+## 7. Install and verify
+
+```bash
+pnpm install
+pnpm build
+pnpm test
+```
+
+## Checklist
+
+- [ ] Node.js updated to 20.19+ in `.nvmrc`, CI, and `engines` field
+- [ ] `vite` bumped to `^7.0.0` in all package.json files
+- [ ] `vitest` bumped to `^4.0.0` if used
+- [ ] `@vitejs/plugin-react` bumped to `^5.0.0`
+- [ ] Sass `api: 'legacy'` config removed
+- [ ] `splitVendorChunkPlugin` removed if present
+- [ ] `build.target: 'modules'` replaced with `'baseline-widely-available'` if used
+- [ ] `legacy.proxySsrExternalModules` removed if present
+- [ ] Build and tests pass

@@ -1,0 +1,23 @@
+{
+  "skill_name": "migrate-vite",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "I have a pnpm monorepo with a few packages. The root package.json has vite ^6.0.0 and two workspace packages (apps/dashboard and packages/ui) also have vite ^6.0.0 in their devDependencies. We want to get to the latest version. What needs to change?",
+      "expected_output": "Detects Vite 6, determines latest is Vite 8, plans two hops (6→7 then 7→8), lists the specific changes needed for each hop across all three package.json files.",
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "We're on Vite 7 and want to upgrade to Vite 8. We use @workiva/w_intl_ts and babel-plugin-formatjs in our vite.config.ts. Can you do the migration?",
+      "expected_output": "Single hop v7→v8. Detects the formatjs Babel config, replaces it with @formatjs/unplugin. Updates rollupOptions→rolldownOptions if present. Updates version numbers. Runs pnpm install + build + test.",
+      "files": []
+    },
+    {
+      "id": 3,
+      "prompt": "Can you check if our vite is up to date? Here's our package.json: { \"devDependencies\": { \"vite\": \"^8.0.0\", \"vitest\": \"^4.1.0\" } }",
+      "expected_output": "Detects Vite 8, checks that 8 is the latest, confirms the project is already on the latest major version and no migration is needed.",
+      "files": []
+    }
+  ]
+}
