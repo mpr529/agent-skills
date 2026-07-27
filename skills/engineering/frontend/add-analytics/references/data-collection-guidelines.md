@@ -1,6 +1,7 @@
 # Data Collection Guidelines for Analytics
 
 Analytics instrumentation at Workiva must follow the **Data Collection Guidelines**, which are linked from the [Amplitude Playbook](https://github.com/Workiva/analytics/tree/master/docs/playbook) and the "Enabling Analytics" tutorial. Agents adding or modifying analytics are held to the same expectations as engineers instrumenting by hand.
+
 ## Do not send
 
 - Personal or personally identifiable information: names, email addresses, usernames, phone numbers, mailing addresses, IP addresses, avatars, or free-form text a user typed.
