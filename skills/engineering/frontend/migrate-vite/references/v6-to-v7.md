@@ -6,7 +6,7 @@ Source: https://v7.vite.dev/guide/migration.html
 
 Node.js 20.19+ or 22.12+ is required. Node.js 18 is no longer supported.
 
-Update the `engines` field in the root `package.json`:
+Update the `engines` field in the root `package.json` (required per [ADR 12](https://frontend.workiva.dev/topics/typescript/adrs/12.nodejs-version-requirements)):
 
 ```json
 {
@@ -18,7 +18,7 @@ Update the `engines` field in the root `package.json`:
 
 Also update the Node.js version in your CI pipeline (GitHub Actions, etc.).
 
-If the project has a `.nvmrc` or `.node-version` file, this is a good opportunity to remove it — the Workiva golden path manages Node via the `engines` field and `pnpm runtime set node` rather than nvm. The `packageManager` field in `package.json` handles pnpm version enforcement.
+**Node.js update cadence:** Some teams prefer to update the Node version in a separate PR rather than bundling it with a Vite upgrade. That's fine — skip this section if the Node requirement is already met or if you'd rather track it separately. If you do update it here, follow the current ADR guidance: set `engines.node` in `package.json` (not `.nvmrc`). ADR 13 is under revision toward `engines` + `packageManager` as the primary approach — if the project has a `.nvmrc`, consider removing it in favor of the `engines` field, which is where the golden path is heading.
 
 ## 1. Update core dependencies
 
@@ -111,9 +111,8 @@ pnpm test
 
 ## Checklist
 
-- [ ] `engines.node` updated to `^20.19.0` in root `package.json`
-- [ ] CI pipeline Node.js version updated
-- [ ] `.nvmrc` / `.node-version` removed if present (use `engines` + `pnpm runtime set node` instead)
+- [ ] `engines.node` updated to `^20.19.0` in root `package.json` (optional — some teams do this in a separate PR; if updating, prefer `engines` over `.nvmrc`)
+- [ ] CI pipeline Node.js version updated (if updating Node)
 - [ ] `vite` bumped to `^7.0.0` in all package.json files
 - [ ] `vitest` bumped to `^4.0.0` if used
 - [ ] `@vitejs/plugin-react` bumped to `^5.0.0`

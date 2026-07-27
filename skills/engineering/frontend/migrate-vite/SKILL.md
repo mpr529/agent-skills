@@ -42,18 +42,26 @@ If that fails (no network / private registry), ask the user which version they w
 
 Vite follows semantic versioning and breaking changes are typically major-version-only. Skipping major versions (e.g., 5 → 8 directly) risks missing intermediate breaking changes that compound in unexpected ways. Plan one hop at a time.
 
-Present the plan to the user before doing anything:
+For each planned hop, skim the corresponding reference file and make a judgment about how disruptive the changes are:
+- **Low disruption** (mostly dependency bumps, minor config tweaks) → suggest doing it as a single PR
+- **High disruption** (architectural changes, widespread config rewrites, many breaking changes) → suggest a separate branch per hop so each can be reviewed and merged independently
+
+Present the plan to the user before doing anything, including your branching recommendation:
 
 ```
 Current: Vite 6
 Target: Vite 8 (latest)
 
 Migration plan:
-  Step 1: Vite 6 → 7  (see references/v6-to-v7.md)
-  Step 2: Vite 7 → 8  (see references/v7-to-v8.md)
+  Hop 1: Vite 6 → 7  — moderate changes (Node upgrade, Sass API, browser targets)
+          Recommendation: single PR
+  Hop 2: Vite 7 → 8  — significant changes (Rolldown/Oxc replaces esbuild, formatjs rewrite)
+          Recommendation: separate branch — this one has more moving parts
 
-Proceed with Step 1?
+Ready to start with Hop 1, or would you like to adjust the plan?
 ```
+
+The user may want to do one hop at a time with manual review between hops, or batch everything into one branch. Follow their lead. If they haven't expressed a preference, suggest doing one hop at a time and checking in after each.
 
 If the project is already on the latest, say so and stop.
 
