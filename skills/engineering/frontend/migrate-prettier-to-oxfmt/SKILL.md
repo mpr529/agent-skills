@@ -1,7 +1,6 @@
 ---
 name: migrate-prettier-to-oxfmt
 description: Migrate a TypeScript repository from Prettier to oxfmt. Use when a repository has Prettier installed as a formatter and needs to adopt oxfmt, which is the Workiva frontend golden path formatter (ADR 8). Triggers when the user asks to replace Prettier with oxfmt, migrate formatting tooling, or adopt the frontend golden path formatter.
-user_invocable: true
 metadata:
   author: Edward Weymouth
   version: "1.0"

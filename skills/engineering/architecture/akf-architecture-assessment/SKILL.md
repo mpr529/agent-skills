@@ -8,7 +8,6 @@ description: >-
   distributed transactions, standards adherence, and graceful shutdown. Use when
   the user asks for an AKF architecture review, architecture assessment,
   architecture improvement plan, or scalability/reliability audit of a project.
-disable-model-invocation: true
 metadata:
   owner: macleodbroad-wf
   version: "1.0.0"
