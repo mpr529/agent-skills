@@ -96,7 +96,19 @@ For each hop in the plan:
 
 5. If verification passes, tell the user and move on to the next hop. If it fails, stop and surface the error — don't silently skip ahead.
 
-## Step 5: Wrap up
+## Step 5: Pre-commit lockfile check
+
+Before committing, verify the lockfile is clean for CI:
+
+```bash
+grep -r 'link:' pnpm-lock.yaml | head -5
+```
+
+If any `link:` entries appear (e.g. `link:../some-local-path`), the lockfile was generated with a local dev override active. CI won't have that path and the linked package will silently not be installed — causing `Cannot find module` errors that pass locally but fail in CI.
+
+To fix: remove the `overrides:` block from `pnpm-workspace.yaml`, run `pnpm install` to regenerate the lockfile from the registry, then verify and commit the clean lockfile.
+
+## Step 6: Wrap up
 
 After all hops complete successfully:
 - Summarize what changed across each hop
@@ -107,11 +119,8 @@ After all hops complete successfully:
 
 ## Reference files
 
-Read the relevant file for each version hop. Reference files cover Vite 3 through 8. If the project is on Vite 2 or older, fetch the official migration guide at `https://v3.vite.dev/guide/migration.html` and summarize the key steps before proceeding.
+Reference files cover Vite 6 through 8 (the versions in active use at Workiva). If the project is on Vite 5 or older, fetch the relevant official migration guides from `https://vite.dev/guide/migration.html` and summarize the key steps before proceeding.
 
-- `references/v3-to-v4.md` — Vite 3 → 4 migration steps
-- `references/v4-to-v5.md` — Vite 4 → 5 migration steps
-- `references/v5-to-v6.md` — Vite 5 → 6 migration steps
 - `references/v6-to-v7.md` — Vite 6 → 7 migration steps
 - `references/v7-to-v8.md` — Vite 7 → 8 migration steps (includes Workiva-specific formatjs changes)
 
