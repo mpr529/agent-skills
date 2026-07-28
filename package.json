@@ -3,10 +3,10 @@
     "version": "0.1.0",
     "description": "The Engineering domain's governed repository of reusable AI agent skills.",
     "scripts": {
-        "validate:skills": "find . -name 'SKILL.md' -not -path '*/node_modules/*' -exec dirname {} \\; | xargs -I{} npx skills-ref validate {}"
+        "validate:skills": "find . -name 'SKILL.md' -not -path '*/node_modules/*' -exec dirname {} \\; | xargs -I{} pnpm exec skills-ref validate {}"
     },
-    "dependencies": {
-        "skills-ref": "^0.1.5"
+    "devDependencies": {
+        "skills-ref": "0.1.5"
     },
     "engines": {
         "node": "^24.0.0"
