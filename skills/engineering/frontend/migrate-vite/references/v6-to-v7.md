@@ -111,10 +111,12 @@ pnpm test
 
 ## Checklist
 
+> **Note:** If any dependency is already at or above the target version (e.g. the catalog has `vitest: ^4.1.0` when this hop only requires `^4.0.0`), skip that bump — it's already satisfied.
+
 - [ ] `engines.node` updated to `^20.19.0` in root `package.json` (optional — some teams do this in a separate PR; if updating, prefer `engines` over `.nvmrc`)
 - [ ] CI pipeline Node.js version updated (if updating Node)
 - [ ] `vite` bumped to `^7.0.0` in all package.json files
-- [ ] `vitest` bumped to `^4.0.0` if used
+- [ ] `vitest` bumped to `^4.0.0` if used (skip if already `^4.x`)
 - [ ] `@vitejs/plugin-react` bumped to `^5.0.0`
 - [ ] Sass `api: 'legacy'` config removed
 - [ ] `splitVendorChunkPlugin` removed if present

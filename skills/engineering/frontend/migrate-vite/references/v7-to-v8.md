@@ -132,7 +132,7 @@ plugins: [
 ]
 ```
 
-If you see a `noteIdContext` wrapper in `overrideIdFn`, remove it — just use `overrideIdFn: idGenerator`.
+If the formatjs plugin's `overrideIdFn` is wrapped with a `noteIdContext` call specifically, remove that wrapper — just use `overrideIdFn: idGenerator`. Do not remove `noteIdContext` usage elsewhere (e.g. inside a TypeScript transformer or other plugin) without verifying it's safe.
 
 ## 9. [Workiva] `tsdown.config.ts` update
 
@@ -159,8 +159,10 @@ pnpm test
 
 ## Checklist
 
+> **Note:** If any dependency is already at or above the target version, skip that bump — it's already satisfied.
+
 - [ ] `vite` bumped to `^8.0.0` in all package.json files
-- [ ] `vitest` and `@vitest/coverage-v8` bumped to `^4.1.0`
+- [ ] `vitest` and `@vitest/coverage-v8` bumped to `^4.1.0` (skip if already `^4.1.x` or higher)
 - [ ] `@vitejs/plugin-react` bumped to `^6.0.1`
 - [ ] `optimizeDeps.esbuildOptions` replaced with `optimizeDeps.rolldownOptions`
 - [ ] `esbuild` transform config replaced with `oxc`

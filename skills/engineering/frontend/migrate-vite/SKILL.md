@@ -23,20 +23,32 @@ Scan every `package.json` in the project (including workspaces) for the `vite` d
 - If different packages in a monorepo have different versions, surface that now — it needs to be resolved before migrating
 
 ```bash
-grep -r '"vite"' --include="package.json" .
+grep -r '"vite"' --include="package.json" --exclude-dir=.claude .
 ```
 
 If the project uses a `pnpm-workspace.yaml` or `package.json` workspaces field, check all workspace packages.
 
-## Step 2: Determine the target version
-
-Check the latest stable Vite version:
+**pnpm catalog support:** If the version string is `"catalog:"` or `"catalog:<name>"`, the actual version is in `pnpm-workspace.yaml` under the `catalog:` (or named catalog) block. Read that file and resolve the real version before continuing.
 
 ```bash
+grep -A1 '"vite"' pnpm-workspace.yaml
+```
+
+When bumping versions later, any package that uses `"catalog:"` must have its version updated in `pnpm-workspace.yaml` — not in the individual `package.json`.
+
+**Partial migration detection:** While reading `pnpm-workspace.yaml`, also scan for packages that appear in both their old and new form for any planned migration hop — for example, both `babel-plugin-formatjs` and `@formatjs/unplugin` present simultaneously. If you see this, note it in the plan: the migration may be partially done, and the execution step should verify which form is actually wired up in the config files before acting.
+
+## Step 2: Determine the target version
+
+Check the latest stable Vite version. On pnpm projects (the common case at Workiva), `npm` may not be in PATH — use `pnpm view` instead:
+
+```bash
+pnpm view vite version
+# or, if pnpm is unavailable:
 npm view vite version
 ```
 
-If that fails (no network / private registry), ask the user which version they want to target. The default goal is always the latest stable major.
+If both fail (no network / private registry), ask the user which version they want to target. The default goal is always the latest stable major.
 
 ## Step 3: Plan the migration path
 
@@ -63,7 +75,7 @@ Ready to start with Hop 1, or would you like to adjust the plan?
 
 The user may want to do one hop at a time with manual review between hops, or batch everything into one branch. Follow their lead. If they haven't expressed a preference, suggest doing one hop at a time and checking in after each.
 
-If the project is already on the latest, say so and stop.
+If the project is already on the latest major version, say so and stop.
 
 ## Step 4: Execute each migration hop
 
@@ -73,14 +85,16 @@ For each hop in the plan:
 
 2. Follow the steps in that reference file exactly.
 
-3. After applying the changes, run the verification steps from the reference file:
+3. Before running install, check `pnpm-workspace.yaml` for an `overrides:` block with local path references (e.g. `"link:../some-local-path"`). These are developer-local overrides that will fail on a CI machine or fresh clone — flag them to the user before proceeding rather than letting `pnpm install` fail silently.
+
+4. After applying the changes, run the verification steps from the reference file:
    ```bash
    pnpm install
    pnpm build
    pnpm test
    ```
 
-4. If verification passes, tell the user and move on to the next hop. If it fails, stop and surface the error — don't silently skip ahead.
+5. If verification passes, tell the user and move on to the next hop. If it fails, stop and surface the error — don't silently skip ahead.
 
 ## Step 5: Wrap up
 
