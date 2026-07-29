@@ -1,6 +1,6 @@
 # agent-skills
 
-A curated repository of **recommended, vetted and supported agent skills** for engineering, product, and UX.
+The Engineering domain's governed repository of reusable AI agent skills. Skills developed here are owned by the engineering community and follow the agentskills.io SKILL.md spec. Skills promoted to the promoted/ folder are automatically packaged as plugins and distributed through the Workiva AI Marketplace.
 
 ## Purpose
 
