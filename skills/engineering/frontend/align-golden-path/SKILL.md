@@ -333,8 +333,15 @@ version is `2.0.30` (as of 2026-07-29). The `configDependencies` format uses a
 
 ### Migration sequence
 
-When aligning a repo's tooling, create PRs in this order to keep each diff reviewable and
-minimise the blast radius of any failure:
+**The number and scope of PRs is not fixed — it requires human judgment per repo.** How far the
+repo has drifted from the golden path and what makes sense to batch together will vary. Some repos
+may need only one or two PRs; others may need more. Do not prescribe a specific count without
+first assessing the repo's current state.
+
+The guiding principles are: lowest-risk changes first, formatter changes after linting (to keep
+diffs readable), and structural changes last.
+
+**Example sequence (5 PRs, used for the CMC MFE alignment):**
 
 1. **CI tooling first** — `gha-ts` version bumps, add Renovate if missing, bump
    `@workiva/pnpm-plugin-config`. Zero risk; establishes a clean baseline.
@@ -351,14 +358,60 @@ sub-packages may need to move through this sequence at different paces.
 
 ### Common gotchas
 
-**ESLint migration: remove `eslint.config.ts` from tsconfig includes**
+**ESLint: `@workiva/eslint-config` default export is async**
 
-When a repo uses `eslint.config.ts` (TypeScript ESLint config), it is often listed in the
-`include` array of `tsconfig.base.json` or the root tsconfig so TypeScript can type-check it.
-After migrating to `eslint.config.js`:
+`@workiva/eslint-config` exports an async function — it returns a `Promise<config[]>`. The
+simple case works fine because ESLint itself accepts a `Promise<config[]>` as the default export:
+
+```js
+export default workiva({ typeIntegrity: true })
+```
+
+However, if you need to extend the config with additional overrides, you must `await` the call
+inside an async IIFE or top-level await:
+
+```js
+// Correct — spread the resolved array
+export default [...(await workiva({ typeIntegrity: false })), extraConfig]
+
+// Wrong — throws "not iterable" (Promise is not spreadable)
+export default [...workiva({ typeIntegrity: false }), extraConfig]
+
+// Wrong — causes "Unexpected key '0' found" (array of [Promise, config])
+export default [workiva({ typeIntegrity: false }), extraConfig]
+```
+
+**ESLint: root `package.json` must have `"type": "module"`**
+
+`eslint.config.js` must load as an ES module. Without `"type": "module"` in the root
+`package.json`, Node.js treats the file as CommonJS, which can cause ESM-related warnings and
+broken module interop. `reference_mfe_ts` already sets `"type": "module"` — add it if absent.
+
+**ESLint: remove `eslint.config.ts` from tsconfig includes — and watch for `"files": []`**
+
+When a repo uses `eslint.config.ts`, it is often listed in the `include` array of
+`tsconfig.base.json` so TypeScript can type-check it. After migrating to `eslint.config.js`:
 - Remove `eslint.config.ts` from the tsconfig `include` array
-- Remove the `jiti` devDependency — it was only needed to load `.ts` ESLint config files; it is
-  not needed with a plain `.js` config
+- Remove the `jiti` devDependency — it was only needed to load `.ts` ESLint config files
+
+If `eslint.config.ts` was the *only* entry in the `include` array, removing it causes TypeScript
+to fall back to its default behaviour: include all files in the project root, including the new
+`eslint.config.js`. This triggers a TS2883 error. Fix: add `"files": []` to `tsconfig.base.json`.
+A base config should not target any files directly — `"files": []` makes that explicit.
+
+**ESLint: `typeIntegrity: true` requires working project references**
+
+`typeIntegrity: true` depends on tsconfig project references being correctly configured for
+`@workiva/eslint-plugin-type-integrity`. In a repo where project references are not yet set up
+or do not match the plugin's expectations, set `typeIntegrity: false` in the ESLint migration PR.
+Enable it in the tsconfig-tools PR once project references are correct.
+
+**ESLint: `pnpm approve-builds` cleanup after adding new deps**
+
+Some new ESLint dependencies (e.g. `eslint-import-resolver-typescript` pulling in `unrs-resolver`)
+require a native build step. Running `pnpm approve-builds` interactively adds `allowBuilds` entries
+to `pnpm-workspace.yaml`. After running it, remove any entries that are already managed by
+`@workiva/pnpm-plugin-config` — the plugin logs warnings identifying the duplicates.
 
 **pnpm-workspace configDependencies sha format**
 
