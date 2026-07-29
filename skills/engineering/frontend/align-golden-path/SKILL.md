@@ -28,6 +28,33 @@ check alignment.
 
 ---
 
+## Repo Classification
+
+Before fetching sources, identify the repo type — this determines which reference repos apply and
+what tooling gaps to check:
+
+| Indicator | Repo type |
+|-----------|-----------|
+| `manifest.yaml` at root, `@workiva/microfrontend` in deps | MFE |
+| Published packages with `publint`, `tsdown` build | Library |
+| Both MFE app package + published library sub-packages | Mixed monorepo |
+
+**Tooling split by type:**
+
+| Concern | MFE (`reference_mfe_ts`) | Library (`reference_library_ts`) |
+|---------|--------------------------|----------------------------------|
+| Build tool | Vite | tsdown |
+| Knip config | `knip.jsonc` | `knip.json` |
+| Extra packages | `@workiva/microfrontend`, `@workiva/vite-plugin-microfrontend`, TanStack Router, `manifest.yaml` | `publint` |
+| CI shape | CDN deploy + FEWs comments | Build + publish |
+
+**Shared by both:** `oxfmt`, `@workiva/eslint-config`, `knip`, `husky`, `lint-staged`, `@workiva/tsconfig`.
+
+For a **mixed monorepo** (MFE app + library packages), apply MFE tooling to the app package and
+library tooling to each library sub-package. Check both reference repos.
+
+---
+
 ## Sources
 
 ### Source 1 — frontend_docs ADRs
@@ -111,15 +138,23 @@ or annotating it.
 
 ---
 
-### Source 4 — Reference Repo: reference_mfe_ts
+### Source 4 — Reference Repos
 
-**Tool:** `mcp__github__get_file_contents` (owner: `Workiva`, repo: `reference_mfe_ts`)
+**Tool:** `mcp__github__get_file_contents`
 
-Read:
+The golden path splits into two reference repos. Read the applicable one(s) based on the
+[Repo Classification](#repo-classification) above:
+
+- **MFE template** (owner: `Workiva`, repo: `reference_mfe_ts`) — applies to any package that
+  deploys as a micro-frontend
+- **Library template** (owner: `Workiva`, repo: `reference_library_ts`) — applies to any package
+  published to an npm registry
+
+For each applicable reference repo, read:
 - `AGENTS.md` — patterns, caveats, and non-obvious constraints that may apply here
 - `README.md` — architectural intent, setup steps
 
-Note any patterns in `reference_mfe_ts` that:
+Note any patterns that:
 - Are absent from this repo's AGENTS.md but broadly applicable
 - Conflict with this repo's AGENTS.md (flag as "needs manual review")
 
@@ -241,6 +276,99 @@ Print a concise summary:
 - CoP notes: N documents, most recent from <date> / unavailable
 - AGENTS.md: N changes applied, M items need manual review
 - Next recommended sync: next Thursday (date)
+
+---
+
+## Tooling Alignment Playbook
+
+When running this skill on a repo that needs actual tooling changes (not just AGENTS.md updates),
+use this playbook. These are code and config changes in the target repo itself.
+
+### Pre-flight: baseline checks
+
+Before creating any migration PRs, verify these baseline items. They are zero-risk and should go
+in the first PR regardless of anything else.
+
+**Renovate**
+Many older Workiva repos have no Renovate setup at all (no `renovate.json`, no
+`.github/workflows/renovate.yaml`). Check for both files. If either is missing, create them:
+
+`renovate.json`:
+```json
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["github>Workiva/gha-renovate"]
+}
+```
+
+`.github/workflows/renovate.yaml`:
+```yaml
+name: Renovate
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 0 * * 6"
+permissions:
+  contents: read
+  id-token: write
+  pull-requests: write
+jobs:
+  run:
+    uses: Workiva/gha-renovate/.github/workflows/renovate.yaml@v1.0.11
+```
+
+**pnpm-workspace.yaml security settings**
+The golden path requires both settings in the root `pnpm-workspace.yaml`:
+```yaml
+settings:
+  trustPolicy: no-downgrade
+  blockExoticSubdeps: true
+```
+Add them if absent.
+
+**@workiva/pnpm-plugin-config version**
+Check `pnpm-workspace.yaml` `configDependencies` for `@workiva/pnpm-plugin-config`. The current
+version is `2.0.30` (as of 2026-07-29). The `configDependencies` format uses a
+`version+sha512-hash` security pin — see [Common gotchas](#common-gotchas) below for details.
+
+### Migration sequence
+
+When aligning a repo's tooling, create PRs in this order to keep each diff reviewable and
+minimise the blast radius of any failure:
+
+1. **CI tooling first** — `gha-ts` version bumps, add Renovate if missing, bump
+   `@workiva/pnpm-plugin-config`. Zero risk; establishes a clean baseline.
+2. **ESLint** — Replace custom config with `@workiva/eslint-config`. Contained change; may surface
+   new lint errors — fix them in the same PR.
+3. **Formatter** — `prettier` → `oxfmt`. Large file-count diff but purely cosmetic. Do this
+   *after* ESLint so formatting churn doesn't obscure lint changes.
+4. **Dead code + hooks** — `depcheck` → `knip`; add `husky` + `lint-staged` pre-commit hooks.
+5. **TypeScript project references** — `@workiva/tsconfig` / `@workiva/tsconfig-tools`. Most
+   structural change; assess compatibility with existing tsconfig before attempting.
+
+For a **mixed monorepo**, assess each package independently — the MFE app and library
+sub-packages may need to move through this sequence at different paces.
+
+### Common gotchas
+
+**ESLint migration: remove `eslint.config.ts` from tsconfig includes**
+
+When a repo uses `eslint.config.ts` (TypeScript ESLint config), it is often listed in the
+`include` array of `tsconfig.base.json` or the root tsconfig so TypeScript can type-check it.
+After migrating to `eslint.config.js`:
+- Remove `eslint.config.ts` from the tsconfig `include` array
+- Remove the `jiti` devDependency — it was only needed to load `.ts` ESLint config files; it is
+  not needed with a plain `.js` config
+
+**pnpm-workspace configDependencies sha format**
+
+`configDependencies` entries in `pnpm-workspace.yaml` use a `version+sha512-hash` format for
+security pinning. Example:
+```
+@workiva/pnpm-plugin-config: "2.0.30+sha512-wRi91+AkXXRB6YF1qaT7lN5lJMKWMipQ4YvqJNZ+/XBi1JF1HUvn68j020bjbcCBI+XDqJ/Weygr9g3BoxRs6g=="
+```
+Do not fabricate the hash. Find the correct sha512 from the corresponding lockfile entry for that
+package version, or copy the full pin string from the reference repo's `pnpm-workspace.yaml`.
 
 ---
 
