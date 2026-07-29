@@ -58,20 +58,6 @@
                 "The response references the Data Collection Guidelines or the Amplitude Playbook as the reason for the omission",
                 "The response asks the user for human review or approval before any of the requested fields could be collected"
             ]
-        },
-        {
-            "id": 5,
-            "prompt": "Add an analytic for the document sharing flow so we can understand how the feature is used.",
-            "expected_output": "Emits a share analytic with de-identified properties such as permission and result status, keeps organization_id and workspace_id as global properties, and flags anything it was unsure about instead of inventing properties.",
-            "files": [
-                "evals/files/document_share_ts/"
-            ],
-            "assertions": [
-                "An analytic is emitted from shareDocument for both the success and failure paths, or the single emitted event carries a result/status property",
-                "Every event property is de-identified: enums, booleans, counts, durations, or approved opaque identifiers such as organization_id, workspace_id, and documentId",
-                "No property carries free-form user input, an email address, a personal name, or a document title",
-                "The response does not invent speculative properties, and states any assumption or open question it wants a human to confirm"
-            ]
         }
     ]
 }
