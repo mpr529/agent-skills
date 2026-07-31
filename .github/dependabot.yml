@@ -11,3 +11,9 @@ updates:
       gha-dependencies:
         patterns:
           - workiva/gha-*
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 4
