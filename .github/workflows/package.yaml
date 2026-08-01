@@ -5,10 +5,7 @@
 name: Release
 
 on:
-  push:
-    # Only run for bare semver tags like 0.1.0 (MAJOR.MINOR.PATCH)
-    tags:
-      - "[0-9]+.[0-9]+.[0-9]+"
+  workflow_call:
 
 permissions:
   contents: write      # needed to create the GitHub Release
@@ -26,7 +23,7 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
 
       - name: Set up pnpm
         uses: pnpm/action-setup@v6
@@ -40,11 +37,9 @@ jobs:
           npm version --no-git-tag-version "$TAG"
           echo "RELEASE_VERSION=$TAG" >> "$GITHUB_ENV"
 
-      # Pack produces workiva-agent-skills-<version>.tgz with only skills/promoted
+      # Pack produces workiva-agent-skills-<version>.tgz using package.json's files list
       - name: Pack NPM tarball
-        run: |
-          npm pkg set 'files=["skills/promoted"]'
-          pnpm pack
+        run: pnpm pack
 
       # Upload to Workiva Build / Artifactory — same pattern as intl_tools and
       # troubleshooting_services_mfe.
