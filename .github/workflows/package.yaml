@@ -8,7 +8,7 @@ on:
   workflow_call:
 
 permissions:
-  contents: write      # needed to create the GitHub Release
+  contents: read
   id-token: write      # needed by gha-store-artifacts (OIDC)
 
 jobs:
