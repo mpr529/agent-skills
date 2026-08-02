@@ -21,7 +21,7 @@ jobs:
     runs-on: small-al2023
     timeout-minutes: 10
     steps:
-      - uses: Workiva/gha-setup-credentials@v2.1.16
+      - uses: Workiva/gha-setup-credentials@v2.1.17
       - uses: actions/checkout@v7
 
       - name: Set up Node
@@ -45,11 +45,11 @@ jobs:
     runs-on: small-al2023
     timeout-minutes: 10
     steps:
-      - uses: Workiva/gha-setup-credentials@v2.1.16
+      - uses: Workiva/gha-setup-credentials@v2.1.17
       - uses: actions/checkout@v7
 
       - name: Store Build Artifacts
-        uses: Workiva/gha-store-artifacts@v2.0.57
+        uses: Workiva/gha-store-artifacts@v2.0.58
 
       - name: Upload Test Artifacts
         uses: Workiva/gha-upload-test-reports@v2.0.47
