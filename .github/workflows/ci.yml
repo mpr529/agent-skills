@@ -1,16 +1,12 @@
 name: CI
 
 on:
-  push:
-    branches: 
-      - "master"
-      - "experiments/**/*"
-      - "_integration/**/*"
-    tags:
-      - "*"
   pull_request:
-    branches: 
-      - "*"
+  push:
+    branches:
+      - master
+    tags:
+      - "**"
 
 permissions:
   contents: read
@@ -18,38 +14,8 @@ permissions:
 
 jobs:
   validate:
-    runs-on: small-al2023
-    timeout-minutes: 10
-    steps:
-      - uses: Workiva/gha-setup-credentials@v2.1.17
-      - uses: actions/checkout@v7
-
-      - name: Set up Node
-        uses: actions/setup-node@v7
-        with:
-          node-version: 24
-
-      - name: Set up pnpm
-        uses: pnpm/action-setup@v6
-        with:
-          package_json_file: package.json
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Validate skills
-        run: pnpm validate:skills
-
-  build-and-test:
-    needs: validate
-    runs-on: small-al2023
-    timeout-minutes: 10
-    steps:
-      - uses: Workiva/gha-setup-credentials@v2.1.17
-      - uses: actions/checkout@v7
-
-      - name: Store Build Artifacts
-        uses: Workiva/gha-store-artifacts@v2.0.58
-
-      - name: Upload Test Artifacts
-        uses: Workiva/gha-upload-test-reports@v2.0.47
+    name: Validate Agent Skills
+    uses: ./.github/workflows/validate.yaml
+  package:
+    name: Package Agent Skills
+    uses: ./.github/workflows/package.yaml

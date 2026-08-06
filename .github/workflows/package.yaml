@@ -1,0 +1,42 @@
+# Packages and publishes @workiva/agent-skills to the Workiva Artifactory NPM
+# registry whenever a semver tag (e.g. 1.2.3) is pushed.
+#
+# Triggered by: git tag <semver> && git push --tags
+name: Release
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+  id-token: write      # needed by gha-store-artifacts (OIDC)
+
+jobs:
+  release:
+    name: Package and Publish NPM
+    runs-on: small-al2023
+    steps:
+      - uses: Workiva/gha-setup-credentials@v2.1.15
+
+      - uses: actions/checkout@v7
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          package_json_file: package.json
+
+      # Pack produces workiva-agent-skills-<version>.tgz using package.json's files list
+      - name: Pack NPM tarball
+        run: pnpm pack
+
+      # Upload to Workiva Build / Artifactory — same pattern as intl_tools and
+      # troubleshooting_services_mfe.
+      - name: Store NPM Artifact
+        uses: Workiva/gha-store-artifacts@v2.0.55
+        with:
+          NPM: workiva-agent-skills-*.tgz
