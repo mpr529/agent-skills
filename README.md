@@ -21,14 +21,16 @@ Example — install all skills under `skills/engineering/frontend`:
 pnpx skills install https://github.com/Workiva/agent-skills/tree/master/skills/engineering/frontend
 ```
 
+Promoted frontend skills (for example, `add-analytics`) live under `skills/promoted/frontend/` instead.
+
 Example — install just the `add-analytics` skill (GitHub tree URL or repo shorthand):
 
 ```sh
-pnpx skills install https://github.com/Workiva/agent-skills/tree/master/skills/engineering/frontend/add-analytics
+pnpx skills install https://github.com/Workiva/agent-skills/tree/master/skills/promoted/frontend/add-analytics
 ```
 
 ```sh
-pnpx skills add workiva/agent-skills/skills/engineering/frontend/add-analytics
+pnpx skills add workiva/agent-skills/skills/promoted/frontend/add-analytics
 ```
 
 Browse the [`skills/`](./skills) tree to pick a folder or a specific skill path.
