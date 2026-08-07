@@ -3,3 +3,4 @@ fsevents
 /skills/**/*-workspace
 **/__pycache__
 .claude
+skill-scan-report.md
