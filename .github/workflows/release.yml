@@ -49,7 +49,7 @@ jobs:
       # Upload to Workiva Build / Artifactory — same pattern as intl_tools and
       # troubleshooting_services_mfe.
       - name: Store NPM Artifact
-        uses: Workiva/gha-store-artifacts@v2.0.58
+        uses: Workiva/gha-store-artifacts@v2.0.60
         with:
           NPM: workiva-agent-skills-*.tgz
 
