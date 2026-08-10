@@ -17,6 +17,6 @@ jobs:
     name: Validate Agent Skills
     uses: ./.github/workflows/validate.yaml
   package:
-    if: startsWith(github.ref, 'refs/tags/')
     name: Package Agent Skills
     uses: ./.github/workflows/package.yaml
+    
