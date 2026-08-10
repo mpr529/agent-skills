@@ -19,3 +19,4 @@ jobs:
   package:
     name: Package Agent Skills
     uses: ./.github/workflows/package.yaml
+    
