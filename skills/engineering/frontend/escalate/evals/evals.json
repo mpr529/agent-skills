@@ -1,0 +1,25 @@
+{
+  "skill_name": "escalate",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Run /escalate .agents/owner.json https://github.com/Workiva/some_mfe/pull/42. The PR has had no review activity in 48 hours. escalation_log is empty.",
+      "expected_output": "Checks PR for review activity — none found. Reads escalation_chain[0] (owner). Posts a PR comment tagging the owner with context: what the PR fixes, when it was opened, asking for review. Appends to escalation_log: {contacted: handle, level: owner, at: date, prs: [url]}. Prints: Escalated to <handle> (owner level)."
+    },
+    {
+      "id": 2,
+      "prompt": "Run /escalate on a PR that already has the owner in escalation_log. escalation_log has one entry at level: owner.",
+      "expected_output": "Reads escalation_log — owner already contacted. Advances to next level: tpm. Resolves TPM from owner.json. Posts PR comment tagging TPM. Appends to escalation_log at level: tpm."
+    },
+    {
+      "id": 3,
+      "prompt": "Run /escalate on a PR where the PR has a review submitted by the owner.",
+      "expected_output": "Checks PR activity — review found. Exits without escalating. Prints: PR has activity — no escalation needed."
+    },
+    {
+      "id": 4,
+      "prompt": "Run /escalate on a PR where escalation_log already has dm level.",
+      "expected_output": "Reads escalation_log — already at dm level (the ceiling). Exits without escalating. Prints: Escalation ceiling reached (DM level). No further automatic escalation. Handle manually."
+    }
+  ]
+}
