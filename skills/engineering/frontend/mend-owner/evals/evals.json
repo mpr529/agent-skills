@@ -1,0 +1,20 @@
+{
+  "skill_name": "mend-owner",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "The repo at ~/code/workiva/some_mfe has no CODEOWNERS file. Run /mend-owner on it.",
+      "expected_output": "Runs resolution chain (wk owners, fans.csv). Finds a GH handle. Branches fix/codeowners-some_mfe. Creates CODEOWNERS with * @handle entry. Opens a draft PR with description explaining the data source and asking the team to add path-specific rules. Writes mend_pr URL to .agents/owner.json."
+    },
+    {
+      "id": 2,
+      "prompt": "Run /mend-owner on a repo that has a CODEOWNERS file with only a team slug (* @Workiva/my-team) and no individual handles.",
+      "expected_output": "Detects thin CODEOWNERS. Runs resolution chain to find individual handles. Augments existing entry — does not replace it. Opens draft PR noting the existing entry and what was added."
+    },
+    {
+      "id": 3,
+      "prompt": "Run /mend-owner on a repo where wk owners and fans.csv both return nothing.",
+      "expected_output": "Writes owner.json with confidence: none. Tells user: cannot open CODEOWNERS PR — no ownership data found in any source. Suggests manually identifying the owner and re-running."
+    }
+  ]
+}
