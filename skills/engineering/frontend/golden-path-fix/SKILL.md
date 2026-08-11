@@ -6,7 +6,7 @@ description: >
   /adherence has produced a findings doc. Use when someone asks to fix golden path gaps,
   apply adherence findings, or remediate a repo against the golden path.
 user_invocable: true
-allowed-tools: Bash, Read, Write, AskUserQuestion, mcp__github
+allowed-tools: Bash, Read, Write, mcp__github, mcp__github__pull_request_review_write
 metadata:
   owner: edward.weymouth@workiva.com
   version: "0.1.0"
@@ -75,7 +75,7 @@ sections and construct a sensible sequence (Quick fixes first, then Medium, then
 
 For each PR opened in Step 3:
 
-Use `mcp__github__update_pull_request` or the GitHub review request API to request a review
+Use `mcp__github__pull_request_review_write` to request a review
 from `owner.github` in `owner.json`.
 
 If `owner.github` is empty: skip assignment and note in the summary.
