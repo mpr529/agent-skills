@@ -1,7 +1,7 @@
 ---
 name: find-owner
 description: >
-  Resolve who owns a repository. Walks CODEOWNERS, wk owners, fans.csv, and CID in order,
+  Resolve who owns a repository. Walks CODEOWNERS, wk owners, and fans.csv in order,
   stops at the first high-confidence result, and writes .agents/owner.json. Use when you need
   to know who to assign a PR to, who to escalate a stale PR to, or whether ownership data
   exists for a repo at all.
@@ -70,7 +70,7 @@ Columns: `Package, Repo, Team, TPM/Team Contact, FAN(s), Notes, GH Handle(s)`
 
 Fuzzy-match `$REPO_NAME` against the `Repo` column (case-insensitive, allow partial match).
 If a row matches: extract Team, TPM/Team Contact, FAN(s), GH Handle(s). Confidence: `medium`
-(data may be stale — note this in owner.json).
+(data may be stale).
 
 Populate `owner.json` and exit.
 
@@ -78,13 +78,9 @@ If no match: continue to Step 5.
 
 ---
 
-## Step 5 — Try CID (read-only)
+## Step 5 — No match found
 
-Attempt a CID lookup for the repo. This is a last resort — confidence is always `low` from CID.
-
-If CID returns an owner: populate `owner.json` with `confidence: "low"`.
-
-If nothing found: write `owner.json` with `confidence: "none"`.
+If fans.csv returned no match, write owner.json with `confidence: "none"` and all owner fields as empty strings. The `resolved_via` field should be set to `"none"`.
 
 ---
 
