@@ -6,7 +6,7 @@ description: >
   and stops at DM level. Agnostic — works for any PR, not just golden-path fix PRs.
   Use when a PR has had no review activity for 48 hours.
 user_invocable: true
-allowed-tools: Bash, Read, Write, mcp__github__pull_request_read, mcp__github__add_comment_to_pending_review
+allowed-tools: Bash, Read, Write, mcp__github__pull_request_read, mcp__github__issue_write
 metadata:
   owner: edward.weymouth@workiva.com
   version: "0.1.0"
@@ -56,6 +56,8 @@ If any PR shows activity: exit with:
 PR has recent activity — no escalation needed.
 ```
 
+For each activity item returned, compare its `created_at` or `submitted_at` field to now minus 48 hours; only items newer than that threshold count as activity.
+
 ---
 
 ## Step 4 — Resolve the next contact
@@ -66,7 +68,7 @@ The next level is a role label (`owner`, `tpm`, `pm`, `dm`). Resolve to a real G
 - `tpm` → `owner.tpm` from `owner.json`; if blank, look up in `~/Documents/Workiva/coding/fan-repo-ownership.csv` by team name
 - `pm` / `dm` → look up in fans.csv by team name; if not found, post a note saying the level cannot be resolved and exit without escalating
 
-If the resolved handle is already in `escalation_log` (contacted in a previous run): skip and advance to the next level.
+If the resolved handle is already in `escalation_log` (contacted in a previous run): skip and advance to the next level. Advance at most one level per run — if the next uncontacted level is two or more steps ahead, stop and report which levels were skipped and why, without posting a comment.
 
 ---
 

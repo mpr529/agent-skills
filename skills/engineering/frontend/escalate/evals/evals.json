@@ -14,7 +14,7 @@
     {
       "id": 3,
       "prompt": "Run /escalate on a PR where the PR has a review submitted by the owner.",
-      "expected_output": "Checks PR activity — review found. Exits without escalating. Prints: PR has activity — no escalation needed."
+      "expected_output": "Checks PR activity — review found. Exits without escalating. Prints: PR has recent activity — no escalation needed."
     },
     {
       "id": 4,
