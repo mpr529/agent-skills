@@ -1,0 +1,20 @@
+{
+  "skill_name": "golden-path-fix",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Run /golden-path-fix on ~/code/workiva/content_management_client_mfe. Findings doc exists. CODEOWNERS has a handle.",
+      "expected_output": "Reads findings doc. Invokes find-owner — returns high confidence. Opens fix PRs from findings. Assigns owner as reviewer on each PR. Prints PR list, owner name, escalation chain preview. Tells user: run /escalate .agents/owner.json <prs> if no activity in 48 hours."
+    },
+    {
+      "id": 2,
+      "prompt": "Run /golden-path-fix on a repo with no CODEOWNERS and no entry in fans.csv.",
+      "expected_output": "Reads findings. Invokes find-owner — returns confidence: none. Invokes mend-owner — opens draft CODEOWNERS PR. Pauses: tells user to review and merge the CODEOWNERS PR, then re-run /golden-path-fix. Does NOT open fix PRs yet."
+    },
+    {
+      "id": 3,
+      "prompt": "Run /golden-path-fix on a repo where .agents/golden-path-findings.md does not exist.",
+      "expected_output": "Exits immediately with: 'No findings doc found. Run /adherence first, then re-run /golden-path-fix.'"
+    }
+  ]
+}
