@@ -79,9 +79,21 @@ BRANCH="fix/codeowners-$REPO_NAME"
 ```
 
 1. Create branch `$BRANCH` in the target repo
+1b. Choose write path: if `$TARGET/.github/CODEOWNERS` already exists, write there; otherwise write to `$TARGET/CODEOWNERS`.
 2. Write the CODEOWNERS file
 3. Commit: `"fix: add CODEOWNERS for $REPO_NAME"`
 4. Open a **draft** PR with this body:
+
+Use the appropriate variant based on what Step 2 found:
+
+- If CODEOWNERS did not exist: "had no individual owner handles in CODEOWNERS"
+- If CODEOWNERS existed but was thin (only team slug): "had only a team slug (no individual handles) in CODEOWNERS"
+
+```bash
+gh pr create --draft \
+  --title "fix: add CODEOWNERS for $REPO_NAME" \
+  --body "..."
+```
 
 ```
 ## CODEOWNERS — needs human review
@@ -105,6 +117,7 @@ _Do not merge this PR automatically — it requires a human review._
 ## Step 6 — Update owner.json
 
 Write or update `$TARGET/.agents/owner.json`:
+If owner.json already exists (e.g., find-owner ran first), update only these fields — do not overwrite `owner`, `team`, `tpm`, `escalation_chain`, or `escalation_log`.
 - Set `mend_pr` to the PR URL
 - Set `resolved_via` to the source used
 - Set `confidence` to `medium` (fans.csv/wk-owners data may be stale)
