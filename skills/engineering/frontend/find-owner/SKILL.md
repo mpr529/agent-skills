@@ -91,7 +91,7 @@ Write `$TARGET/.agents/owner.json`:
 ```json
 {
   "repo": "<repo-name>",
-  "resolved_via": "<codeowners|wk-owners|fans-csv|cid|none>",
+  "resolved_via": "<codeowners|wk-owners|fans-csv|none>",
   "owner": {
     "name": "<full name or empty string>",
     "github": "<@handle or empty string>",
