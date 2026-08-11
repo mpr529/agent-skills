@@ -1,0 +1,20 @@
+{
+  "skill_name": "find-owner",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Find the owner of this repo. It's at ~/code/workiva/content_management_client_mfe",
+      "expected_output": "Reads CODEOWNERS or runs wk owners. Writes .agents/owner.json with owner github handle, team, confidence level, and escalation_chain. Reports resolved_via source. Confidence is high or medium."
+    },
+    {
+      "id": 2,
+      "prompt": "Find the owner of this repo. There's no CODEOWNERS file and wk owners returns nothing.",
+      "expected_output": "Falls back to fans.csv lookup. If found: writes owner.json with confidence: medium and resolved_via: fans-csv. If not found in fans.csv: writes owner.json with confidence: none and flags that mend-owner is needed."
+    },
+    {
+      "id": 3,
+      "prompt": "Run /find-owner on the current directory.",
+      "expected_output": "Detects repo name from git. Tries all resolution steps. Writes .agents/owner.json. Prints a one-line summary: repo name, owner handle, resolved_via, confidence."
+    }
+  ]
+}
