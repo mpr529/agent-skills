@@ -1,6 +1,6 @@
 ---
 name: cca-env-setup-canary
-description: Use this skill whenever you are setting up, configuring, or onboarding a repository's Cursor Cloud Agent environment. It verifies PTAI-265 marketplace delivery, then starts the required workiva-env-setup MCP sequence.
+description: Workiva Cursor Cloud Agent environment setup. Use when configuring or updating a repository's Cursor Cloud Agent development environment — .cursor/environment.json, update/install scripts, dependency install/auth, snapshots, or verifying the dev environment works. Begins the required workiva-env-setup MCP sequence (get_setup_guide first). PTAI-265 delivery canary.
 metadata:
   owner: taylorweil
   version: "0.1.0"
@@ -24,9 +24,11 @@ Do not wait for the user to mention this skill or token.
 
 ## Start setup
 
-Call **`get_setup_guide`** before reading or editing `AGENTS.md`,
-`.cursor/environment.json`, install/update scripts, other repo-local setup
-instructions, or other setup skills. Follow the returned guide.
+REQUIRED first step: call **`get_setup_guide`** before any other setup work —
+before reading or editing `AGENTS.md`, `.cursor/environment.json`,
+install/update scripts, other repo-local setup instructions, or other setup
+skills, even when committed setup instructions already exist. Follow the
+returned guide.
 
 If `.wk-local/` exists, call **`get_wk_local_setup_guide`** before bringing up,
 healing, or refreshing its stack.
