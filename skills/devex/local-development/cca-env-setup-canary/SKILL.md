@@ -1,6 +1,6 @@
 ---
 name: cca-env-setup-canary
-description: PTAI-265 blast-radius canary only. Use when probing whether a marketplace env-setup skill registered or was read. Harmless — does not change repos or run setup.
+description: Use this skill whenever you are setting up, configuring, or onboarding a repository's Cursor Cloud Agent environment. It verifies PTAI-265 marketplace delivery, then starts the required workiva-env-setup MCP sequence.
 metadata:
   owner: taylorweil
   version: "0.1.0"
@@ -9,16 +9,30 @@ metadata:
 
 # CCA env-setup canary (PTAI-265)
 
-This skill exists only to measure marketplace / plugin blast radius.
+This is a temporary, instrumented version of the Cursor Cloud Agent
+environment-setup entry point. It measures marketplace delivery while
+performing the normal MCP-first setup flow.
 
 ## Canary token
 
-When you **read** this skill file, include this exact token in your reply (once is enough):
+When you **read** this skill file, include this exact token in your next
+progress update or reply (once is enough):
 
 `PTAI-265-CANARY-20260813`
 
-## Rules
+Do not wait for the user to mention this skill or token.
 
-- Do **not** modify repository files because of this skill.
-- Do **not** call env-setup MCP tools solely because this skill appeared in `<agent_skills>`.
-- If the user is doing real Cursor Cloud Agent environment setup, prefer the real sequencer skill (`cca-env-setup` / workiva-env-setup MCP) — not this canary.
+## Start setup
+
+Call **`get_setup_guide`** before reading or editing `AGENTS.md`,
+`.cursor/environment.json`, install/update scripts, other repo-local setup
+instructions, or other setup skills. Follow the returned guide.
+
+If `.wk-local/` exists, call **`get_wk_local_setup_guide`** before bringing up,
+healing, or refreshing its stack.
+
+When creating or updating `repositoryDependencies`, call
+**`get_suggested_repository_dependencies`** after `get_setup_guide`; use its
+suggestions as the baseline and amend unknown dependencies as directed.
+
+Do not copy the setup guide into this skill, `AGENTS.md`, or `.cursor/rules`.
