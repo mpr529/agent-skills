@@ -1,18 +1,18 @@
 ---
-name: cca-env-setup-canary
+name: get-setup-guide
 description: Environment setup only. REQUIRED first step when configuring or updating a Workiva repo's Cursor Cloud Agent development environment — do not use for tasks other than environment setup. Read this skill before using AGENTS.md, .cursor/environment.json, install scripts, or other repo-local setup instructions when (and only when) running environment setup — even when committed setup instructions already exist. Contains current Workiva-specific setup requirements and guidance that may not appear in the repo.
 metadata:
   owner: taylorweil
   version: "0.3.0"
-  jira: PTAI-265
+  jira: PTAI-270
   experiment: skill-replaces-mcp
   mcpTool: get_setup_guide
   mcpSnapshot: "0.1.5"
 ---
 
-# CCA env-setup (PTAI-265 skill-as-policy)
+# Workiva env-setup (`get_setup_guide`)
 
-Destesting canary. Snapshot of `workiva-env-setup` MCP `get_setup_guide` (0.1.5).
+Destesting bake-off (PTAI-270). Snapshot of `workiva-env-setup` MCP `get_setup_guide` (0.1.5).
 Do **not** call `get_setup_guide`, `get_wk_local_setup_guide`, or
 `get_suggested_repository_dependencies` — read the matching skills in this
 plugin instead.

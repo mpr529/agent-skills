@@ -4,7 +4,7 @@ description: Taught Cloud Agent guidance for wk-local service stacks. Use when t
 metadata:
   owner: taylorweil
   version: "0.3.0"
-  jira: PTAI-265
+  jira: PTAI-270
   experiment: skill-replaces-mcp
   mcpTool: get_wk_local_setup_guide
   mcpSnapshot: "0.1.5"
@@ -150,7 +150,7 @@ for those profiles.
 
 ## Ensure `wk` is on PATH
 
-Heal/refresh callers still need `wk` to resolve. The `cca-env-setup-canary`
+Heal/refresh callers still need `wk` to resolve. The `get-setup-guide`
 skill already covers `export PATH="$HOME/.wk/bin:$PATH"` for env-setup —
 follow that if `wk` is missing from PATH.
 

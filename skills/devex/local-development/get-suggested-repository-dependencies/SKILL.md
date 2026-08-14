@@ -4,7 +4,7 @@ description: Environment setup only. Hybrid suggest for repositoryDependencies i
 metadata:
   owner: taylorweil
   version: "0.3.0"
-  jira: PTAI-265
+  jira: PTAI-270
   experiment: skill-replaces-mcp
   mcpTool: get_suggested_repository_dependencies
   mcpSnapshot: "0.1.5"
@@ -17,7 +17,7 @@ files; do not call `get_suggested_repository_dependencies`. Suggest-only —
 do not write `.cursor/environment.json` until you have applied the hybrid
 amend rules below, then write slugs via the setup-guide skill.
 
-Use after `cca-env-setup-canary`.
+Use after `get-setup-guide`.
 
 ## Output
 
@@ -42,7 +42,7 @@ install/clone from non-manifest files.
 - Treat suggestions as the baseline for private GitHub deps from go.mod + Parsimony.
 - You may ADD slugs listed under unknowns (or other evidence) with a clear reason.
 - Do not DROP a scripted suggestion without an explicit reason (e.g. optional path not used by this environment's install).
-- Still follow `cca-env-setup-canary` for schema, two-phase token handoff, and banned workarounds.
+- Still follow `get-setup-guide` for schema, two-phase token handoff, and banned workarounds.
 
 ## Files to read (skip `vendor/`)
 
