@@ -1,6 +1,6 @@
 ---
 name: get-wk-local-setup-guide
-description: Taught Cloud Agent guidance for wk-local service stacks. Use when the repo has .wk-local/ and you need to install/start Docker (DinD), run `wk local up --no-resource-limits`, fix Drydock/DOCKER_CONFIG, heal a broken daemon or root-owned ~/.wk-local, or refresh the stack — during initial environment setup or later when a non-setup agent needs infra. Do NOT use when there is no .wk-local/ (most library repos). Do not invent -p/-f; use repo-documented profiles and features only.
+description: Docker-in-Docker install/start on Cloud Agents, and wk-local consumer stack bring-up. Read Install Docker / Start daemon whenever this checkout needs dockerd (Hub codegen during install, or a consumer stack). Use Bring up the stack / `wk plugin install local` ONLY after get-setup-guide classified this checkout as a consumer — quote a repo-documented `wk local` command run from this checkout. Do NOT `wk local up` for producer fragments or codegen-only. Do not invent -p/-f.
 metadata:
   owner: taylorweil
   version: "0.3.2"
@@ -39,7 +39,7 @@ three Docker jobs):
 |-----|---------------------------|
 | **Consumer stack** (docs/`Makefile` run `wk local …` from **this** checkout) | Yes |
 | **Codegen / Hub one-shot** (`.cursor/docker-up.sh`, Hub image in `install`) | **No** for `wk local up`. Start dockerd via `docker-up.sh` only. |
-| **Producer fragment** (sibling `WK_LOCAL_DIR` / `launch_local.sh`, undefined `depends_on`) | **No.** Do not `wk local up` here. |
+| **Producer fragment** (sibling `WK_LOCAL_DIR` / `launch_local.sh`, compose `depends_on` services not defined in this file) | **No.** Do not `wk local up` here. |
 
 ## Independent of `repositoryDependencies`
 
@@ -102,7 +102,6 @@ any container work (also the first heal step when `docker info` fails).
 
 **Prefer repo `.cursor/docker-up.sh`** (or documented equivalent) when present.
 That path installs and starts/adopts the daemon and avoids a second dockerd.
-admin_client `#10638` is the reference split.
 
 **Fallback only** (no repo script): generic `service docker` /
 `kill $(pidof dockerd)` below. That recipe can race a daemon the repo already
@@ -136,7 +135,9 @@ succeeds but you still doubt the runtime.
 Do **not** put `wk local up` in the boot `install` / update script by default —
 not every task needs the stack. Prefer reading this skill (or documenting thin start steps in the repo) when the task needs infra.
 
-## Install the local plugin
+## Install the local plugin (consumer only)
+
+Skip unless this checkout is a **consumer** (`wk local` from this repo).
 
 The plugin name is `local`, not `wk-local`:
 
@@ -175,6 +176,11 @@ follow that if `wk` is missing from PATH.
 
 ## Bring up the stack (consumer job only)
 
+**STOP** unless `get-setup-guide` classified this checkout as a **consumer**
+and you can quote a repo-documented `wk local` command from this checkout.
+Do not continue into plugin install or `up` for codegen-only or producer
+fragments.
+
 Skip this section for codegen-only and producer-fragment repos.
 
 Always use on Cloud Agents:
@@ -188,7 +194,7 @@ Makefile or docs specify them. Examples of documented shapes (do **not** invent
 or copy across repos):
 
 - Service repos often use a backend profile such as `-p=slimfast`
-- Labs / thin kitchens may use built-ins such as `-p=empty -f redis`
+- Labs / infra-light repos may use built-ins such as `-p=empty -f redis`
 
 Do **not** treat full UI / `frontend-web-service` health as required for
 backend setup when the repo recommends a backend-oriented profile.

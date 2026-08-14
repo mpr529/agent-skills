@@ -1,6 +1,6 @@
 ---
 name: get-setup-guide
-description: Environment setup only. REQUIRED first step when configuring or updating a Workiva repo's Cursor Cloud Agent development environment — do not use for tasks other than environment setup. Read this skill before using AGENTS.md, .cursor/environment.json, install scripts, or other repo-local setup instructions when (and only when) running environment setup — even when committed setup instructions already exist. Contains current Workiva-specific setup requirements and guidance that may not appear in the repo.
+description: Environment setup only. REQUIRED first step when configuring or updating a Workiva repo's Cursor Cloud Agent development environment — do not use for tasks other than environment setup. Read this skill before Cursor's builtin env-setup skill, before any setup tool call, and before AGENTS.md / .cursor/environment.json / install scripts when (and only when) running environment setup — even when committed setup instructions already exist. This is runtime policy, not repository content. Do not copy it into AGENTS.md, rules, README, or setup scripts.
 metadata:
   owner: taylorweil
   version: "0.3.2"
@@ -17,16 +17,55 @@ Destesting (PTAI-270 / PTAI-269). Snapshot of `workiva-env-setup` MCP
 Do **not** call `get_setup_guide`, `get_wk_local_setup_guide`, or
 `get_suggested_repository_dependencies` — read the matching skills in this
 plugin instead. Do **not** rewrite a repo's committed `setup.sh` /
-`docker-up.sh` split when one already exists.
+`docker-up.sh` split when one already exists. Do **not** copy this skill
+into `AGENTS.md`, `.cursor/rules`, README, or setup scripts.
 
 State this token in your first reply, then continue:
 
 `PTAI-269-CANARY-20260814-032`
 
-**Channel difference vs MCP:** do **not** call `SetupVmEnvironment`. The
-`install` field in `.cursor/environment.json` **is** the update script.
-Cursor's builtin env-setup "minimal update script" bans apply to
-`SetupVmEnvironment`, not to a committed `install` command.
+**Do this first**
+
+1. Read this skill before Cursor's builtin env-setup and before any setup
+   tool call. Do **not** call `SetupVmEnvironment`. The `install` field in
+   `.cursor/environment.json` **is** the update script.
+2. List `.wk-local/` if present. Classify **every** Docker job (a repo can
+   be codegen **and** a producer fragment). `wk local up` only if this
+   checkout's docs/Makefile actually invoke `wk local`.
+3. Honor committed `install` / `start`. Do not dual-write policy into the
+   repo.
+4. Gh-backed login: `mkdir -p ~/.docker && wk login --github "$(gh auth token)"`.
+5. After install, grep the log for `WARN:`. Do not Enable/Save if
+   `dart pub get` WARN'd.
+6. Where this skill and the builtin disagree, this skill wins — including
+   the builtin's final save/enable step.
+
+`/env-setup` still loads Cursor's builtin env-setup skill. That is
+**sequencing** (inspect the VM, run install, verify). This skill is
+**Workiva policy**.
+
+## Honor a committed install
+
+If `.cursor/environment.json` already has `install` / `start` and the
+scripts exist:
+
+1. **Run them.** Do not rewrite `setup.sh`, `start.sh`, or a repo Docker
+   helper. Do not copy this skill into `AGENTS.md`, rules, or README.
+2. Classify Docker **before** adding `wk local up` to those scripts or
+   running it by hand.
+3. Edit committed setup **only** for this closed list (anything else is a
+   follow-up ticket): bare `wk login` on Cloud Agents; `SetupVmEnvironment`
+   as the update script; `wk local up` on every boot for a non-consumer.
+4. A `|| echo WARN` / skip-if-unauthenticated guard in a committed script
+   is **not** a policy violation and is not yours to remove. Report the
+   WARN, decline the Save, and stop.
+5. `mkdir -p ~/.docker` before `wk login` so Drydock creds merge into the
+   Docker CLI path. A committed auth helper that already does this is
+   enough — do not add a second copy.
+
+The examples under Authentication apply when **creating missing** setup
+configuration. When committed install/start helpers exist, verify them;
+do not add duplicate login blocks.
 
 # Workiva development environment setup
 
@@ -47,7 +86,7 @@ any of:
 
 - **Artifactory / JFrog** — Python `uv` / pip with
   `[[tool.uv.index]]` or `PIP_INDEX_URL` pointing at
-  `workivaeast.jfrog.io` (e.g. this monorepo’s `make dev-deps`)
+  `workivaeast.jfrog.io`
 - **Dart Pub** — private packages from `pub.workiva.org`
 - **Docker / Drydock** — pulling internal images
 - **Other non-GitHub private registries** authenticated via `wk`
@@ -117,11 +156,14 @@ Common fixes:
 On Cloud Agent VMs, always pass the live `gh` token explicitly, then load the profile:
 
 ```sh
+mkdir -p ~/.docker
 wk login --github "$(gh auth token)" && source ~/.wk/profile
 ```
 
 This mints short-lived tokens (~24h) for Artifactory, Docker, Drydock, and
-Dart Pub. Use the same command for initial auth and mid-session refresh.
+Dart Pub. `mkdir -p ~/.docker` first: `wk login` merges Drydock creds into
+`~/.docker/config.json` and skips that merge if the directory is missing.
+Use the same command for initial auth and mid-session refresh.
 
 **Do not use bare `wk login` on Cloud Agents.** Prefer the explicit
 `--github "$(gh auth token)"` form so login always uses the live installation
@@ -140,16 +182,33 @@ refresh every boot, and treat registry 401/403s as auth problems first.
 ### During setup (one-time, cached in snapshot)
 
 1. Install wk using the commands above.
-2. Run `wk login --github "$(gh auth token)" && source ~/.wk/profile` to
+2. Run `mkdir -p ~/.docker && wk login --github "$(gh auth token)" && source ~/.wk/profile` to
    verify auth works.
 3. The wk binary and PATH config persist in the snapshot.
 
-### Update script (every boot)
+### `install` vs `start`
 
-When wk is needed, include this in the repo's `.cursor/environment.json`
-update script — the shell commands that run on every environment boot:
+`.cursor/environment.json` has two lifecycle fields. Do not collapse them.
+
+| Field | When it runs | What belongs there |
+|-------|----------------|--------------------|
+| `install` | Environment **build**, and snapshot miss / repair | Heavy, idempotent setup. The build must be green. |
+| `start` | **Every** session boot from a saved build | Processes and short-lived credentials. Binaries and PATH survive the snapshot; dockerd and `wk` tokens do not. Warm boots **skip** `install`. |
+
+Auth refresh belongs in **both**: `install` so the build can fetch, `start`
+so warm boots are authenticated. If the repo has no `start`, add one rather
+than assuming `install` re-runs every session.
+
+dockerd is never baked as a running process. Start or adopt it in `start`
+(and in `install` when the **build itself** needs Hub codegen).
+
+### Update script (when creating missing config)
+
+When wk is needed and there is **no** committed install/start yet, put
+gh-backed login in both fields:
 
 ```sh
+mkdir -p ~/.docker
 wk login --github "$(gh auth token)" && source ~/.wk/profile
 ```
 
@@ -168,12 +227,14 @@ go mod download
 
 ```sh
 # Go + Artifactory/Docker/Drydock — gh-backed login before fetch
+mkdir -p ~/.docker
 wk login --github "$(gh auth token)" && source ~/.wk/profile
 go mod download
 ```
 
 ```sh
-# Python / uv with JFrog-pinned index (e.g. mcp_tools packages)
+# Python / uv with a JFrog-pinned index
+mkdir -p ~/.docker
 wk login --github "$(gh auth token)" && source ~/.wk/profile
 # UV_INDEX_URL / UV_DEFAULT_INDEX come from ~/.wk/profile
 make dev-deps
@@ -231,10 +292,15 @@ need `repositoryDependencies`.
 When a repo depends on other private GitHub repos, those repos must be listed
 in `.cursor/environment.json` under `repositoryDependencies`. **The GitHub
 token on the current agent session is scoped only to the primary repo plus
-dependencies that were already declared when this session started.** Adding
+dependencies that were already applied when this session started.** Adding
 new `repositoryDependencies` entries during this session does **not** grant
 access to those repos until a **new** environment setup agent runs with the
 updated config.
+
+A **new unlinked** environment-setup session can 404 on a slug that is
+**already committed**. Treat `git clone` / parsimony / `go mod` 401/404
+"Repository not found" on a listed `github.com/Workiva/*` dep as this
+handoff — not as a missing slug and not as a reason to rewrite scripts.
 
 This is expected — not a failure to fix with workarounds. The first agent
 cannot install or verify fetches from newly-added dependency repos.
@@ -314,17 +380,47 @@ manager command — it often wraps additional setup steps.
 ## Docker jobs (not “has `.wk-local/` → always up”)
 
 `.wk-local/` directory presence is **necessary but not sufficient** for
-`wk local up`. Classify the job before installing DinD or bringing up a stack.
+`wk local up`. **List the directory** before concluding it is absent or
+unused. Classify **every** applicable job — a checkout can be codegen
+**and** a producer fragment. Producer never implies `up`; codegen never
+implies `up`; only a consumer signal does.
+
+**Decisive test for consumer:** grep this checkout for `wk local`. If no
+Makefile target, doc, or script **in this repo** invokes it, this is not
+a consumer, whatever `.wk-local/` contains. If consumer status is
+ambiguous, do **not** `wk local up`.
 
 | Job | Needs dockerd? | Needs `wk local up`? | Signals |
 |-----|----------------|----------------------|---------|
-| **Codegen / Hub one-shot** | Yes, during `install` | **No** | `.cursor/docker-up.sh`; `generate.sh` / Makefile pulling a public Hub image (e.g. `openapitools/openapi-generator-cli`) |
+| **Codegen / Hub one-shot** | Yes, during `install` | **No** | Repo `.cursor/docker-up.sh` (or equivalent); a codegen script or Makefile `docker run` of a public image during `install` |
 | **Consumer stack** | Yes, when the task needs backend | **Yes**, from this checkout | Repo docs/`Makefile` run `wk local …` **here**; documented `-p`/`-f` |
-| **Producer fragment** | Only if packing this service into wk-local elsewhere | **No** from this checkout | `.wk-local/docker-compose.yml` is a fragment (undefined `depends_on`, sibling `WK_LOCAL_DIR` / `launch_local.sh`). Example: admin_client iam-service |
+| **Producer fragment** | Only if packing this service into wk-local elsewhere | **No** from this checkout | Compose `depends_on` services **not defined in this file**; Makefile uses sibling `WK_LOCAL_DIR` / `launch_local.sh` rather than `wk local` from this checkout |
+
+Mocked or stubbed frontend tests (an auth-mock flag the repo documents)
+can prove an env **without** a consumer stack. That is not “`.wk-local/`
+does not exist.” It is “do not `up` for this proof.”
+
+Three layers (do not collapse them):
+
+1. **Bake capability** in `install` if the repo needs Docker at all (binary +
+   DinD host config: `fuse-overlayfs`, `iptables-legacy`,
+   `"containerd-snapshotter": false`, prefer Docker 28.x). Install the
+   `local` plugin only for a **consumer**.
+2. **Start dockerd** only when this session needs it: Hub codegen during
+   `install`, or on demand for a consumer stack. Prefer the repo Docker
+   helper. Never start a second daemon alongside a healthy one.
+3. **`wk local up --no-resource-limits`** only for consumer bring-up from
+   this checkout. Never on every boot. Never for producer or codegen-only.
+
+Copy the *split* (packages in `install`, daemon via `start` / `install` when
+the build needs it, stack on demand). Do **not** copy “never start dockerd”
+into a repo whose `install` must run a Hub image.
 
 - Prefer repo `.cursor/docker-up.sh` (or equivalent) to start/adopt dockerd. The generic `kill $(pidof dockerd)` / second-daemon recipe is **fallback only**.
-- Read `get-wk-local-setup-guide` only for **consumer** infra (or heal of a stack this checkout actually brings up). Do **not** open it solely because `.wk-local/` exists.
-- Do **not** add `wk local up` to `install` or `start` for codegen or producer repos. Copy DPC's *split* (packages in `install`, daemon via `start` / `install` when the build needs it), not DPC's “never start dockerd.”
+- For **any** Docker job (including codegen), read `get-wk-local-setup-guide`
+  **Install Docker** and **Start the Docker daemon** sections for the full
+  DinD commands. Skip **Bring up the stack** / `wk plugin install local`
+  unless this checkout is a consumer.
 - Library repos with **no** `.wk-local/` and no Hub codegen: skip DinD.
 
 Docker / `wk local up` is **not** blocked by missing `repositoryDependencies`
@@ -337,26 +433,37 @@ Private Dart packages need the gh-backed `wk login` above (Pub), not
 
 If `dart pub get` fails with `Invalid token` / `401` for `pub.workiva.org`:
 
-1. Remint **once**: `wk login --github "$(gh auth token)" && source ~/.wk/profile`
+1. Remint **once**: `mkdir -p ~/.docker && wk login --github "$(gh auth token)" && source ~/.wk/profile`
 2. Re-run `dart pub get` in a login shell.
-3. Do **not** add repo Python that rewrites `pub-tokens.json`. Do **not** gate install on `curl` Bearer to `/api/packages/…` (not Dart 2.19's lookup). Token URL/symlink bugs belong in `wk login`, not `setup.sh`.
-4. **Do not Enable/Save** a Cloud Agent Build whose `dart pub get` **WARN**'d or failed. A WARN'd install is not a green baseline — later warm boots skip `install` and keep the broken Pub state. Report the Dart auth failure instead.
+3. Do **not** edit, delete, copy, normalize, or symlink Pub token JSON. Do
+   **not** add repo Python that rewrites `pub-tokens.json`. Do **not** gate
+   install on `curl` Bearer to `/api/packages/…` (not Dart 2.19's lookup).
+   Token URL/symlink bugs belong in `wk login`, not `setup.sh`.
+4. After running the committed install, grep the log for `WARN:`. Treat a
+   `dart pub get` WARN as failed Pub even if the script continued.
+5. After one remint, a repeated Pub failure is terminal for this Build.
+   **Do not Enable/Save** a Cloud Agent Build whose `dart pub get` **WARN**'d
+   or failed. A WARN'd install is not a green baseline — later warm boots
+   skip `install` and keep the broken Pub state. Report the Dart auth
+   failure instead.
 
 `dart pub get || echo WARN` in a repo script is a skip-if-unauthenticated
 guard, not success. Treat WARN as do-not-Save.
 
 ## Verification
 
-- **Second agent (or first agent when no new `repositoryDependencies` are
-  needed):** Run the application(s) and demonstrate that the environment is
-  working. If this is a **consumer** wk-local repo and you brought up the
-  stack (via `get-wk-local-setup-guide`), confirm it is up as part of that
-  proof. Do **not** treat `wk local up` as proof on a producer fragment or
-  codegen-only repo. Then follow the **repo Makefile / README** for
-  integration or functional tests — do not invent health checks. Do not
-  Enable/Save if Dart `pub get` WARN'd.
-- **First agent that added new `repositoryDependencies`:** Do not expect
-  dependency install or full verification to succeed for private-GitHub steps.
-  Complete the handoff described in "Two-phase setup when adding
-  repositoryDependencies". You may still read the `get-wk-local-setup-guide` skill and bring
-  up a public/`empty` stack in this phase when the repo documents one.
+- **Second agent (or first agent when private-GitHub steps already have
+  token scope):** Run the application(s) and demonstrate that the
+  environment is working. Follow the **repo Makefile / README** — mocked
+  tests or a documented auth-mock flag can prove a frontend without a
+  consumer stack. If this is a **consumer** wk-local repo and you brought
+  up the stack, confirm it is up as part of that proof. Do **not** treat
+  `wk local up` as proof on a producer fragment or codegen-only repo. Do
+  not invent health checks. Do not Enable/Save if Dart `pub get` WARN'd
+  or if install WARNs left codegen/artifacts the documented proof needs
+  missing.
+- **First agent on a new unlinked env, or first agent that added new
+  `repositoryDependencies`:** Do not expect private-GitHub fetches (or
+  codegen that clones those repos) to succeed. Complete the two-phase
+  handoff. Do not workaround. You may still prove mocked/frontend paths
+  that do not need those clones.

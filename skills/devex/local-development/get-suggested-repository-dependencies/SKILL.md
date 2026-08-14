@@ -3,11 +3,11 @@ name: get-suggested-repository-dependencies
 description: Environment setup only. Hybrid suggest for repositoryDependencies in .cursor/environment.json: parses go.mod + parsimony.yml into a baseline list, and returns coverage/unknowns/agentGuidance so you can amend. Suggest-only — does not write files. Read every go.mod and **/parsimony.yml (skip vendor/). Optionally include Makefiles or update/install scripts so Parsimony GitHub installs can be auto-detected. Treat github.com/Workiva/parsimony as a GitHub install when the environment installs/clones it from GitHub (not only via wk plugin). Use after the environment-setup skill. Keep scripted suggestions unless you have a reason to drop; add Python git+/Dart git: and similar when evidence warrants.
 metadata:
   owner: taylorweil
-  version: "0.3.0"
-  jira: PTAI-270
+  version: "0.3.2"
+  jira: PTAI-269
   experiment: skill-replaces-mcp
   mcpTool: get_suggested_repository_dependencies
-  mcpSnapshot: "0.1.5"
+  mcpSnapshot: "0.1.5+ptai-269"
 ---
 
 # Suggested repositoryDependencies
