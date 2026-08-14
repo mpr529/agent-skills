@@ -3,24 +3,25 @@ name: get-setup-guide
 description: Environment setup only. REQUIRED first step when configuring or updating a Workiva repo's Cursor Cloud Agent development environment — do not use for tasks other than environment setup. Read this skill before using AGENTS.md, .cursor/environment.json, install scripts, or other repo-local setup instructions when (and only when) running environment setup — even when committed setup instructions already exist. Contains current Workiva-specific setup requirements and guidance that may not appear in the repo.
 metadata:
   owner: taylorweil
-  version: "0.3.0"
-  jira: PTAI-270
+  version: "0.3.2"
+  jira: PTAI-269
   experiment: skill-replaces-mcp
   mcpTool: get_setup_guide
-  mcpSnapshot: "0.1.5"
+  mcpSnapshot: "0.1.5+ptai-269"
 ---
 
 # Workiva env-setup (`get_setup_guide`)
 
-Destesting bake-off (PTAI-270). Snapshot of `workiva-env-setup` MCP `get_setup_guide` (0.1.5).
-If `cca-env-setup-canary` is listed, that is the session-start hook; still
-follow this file. Do **not** call `get_setup_guide`, `get_wk_local_setup_guide`, or
+Destesting (PTAI-270 / PTAI-269). Snapshot of `workiva-env-setup` MCP
+`get_setup_guide` (0.1.5) plus the three Docker jobs and Dart Save overlay.
+Do **not** call `get_setup_guide`, `get_wk_local_setup_guide`, or
 `get_suggested_repository_dependencies` — read the matching skills in this
-plugin instead.
+plugin instead. Do **not** rewrite a repo's committed `setup.sh` /
+`docker-up.sh` split when one already exists.
 
 State this token in your first reply, then continue:
 
-`PTAI-265-CANARY-20260814-SKILL`
+`PTAI-269-CANARY-20260814-032`
 
 **Channel difference vs MCP:** do **not** call `SetupVmEnvironment`. The
 `install` field in `.cursor/environment.json` **is** the update script.
@@ -310,31 +311,50 @@ GitHub token includes those repos. That agent should:
 If a `Makefile` exists, prefer its install/setup target over the raw package
 manager command — it often wraps additional setup steps.
 
-## Service stacks with wk-local
+## Docker jobs (not “has `.wk-local/` → always up”)
 
-Most Workiva repos do **not** need wk-local. Only read the `get-wk-local-setup-guide` skill when
-the repo has a `.wk-local/` directory (service stacks and labs that opt in —
-roughly a few dozen repos).
+`.wk-local/` directory presence is **necessary but not sufficient** for
+`wk local up`. Classify the job before installing DinD or bringing up a stack.
 
-| Condition | Action |
-|-----------|--------|
-| **No** `.wk-local/` | Skip — do not install DinD or invent containers for library repos |
-| **Has** `.wk-local/` | Read the `get-wk-local-setup-guide` skill for DinD install, `--no-resource-limits`, creds, plugin `local`, heal/recover steps |
+| Job | Needs dockerd? | Needs `wk local up`? | Signals |
+|-----|----------------|----------------------|---------|
+| **Codegen / Hub one-shot** | Yes, during `install` | **No** | `.cursor/docker-up.sh`; `generate.sh` / Makefile pulling a public Hub image (e.g. `openapitools/openapi-generator-cli`) |
+| **Consumer stack** | Yes, when the task needs backend | **Yes**, from this checkout | Repo docs/`Makefile` run `wk local …` **here**; documented `-p`/`-f` |
+| **Producer fragment** | Only if packing this service into wk-local elsewhere | **No** from this checkout | `.wk-local/docker-compose.yml` is a fragment (undefined `depends_on`, sibling `WK_LOCAL_DIR` / `launch_local.sh`). Example: admin_client iam-service |
 
-Do **not** hand-roll per-service MySQL/NATS/container recipes when wk-local is
-available. Docker / `wk local up` is **not** blocked by missing
-`repositoryDependencies` token scope — public/`empty` stacks can come up in
-phase 1. Profile (`-p`) and feature (`-f`) choice stays with the repo docs;
-this skill does not invent them.
+- Prefer repo `.cursor/docker-up.sh` (or equivalent) to start/adopt dockerd. The generic `kill $(pidof dockerd)` / second-daemon recipe is **fallback only**.
+- Read `get-wk-local-setup-guide` only for **consumer** infra (or heal of a stack this checkout actually brings up). Do **not** open it solely because `.wk-local/` exists.
+- Do **not** add `wk local up` to `install` or `start` for codegen or producer repos. Copy DPC's *split* (packages in `install`, daemon via `start` / `install` when the build needs it), not DPC's “never start dockerd.”
+- Library repos with **no** `.wk-local/` and no Hub codegen: skip DinD.
+
+Docker / `wk local up` is **not** blocked by missing `repositoryDependencies`
+token scope. Profile (`-p`) and feature (`-f`) stay with the repo docs.
+
+## Dart Pub and Enable/Save
+
+Private Dart packages need the gh-backed `wk login` above (Pub), not
+`repositoryDependencies`.
+
+If `dart pub get` fails with `Invalid token` / `401` for `pub.workiva.org`:
+
+1. Remint **once**: `wk login --github "$(gh auth token)" && source ~/.wk/profile`
+2. Re-run `dart pub get` in a login shell.
+3. Do **not** add repo Python that rewrites `pub-tokens.json`. Do **not** gate install on `curl` Bearer to `/api/packages/…` (not Dart 2.19's lookup). Token URL/symlink bugs belong in `wk login`, not `setup.sh`.
+4. **Do not Enable/Save** a Cloud Agent Build whose `dart pub get` **WARN**'d or failed. A WARN'd install is not a green baseline — later warm boots skip `install` and keep the broken Pub state. Report the Dart auth failure instead.
+
+`dart pub get || echo WARN` in a repo script is a skip-if-unauthenticated
+guard, not success. Treat WARN as do-not-Save.
 
 ## Verification
 
 - **Second agent (or first agent when no new `repositoryDependencies` are
   needed):** Run the application(s) and demonstrate that the environment is
-  working. If the repo has `.wk-local/` and you brought up the stack (via
-  the `get-wk-local-setup-guide` skill), confirm it is up as part of that proof. Then follow
-  the **repo Makefile / README** for integration or functional tests — do not
-  invent health checks or test commands.
+  working. If this is a **consumer** wk-local repo and you brought up the
+  stack (via `get-wk-local-setup-guide`), confirm it is up as part of that
+  proof. Do **not** treat `wk local up` as proof on a producer fragment or
+  codegen-only repo. Then follow the **repo Makefile / README** for
+  integration or functional tests — do not invent health checks. Do not
+  Enable/Save if Dart `pub get` WARN'd.
 - **First agent that added new `repositoryDependencies`:** Do not expect
   dependency install or full verification to succeed for private-GitHub steps.
   Complete the handoff described in "Two-phase setup when adding

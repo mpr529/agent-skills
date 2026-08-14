@@ -3,24 +3,26 @@ name: get-wk-local-setup-guide
 description: Taught Cloud Agent guidance for wk-local service stacks. Use when the repo has .wk-local/ and you need to install/start Docker (DinD), run `wk local up --no-resource-limits`, fix Drydock/DOCKER_CONFIG, heal a broken daemon or root-owned ~/.wk-local, or refresh the stack — during initial environment setup or later when a non-setup agent needs infra. Do NOT use when there is no .wk-local/ (most library repos). Do not invent -p/-f; use repo-documented profiles and features only.
 metadata:
   owner: taylorweil
-  version: "0.3.0"
-  jira: PTAI-270
+  version: "0.3.2"
+  jira: PTAI-269
   experiment: skill-replaces-mcp
   mcpTool: get_wk_local_setup_guide
-  mcpSnapshot: "0.1.5"
+  mcpSnapshot: "0.1.5+ptai-269"
 ---
 
 # wk-local on Cursor Cloud Agents
 
-Prefer wk-local for service-repo Docker stacks on Cloud Agents. Do **not**
-hand-roll per-service MySQL/NATS/container recipes when wk-local is available.
+Prefer wk-local for **consumer** service-repo Docker stacks on Cloud Agents. Do
+**not** hand-roll per-service MySQL/NATS/container recipes when wk-local is
+available. Do **not** `wk local up` from this checkout when `.wk-local/` is only
+a producer fragment.
 
 Use this guide for:
 
-- **Initial setup** when the repo has `.wk-local/`
+- **Initial setup** when this checkout is a **consumer** of a wk-local stack
 - **Heal / recover** when Docker or wk-local is broken on a Cloud Agent VM
   (daemon down, cgroup errors, bad creds, root-owned `~/.wk-local`)
-- **Bring-up / refresh** when a non-setup agent needs the stack for a task
+- **Bring-up / refresh** when a non-setup agent needs that consumer stack
 
 Do **not** invent profiles (`-p`) or features (`-f`) — use what the repo
 documents (Makefile / README / AGENTS.md).
@@ -29,6 +31,15 @@ documents (Makefile / README / AGENTS.md).
 
 If the repo has no `.wk-local/` directory, stop — this guide does not apply.
 Most library repos skip wk-local entirely.
+
+If `.wk-local/` exists, classify before continuing (see `get-setup-guide`
+three Docker jobs):
+
+| Job | Continue with this skill? |
+|-----|---------------------------|
+| **Consumer stack** (docs/`Makefile` run `wk local …` from **this** checkout) | Yes |
+| **Codegen / Hub one-shot** (`.cursor/docker-up.sh`, Hub image in `install`) | **No** for `wk local up`. Start dockerd via `docker-up.sh` only. |
+| **Producer fragment** (sibling `WK_LOCAL_DIR` / `launch_local.sh`, undefined `depends_on`) | **No.** Do not `wk local up` here. |
 
 ## Independent of `repositoryDependencies`
 
@@ -86,8 +97,16 @@ settings, the daemon or every container fails before wk-local matters.
 
 ## Start the Docker daemon
 
-Snapshots do not keep a running dockerd. Start it every boot before `wk local`
-(also the first heal step when `docker info` fails):
+Snapshots do not keep a running dockerd. Start or adopt it every boot before
+any container work (also the first heal step when `docker info` fails).
+
+**Prefer repo `.cursor/docker-up.sh`** (or documented equivalent) when present.
+That path installs and starts/adopts the daemon and avoids a second dockerd.
+admin_client `#10638` is the reference split.
+
+**Fallback only** (no repo script): generic `service docker` /
+`kill $(pidof dockerd)` below. That recipe can race a daemon the repo already
+started.
 
 ```sh
 # Reload so a rewritten daemon.json (fuse-overlayfs / snapshotter) takes effect on heal re-runs.
@@ -154,7 +173,9 @@ Heal/refresh callers still need `wk` to resolve. The `get-setup-guide`
 skill already covers `export PATH="$HOME/.wk/bin:$PATH"` for env-setup —
 follow that if `wk` is missing from PATH.
 
-## Bring up the stack
+## Bring up the stack (consumer job only)
+
+Skip this section for codegen-only and producer-fragment repos.
 
 Always use on Cloud Agents:
 
