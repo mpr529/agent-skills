@@ -1,4 +1,14 @@
-<!-- SNAPSHOT of workiva-env-setup MCP 0.1.4-dev (2026-08-14). Destesting experiment. Do not treat this file as the living MCP. -->
+---
+name: get-wk-local-setup-guide
+description: Taught Cloud Agent guidance for wk-local service stacks. Use when the repo has .wk-local/ and you need to install/start Docker (DinD), run `wk local up --no-resource-limits`, fix Drydock/DOCKER_CONFIG, heal a broken daemon or root-owned ~/.wk-local, or refresh the stack — during initial environment setup or later when a non-setup agent needs infra. Do NOT use when there is no .wk-local/ (most library repos). Do not invent -p/-f; use repo-documented profiles and features only.
+metadata:
+  owner: taylorweil
+  version: "0.3.0"
+  jira: PTAI-265
+  experiment: skill-replaces-mcp
+  mcpTool: get_wk_local_setup_guide
+  mcpSnapshot: "0.1.5"
+---
 
 # wk-local on Cursor Cloud Agents
 
@@ -105,8 +115,7 @@ Verify with `docker run --rm hello-world` before continuing if `docker info`
 succeeds but you still doubt the runtime.
 
 Do **not** put `wk local up` in the boot `install` / update script by default —
-not every task needs the stack. Prefer calling this tool (or documenting thin
-start steps in the repo) when the task needs infra.
+not every task needs the stack. Prefer reading this skill (or documenting thin start steps in the repo) when the task needs infra.
 
 ## Install the local plugin
 
@@ -141,9 +150,9 @@ for those profiles.
 
 ## Ensure `wk` is on PATH
 
-Heal/refresh callers still need `wk` to resolve. `SKILL.md` /
-`references/setup-guide.md` already cover `export PATH="$HOME/.wk/bin:$PATH"`
-for env-setup — follow that if `wk` is missing from PATH.
+Heal/refresh callers still need `wk` to resolve. The `cca-env-setup-canary`
+skill already covers `export PATH="$HOME/.wk/bin:$PATH"` for env-setup —
+follow that if `wk` is missing from PATH.
 
 ## Bring up the stack
 
