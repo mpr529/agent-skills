@@ -13,7 +13,8 @@ metadata:
 # Workiva env-setup (`get_setup_guide`)
 
 Destesting bake-off (PTAI-270). Snapshot of `workiva-env-setup` MCP `get_setup_guide` (0.1.5).
-Do **not** call `get_setup_guide`, `get_wk_local_setup_guide`, or
+If `cca-env-setup-canary` is listed, that is the session-start hook; still
+follow this file. Do **not** call `get_setup_guide`, `get_wk_local_setup_guide`, or
 `get_suggested_repository_dependencies` — read the matching skills in this
 plugin instead.
 
