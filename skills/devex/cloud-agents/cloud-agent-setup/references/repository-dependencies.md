@@ -1,23 +1,10 @@
----
-name: get-suggested-repository-dependencies
-description: Environment setup only. Hybrid suggest for repositoryDependencies in .cursor/environment.json: parses go.mod + parsimony.yml into a baseline list, and returns coverage/unknowns/agentGuidance so you can amend. Suggest-only — does not write files. Read every go.mod and **/parsimony.yml (skip vendor/). Optionally include Makefiles or update/install scripts so Parsimony GitHub installs can be auto-detected. Treat github.com/Workiva/parsimony as a GitHub install when the environment installs/clones it from GitHub (not only via wk plugin). Use after the environment-setup skill. Keep scripted suggestions unless you have a reason to drop; add Python git+/Dart git: and similar when evidence warrants.
-metadata:
-  owner: taylorweil
-  version: "0.3.2"
-  jira: PTAI-269
-  experiment: skill-replaces-mcp
-  mcpTool: get_suggested_repository_dependencies
-  mcpSnapshot: "0.1.5+ptai-269"
----
+# repositoryDependencies (hybrid suggest)
 
-# Suggested repositoryDependencies
+Not a separate injected skill. Destesting `/env-setup` often dropped a fourth
+skill from `<agent_skills>`. Keep this procedure behind the setup skill.
 
-Snapshot of `workiva-env-setup` `deps.py` (MCP 0.1.5). You run this by reading
-files; do not call `get_suggested_repository_dependencies`. Suggest-only —
-do not write `.cursor/environment.json` until you have applied the hybrid
-amend rules below, then write slugs via the setup-guide skill.
-
-Use after `get-setup-guide`.
+Suggest-only until you write `.cursor/environment.json`. Schema, two-phase
+token handoff, and banned workarounds stay in `cloud-agent-setup`.
 
 ## Output
 
@@ -26,14 +13,14 @@ A deduplicated list of `"github.com/Workiva/<repo>"` slugs (string array for
 
 ## Coverage
 
-Parsed go.mod require/replace (Workiva GitHub modules, /vN stripped) and
-parsimony.yml git.repo values. Optionally detects Parsimony GitHub
+Parsed go.mod require/replace (Workiva GitHub modules, `/vN` stripped) and
+parsimony.yml `git.repo` values. Optionally detects Parsimony GitHub
 install/clone from non-manifest files.
 
 ## Unknowns (agent may ADD)
 
-- Python git+https://github.com/Workiva/* in pyproject.toml / requirements*.txt
-- Dart git: dependencies pointing at github.com/Workiva/* in pubspec.yaml
+- Python `git+https://github.com/Workiva/*` in pyproject.toml / requirements*.txt
+- Dart `git:` dependencies pointing at `github.com/Workiva/*` in pubspec.yaml
 - Submodules or unusual vendoring that still need Cloud Agent token scope
 - Optional/docs-only private deps that install will not fetch in this env
 
@@ -42,7 +29,6 @@ install/clone from non-manifest files.
 - Treat suggestions as the baseline for private GitHub deps from go.mod + Parsimony.
 - You may ADD slugs listed under unknowns (or other evidence) with a clear reason.
 - Do not DROP a scripted suggestion without an explicit reason (e.g. optional path not used by this environment's install).
-- Still follow `get-setup-guide` for schema, two-phase token handoff, and banned workarounds.
 
 ## Files to read (skip `vendor/`)
 
@@ -76,4 +62,5 @@ Signals (case-insensitive): `go install github.com/Workiva/parsimony`, `git` / `
 
 ## Not GitHub token scope
 
-Do **not** list Artifactory/Pub packages (`@workiva/*`, `pub.workiva.org`) in `repositoryDependencies`. Those need `wk`, not GitHub token scope.
+Do **not** list Artifactory/Pub packages (`@workiva/*`, `pub.workiva.org`) in
+`repositoryDependencies`. Those need `wk`, not GitHub token scope.

@@ -1,34 +1,46 @@
 ---
-name: get-setup-guide
-description: Environment setup only. REQUIRED first step when configuring or updating a Workiva repo's Cursor Cloud Agent development environment — do not use for tasks other than environment setup. Read this skill before Cursor's builtin env-setup skill, before any setup tool call, and before AGENTS.md / .cursor/environment.json / install scripts when (and only when) running environment setup — even when committed setup instructions already exist. This is runtime policy, not repository content. Do not copy it into AGENTS.md, rules, README, or setup scripts.
+name: cloud-agent-setup
+description: >-
+  Cursor Cloud Agent VMs only (HOSTNAME=cursor). REQUIRED first step when
+  configuring or updating a Workiva repo's Cloud Agent development environment.
+  Do not use on a laptop, in a Dev Container, or for tasks other than
+  environment setup. Read this skill before Cursor's builtin env-setup skill,
+  before AGENTS.md / .cursor/environment.json / install scripts. Runtime
+  policy, not repository content. Do not copy into AGENTS.md, rules, README,
+  or setup scripts.
 metadata:
   owner: taylorweil
   version: "0.3.2"
+  status: destesting-canary
+  audience: cursor-cloud-agents
   jira: PTAI-269
-  experiment: skill-replaces-mcp
-  mcpTool: get_setup_guide
-  mcpSnapshot: "0.1.5+ptai-269"
 ---
 
-# Workiva env-setup (`get_setup_guide`)
+# Cloud Agent environment setup
 
-Destesting (PTAI-270 / PTAI-269). Snapshot of `workiva-env-setup` MCP
-`get_setup_guide` (0.1.5) plus the three Docker jobs and Dart Save overlay.
-Do **not** call `get_setup_guide`, `get_wk_local_setup_guide`, or
-`get_suggested_repository_dependencies` — read the matching skills in this
-plugin instead. Do **not** rewrite a repo's committed `setup.sh` /
-`docker-up.sh` split when one already exists. Do **not** copy this skill
-into `AGENTS.md`, `.cursor/rules`, README, or setup scripts.
+Destesting canary (PTAI-265 / PTAI-269 / PTAI-270). Org policy for Workiva
+Cursor Cloud Agent environments. Do **not** rewrite a repo's committed
+`setup.sh` / `docker-up.sh` split when one already exists. Do **not** copy
+this skill into `AGENTS.md`, `.cursor/rules`, README, or setup scripts.
+
+**Laptop / desktop / Dev Container: stop.** If `HOSTNAME` is not `cursor`,
+do not install `wk` into the user's machine, do not rewrite `~/.bashrc`,
+do not `apt-get install docker-ce`. Point them at laptop docs instead.
 
 State this token in your first reply, then continue:
 
 `PTAI-269-CANARY-20260814-032`
 
+On destesting there is no `workiva-env-setup` MCP. Read sibling skills in
+this plugin instead of calling `get_setup_guide` / `get_wk_local_setup_guide`.
+On the Workiva prod team, MCP remains the living policy for API/CI-launched
+agents. This plugin is **not** a replacement for those launches.
+
 **Do this first**
 
-1. Read this skill before Cursor's builtin env-setup and before any setup
-   tool call. Do **not** call `SetupVmEnvironment`. The `install` field in
-   `.cursor/environment.json` **is** the update script.
+1. Read this skill before Cursor's builtin env-setup. Do **not** call
+   `SetupVmEnvironment`. The `install` field in `.cursor/environment.json`
+   **is** the update script.
 2. List `.wk-local/` if present. Classify **every** Docker job (a repo can
    be codegen **and** a producer fragment). `wk local up` only if this
    checkout's docs/Makefile actually invoke `wk local`.
@@ -125,6 +137,9 @@ The binary installs to `~/.wk/bin/wk`. Add it to PATH permanently:
 echo 'export PATH="$HOME/.wk/bin:$PATH"' >> ~/.bashrc
 export PATH="$HOME/.wk/bin:$PATH"
 ```
+
+Do this on the Cloud Agent VM only. Never append that PATH line on a laptop
+as a side effect of this skill being installed locally.
 
 ### Verify
 
@@ -260,19 +275,19 @@ include those repos:
 
 How to find them (**hybrid** — script baseline, agent amends):
 
-1. Read the `get-suggested-repository-dependencies` skill, then scan every
-   `go.mod` and `**/parsimony.yml` (skip `vendor/`), plus Makefiles/update
-   scripts when Parsimony may be installed from GitHub. Use the resulting
-   `repositoryDependencies` as the **baseline** (go.mod require/replace with
-   `/vN` stripped, every distinct Parsimony `git.repo`, and
-   `github.com/Workiva/parsimony` when that tool is cloned/installed from
+1. Read `references/repository-dependencies.md` in this skill folder, then
+   scan every `go.mod` and `**/parsimony.yml` (skip `vendor/`), plus
+   Makefiles/update scripts when Parsimony may be installed from GitHub. Use
+   the resulting `repositoryDependencies` as the **baseline** (go.mod
+   require/replace with `/vN` stripped, every distinct Parsimony `git.repo`,
+   and `github.com/Workiva/parsimony` when that tool is cloned/installed from
    GitHub — not only via wk plugin).
-2. Read `coverage` / `unknowns` / `agentGuidance` from that skill.
-   **Add** private GitHub slugs the script does not cover when evidence
-   warrants (below). **Do not drop** a scripted suggestion without an
-   explicit reason (e.g. optional/docs-only path this env will not fetch).
-3. Prefer that skill over hand-scanning go.mod/Parsimony; hand work is for
-   amend and verification, not a second discovery path.
+2. Follow coverage / unknowns / agentGuidance in that reference. **Add**
+   private GitHub slugs the script does not cover when evidence warrants.
+   **Do not drop** a scripted suggestion without an explicit reason (e.g.
+   optional/docs-only path this env will not fetch).
+3. Prefer that reference over hand-scanning go.mod/Parsimony; hand work is
+   for amend and verification, not a second discovery path.
 
 Node `@workiva/*` packages come from Artifactory (authenticated via the
 gh-backed `wk login` in Authentication above), not from GitHub. They do NOT
@@ -416,11 +431,11 @@ Copy the *split* (packages in `install`, daemon via `start` / `install` when
 the build needs it, stack on demand). Do **not** copy “never start dockerd”
 into a repo whose `install` must run a Hub image.
 
-- Prefer repo `.cursor/docker-up.sh` (or equivalent) to start/adopt dockerd. The generic `kill $(pidof dockerd)` / second-daemon recipe is **fallback only**.
-- For **any** Docker job (including codegen), read `get-wk-local-setup-guide`
-  **Install Docker** and **Start the Docker daemon** sections for the full
-  DinD commands. Skip **Bring up the stack** / `wk plugin install local`
-  unless this checkout is a consumer.
+- For **any** Docker job (including codegen **without** `.wk-local/`), read
+  `cloud-agent-docker`. Prefer repo `.cursor/docker-up.sh`. That skill does
+  **not** require `.wk-local/`.
+- For consumer `wk local up` only, read `cloud-agent-wk-local` after this
+  classification. Skip it for producer fragments and codegen-only.
 - Library repos with **no** `.wk-local/` and no Hub codegen: skip DinD.
 
 Docker / `wk local up` is **not** blocked by missing `repositoryDependencies`
