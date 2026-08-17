@@ -16,7 +16,6 @@ metadata:
   version: "1.0.0"
   status: production
   audience: cursor-cloud-agents
-  jira: PTAI-269
 ---
 
 # wk-local consumer stacks on Cursor Cloud Agents
