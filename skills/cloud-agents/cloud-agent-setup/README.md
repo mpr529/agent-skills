@@ -4,16 +4,17 @@ Org-level Cursor Cloud Agent environment policy for Workiva repos. These
 skills teach setup agents how to authenticate, classify Docker jobs, honor
 committed `install` / `start` scripts, and avoid laptop footguns.
 
-Authoring home: `skills/cloud-agent-setup/` in `Workiva/agent-skills`.
-The same tree is copied into the `cloud-agent-setup` marketplace plugin in
-`Workiva/ai-marketplace`. Do not author skills only in the marketplace repo.
+Authoring home: `skills/cloud-agents/cloud-agent-setup/` in
+`Workiva/agent-skills`. The same tree is copied into the `cloud-agent-setup`
+marketplace plugin in `Workiva/ai-marketplace`. Do not author skills only in
+the marketplace repo.
 
-## Why this folder (not `local-development`, not `promoted`)
+## Why `cloud-agents` domain (not `devex/local-development`, not `promoted`)
 
 | Path | What it means | These skills? |
 |------|----------------|---------------|
 | `skills/devex/local-development/` | Laptop engineer workflows (`draft-pr`, `monitor-ci`, …) | **No.** Installing that tree on a laptop would dump DinD `apt-get docker-ce` recipes onto developer machines. |
-| `skills/cloud-agent-setup/` | `cloud-agent-setup` plugin skill bundle | **Yes.** One plugin folder, three skills. |
+| `skills/cloud-agents/cloud-agent-setup/` | `cloud-agent-setup` plugin skill bundle | **Yes.** One plugin folder, three skills. |
 | `skills/promoted/…` | Auto-packaged to prod Workiva AI Marketplace | **Not until** blast radius is proven and owners sign off. |
 
 ## Skill map
