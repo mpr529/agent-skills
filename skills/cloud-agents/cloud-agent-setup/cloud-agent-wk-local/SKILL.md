@@ -148,4 +148,6 @@ health checks.
 ## Escalation
 
 If consumer bring-up still fails after dockerd, creds, and `--no-resource-limits`,
-ask in `#support-ai-enablement`.
+ask in `#support-ai-enablement`. For wk-local CLI or plugin issues (plugin
+install failures, `wk local` bugs, profile/feature questions), ask in
+`#support-wk-tools`.
