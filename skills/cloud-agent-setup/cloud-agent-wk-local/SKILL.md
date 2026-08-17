@@ -12,7 +12,7 @@ description: >-
   codegen, or when nothing in this checkout invokes wk local. Never invent
   profiles or features.
 metadata:
-  owner: taylorweil
+  owner: ai-enablement
   version: "1.0.0"
   status: production
   audience: cursor-cloud-agents

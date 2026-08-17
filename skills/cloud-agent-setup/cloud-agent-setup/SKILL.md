@@ -13,7 +13,7 @@ description: >-
   not read it for feature work, debugging, tests, or any task that is not
   environment setup.
 metadata:
-  owner: taylorweil
+  owner: ai-enablement
   version: "1.0.0"
   status: production
   audience: cursor-cloud-agents

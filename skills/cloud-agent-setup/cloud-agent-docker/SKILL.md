@@ -10,7 +10,7 @@ description: >-
   first for the job classification. Needing Docker does not mean wk local
   up; that is cloud-agent-wk-local, and only for a consumer stack.
 metadata:
-  owner: taylorweil
+  owner: ai-enablement
   version: "1.0.0"
   status: production
   audience: cursor-cloud-agents
