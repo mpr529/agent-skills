@@ -128,7 +128,7 @@ Artifactory, Docker, Drydock, Dart Pub, or other registries, add wk.
 [ "$(uname -s)" = "Linux" ] || { echo "refusing: not a Linux Cloud Agent VM" >&2; exit 1; }
 [ "$(hostname)" = "cursor" ] || { echo "refusing: hostname is not 'cursor' — stop and ask" >&2; exit 1; }
 
-curl -s https://h.inf.workiva.net/s/wk-backend/install.sh -o install.sh && bash install.sh && rm install.sh
+curl -fsSL https://h.inf.workiva.net/s/wk-backend/install.sh -o install.sh && bash install.sh && rm install.sh
 ```
 
 If you run into permissions issues for `/usr/local/bin`, run
@@ -137,7 +137,7 @@ If you run into permissions issues for `/usr/local/bin`, run
 If the install fails, re-run with extra output:
 
 ```sh
-curl -s https://h.inf.workiva.net/s/wk-backend/install.sh -o install.sh && bash -x install.sh && rm install.sh
+curl -fsSL https://h.inf.workiva.net/s/wk-backend/install.sh -o install.sh && bash -x install.sh && rm install.sh
 ```
 
 The binary installs to `~/.wk/bin/wk`. Add it to PATH permanently:
