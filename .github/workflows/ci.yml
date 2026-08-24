@@ -19,3 +19,10 @@ jobs:
   package:
     name: Package Agent Skills
     uses: ./.github/workflows/package.yaml
+  
+  tests:
+    runs-on: small-al2023
+    steps:
+      - name: Upload Test Artifacts
+        uses: Workiva/gha-upload-test-reports@v2.0.48
+    
