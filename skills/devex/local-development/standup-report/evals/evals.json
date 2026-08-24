@@ -1,0 +1,42 @@
+{
+  "skill_name": "standup-report",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "what did I work on yesterday? give me my standup",
+      "expected_output": "Orchestrates parallel GitHub, Jira, and Confluence subagents for the last Mon–Fri work day (Eastern), runs Jira key supplement, and returns a single markdown table with linked columns.",
+      "files": [],
+      "assertions": [
+        "The agent resolves the date window to the last Mon–Fri Eastern work day before launching gather steps",
+        "The agent launches separate subagents (or Tasks) for GitHub, Jira, and Confluence rather than inlining all MCP calls in one turn",
+        "After Jira returns assignee issues, the agent runs a follow-up GitHub pass for Jira key supplement (prsByJiraKey)",
+        "The final output is a markdown table with Ticket, Jira, GitHub, Confluence, and Note columns",
+        "Jira and GitHub cells use markdown links when URLs are available"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "standup for last Friday",
+      "expected_output": "Computes the correct prior Friday using the Eastern weekday table, verifies the window is Mon–Fri, and gathers activity for that single Eastern day.",
+      "files": [],
+      "assertions": [
+        "The agent uses America/New_York (Eastern) for calendar date bounds unless overridden",
+        "The resolved window_start falls on a Monday–Friday weekday (not Saturday or Sunday)",
+        "The report title or header mentions the Eastern day window",
+        "GitHub subagent receives window_start_utc and window_end_utc derived from Eastern midnight bounds"
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "daily summary for 2026-08-21 — include my Jira tickets and PRs",
+      "expected_output": "Uses the explicit date 2026-08-21 as a single Eastern day window and correlates Jira assignee issues with GitHub PRs including cross-repo supplement.",
+      "files": [],
+      "assertions": [
+        "The agent uses 2026-08-21 as window_start with window_end as the next Eastern calendar day",
+        "Jira query filters assignee = currentUser() for the default table",
+        "Merged PRs found via prsByJiraKey are treated the same as window-scoped prs when choosing status emoji",
+        "Open PRs authored without a Jira key in the title are included as GitHub-only rows when returned by the GitHub subagent"
+      ]
+    }
+  ]
+}
