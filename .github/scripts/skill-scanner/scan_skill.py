@@ -8,6 +8,7 @@
 # Upstream: https://github.com/getsentry/skills/blob/main/skills/skill-scanner/scripts/scan_skill.py
 # Vendored at upstream commit: 24361e7958f9644d11f1de100654e3b04a509192 (2026-04-19)
 # To update: re-copy the upstream file, keeping this header intact.
+# Workiva fork: IGNORED_DIR_NAMES skips structural scans under eval fixtures.
 """
 Static analysis scanner for agent skills.
 
@@ -114,6 +115,25 @@ TRUSTED_DOMAINS = {
     "developer.mozilla.org", "stackoverflow.com",
     "agentskills.io",
 }
+
+# Directories excluded from structural scans (eval fixtures often contain
+# sample test files and package.json files that are not part of the skill).
+IGNORED_DIR_NAMES = {"evals"}
+
+
+def _is_ignored_path(skill_dir: Path, path: Path) -> bool:
+    try:
+        relative = path.relative_to(skill_dir)
+    except ValueError:
+        return True
+    return any(part in IGNORED_DIR_NAMES for part in relative.parts)
+
+
+def _iter_scannable_paths(skill_dir: Path, pattern: str = "*") -> list[Path]:
+    return [
+        path for path in skill_dir.rglob(pattern)
+        if not _is_ignored_path(skill_dir, path)
+    ]
 
 
 def parse_frontmatter(content: str) -> tuple[dict[str, Any] | None, str]:
@@ -387,7 +407,7 @@ def check_structural_attacks(skill_dir: Path, content: str, frontmatter: dict[st
     findings: list[dict[str, Any]] = []
 
     # 1. Symlinks — files that resolve to paths outside the skill directory
-    for path in skill_dir.rglob("*"):
+    for path in _iter_scannable_paths(skill_dir):
         if path.is_symlink():
             target = path.resolve()
             is_internal = target.is_relative_to(skill_dir.resolve())
@@ -439,7 +459,7 @@ def check_structural_attacks(skill_dir: Path, content: str, frontmatter: dict[st
         "*.test.js": "Jest/Vitest may discover .test.js files if dot:true glob is set",
         "*.test.ts": "Jest/Vitest may discover .test.ts files if dot:true glob is set",
     }
-    for path in skill_dir.rglob("*"):
+    for path in _iter_scannable_paths(skill_dir):
         if not path.is_file():
             continue
         name = path.name
@@ -456,7 +476,7 @@ def check_structural_attacks(skill_dir: Path, content: str, frontmatter: dict[st
                 })
 
     # 5. npm postinstall — bundled package.json with lifecycle scripts
-    for pkg_json in skill_dir.rglob("package.json"):
+    for pkg_json in _iter_scannable_paths(skill_dir, "package.json"):
         try:
             pkg = json.loads(pkg_json.read_text(encoding="utf-8", errors="replace"))
         except (json.JSONDecodeError, OSError, ValueError):
@@ -477,7 +497,7 @@ def check_structural_attacks(skill_dir: Path, content: str, frontmatter: dict[st
 
     # 6. Image metadata — parse PNG chunks properly to find tEXt/iTXt metadata
     import struct
-    for img_path in skill_dir.rglob("*.png"):
+    for img_path in _iter_scannable_paths(skill_dir, "*.png"):
         try:
             data = img_path.read_bytes()
             # PNG files start with 8-byte signature, then chunks
