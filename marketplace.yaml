@@ -1,0 +1,18 @@
+version: 1
+
+plugins:
+
+  frontend-development:
+    name: Frontend Development
+    description: Frontend development workflows and best practices.
+
+    skills:
+      - engineering/frontend/add-analytics
+      - engineering/frontend/typescript-development
+
+  architecture:
+    name: Architecture
+    description: Architecture workflows and best practices.
+
+    skills:
+      - engineer/architecture/akf-architecture-assessment
