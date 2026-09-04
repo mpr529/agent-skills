@@ -21,4 +21,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - name: Verify aviary.yaml excludes evals/
+        run: python3 .github/scripts/verify-aviary-excludes.py
       - uses: Workiva/gha-security-scanner@master
