@@ -1,13 +1,14 @@
 # Aviary (Semgrep/Raven) per-repo config for Workiva/gha-security-scanner.
 # See https://github.com/Workiva/gha-security-scanner#excluding-paths
 #
-# Each exclude entry is a JavaScript regex tested against repo-relative paths
-# (not gitignore globs). The scanner walks the tree and adds matching paths to
-# .semgrepignore before Semgrep runs.
+# Each exclude entry is a JavaScript regex tested with RegExp.test() against
+# repo-relative paths (not gitignore globs). Unanchored patterns like evals/
+# match anywhere in the path, so nested skills/**/evals/ dirs are excluded.
+# See Workiva/gha-security-scanner src/main.ts walk() for semantics.
 #
 # evals/ directories hold skill-creator test fixtures (evals.json, sample
 # projects) and are not production skill content — exclude them from scanning.
 version: 1
 
 exclude:
-  - (^|/)evals/
+  - evals/
