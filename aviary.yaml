@@ -1,3 +1,17 @@
+# Aviary configuration for Workiva security scanning (Semgrep/Raven).
+# version: 1 is the schema used by gha-security-scanner; see
+# https://github.com/Workiva/gha-security-scanner#excluding-paths
+# Exclude patterns are JavaScript regexes matched against repo-relative paths.
+# evals/ holds skill-creator test fixtures and is not production skill content.
 version: 1
+
 exclude:
-  - evals/ 
+  - (^|/)evals/
+
+raven_monitored_classes: null
+
+raven_monitored_files: null
+
+raven_monitored_functions: null
+
+raven_monitored_keywords: null
