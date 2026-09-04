@@ -1,0 +1,8 @@
+# Development-only skill evaluation assets (kept in the repo for local validation).
+**/evals/**
+
+# Ephemeral directories created by general-skill-creator eval runs.
+**/*-workspace/**
+
+# Python bytecode from local script execution.
+**/__pycache__/**

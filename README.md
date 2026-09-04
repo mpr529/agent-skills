@@ -37,6 +37,26 @@ Browse the [`skills/`](./skills) tree to pick a folder or a specific skill path.
 
 ---
 
+## Publishing to the AI Marketplace
+
+When a semver tag is pushed (for example `1.2.3`), CI packages `@workiva/agent-skills` and publishes it to Artifactory. The published tarball is intended for direct consumption by the AI Marketplace without additional filtering.
+
+**Included in published packages:**
+
+- `marketplace.yaml` — plugin and skill manifest for marketplace ingestion
+- `skills/` — skill content (`SKILL.md`, references, scripts, and other distributable assets)
+- `README.md`
+
+**Excluded from published packages** (via `package.json` `files` and `skills/.npmignore`; these remain in the repository for local development):
+
+- `evals/` directories and evaluation fixtures under any skill
+- Ephemeral `*-workspace/` directories created by skill-creator eval runs
+- Repository CI, contribution docs, and other non-distribution paths (for example `.github/`, `docs/`, `CONTRIBUTING.md`)
+
+Run `pnpm verify:package` locally to confirm the pack output before tagging a release.
+
+---
+
 If a skill is in this repo, it is:
 - ✅ Vetted
 - ✅ Reviewed by domain owners
