@@ -199,7 +199,7 @@ If CRITICAL or MAJOR findings exist:
 5. Get the commit hash: `git rev-parse --short HEAD`
 6. Update the artifact: replace `Fix commit: TBD` with the actual hash. Commit: `git commit -m "chore: record fix commit in round {N} artifact"`. Push: `git push`.
 
-If no findings: update artifact to `Fix commit: n/a — no fixes needed` and amend the artifact commit (`git commit --amend --no-edit`). Then push: `git push`.
+If no findings: Step B already set `Fix commit: n/a — no fixes needed` and amended the commit. Just push: `git push`.
 
 ### Step D — Slack reply (optional) + README row
 
