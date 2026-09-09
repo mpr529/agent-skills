@@ -11,6 +11,8 @@ slack_notifications: false
 # slack_token_env: MY_SLACK_BOT_TOKEN
 # slack_token_source: ~/.env.myapp.local  # file to source before reading the token env var
 
+# Any number of rounds is supported — the 4-round pattern below is an example, not a requirement.
+# The last round is always treated as the final gate regardless of how many rounds you configure.
 rounds:
   - skill: your-review-skill
     description: "One-line description of what this skill does and its review methodology. Shown in the audit artifact so reviewers can calibrate the review without knowing the skill."

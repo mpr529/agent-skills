@@ -255,3 +255,4 @@ Fixed: {brief list of what changed}
 - **Resuming**: if the cycle was partially run (artifacts exist), start from the next missing round rather than repeating completed rounds. Re-read `rounds.yml` on resume to pick up any config changes.
 - **Custom skills**: add any skill to `rounds.yml` with a `description` that tells future readers what methodology it uses. The description is the important part — a reviewer unfamiliar with the skill name needs to be able to calibrate the review from the artifact alone.
 - **Round count**: the skill supports any number of rounds (not just 4). The last round is always treated as the final gate.
+- **Commit `ai-sdlc/` — do not gitignore it**: the audit trail is the point. External reviewers read these files to understand what was already caught and fixed before they look at the code. Adding `ai-sdlc/` to `.gitignore` defeats the traceability benefit entirely.
