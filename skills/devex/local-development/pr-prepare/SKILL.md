@@ -93,6 +93,9 @@ Load:
 - The `rounds` list (skill name, description, background flag for each round)
 - `slack_notifications` (default: `false` if absent)
 - `slack_channel`, `slack_token_env`, `slack_token_source` (only used if notifications enabled)
+- `require_clean_gate` (default: `false`) — if `true`, re-run the final gate after fixing its findings until it passes with no CRITICAL or MAJOR findings
+- `max_rounds` (default: `10`) — hard cap on total rounds run across the entire cycle (configured rounds + any gate re-runs); prevents infinite loops
+- `gate_pool` (optional list) — skills to randomly draw from for gate re-runs; if absent, re-runs reuse the last configured round's skill
 
 The last round in the list is always the final gate.
 
@@ -217,7 +220,15 @@ git push
 
 ## Final gate (last round only)
 
-After completing Step D for the final round, finalize the README:
+After completing Step D for the last configured round, check the termination condition:
+
+**If `require_clean_gate: true`** and the round had CRITICAL or MAJOR findings (fixes were applied):
+- Check the total rounds run so far. If already at `max_rounds`, stop and treat as "residual findings" — do not re-run.
+- Otherwise, pick the skill for the next gate re-run: if `gate_pool` is configured, randomly select one skill from the list; if absent, reuse the last configured round's skill. Run it as the next round (incrementing N), following Steps A–D as normal.
+- Keep re-running until the gate passes with no CRITICAL or MAJOR findings, or the total round count reaches `max_rounds`.
+- When `max_rounds` is hit without a clean pass, note it explicitly in the README: `**Max rounds ({max_rounds}) reached without clean gate pass.**`
+
+**If `require_clean_gate: false`** (default) or the gate passed cleanly: finalize the README:
 
 ```markdown
 **Cycle result:** Ready for external review / Residual findings — see round {N}.
@@ -255,4 +266,5 @@ Fixed: {brief list of what changed}
 - **Resuming**: if the cycle was partially run (artifacts exist), start from the next missing round rather than repeating completed rounds. Re-read `rounds.yml` on resume to pick up any config changes.
 - **Custom skills**: add any skill to `rounds.yml` with a `description` that tells future readers what methodology it uses. The description is the important part — a reviewer unfamiliar with the skill name needs to be able to calibrate the review from the artifact alone.
 - **Round count**: the skill supports any number of rounds (not just 4). The last round is always treated as the final gate.
+- **`require_clean_gate`**: when `true`, the final gate re-runs after each round where fixes were applied, until it passes with no CRITICAL or MAJOR findings. `max_rounds` (default: 10) is the hard cap on total rounds across the full cycle — including configured rounds and gate re-runs — to prevent runaway loops. `gate_pool` optionally lists multiple gate skills to randomly draw from on re-runs, giving each pass a different perspective; if absent, re-runs reuse the last configured round's skill.
 - **Commit `ai-sdlc/` — do not gitignore it**: the audit trail is the point. External reviewers read these files to understand what was already caught and fixed before they look at the code. Adding `ai-sdlc/` to `.gitignore` defeats the traceability benefit entirely.

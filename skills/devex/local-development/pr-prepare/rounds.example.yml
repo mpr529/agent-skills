@@ -11,6 +11,18 @@ slack_notifications: false
 # slack_token_env: MY_SLACK_BOT_TOKEN
 # slack_token_source: ~/.env.myapp.local  # file to source before reading the token env var
 
+# If true, the final gate re-runs after fixing its findings until it passes cleanly.
+# max_rounds is the hard cap on total rounds across the entire cycle (default: 10).
+require_clean_gate: false
+# max_rounds: 10
+
+# gate_pool: optional list of skills to randomly draw from for gate re-runs.
+# If absent, re-runs reuse the last configured round's skill.
+# Useful when you want different review perspectives on each gate pass.
+# gate_pool:
+#   - your-review-skill
+#   - your-automated-review-skill
+
 # Any number of rounds is supported — the 4-round pattern below is an example, not a requirement.
 # The last round is always treated as the final gate regardless of how many rounds you configure.
 rounds:
