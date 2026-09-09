@@ -171,6 +171,8 @@ If the Skill tool returns an error indicating the skill is not found or not inst
 
 If the skill has `background: true` in the config, it spawns a background agent — wait for the task notification before continuing to Step B.
 
+As soon as the skill returns (or the background task notification arrives), immediately write and commit the artifact stub before reading, analyzing, or acting on the findings — this ensures a session crash between the skill finishing and fix application doesn't lose the round entirely.
+
 ### Step B — write and commit the artifact
 
 Write `ai-sdlc/PR-{PR}/05-review-round-{N}.md` using the artifact format:
