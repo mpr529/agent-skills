@@ -1,0 +1,241 @@
+---
+name: pr-prepare
+description: Runs a structured multi-round pre-review cycle before sending a PR for external review. Each round invokes a review skill, applies fixes for findings, and commits an audit artifact — so external reviewers can see exactly what was caught and addressed before they look at the code.
+allowed-tools: Bash(git:*), Bash(gh:*), Bash(make:*), Bash(cat:*), Bash(curl:*)
+metadata:
+  owner: jeffrudnick-wk
+  version: "1.0.0"
+---
+
+# Skill: pr-prepare
+
+Runs a structured multi-round pre-review cycle before sending a PR for external review. Rounds are defined in `rounds.yml` (see `rounds.example.yml` to get started). Fixes are applied between each round. Creates an `ai-sdlc/PR-{N}/` audit trail so reviewers can see what was already caught and fixed before they look at the code.
+
+## Invocation
+
+`/pr-prepare`
+
+No arguments. Operates on the current branch's PR. Run from the repo working directory.
+
+---
+
+## First-time setup
+
+Copy `rounds.example.yml` from the skill directory to the same location as your `SKILL.md` and rename it `rounds.yml`. Edit it to reference the review skills available in your environment and set your notification preferences.
+
+```bash
+cp ~/.claude/skills/pr-prepare/rounds.example.yml ~/.claude/skills/pr-prepare/rounds.yml
+```
+
+---
+
+## Artifact format
+
+Every review round writes a `05-review-round-N.md` file. Keep it concise — a human reviewer should be able to scan it in 30 seconds. The format is:
+
+```markdown
+# Review Round {N}
+
+**Skill:** {skill-name} — "{one-line description of what this skill does and its review methodology}"
+**Approved:** {true / false}
+**Fix commit:** {hash of the commit that applied fixes, or "n/a — no fixes needed"}
+
+### Fixed
+- [{SEVERITY}] {File or function}: {what was wrong} → {what was done}
+
+### Deferred
+- [{SEVERITY}] {Finding}: {one-line reason it's out of scope or tracked elsewhere}
+
+### Summary
+{2–3 sentences max: what the round found, what was fixed, and whether anything needs human attention.}
+```
+
+The `description` in the **Skill:** line comes from `rounds.yml`. It's what lets a reviewer unfamiliar with the skill calibrate how thorough the review was — make it meaningful.
+
+**Scope rule:** Only fix what the review flags. If a finding is clearly out of scope for this PR, add it to Deferred with a one-line justification. Do not refactor surrounding code or add features.
+
+## Commit ordering — how the audit trail works
+
+Each round follows this sequence so that git log is self-documenting:
+
+1. **Write artifact** (with `Fix commit: TBD` as placeholder)
+2. **Commit artifact** — this marks the round boundary in git history
+3. **Apply fixes** and commit: `fix: address {skill} round {N} findings (see ai-sdlc/PR-{PR}/05-review-round-{N}.md)`
+4. **Update artifact** — replace `TBD` with the actual fix commit hash, then commit the update
+
+A reviewer can open `05-review-round-1.md`, see what was found, and follow the `Fix commit` hash directly to the diff. No need to read git log or grep commit messages.
+
+If there are no findings in a round, skip steps 3–4 and set `Fix commit: n/a — no fixes needed` before committing the artifact.
+
+---
+
+## Setup
+
+### Step 0 — load rounds config
+
+Read `~/.claude/skills/pr-prepare/rounds.yml`:
+```bash
+cat ~/.claude/skills/pr-prepare/rounds.yml 2>/dev/null
+```
+
+If the file is missing, stop and tell the user to create it from `rounds.example.yml` — there are no built-in defaults since review skill names vary by team.
+
+If the file exists and parses correctly, load:
+- The `rounds` list (skill name, description, background flag for each round)
+- `slack_notifications` (default: `false` if absent)
+- `slack_channel`, `slack_token_env`, `slack_token_source` (only used if notifications enabled)
+
+The last round in the list is always the final gate.
+
+### Step 1 — identify the PR
+
+1. `git branch --show-current` → branch name
+2. `git remote get-url origin` → derive owner/repo
+3. `gh pr list --head <branch> --state open --json number,title,url` → PR number and title
+4. If no open PR exists, stop — the branch needs a PR before this skill can run.
+
+### Step 2 — set up audit trail directory
+
+Check if `ai-sdlc/PR-{N}/` already exists:
+
+```bash
+ls ai-sdlc/PR-{NUMBER}/ 2>/dev/null
+```
+
+**If it does not exist:** create the directory and write an initial README:
+
+```markdown
+# AI-SDLC Audit Trail — {JIRA-KEY or PR title}
+
+Pre-review cycle run before external review. Review rounds are appended as they complete.
+
+| Round | Skill | Verdict |
+|-------|-------|---------|
+```
+
+Extract the Jira key from the PR title (e.g., `PROJ-NNN:` prefix) or branch name if present.
+
+**If it already exists:** find the highest `05-review-round-N.md` and resume from round N+1. Tell the user which round you're resuming from. Also check whether that round's artifact has `Fix commit: TBD` — if so, the last session was interrupted mid-round; resume by applying the fixes first before moving to the next round.
+
+### Step 3 — Slack: announce start (optional)
+
+Skip this step entirely if `slack_notifications: false` (or absent — default is disabled).
+
+If enabled, load the token:
+```bash
+source {slack_token_source} 2>/dev/null || true
+```
+
+Build the round summary from the loaded config (e.g., `my-review → my-review → auto-review → my-review`) and post a DM to the configured `slack_channel`:
+```bash
+curl -s -X POST https://slack.com/api/chat.postMessage \
+  -H "Authorization: Bearer ${slack_token_env value}" \
+  -H "Content-Type: application/json" \
+  -d "{\"channel\": \"{slack_channel}\", \"text\": \"🔄 *PR #${PR_NUMBER} review cycle starting*\n<${PR_URL}|${PR_TITLE}>\nRounds: {ROUND_SUMMARY} (with fixes between each)\"}"
+```
+
+Save the returned `ts` for threading follow-up messages:
+```bash
+| python3 -c "import sys,json; print(json.load(sys.stdin)['ts'])"
+```
+
+If the post fails, continue without Slack — note it at the end but don't abort.
+
+---
+
+## Rounds
+
+For each round N from 1 to the total number of rounds, using the skill name and description from the loaded config:
+
+### Step A — run the skill
+
+Invoke the skill via the Skill tool, passing the PR number as the argument if applicable.
+
+If the skill has `background: true` in the config, it spawns a background agent — wait for the task notification before continuing to Step B.
+
+### Step B — write and commit the artifact
+
+Write `ai-sdlc/PR-{PR}/05-review-round-{N}.md` using the artifact format:
+- Use the skill's `description` from the config for the `**Skill:**` line.
+- If this is the final gate round, note it in the Summary if residual findings remain.
+- Set `Fix commit: TBD` as a placeholder if fixes are needed.
+
+```bash
+git add ai-sdlc/PR-{PR}/05-review-round-{N}.md
+git commit -m "chore: review round {N} artifact ({SKILL_NAME})"
+git push
+```
+
+### Step C — apply fixes
+
+If CRITICAL or MAJOR findings exist:
+1. Apply fixes. Run `make check` (or your project's lint command) after each file touched.
+2. Run `make test` (or your project's test command) to confirm nothing broken.
+3. Commit: `git commit -m "fix: address {SKILL_NAME} round {N} findings (see ai-sdlc/PR-{PR}/05-review-round-{N}.md)"` — list the specific issues fixed in the commit body.
+4. `git push`
+5. Get the commit hash: `git rev-parse --short HEAD`
+6. Update the artifact: replace `Fix commit: TBD` with the actual hash. Commit: `git commit -m "chore: record fix commit in round {N} artifact"`. Push: `git push`.
+
+If no findings: update artifact to `Fix commit: n/a — no fixes needed` and amend the artifact commit (`git commit --amend --no-edit`). Push: `git push`.
+
+### Step D — Slack reply (optional) + README row
+
+If `slack_notifications` is enabled, thread under Step 3's message:
+```
+Round {N} ({SKILL_NAME}): ✅ PASS / ❌ FAIL — {fixed} fixed, {deferred} deferred
+```
+
+Append a row to the README table:
+```
+| {N} | {SKILL_NAME} | ✅ Approved / ❌ Fixed N, deferred M |
+```
+
+Commit the README update and push:
+```bash
+git add ai-sdlc/PR-{PR}/README.md
+git commit -m "chore: update audit trail README after round {N}"
+git push
+```
+
+---
+
+## Final gate (last round only)
+
+After completing Step D for the final round, finalize the README:
+
+```markdown
+**Cycle result:** Ready for external review / Residual findings — see round {N}.
+**Rounds run:** {TOTAL} | **Fix commits:** {COUNT} ({hashes})
+```
+
+```bash
+git add ai-sdlc/PR-{PR}/README.md
+git commit -m "chore: finalize audit trail README for PR #{PR}"
+git push
+```
+
+If `slack_notifications` is enabled, post the final verdict (threaded):
+
+**If approved:**
+```
+✅ PR #{PR} ready for external review after {N} rounds.
+Fixed: {brief list of what changed}
+{PR_URL}
+```
+
+**If residual findings:**
+```
+⚠️ PR #{PR} cycle complete — residual findings remain in round {N}.
+{brief list of what still needs attention}
+{PR_URL}
+```
+
+---
+
+## Notes
+
+- **Lint/test command**: the skill uses `make check` and `make test` as defaults. If your project uses different commands, update your local copy of this skill.
+- **Slack threading**: all follow-up messages go as thread replies under the Step 3 message, not new DMs.
+- **Resuming**: if the cycle was partially run (artifacts exist), start from the next missing round rather than repeating completed rounds. Re-read `rounds.yml` on resume to pick up any config changes.
+- **Custom skills**: add any skill to `rounds.yml` with a `description` that tells future readers what methodology it uses. The description is the important part — a reviewer unfamiliar with the skill name needs to be able to calibrate the review from the artifact alone.
+- **Round count**: the skill supports any number of rounds (not just 4). The last round is always treated as the final gate.
