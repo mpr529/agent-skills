@@ -2,7 +2,7 @@
 
 **Skill:** code-review — "Multi-dimension review across correctness, completeness, simplification, and edge cases. Findings adversarially verified before reporting."
 **Approved:** false
-**Fix commit:** TBD
+**Fix commit:** 713602f
 
 ### Fixed
 - [MAJOR] SKILL.md Step 2 resume logic: only checked `Fix commit: TBD` to detect an interrupted round — did not distinguish a stub-only interrupt (`**Approved:** TBD`, no findings listed) from a full-content interrupt (findings captured, fix not yet applied). A model resuming from a stub-only artifact would try to "apply fixes first" with no findings in the artifact to act on → added explicit `**Approved:** TBD` check first: if present, re-run the skill and proceed straight to Step B (no new stub commit needed); moved the "resume from N+1" case to the end as the complete-artifact path.
