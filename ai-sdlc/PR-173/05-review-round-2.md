@@ -2,7 +2,7 @@
 
 **Skill:** philip-review — "Senior dev persona (15yr exp): unimpressed, looks for production bugs, edge cases, security gaps, and maintenance nightmares. Severity-rated CRITICAL/MAJOR/MINOR."
 **Approved:** false
-**Fix commit:** TBD
+**Fix commit:** 61dc918
 
 ### Fixed
 - [MAJOR] SKILL.md Step 0: `cat ~/.claude/skills/pr-prepare/rounds.yml` still hardcoded after Round 1 fix only updated "First-time setup" — silent failure for non-standard install paths → updated Step 0 to use `find`-based discovery consistent with First-time setup

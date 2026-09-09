@@ -5,3 +5,4 @@ Pre-review cycle run before external review. Review rounds are appended as they 
 | Round | Skill | Verdict |
 |-------|-------|---------|
 | 1 | philip-review | ❌ Fixed 4, deferred 3 |
+| 2 | philip-review | ❌ Fixed 2, deferred 3 |
