@@ -135,7 +135,7 @@ Extract the Jira key from the PR title (e.g., `PROJ-NNN:` prefix) or branch name
 git log --oneline -10 | grep "fix: address.*round {N}"
 ```
 If a matching commit exists, the session was interrupted after the fix commit but before the artifact update — skip directly to updating the artifact with that commit's hash. If no matching commit exists, apply the fixes first, then update the artifact.
-- If the artifact is complete (both `**Approved:**` and `Fix commit:` are set), resume from round N+1. Tell the user which round you're resuming from.
+- If the artifact is complete (both `**Approved:**` and `Fix commit:` are set), resume from round N+1. Tell the user which round you're resuming from. If N+1 exceeds the number of configured rounds in `rounds.yml` (meaning gate re-runs were active), treat N+1 as a gate re-run and follow the Final gate section to determine whether to re-run and which skill to select from `gate_pool`.
 
 ### Step 3 — Slack: announce start (optional)
 
