@@ -68,7 +68,7 @@ Each round follows this sequence so that git log is self-documenting:
 
 A reviewer can open `05-review-round-1.md`, see what was found, and follow the `Fix commit` hash directly to the diff. No need to read git log or grep commit messages.
 
-If there are no findings in a round, skip steps 3–4 and set `Fix commit: n/a — no fixes needed` before committing the artifact.
+If there are no findings in a round, skip Step C's fix work and set `Fix commit: n/a — no fixes needed` before committing the artifact.
 
 ---
 
@@ -76,12 +76,13 @@ If there are no findings in a round, skip steps 3–4 and set `Fix commit: n/a �
 
 ### Step 0 — load rounds config
 
-Read `~/.claude/skills/pr-prepare/rounds.yml`:
+Locate and read `rounds.yml` from the skill installation directory:
 ```bash
-cat ~/.claude/skills/pr-prepare/rounds.yml 2>/dev/null
+ROUNDS_YML=$(find ~/.claude/skills -name "rounds.yml" -path "*/pr-prepare/*" 2>/dev/null | head -1)
+cat "$ROUNDS_YML" 2>/dev/null
 ```
 
-If the file is missing, stop and tell the user to create it from `rounds.example.yml` — there are no built-in defaults since review skill names vary by team.
+If the file is missing (find returns nothing or cat fails), stop and tell the user to create it from `rounds.example.yml` — there are no built-in defaults since review skill names vary by team.
 
 If the file exists, validate before proceeding:
 - `rounds` list must be present and non-empty — stop with an error if missing or empty.
