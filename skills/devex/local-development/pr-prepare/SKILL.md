@@ -124,7 +124,11 @@ Pre-review cycle run before external review. Review rounds are appended as they 
 
 Extract the Jira key from the PR title (e.g., `PROJ-NNN:` prefix) or branch name if present.
 
-**If it already exists:** find the highest `05-review-round-N.md` and resume from round N+1. Tell the user which round you're resuming from. Also check whether that round's artifact has `Fix commit: TBD` — if so, the last session was interrupted mid-round; resume by applying the fixes first before moving to the next round.
+**If it already exists:** find the highest `05-review-round-N.md` and resume from round N+1. Tell the user which round you're resuming from. Also check whether that round's artifact has `Fix commit: TBD` — if so, the last session was interrupted mid-round. Before re-applying fixes, check whether a fix commit already exists:
+```bash
+git log --oneline HEAD~5..HEAD | grep "fix: address.*round {N}"
+```
+If a matching commit exists, the session was interrupted after the fix commit but before the artifact update — skip directly to updating the artifact with that commit's hash. If no matching commit exists, apply the fixes first, then update the artifact.
 
 ### Step 3 — Slack: announce start (optional)
 
@@ -159,6 +163,8 @@ For each round N from 1 to the total number of rounds, using the skill name and 
 ### Step A — run the skill
 
 Invoke the skill via the Skill tool, passing the PR number as the argument if applicable.
+
+If the Skill tool returns an error indicating the skill is not found or not installed, stop immediately and tell the user to verify the skill name in rounds.yml matches an installed skill — do not write an artifact for an unrun round.
 
 If the skill has `background: true` in the config, it spawns a background agent — wait for the task notification before continuing to Step B.
 
