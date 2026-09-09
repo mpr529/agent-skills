@@ -34,7 +34,7 @@ find ~/.claude/skills -name "rounds.example.yml" 2>/dev/null
 
 ## Artifact format
 
-Every review round writes a `05-review-round-N.md` file. Keep it concise — a human reviewer should be able to scan it in 30 seconds. The format is:
+Every review round writes a `05-review-round-NN.md` file, where `NN` is the round number zero-padded to 2 digits (`01`, `02`, … `10`). Keep it concise — a human reviewer should be able to scan it in 30 seconds. The format is:
 
 ```markdown
 # Review Round {N}
@@ -63,10 +63,10 @@ Each round follows this sequence so that git log is self-documenting:
 
 1. **Write stub artifact** (header + `Fix commit: TBD` placeholder only) and commit immediately — crash safety checkpoint
 2. **Amend stub with full findings** — update the artifact with complete Fixed/Deferred/Summary content, amend the commit
-3. **Apply fixes** and commit: `fix: address {skill} round {N} findings (see ai-sdlc/PR-{PR}/05-review-round-{N}.md)`
+3. **Apply fixes** and commit: `fix: address {skill} round {N} findings (see ai-sdlc/PR-{PR}/05-review-round-{NN}.md)`
 4. **Update artifact** — replace `TBD` with the actual fix commit hash, commit the update
 
-A reviewer can open `05-review-round-1.md`, see what was found, and follow the `Fix commit` hash directly to the diff. No need to read git log or grep commit messages.
+A reviewer can open `05-review-round-01.md`, see what was found, and follow the `Fix commit` hash directly to the diff. No need to read git log or grep commit messages.
 
 If there are no findings in a round, skip step 3 and set `Fix commit: n/a — no fixes needed` when amending in step 2.
 
@@ -127,7 +127,7 @@ Pre-review cycle run before external review. Review rounds are appended as they 
 
 Extract the Jira key from the PR title (e.g., `PROJ-NNN:` prefix) or branch name if present.
 
-**If it already exists:** find the highest `05-review-round-N.md` and check its state to determine where to resume:
+**If it already exists:** find the highest `05-review-round-NN.md` and check its state to determine where to resume:
 
 - If `**Approved:** TBD` (stub-only artifact), the session was interrupted before Step B ran — re-run the skill, then proceed directly to Step B to amend the existing stub with full findings (no new stub commit needed).
 - If `**Approved:**` is set but `Fix commit: TBD` remains, the session was interrupted after findings were captured. Before re-applying fixes, check whether a fix commit already exists:
@@ -179,7 +179,7 @@ As soon as the skill returns (or the background task notification arrives), writ
 
 ### Step B — fill in and amend the artifact
 
-Now read and analyze the findings. Update `ai-sdlc/PR-{PR}/05-review-round-{N}.md` with the full artifact content:
+Now read and analyze the findings. Update `ai-sdlc/PR-{PR}/05-review-round-{NN}.md` with the full artifact content:
 - Use the skill's `description` from the config for the `**Skill:**` line.
 - Fill in `**Approved:**`, `### Fixed`, `### Deferred`, and `### Summary`.
 - If fixes are needed, keep `Fix commit: TBD`; if no findings, set `Fix commit: n/a — no fixes needed`.
@@ -187,7 +187,7 @@ Now read and analyze the findings. Update `ai-sdlc/PR-{PR}/05-review-round-{N}.m
 
 Amend the stub commit with the full content — do NOT create a new commit:
 ```bash
-git add ai-sdlc/PR-{PR}/05-review-round-{N}.md
+git add ai-sdlc/PR-{PR}/05-review-round-{NN}.md
 git commit --amend --no-edit
 ```
 
@@ -198,7 +198,7 @@ Do NOT push yet — Step C handles the push.
 If CRITICAL or MAJOR findings exist:
 1. Apply fixes. Run `make check` (or your project's lint command) after each file touched.
 2. Run `make test` (or your project's test command) to confirm nothing broken.
-3. Commit: `git commit -m "fix: address {SKILL_NAME} round {N} findings (see ai-sdlc/PR-{PR}/05-review-round-{N}.md)"` — list the specific issues fixed in the commit body.
+3. Commit: `git commit -m "fix: address {SKILL_NAME} round {N} findings (see ai-sdlc/PR-{PR}/05-review-round-{NN}.md)"` — list the specific issues fixed in the commit body.
 4. `git push`
 5. Get the commit hash: `git rev-parse --short HEAD`
 6. Update the artifact: replace `Fix commit: TBD` with the actual hash. Commit: `git commit -m "chore: record fix commit in round {N} artifact"`. Push: `git push`.
