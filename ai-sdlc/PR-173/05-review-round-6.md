@@ -2,7 +2,7 @@
 
 **Skill:** philip-review — "Senior dev persona (15yr exp): unimpressed, looks for production bugs, edge cases, security gaps, and maintenance nightmares. Severity-rated CRITICAL/MAJOR/MINOR."
 **Approved:** false
-**Fix commit:** TBD
+**Fix commit:** 656793f
 
 ### Fixed
 - [MAJOR] SKILL.md Step A + Step B conflict: Step A says "immediately write and commit the artifact stub" but Step B also says "Write artifact... git add... git commit" — double-commit ambiguity; a model following both literally would commit twice or skip Step B's write; also the commit ordering overview (steps 1–4) doesn't mention the stub commit at all → clarified Step A to write a minimal stub (header + TBD placeholder only), Step B to amend the stub commit with full findings content, updated the commit ordering overview to reflect 5 steps
