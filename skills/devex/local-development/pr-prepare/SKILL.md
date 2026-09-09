@@ -127,11 +127,15 @@ Pre-review cycle run before external review. Review rounds are appended as they 
 
 Extract the Jira key from the PR title (e.g., `PROJ-NNN:` prefix) or branch name if present.
 
-**If it already exists:** find the highest `05-review-round-N.md` and resume from round N+1. Tell the user which round you're resuming from. Also check whether that round's artifact has `Fix commit: TBD` — if so, the last session was interrupted mid-round. Before re-applying fixes, check whether a fix commit already exists:
+**If it already exists:** find the highest `05-review-round-N.md` and check its state to determine where to resume:
+
+- If `**Approved:** TBD` (stub-only artifact), the session was interrupted before Step B ran — re-run the skill, then proceed directly to Step B to amend the existing stub with full findings (no new stub commit needed).
+- If `**Approved:**` is set but `Fix commit: TBD` remains, the session was interrupted after findings were captured. Before re-applying fixes, check whether a fix commit already exists:
 ```bash
 git log --oneline -10 | grep "fix: address.*round {N}"
 ```
 If a matching commit exists, the session was interrupted after the fix commit but before the artifact update — skip directly to updating the artifact with that commit's hash. If no matching commit exists, apply the fixes first, then update the artifact.
+- If the artifact is complete (both `**Approved:**` and `Fix commit:` are set), resume from round N+1. Tell the user which round you're resuming from.
 
 ### Step 3 — Slack: announce start (optional)
 
