@@ -2,7 +2,7 @@
 
 **Skill:** philip-review — "Senior dev persona (15yr exp): unimpressed, looks for production bugs, edge cases, security gaps, and maintenance nightmares. Severity-rated CRITICAL/MAJOR/MINOR."
 **Approved:** false
-**Fix commit:** TBD
+**Fix commit:** c7e20c2
 
 ### Fixed
 - [CRITICAL] SKILL.md Step B/C: `git push` after artifact commit means "no findings" amend path requires force-push — plain `git push` rejected → moved push out of Step B; Step C handles push in both paths
