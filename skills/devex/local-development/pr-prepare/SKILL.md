@@ -61,14 +61,14 @@ The `description` in the **Skill:** line comes from `rounds.yml`. It's what lets
 
 Each round follows this sequence so that git log is self-documenting:
 
-1. **Write artifact** (with `Fix commit: TBD` as placeholder)
-2. **Commit artifact** — this marks the round boundary in git history
+1. **Write stub artifact** (header + `Fix commit: TBD` placeholder only) and commit immediately — crash safety checkpoint
+2. **Amend stub with full findings** — update the artifact with complete Fixed/Deferred/Summary content, amend the commit
 3. **Apply fixes** and commit: `fix: address {skill} round {N} findings (see ai-sdlc/PR-{PR}/05-review-round-{N}.md)`
-4. **Update artifact** — replace `TBD` with the actual fix commit hash, then commit the update
+4. **Update artifact** — replace `TBD` with the actual fix commit hash, commit the update
 
 A reviewer can open `05-review-round-1.md`, see what was found, and follow the `Fix commit` hash directly to the diff. No need to read git log or grep commit messages.
 
-If there are no findings in a round, skip Step C's fix work and set `Fix commit: n/a — no fixes needed` before committing the artifact.
+If there are no findings in a round, skip step 3 and set `Fix commit: n/a — no fixes needed` when amending in step 2.
 
 ---
 
@@ -171,21 +171,23 @@ If the Skill tool returns an error indicating the skill is not found or not inst
 
 If the skill has `background: true` in the config, it spawns a background agent — wait for the task notification before continuing to Step B.
 
-As soon as the skill returns (or the background task notification arrives), immediately write and commit the artifact stub before reading, analyzing, or acting on the findings — this ensures a session crash between the skill finishing and fix application doesn't lose the round entirely.
+As soon as the skill returns (or the background task notification arrives), write a minimal stub artifact and commit it immediately — before reading, analyzing, or acting on the findings. The stub only needs the header lines (`# Review Round {N}`, `**Skill:**`, `**Approved:** TBD`, `**Fix commit:** TBD`). This crash-safety commit is step 1 of the commit ordering.
 
-### Step B — write and commit the artifact
+### Step B — fill in and amend the artifact
 
-Write `ai-sdlc/PR-{PR}/05-review-round-{N}.md` using the artifact format:
+Now read and analyze the findings. Update `ai-sdlc/PR-{PR}/05-review-round-{N}.md` with the full artifact content:
 - Use the skill's `description` from the config for the `**Skill:**` line.
+- Fill in `**Approved:**`, `### Fixed`, `### Deferred`, and `### Summary`.
+- If fixes are needed, keep `Fix commit: TBD`; if no findings, set `Fix commit: n/a — no fixes needed`.
 - If this is the final gate round, note it in the Summary if residual findings remain.
-- Set `Fix commit: TBD` as a placeholder if fixes are needed.
 
+Amend the stub commit with the full content — do NOT create a new commit:
 ```bash
 git add ai-sdlc/PR-{PR}/05-review-round-{N}.md
-git commit -m "chore: review round {N} artifact ({SKILL_NAME})"
+git commit --amend --no-edit
 ```
 
-Do NOT push yet — the artifact commit may be amended in Step C if there are no findings.
+Do NOT push yet — this commit may be amended again in Step C if there are no findings.
 
 ### Step C — apply fixes
 
