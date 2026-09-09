@@ -2,7 +2,7 @@
 
 **Skill:** philip-review — "Senior dev persona (15yr exp): unimpressed, looks for production bugs, edge cases, security gaps, and maintenance nightmares. Severity-rated CRITICAL/MAJOR/MINOR."
 **Approved:** false
-**Fix commit:** TBD
+**Fix commit:** 8ae5d4e
 
 ### Fixed
 - [MAJOR] SKILL.md Step 2 resume logic: `Fix commit: TBD` appears in both "fixes not yet applied" and "fixes applied but artifact not yet updated" states — instruction says to re-apply fixes in both cases, which would double-apply already-committed changes → added checkpoint: check git log for existing fix commit before re-applying
