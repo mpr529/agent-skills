@@ -21,10 +21,13 @@ No arguments. Operates on the current branch's PR. Run from the repo working dir
 
 ## First-time setup
 
-Copy `rounds.example.yml` from the skill directory to the same location as your `SKILL.md` and rename it `rounds.yml`. Edit it to reference the review skills available in your environment and set your notification preferences.
+Copy `rounds.example.yml` from your skill installation directory and rename it `rounds.yml`. Edit it to reference the review skills available in your environment and set your notification preferences.
 
+To find where the skill is installed:
 ```bash
-cp ~/.claude/skills/pr-prepare/rounds.example.yml ~/.claude/skills/pr-prepare/rounds.yml
+find ~/.claude/skills -name "rounds.example.yml" 2>/dev/null
+# Then copy it:
+# cp <found-path>/rounds.example.yml <found-path>/rounds.yml
 ```
 
 ---
@@ -80,7 +83,12 @@ cat ~/.claude/skills/pr-prepare/rounds.yml 2>/dev/null
 
 If the file is missing, stop and tell the user to create it from `rounds.example.yml` — there are no built-in defaults since review skill names vary by team.
 
-If the file exists and parses correctly, load:
+If the file exists, validate before proceeding:
+- `rounds` list must be present and non-empty — stop with an error if missing or empty.
+- Each entry must have both `skill` (non-empty string) and `description` (non-empty string) — stop with a clear error identifying which entry is malformed rather than proceeding with broken config.
+- `background` is optional (defaults to `false`).
+
+Load:
 - The `rounds` list (skill name, description, background flag for each round)
 - `slack_notifications` (default: `false` if absent)
 - `slack_channel`, `slack_token_env`, `slack_token_source` (only used if notifications enabled)
@@ -126,10 +134,10 @@ If enabled, load the token:
 source {slack_token_source} 2>/dev/null || true
 ```
 
-Build the round summary from the loaded config (e.g., `my-review → my-review → auto-review → my-review`) and post a DM to the configured `slack_channel`:
+Build the round summary from the loaded config (e.g., `my-review → my-review → auto-review → my-review`) and post a DM to the configured `slack_channel`. Substitute `MY_SLACK_BOT_TOKEN` with the actual env var name from `slack_token_env` in your `rounds.yml`:
 ```bash
 curl -s -X POST https://slack.com/api/chat.postMessage \
-  -H "Authorization: Bearer ${slack_token_env value}" \
+  -H "Authorization: Bearer $MY_SLACK_BOT_TOKEN" \
   -H "Content-Type: application/json" \
   -d "{\"channel\": \"{slack_channel}\", \"text\": \"🔄 *PR #${PR_NUMBER} review cycle starting*\n<${PR_URL}|${PR_TITLE}>\nRounds: {ROUND_SUMMARY} (with fixes between each)\"}"
 ```
@@ -163,8 +171,9 @@ Write `ai-sdlc/PR-{PR}/05-review-round-{N}.md` using the artifact format:
 ```bash
 git add ai-sdlc/PR-{PR}/05-review-round-{N}.md
 git commit -m "chore: review round {N} artifact ({SKILL_NAME})"
-git push
 ```
+
+Do NOT push yet — the artifact commit may be amended in Step C if there are no findings.
 
 ### Step C — apply fixes
 
@@ -176,7 +185,7 @@ If CRITICAL or MAJOR findings exist:
 5. Get the commit hash: `git rev-parse --short HEAD`
 6. Update the artifact: replace `Fix commit: TBD` with the actual hash. Commit: `git commit -m "chore: record fix commit in round {N} artifact"`. Push: `git push`.
 
-If no findings: update artifact to `Fix commit: n/a — no fixes needed` and amend the artifact commit (`git commit --amend --no-edit`). Push: `git push`.
+If no findings: update artifact to `Fix commit: n/a — no fixes needed` and amend the artifact commit (`git commit --amend --no-edit`). Then push: `git push`.
 
 ### Step D — Slack reply (optional) + README row
 
