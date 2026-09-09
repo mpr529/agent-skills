@@ -187,7 +187,7 @@ git add ai-sdlc/PR-{PR}/05-review-round-{N}.md
 git commit --amend --no-edit
 ```
 
-Do NOT push yet — this commit may be amended again in Step C if there are no findings.
+Do NOT push yet — Step C handles the push.
 
 ### Step C — apply fixes
 
