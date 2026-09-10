@@ -2,7 +2,7 @@
 
 **Skill:** philip-review — "Senior dev persona (15yr exp): unimpressed, looks for production bugs, edge cases, security gaps, and maintenance nightmares. Severity-rated CRITICAL/MAJOR/MINOR."
 **Approved:** false
-**Fix commit:** fd7f01e
+**Fix commit:** 2604de8
 
 ### Fixed
 - [MINOR] SKILL.md Final gate section: re-run trigger "CRITICAL or MAJOR findings (fixes were applied)" is ambiguous now that MINORs are also fixed — a gate round with only MINOR findings has a non-`n/a` Fix commit but should NOT trigger a re-run; added explicit note clarifying MINOR-only rounds are considered a clean gate pass
