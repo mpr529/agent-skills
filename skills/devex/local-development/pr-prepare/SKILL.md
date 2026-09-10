@@ -262,6 +262,7 @@ After completing Step D for the last configured round, check the termination con
 - Otherwise, pick the skill for the next gate re-run: if `gate_pool` is configured, randomly select one skill from the list; if absent, reuse the last configured round's skill. Run it as the next round (incrementing N), following Steps A–D as normal.
 - Keep re-running until the gate passes with no CRITICAL or MAJOR findings, or the total round count reaches `max_rounds`.
 - When `max_rounds` is hit without a clean pass, note it explicitly in the README: `**Max rounds ({max_rounds}) reached without clean gate pass.**`
+- Note: a gate round that fixed only MINOR findings (no CRITICAL or MAJOR) does NOT trigger a re-run, even though it has a non-`n/a` Fix commit. MINOR-only rounds are considered a clean gate pass.
 
 **If `require_clean_gate: false`** (default) or the gate passed cleanly: finalize the README.
 
@@ -308,3 +309,4 @@ Fixed: {brief list of what changed}
 - **Round count**: the skill supports any number of rounds (not just 4). The last round is always treated as the final gate.
 - **`require_clean_gate`**: when `true`, the final gate re-runs after each round where fixes were applied, until it passes with no CRITICAL or MAJOR findings. `max_rounds` (default: 10) is the hard cap on total rounds across the full cycle — including configured rounds and gate re-runs — to prevent runaway loops. `gate_pool` optionally lists multiple gate skills to randomly draw from on re-runs, giving each pass a different perspective; if absent, re-runs reuse the last configured round's skill.
 - **Commit the audit trail — do not gitignore it**: the audit trail is the point. External reviewers read these files to understand what was already caught and fixed before they look at the code. Adding your `audit_dir` to `.gitignore` defeats the traceability benefit entirely.
+- **`allowed-tools` glob semantics**: in Claude Code's tool permission system, `*` in an `allowed-tools` pattern crosses path separators (unlike POSIX shell glob). So `Bash(cat:~/.*)`  permits `cat` on any path starting with `~/.`, including deep paths like `~/.claude/skills/pr-prepare/rounds.yml`. This is intentional — it limits `cat` to user config directories while covering all install paths.
