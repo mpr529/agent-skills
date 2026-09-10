@@ -21,14 +21,14 @@ No arguments. Operates on the current branch's PR. Run from the repo working dir
 
 ## First-time setup
 
-Copy `rounds.example.yml` from your skill installation directory and rename it `rounds.yml`. Edit it to reference the review skills available in your environment and set your notification preferences.
+`rounds.yml` must live in the same directory as this skill (alongside `rounds.example.yml`). Create it by copying the example and editing it for your environment:
 
-To find where the skill is installed:
 ```bash
-find ~/.claude/skills -name "rounds.example.yml" 2>/dev/null
-# Then copy it:
-# cp <found-path>/rounds.example.yml <found-path>/rounds.yml
+SKILL_DIR=$(find ~/.claude/skills -name "rounds.example.yml" -path "*/pr-prepare/*" 2>/dev/null | head -1 | xargs dirname)
+cp "$SKILL_DIR/rounds.example.yml" "$SKILL_DIR/rounds.yml"
 ```
+
+Then open `$SKILL_DIR/rounds.yml` and replace the placeholder skill names with review skills available in your environment.
 
 ---
 
