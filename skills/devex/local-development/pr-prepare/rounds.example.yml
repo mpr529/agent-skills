@@ -11,6 +11,11 @@ slack_notifications: false
 # slack_token_env: MY_SLACK_BOT_TOKEN
 # slack_token_source: ~/.env.myapp.local  # file to source before reading the token env var
 
+# Audit trail directory — where ai-sdlc/PR-{N}/ folders are created.
+# Default is repo root (ai-sdlc/). Set to docs/ai-sdlc or similar if your team
+# prefers artifacts under a docs folder.
+# audit_dir: ai-sdlc
+
 # If true, the final gate re-runs after fixing its findings until it passes cleanly.
 # max_rounds is the hard cap on total rounds across the entire cycle (default: 10).
 require_clean_gate: false

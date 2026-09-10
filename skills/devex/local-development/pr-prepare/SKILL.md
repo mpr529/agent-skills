@@ -9,7 +9,7 @@ metadata:
 
 # Skill: pr-prepare
 
-Runs a structured multi-round pre-review cycle before sending a PR for external review. Rounds are defined in `rounds.yml` (see `rounds.example.yml` to get started). Fixes are applied between each round. Creates an `ai-sdlc/PR-{N}/` audit trail so reviewers can see what was already caught and fixed before they look at the code.
+Runs a structured multi-round pre-review cycle before sending a PR for external review. Rounds are defined in `rounds.yml` (see `rounds.example.yml` to get started). Fixes are applied between each round. Creates an `{audit_dir}/PR-{N}/` audit trail so reviewers can see what was already caught and fixed before they look at the code.
 
 ## Invocation
 
@@ -65,7 +65,7 @@ Each round follows this sequence so that git log is self-documenting:
 
 1. **Write stub artifact** (header + `Fix commit: TBD` placeholder only) and commit immediately — crash safety checkpoint
 2. **Amend stub with full findings** — update the artifact with complete Fixed/Deferred/Summary content, amend the commit
-3. **Apply fixes** and commit: `fix: address {skill} round {N} findings (see ai-sdlc/PR-{PR}/05-review-round-{NN}.md)`
+3. **Apply fixes** and commit: `fix: address {skill} round {N} findings (see {audit_dir}/PR-{PR}/05-review-round-{NN}.md)`
 4. **Update artifact** — replace `TBD` with the actual fix commit hash, commit the update
 
 A reviewer can open `05-review-round-01.md`, see what was found, and follow the `Fix commit` hash directly to the diff. No need to read git log or grep commit messages.
@@ -97,6 +97,7 @@ Load:
 - The `rounds` list (skill name, description, background flag for each round)
 - `slack_notifications` (default: `false` if absent)
 - `slack_channel`, `slack_token_env`, `slack_token_source` (only used if notifications enabled)
+- `audit_dir` (default: `ai-sdlc`) — root directory where `PR-{N}/` audit folders are created; teams may set this to `docs/ai-sdlc` or similar
 - `require_clean_gate` (default: `false`) — if `true`, re-run the final gate after fixing its findings until it passes with no CRITICAL or MAJOR findings
 - `max_rounds` (default: `10`) — hard cap on total rounds run across the entire cycle (configured rounds + any gate re-runs); prevents infinite loops
 - `gate_pool` (optional list) — skills to randomly draw from for gate re-runs; if absent, re-runs reuse the last configured round's skill
@@ -112,10 +113,10 @@ The last round in the list is always the final gate.
 
 ### Step 2 — set up audit trail directory
 
-Check if `ai-sdlc/PR-{N}/` already exists:
+Check if `{audit_dir}/PR-{N}/` already exists:
 
 ```bash
-ls ai-sdlc/PR-{NUMBER}/ 2>/dev/null
+ls {audit_dir}/PR-{NUMBER}/ 2>/dev/null
 ```
 
 **If it does not exist:** create the directory and write an initial README:
@@ -185,7 +186,7 @@ As soon as the skill completes and the repo context check passes, write a minima
 
 ### Step B — fill in and amend the artifact
 
-Now read and analyze the findings. Update `ai-sdlc/PR-{PR}/05-review-round-{NN}.md` with the full artifact content:
+Now read and analyze the findings. Update `{audit_dir}/PR-{PR}/05-review-round-{NN}.md` with the full artifact content:
 - Use the skill's `description` from the config for the `**Skill:**` line.
 - Fill in `**Approved:**`, `### Fixed`, `### Deferred`, and `### Summary`.
 - If fixes are needed, keep `Fix commit: TBD`; if no findings, set `Fix commit: n/a — no fixes needed`.
@@ -193,7 +194,7 @@ Now read and analyze the findings. Update `ai-sdlc/PR-{PR}/05-review-round-{NN}.
 
 Amend the stub commit with the full content — do NOT create a new commit:
 ```bash
-git add ai-sdlc/PR-{PR}/05-review-round-{NN}.md
+git add {audit_dir}/PR-{PR}/05-review-round-{NN}.md
 git commit --amend --no-edit
 ```
 
@@ -204,7 +205,7 @@ Do NOT push yet — Step C handles the push.
 If CRITICAL or MAJOR findings exist:
 1. Apply fixes. Run `make check` (or your project's lint command) after each file touched.
 2. Run `make test` (or your project's test command) to confirm nothing broken.
-3. Commit: `git commit -m "fix: address {SKILL_NAME} round {N} findings (see ai-sdlc/PR-{PR}/05-review-round-{NN}.md)"` — list the specific issues fixed in the commit body.
+3. Commit: `git commit -m "fix: address {SKILL_NAME} round {N} findings (see {audit_dir}/PR-{PR}/05-review-round-{NN}.md)"` — list the specific issues fixed in the commit body.
 4. `git push`
 5. Get the commit hash: `git rev-parse --short HEAD`
 6. Update the artifact: replace `Fix commit: TBD` with the actual hash. Commit: `git commit -m "chore: record fix commit in round {N} artifact"`. Push: `git push`.
@@ -225,7 +226,7 @@ Append a row to the README table:
 
 Commit the README update and push:
 ```bash
-git add ai-sdlc/PR-{PR}/README.md
+git add {audit_dir}/PR-{PR}/README.md
 git commit -m "chore: update audit trail README after round {N}"
 git push
 ```
@@ -246,7 +247,7 @@ After completing Step D for the last configured round, check the termination con
 
 Before writing the summary line, derive fix commit hashes by reading each artifact file — do **not** rely on hashes accumulated in memory across rounds (they will be wrong in long sessions):
 ```bash
-grep "^\*\*Fix commit:\*\*" ai-sdlc/PR-{PR}/05-review-round-*.md | grep -v "n/a\|TBD"
+grep "^\*\*Fix commit:\*\*" {audit_dir}/PR-{PR}/05-review-round-*.md | grep -v "n/a\|TBD"
 ```
 
 ```markdown
@@ -255,7 +256,7 @@ grep "^\*\*Fix commit:\*\*" ai-sdlc/PR-{PR}/05-review-round-*.md | grep -v "n/a\
 ```
 
 ```bash
-git add ai-sdlc/PR-{PR}/README.md
+git add {audit_dir}/PR-{PR}/README.md
 git commit -m "chore: finalize audit trail README for PR #{PR}"
 git push
 ```
@@ -286,4 +287,4 @@ Fixed: {brief list of what changed}
 - **Custom skills**: add any skill to `rounds.yml` with a `description` that tells future readers what methodology it uses. The description is the important part — a reviewer unfamiliar with the skill name needs to be able to calibrate the review from the artifact alone.
 - **Round count**: the skill supports any number of rounds (not just 4). The last round is always treated as the final gate.
 - **`require_clean_gate`**: when `true`, the final gate re-runs after each round where fixes were applied, until it passes with no CRITICAL or MAJOR findings. `max_rounds` (default: 10) is the hard cap on total rounds across the full cycle — including configured rounds and gate re-runs — to prevent runaway loops. `gate_pool` optionally lists multiple gate skills to randomly draw from on re-runs, giving each pass a different perspective; if absent, re-runs reuse the last configured round's skill.
-- **Commit `ai-sdlc/` — do not gitignore it**: the audit trail is the point. External reviewers read these files to understand what was already caught and fixed before they look at the code. Adding `ai-sdlc/` to `.gitignore` defeats the traceability benefit entirely.
+- **Commit the audit trail — do not gitignore it**: the audit trail is the point. External reviewers read these files to understand what was already caught and fixed before they look at the code. Adding your `audit_dir` to `.gitignore` defeats the traceability benefit entirely.
