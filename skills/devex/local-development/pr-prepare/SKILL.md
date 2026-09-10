@@ -175,7 +175,9 @@ If the Skill tool returns an error indicating the skill is not found or not inst
 
 If the skill has `background: true` in the config, it spawns a background agent — wait for the task notification before continuing to Step B.
 
-As soon as the skill returns (or the background task notification arrives), write a minimal stub artifact and commit it immediately — before reading, analyzing, or acting on the findings. The stub only needs the header lines (`# Review Round {N}`, `**Skill:**`, `**Approved:** TBD`, `**Fix commit:** TBD`). This crash-safety commit is step 1 of the commit ordering.
+**Repo context check (background skills only):** Before writing anything, verify the findings reference this PR and repo — not a different project the background agent may have picked up from the environment. Check that the review output mentions the correct repo name or PR number. If the findings clearly describe a different codebase, mark the round as inconclusive (`**Approved:** n/a — wrong repo context`, `**Fix commit:** n/a — wrong repo context`), write and commit the artifact explaining what happened, then re-run the round. Do not apply findings from the wrong repo.
+
+As soon as the skill returns (or the background task notification arrives) and the repo context check passes, write a minimal stub artifact and commit it immediately — before reading, analyzing, or acting on the findings. The stub only needs the header lines (`# Review Round {N}`, `**Skill:**`, `**Approved:** TBD`, `**Fix commit:** TBD`). This crash-safety commit is step 1 of the commit ordering.
 
 ### Step B — fill in and amend the artifact
 
