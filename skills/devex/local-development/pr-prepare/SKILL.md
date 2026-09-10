@@ -13,7 +13,7 @@ Runs a structured multi-round pre-review cycle before sending a PR for external 
 
 ## Invocation
 
-`/pr-prepare`
+Invoke as `pr-prepare` using your AI tool's skill runner (e.g. `/pr-prepare` in Claude Code, `@pr-prepare` in Cursor, or equivalent).
 
 No arguments. Operates on the current branch's PR. Run from the repo working directory.
 
@@ -21,10 +21,12 @@ No arguments. Operates on the current branch's PR. Run from the repo working dir
 
 ## First-time setup
 
-`rounds.yml` must live in the same directory as this skill (alongside `rounds.example.yml`). Create it by copying the example and editing it for your environment:
+`rounds.yml` must live in the same directory as this skill (alongside `rounds.example.yml`). Find that directory using your AI tool's skill path, then copy the example:
 
 ```bash
+# Claude Code:
 SKILL_DIR=$(find ~/.claude/skills -name "rounds.example.yml" -path "*/pr-prepare/*" 2>/dev/null | head -1 | xargs dirname)
+# Cursor: check ~/.cursor/rules or your configured rules directory
 cp "$SKILL_DIR/rounds.example.yml" "$SKILL_DIR/rounds.yml"
 ```
 
@@ -76,9 +78,11 @@ If there are no findings in a round, skip step 3 and set `Fix commit: n/a — no
 
 ### Step 0 — load rounds config
 
-Locate and read `rounds.yml` from the skill installation directory:
+Locate and read `rounds.yml` from the skill installation directory. The path varies by tool — find it relative to where this skill file lives:
 ```bash
+# Claude Code:
 ROUNDS_YML=$(find ~/.claude/skills -name "rounds.yml" -path "*/pr-prepare/*" 2>/dev/null | head -1)
+# Cursor: look in ~/.cursor/rules or your configured rules directory
 cat "$ROUNDS_YML" 2>/dev/null
 ```
 
@@ -169,15 +173,15 @@ For each round N from 1 to the total number of rounds, using the skill name and 
 
 ### Step A — run the skill
 
-Invoke the skill via the Skill tool, passing the PR number as the argument if applicable.
+Invoke the configured skill using your AI tool's skill runner, passing the PR number as the argument if applicable.
 
-If the Skill tool returns an error indicating the skill is not found or not installed, stop immediately and tell the user to verify the skill name in rounds.yml matches an installed skill — do not write an artifact for an unrun round.
+If the skill runner reports that the skill is not found or not installed, stop immediately and tell the user to verify the skill name in `rounds.yml` matches an installed skill — do not write an artifact for an unrun round.
 
-If the skill has `background: true` in the config, it spawns a background agent — wait for the task notification before continuing to Step B.
+If the skill has `background: true` in the config, it runs asynchronously — wait for it to complete before continuing to Step B.
 
 **Repo context check (background skills only):** Before writing anything, verify the findings reference this PR and repo — not a different project the background agent may have picked up from the environment. Check that the review output mentions the correct repo name or PR number. If the findings clearly describe a different codebase, mark the round as inconclusive (`**Approved:** n/a — wrong repo context`, `**Fix commit:** n/a — wrong repo context`), write and commit the artifact explaining what happened, then re-run the round. Do not apply findings from the wrong repo.
 
-As soon as the skill returns (or the background task notification arrives) and the repo context check passes, write a minimal stub artifact and commit it immediately — before reading, analyzing, or acting on the findings. The stub only needs the header lines (`# Review Round {N}`, `**Skill:**`, `**Approved:** TBD`, `**Fix commit:** TBD`). This crash-safety commit is step 1 of the commit ordering.
+As soon as the skill completes and the repo context check passes, write a minimal stub artifact and commit it immediately — before reading, analyzing, or acting on the findings. The stub only needs the header lines (`# Review Round {N}`, `**Skill:**`, `**Approved:** TBD`, `**Fix commit:** TBD`). This crash-safety commit is step 1 of the commit ordering.
 
 ### Step B — fill in and amend the artifact
 
