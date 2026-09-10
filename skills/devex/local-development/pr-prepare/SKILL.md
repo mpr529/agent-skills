@@ -59,7 +59,7 @@ Every review round writes a `05-review-round-NN.md` file, where `NN` is the roun
 
 The `description` in the **Skill:** line comes from `rounds.yml`. It's what lets a reviewer unfamiliar with the skill calibrate how thorough the review was — make it meaningful.
 
-**Scope rule:** Only fix what the review flags. If a finding is clearly out of scope for this PR, add it to Deferred with a one-line justification. Do not refactor surrounding code or add features.
+**Scope rule:** Fix all findings the review flags, including MINOR. Only add a finding to Deferred if it is genuinely out of scope for this PR (e.g., tracked in a separate ticket, requires a larger refactor). Do not refactor surrounding code or add features.
 
 ## Commit ordering — how the audit trail works
 
@@ -220,13 +220,15 @@ Do NOT push yet — Step C handles the push.
 
 ### Step C — apply fixes
 
-If CRITICAL or MAJOR findings exist:
+If any findings exist (CRITICAL, MAJOR, or MINOR):
 1. Apply fixes. Run `make check` (or your project's lint command) after each file touched.
 2. Run `make test` (or your project's test command) to confirm nothing broken.
 3. Commit: `git commit -m "fix: address {SKILL_NAME} round {N} findings (see {audit_dir}/PR-{PR}/05-review-round-{NN}.md)"` — list the specific issues fixed in the commit body.
 4. `git push`
 5. Get the commit hash: `git rev-parse --short HEAD`
 6. Update the artifact: replace `Fix commit: TBD` with the actual hash. Commit: `git commit -m "chore: record fix commit in round {N} artifact"`. Push: `git push`.
+
+MINOR findings are fixed opportunistically — include them in the same commit as any CRITICAL/MAJOR fixes for the round. Only defer a finding (any severity) if it is genuinely out of scope for this PR.
 
 If no findings: Step B already set `Fix commit: n/a — no fixes needed` and amended the commit. Just push: `git push`.
 
