@@ -23,5 +23,4 @@ All findings through round 10 were identified and fixed; no unresolved CRITICAL 
 **Cycle result:** Ready for external review — all known findings fixed across 10 rounds.
 **Rounds run:** 10 | **Fix commits:** 9 (c7e20c2, 61dc918, 8ae5d4e, 691d7f6, 656793f, e68c9da, b90ab28, 713602f, 8f04dc4)
 
-**Extra rounds run:** 2 (rounds 11–12) | **Fix commits:** 3dd6554, 2604de8
-**Cycle result:** Ready for external review — all findings fixed including extra rounds. Round 12 was MINOR-only: gate passes cleanly.
+*(Extra cycle in progress — round 13 pending clean gate pass)* Round 12 was MINOR-only: gate passes cleanly.
