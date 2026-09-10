@@ -38,7 +38,7 @@ Then open `$SKILL_DIR/rounds.yml` and replace the placeholder skill names with r
 
 ## Artifact format
 
-Every review round writes a `05-review-round-NN.md` file, where `NN` is the round number zero-padded to 2 digits (`01`, `02`, … `10`). Keep it concise — a human reviewer should be able to scan it in 30 seconds. The format is:
+Every review round writes a `05-review-round-NN.md` file, where `NN` is the round number zero-padded to 2 digits (`01`, `02`, `13`, etc.). Keep it concise — a human reviewer should be able to scan it in 30 seconds. The format is:
 
 ```markdown
 # Review Round {N}
@@ -228,7 +228,7 @@ If any findings exist (CRITICAL, MAJOR, or MINOR):
 5. Get the commit hash: `git rev-parse --short HEAD`
 6. Update the artifact: replace `Fix commit: TBD` with the actual hash. Commit: `git commit -m "chore: record fix commit in round {N} artifact"`. Push: `git push`.
 
-MINOR findings are fixed opportunistically — include them in the same commit as any CRITICAL/MAJOR fixes for the round. Only defer a finding (any severity) if it is genuinely out of scope for this PR.
+Fix all findings — CRITICAL, MAJOR, and MINOR — in a single commit for the round. Do not create separate commits per severity level. Only defer a finding (any severity) if it is genuinely out of scope for this PR.
 
 If no findings: Step B already set `Fix commit: n/a — no fixes needed` and amended the commit. Just push: `git push`.
 
