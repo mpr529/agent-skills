@@ -1,7 +1,7 @@
 ---
 name: pr-prepare
 description: Runs a structured multi-round pre-review cycle before sending a PR for external review. Each round invokes a review skill, applies fixes for findings, and commits an audit artifact — so external reviewers can see exactly what was caught and addressed before they look at the code.
-allowed-tools: Bash(git:*), Bash(gh:*), Bash(make:*), Bash(cat:*), Bash(curl:*)
+allowed-tools: Bash(git:*), Bash(gh:*), Bash(make:*), Bash(cat:~/.*), Bash(curl:*)
 metadata:
   owner: jeffrudnick-wk
   version: "1.0.0"
