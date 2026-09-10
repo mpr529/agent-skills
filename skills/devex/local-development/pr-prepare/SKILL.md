@@ -236,11 +236,16 @@ After completing Step D for the last configured round, check the termination con
 - Keep re-running until the gate passes with no CRITICAL or MAJOR findings, or the total round count reaches `max_rounds`.
 - When `max_rounds` is hit without a clean pass, note it explicitly in the README: `**Max rounds ({max_rounds}) reached without clean gate pass.**`
 
-**If `require_clean_gate: false`** (default) or the gate passed cleanly: finalize the README:
+**If `require_clean_gate: false`** (default) or the gate passed cleanly: finalize the README.
+
+Before writing the summary line, derive fix commit hashes by reading each artifact file — do **not** rely on hashes accumulated in memory across rounds (they will be wrong in long sessions):
+```bash
+grep "^\*\*Fix commit:\*\*" ai-sdlc/PR-{PR}/05-review-round-*.md | grep -v "n/a\|TBD"
+```
 
 ```markdown
 **Cycle result:** Ready for external review / Residual findings — see round {N}.
-**Rounds run:** {TOTAL} | **Fix commits:** {COUNT} ({hashes})
+**Rounds run:** {TOTAL} | **Fix commits:** {COUNT} ({hashes derived from artifacts above})
 ```
 
 ```bash

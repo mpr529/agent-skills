@@ -19,4 +19,4 @@ Pre-review cycle run before external review. Review rounds are appended as they 
 All findings through round 10 were identified and fixed; no unresolved CRITICAL or MAJOR items remain. A further gate re-run would likely pass but was not run due to the max_rounds limit.
 
 **Cycle result:** Ready for external review — all known findings fixed across 10 rounds.
-**Rounds run:** 10 | **Fix commits:** 9 (b8ebf40, 1af5b31, 13c9f88, b36e9e7, e68c9da, a02c0a3, b90ab28, 713602f, 8f04dc4)
+**Rounds run:** 10 | **Fix commits:** 9 (c7e20c2, 61dc918, 8ae5d4e, 691d7f6, 656793f, e68c9da, b90ab28, 713602f, 8f04dc4)
