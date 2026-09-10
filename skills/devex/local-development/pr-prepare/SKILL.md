@@ -15,7 +15,9 @@ Runs a structured multi-round pre-review cycle before sending a PR for external 
 
 Invoke as `pr-prepare` using your AI tool's skill runner (e.g. `/pr-prepare` in Claude Code, `@pr-prepare` in Cursor, or equivalent).
 
-No arguments. Operates on the current branch's PR. Run from the repo working directory.
+Optional argument: `extra` — runs at least one additional gate round on top of a completed cycle, for reviewing new commits pushed after the cycle finished. Rounds append to the existing audit trail; `max_rounds` does not apply to extra invocations.
+
+Operates on the current branch's PR. Run from the repo working directory.
 
 ---
 
@@ -104,6 +106,8 @@ Load:
 
 The last round in the list is always the final gate.
 
+Also note whether the skill was invoked with the `extra` argument — this enables extra-round mode (see Step 2).
+
 ### Step 1 — identify the PR
 
 1. `git branch --show-current` → branch name
@@ -141,6 +145,13 @@ git log --oneline -10 | grep "fix: address.*round {N}"
 ```
 If a matching commit exists, the session was interrupted after the fix commit but before the artifact update — skip directly to updating the artifact with that commit's hash. If no matching commit exists, apply the fixes first, then update the artifact.
 - If the artifact is complete (both `**Approved:**` and `Fix commit:` are set), resume from round N+1. Tell the user which round you're resuming from. If N+1 exceeds the number of configured rounds in `rounds.yml` (meaning gate re-runs were active), treat N+1 as a gate re-run and follow the Final gate section to determine whether to re-run and which skill to select from `gate_pool`.
+
+**Extra-round mode** (`extra` argument): if the audit trail is complete (README has a `**Cycle result:**` line) and the skill was invoked with `extra`, check whether new commits exist since the last fix commit:
+```bash
+LAST_FIX=$(grep "^\*\*Fix commit:\*\*" {audit_dir}/PR-{PR}/05-review-round-*.md | grep -v "n/a\|TBD" | tail -1 | awk '{print $NF}')
+git log ${LAST_FIX}..HEAD --oneline
+```
+If no new commits exist, tell the user there is nothing new to review and stop. If new commits exist, start at round N+1 (bypassing `max_rounds`) using the gate skill (from `gate_pool` if configured, otherwise the last configured round's skill), and apply `require_clean_gate` convergence as normal from there. Append rounds to the existing README table — do not reset or archive the prior cycle.
 
 ### Step 3 — Slack: announce start (optional)
 
