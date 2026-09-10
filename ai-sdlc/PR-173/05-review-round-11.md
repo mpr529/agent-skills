@@ -2,7 +2,7 @@
 
 **Skill:** philip-review — "Senior dev persona (15yr exp): unimpressed, looks for production bugs, edge cases, security gaps, and maintenance nightmares. Severity-rated CRITICAL/MAJOR/MINOR."
 **Approved:** false
-**Fix commit:** ea4d897
+**Fix commit:** 3dd6554
 
 ### Fixed
 - [MAJOR] SKILL.md Extra-round mode: no finalization step after extra cycle completes — the old `**Cycle result:**` and `**Rounds run:**` lines stayed stale in the README, and the new rounds had no closure; added explicit finalization block update instruction at end of extra-round mode
