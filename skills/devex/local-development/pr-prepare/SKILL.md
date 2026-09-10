@@ -15,7 +15,7 @@ Runs a structured multi-round pre-review cycle before sending a PR for external 
 
 Invoke as `pr-prepare` using your AI tool's skill runner (e.g. `/pr-prepare` in Claude Code, `@pr-prepare` in Cursor, or equivalent).
 
-Optional argument: `extra` — runs at least one additional gate round on top of a completed cycle, for reviewing new commits pushed after the cycle finished. Rounds append to the existing audit trail; `max_rounds` does not apply to extra invocations.
+Optional argument: `extra` — runs additional gate rounds on top of a completed cycle to review new commits pushed after the cycle finished. Rounds append to the existing audit trail. `max_rounds` applies fresh per `extra` invocation (not cumulative with the prior cycle).
 
 Operates on the current branch's PR. Run from the repo working directory.
 
@@ -151,7 +151,14 @@ If a matching commit exists, the session was interrupted after the fix commit bu
 LAST_FIX=$(grep "^\*\*Fix commit:\*\*" {audit_dir}/PR-{PR}/05-review-round-*.md | grep -v "n/a\|TBD" | tail -1 | awk '{print $NF}')
 git log ${LAST_FIX}..HEAD --oneline
 ```
-If no new commits exist, tell the user there is nothing new to review and stop. If new commits exist, start at round N+1 (bypassing `max_rounds`) using the gate skill (from `gate_pool` if configured, otherwise the last configured round's skill), and apply `require_clean_gate` convergence as normal from there. Append rounds to the existing README table — do not reset or archive the prior cycle.
+If no new commits exist, tell the user there is nothing new to review and stop. If new commits exist, start at round N+1 using the gate skill (from `gate_pool` if configured, otherwise the last configured round's skill). Apply `require_clean_gate` convergence as normal, but cap extra re-runs at `max_rounds` total new rounds for this invocation (not cumulative with the prior cycle). Append all new rounds to the existing README table — do not reset or archive the prior cycle.
+
+When the extra cycle completes (gate passes cleanly or `max_rounds` new rounds hit), update the README finalization block:
+```markdown
+**Extra rounds run:** {COUNT} (rounds {START}–{END}) | **Fix commits:** {hashes from extra round artifacts}
+**Cycle result:** Ready for external review — all findings fixed including extra rounds.
+```
+Commit and push the README update: `git commit -m "chore: update audit trail README after extra rounds"`.
 
 ### Step 3 — Slack: announce start (optional)
 
