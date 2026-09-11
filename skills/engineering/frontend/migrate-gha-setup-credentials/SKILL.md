@@ -3,7 +3,7 @@ name: migrate-gha-setup-credentials
 description: Migrate a repository's GitHub Actions workflows to a newer major of Workiva/gha-setup-credentials. Use when a workflow pins an outdated major of gha-setup-credentials, when a run fails with "Unable to get ACTIONS_ID_TOKEN_REQUEST_URL", or when a job fails with "cannot bind to path /tmp/ssh_agent.sock".
 metadata:
   author: Edward Weymouth
-  version: "2.6"
+  version: "2.7"
 ---
 
 # Migrate gha-setup-credentials
@@ -86,7 +86,7 @@ Workiva `gha-*` actions pin their own internal versions; that is not yours to al
 ### C. Verify before you claim success
 
 ```shell
-$ grep -rn 'gha-setup-credentials@v2' --include='*.yml' --include='*.yaml' .   # nothing
+$ grep -rniE 'gha-setup-credentials@v2' --include='*.yml' --include='*.yaml' .   # nothing
 ```
 
 Use the same repo-wide sweep as step A. A `.github/`-only grep returns nothing in a nested
@@ -108,7 +108,11 @@ Then open the PR and read CI. CI green is the acceptance test. Do not claim the 
 works before then.
 
 **Read the `on:` block of every file you touched.** A workflow triggered only by `schedule`
-or `workflow_dispatch` never runs on your PR. Green PR checks then prove nothing about the
+or `workflow_dispatch` never runs on your PR.
+
+Check `paths` and `paths-ignore` too. A workflow with `paths-ignore: ['.github/workflows/**']`
+is `pull_request`-triggered and still will not run, because workflow files are the only thing
+this migration touches. That is systematic, not bad luck. Green PR checks then prove nothing about the
 lines you changed. Dispatch it on your branch instead:
 
 ```shell
@@ -151,9 +155,13 @@ and the [FEDX gha-* story](https://frontend.workiva.dev/developers-story/2026-08
 v3 does not declare `id-token: write` for you. Without it the job fails with
 `Unable to get ACTIONS_ID_TOKEN_REQUEST_URL`.
 
-Many workflows already have the block. Read first, then add only what is missing. A
-workflow may instead grant permissions per job, in which case check every job that keeps a
-credential:
+**Never add a `permissions:` block to a `workflow_call` file that has none.** An absent block
+means the called workflow inherits the caller's permissions. A present block means exactly
+that set and nothing else, so adding `id-token: write` silently drops `contents: read` and
+breaks checkout. Leave those files alone.
+
+For every other workflow: read first, then add only what is missing. A workflow may instead
+grant permissions per job, in which case check every job that keeps a credential:
 
 ```yaml
 permissions:
@@ -219,7 +227,15 @@ variables, so it may run before `pnpm/action-setup` installs the package manager
 **A pure-deletion diff is a normal result.** Many jobs add nothing back. Do not invent a
 defensive step to make the diff look balanced.
 
-To prove a job needs nothing, walk this list. All five must hold:
+In a repo with many call sites, group jobs by archetype first and walk the list once per
+archetype, not once per step. `wdesk_ts` has 18 steps and only four archetypes: a
+`setup-node` job, a job holding only self-sufficient actions, a `gha-setup-wk` job, and a
+docker-build job.
+
+Settle `keys:` once for the whole repo. If nothing in the workflows, `.npmrc`, or build files
+references a runbook secret name, no job needs a `keys:` step. Say so and move on.
+
+To prove a job needs nothing, walk this list. All six must hold:
 
 1. No `run:` or `env:` line reads a runbook secret name.
 2. Every package source is either public (`pub.dev`, `rubygems.org`, PyPI, Docker Hub) or
@@ -314,7 +330,7 @@ replace, so read the column.
 | `gha-utils/*`, `gha-semver-audit/*`, `gha-scip/*` | yes | no |
 | `gha-functional-testing/*`, `gha-docker-push` | yes | no |
 | `gha-store-artifacts`, `gha-upload-test-reports`, `gha-build-complete` | yes | no |
-| `gha-download-components`, `gha-setup-k8s`, `gha-parsimony` | yes | no |
+| `gha-download-components`, `gha-deploy-component`, `gha-setup-k8s`, `gha-parsimony` | yes | no |
 | `gha-vault-updater` | yes — it uses the built-in `GITHUB_TOKEN` | no |
 
 `gha-create-pr` is **not** self-sufficient. It takes a token as an input and reads
@@ -375,7 +391,13 @@ Two exceptions:
       | xargs curl -sL | grep -c getIDToken
   ```
 
-  A non-zero count means the action fetches its own OIDC token. If instead it reads an env
+  A non-zero count is weak evidence on its own. Every vendored copy of `@actions/core`
+  *exports* `getIDToken` whether the action calls it or not, and the count reflects bundled
+  lines, not intent. Confirm with a call site or the Vault host:
+
+  ```shell
+  $ grep -oE 'getIDToken\(|ACTIONS_ID_TOKEN_REQUEST_URL|vault[a-z.]*\.workiva' /tmp/bundle.js | sort | uniq -c
+  ``` If instead it reads an env
   var, keep a `keys:` step.
 
   **Recurse.** A composite action with no `gha-setup-credentials` line of its own may still
@@ -482,6 +504,8 @@ sees `SSH_AUTH_SOCK` and skips. Deleting the v2 step fixes it either way.
 | `Workiva/mobile_qa` | [PR #60](https://github.com/Workiva/mobile_qa/pull/60) | the one-line case: a job left with a single step |
 | `Workiva/mobile-bff` | [PR #1936](https://github.com/Workiva/mobile-bff/pull/1936) | the hard case: `keys:` from Gradle config, registry pruning |
 | `Workiva/workiva_mobile` | [PR #1334](https://github.com/Workiva/workiva_mobile/pull/1334) | Flutter, a `macos-*` job, and dispatch-only workflows |
+| `Workiva/wdesk_ts` | [PR #1526](https://github.com/Workiva/wdesk_ts/pull/1526) | the large case: 18 steps, 9 workflows, four archetypes |
+| `Workiva/zendesk-service` | [PR #470](https://github.com/Workiva/zendesk-service/pull/470) | JVM: Gradle shells out to an SSH clone |
 | `Workiva/content-management-service` | `.github/workflows/ci.yml` | main action plus `docker` sub-action |
 | `Workiva/scim-service` | `.github/workflows/build.yaml` | service build with docker |
 | `Workiva/frugal` | `.github/workflows/tag.yaml` | `git` sub-action for SSH |
