@@ -3,7 +3,7 @@ name: migrate-gha-setup-credentials
 description: Migrate a repository's GitHub Actions workflows to a newer major of Workiva/gha-setup-credentials. Use when a workflow pins an outdated major of gha-setup-credentials, when a run fails with "Unable to get ACTIONS_ID_TOKEN_REQUEST_URL", or when a job fails with "cannot bind to path /tmp/ssh_agent.sock".
 metadata:
   author: Edward Weymouth
-  version: "2.2"
+  version: "2.3"
 ---
 
 # Migrate gha-setup-credentials
@@ -75,8 +75,13 @@ Parse each file you touched before you push. A deletion made with `sed` can brea
 indentation in a way that reads fine in a diff:
 
 ```shell
-$ actionlint .github/workflows/*.y*ml     # or any YAML parser you have
+$ actionlint .github/workflows/*.y*ml
+$ yq '.jobs | keys' .github/workflows/ci.yaml        # if actionlint is absent
+$ ruby -ryaml -e 'YAML.load_file(ARGV[0])' <file>    # ships with macOS
 ```
+
+Do not reach for `python3 -c "import yaml"`. PyYAML is not in the system Python on a
+standard Workiva Mac.
 
 Then open the PR and read CI. CI green is the acceptance test. Do not claim the migration
 works before then.
@@ -283,15 +288,18 @@ Two exceptions:
   `action.yaml` spellings exist:
 
   ```shell
-  $ gh api repos/Workiva/<action>/contents/ --jq '.[].name'
+  $ gh api "repos/Workiva/<action>/contents/?ref=<tag>" --jq '.[].name'
   ```
 
+  Always pass the tag as `?ref=<tag>` in the path. There is no `--ref` flag.
+
   A composite action lists its steps, so a `gha-setup-credentials` line is easy to see. A
-  node action lists none — its `action.yml` looks credential-free either way. Read `dist/`
-  instead:
+  node action lists none — its `action.yml` looks credential-free either way. Read `runs:`
+  first, because an action may declare `pre`, `main`, and `post` entry points, and the OIDC
+  call can live in any of them. Then read each bundle it names:
 
   ```shell
-  $ gh api repos/Workiva/<action>/contents/dist/index.js --jq .download_url \
+  $ gh api "repos/Workiva/<action>/contents/dist/index.js?ref=<tag>" --jq .download_url \
       | xargs curl -sL | grep -c getIDToken
   ```
 
@@ -318,8 +326,13 @@ Every v3 action reaches Vault, which only Workiva-hosted runners can reach. Any 
 still reaches Vault must use a Workiva runner such as `xs-al2023` or `small-al2023`. A
 GitHub-hosted runner fails with `connect ETIMEDOUT`.
 
-A job you emptied of credential steps needs no such runner. Leave a `ubuntu-latest` job
-alone if nothing in it touches Vault.
+The test is whether anything in the job reaches Vault, not whether a credential step
+remains. A self-sufficient `gha-*` action still reaches Vault through its own OIDC call, so a
+job holding nothing but `gha-build-complete` still needs a Workiva runner. Never downgrade a
+runner as part of this migration.
+
+Leave a `ubuntu-latest` job alone if it never touched Vault to begin with, such as a
+lint-only job.
 
 Never change a `macos-*` runner label yourself — flag it to a human. Deleting a credential
 step from a `macos-*` job is a different matter and is always safe, because it removes a
