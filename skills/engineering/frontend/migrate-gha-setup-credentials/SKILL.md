@@ -146,7 +146,10 @@ for one.
 Adding a redundant step is not harmless. It is a second thing to review, and it goes stale
 when the action it duplicates changes.
 
-**Place a step immediately before its first consumer.** Order matters inside a job.
+**Place a step immediately before its first consumer.** Order matters inside a job. Put the
+docker login above `gha-setup-wk` even if the old v2 step sat below it — v2 tolerated the
+wrong order, v3 does not. The `javascript` sub-action only writes `.npmrc` and environment
+variables, so it may run before `pnpm/action-setup` installs the package manager.
 
 **A pure-deletion diff is a normal result.** Many jobs add nothing back. Do not invent a
 defensive step to make the diff look balanced.
@@ -154,6 +157,16 @@ defensive step to make the diff look balanced.
 **Pick the docker registry from the image, not from habit.** Read the `FROM` lines in every
 Dockerfile the job builds, and every `docker pull` in its run steps. The registry in the image
 name is the one to log in to.
+
+Two rules stop you from adding logins nobody uses:
+
+- **Count only the stages the build reaches.** BuildKit skips a stage that no later stage
+  pulls in with `COPY --from`, and never resolves its image. A login for an orphan stage is
+  dead code.
+- **An unqualified image needs no Workiva login.** `FROM amazoncorretto:25` resolves to
+  `docker.io`, and the runners have no Docker Hub mirror at `docker.workiva.net`.
+
+Read the build log to confirm which images BuildKit actually resolved, then drop the rest.
 
 ```yaml
 # Dockerfile starts with: FROM dhi.io/nginx:1-alpine-fips-dev
@@ -165,6 +178,16 @@ name is the one to log in to.
 Valid registries: `docker.workiva.net` (default), `drydock.workiva.net`,
 `drydock-prod.workiva.net`, `dhi.io`, `mcr.microsoft.com`. A job that pulls from two
 registries needs one step per registry.
+
+**Look outside the workflow for who reads a secret.** The `run:` step is often not the
+consumer. A JVM repo reads credentials from its build files, so grep `build.gradle`,
+`settings.gradle`, and `pom.xml` for `System.getenv`, and treat every `./gradlew` call as
+needing whatever you find. In `mobile-bff` only one of four Gradle jobs named the Artifactory
+pair in its workflow; all four needed it.
+
+Grep for `env.` references to runbook secret names as well. Under v2 those resolved from the
+blanket dump. Without a `keys:` step they resolve to empty and fail later, inside the step
+that uses them, not at the credential step.
 
 For `keys:`, list only the variables the job reads. An unknown name fails the step at once.
 Valid names: [credential rotation runbook](https://github.com/Workiva/github-actions-secrets/blob/master/docs/credential-rotation-runbook.md#organization-level-secrets-table).
@@ -193,6 +216,7 @@ replace, so read the column.
 | `gha-functional-testing/*`, `gha-docker-push` | yes | no |
 | `gha-store-artifacts`, `gha-upload-test-reports`, `gha-build-complete` | yes | no |
 | `gha-download-components`, `gha-setup-k8s`, `gha-parsimony` | yes | no |
+| `gha-vault-updater`, `gha-create-pr` | n/a — they take a token as input | no |
 
 An action in the right-hand column means a later `pnpm` or `git` step in the same job is
 already authenticated. An action in the left column only means you do not need a step *for
@@ -304,6 +328,7 @@ These v2 inputs no longer exist. Delete them, and apply the replacement from ste
 | `Workiva/walkme-proxy-deploy` | [PR #112](https://github.com/Workiva/walkme-proxy-deploy/pull/112) | full v2 → v3 diff: registry choice, step deletion |
 | `Workiva/shell` | [PR #826](https://github.com/Workiva/shell/pull/826) | 8 steps deleted, none added, across Dart and TS |
 | `Workiva/mobile_qa` | [PR #60](https://github.com/Workiva/mobile_qa/pull/60) | the one-line case: a job left with a single step |
+| `Workiva/mobile-bff` | [PR #1936](https://github.com/Workiva/mobile-bff/pull/1936) | the hard case: `keys:` from Gradle config, registry pruning |
 | `Workiva/content-management-service` | `.github/workflows/ci.yml` | main action plus `docker` sub-action |
 | `Workiva/scim-service` | `.github/workflows/build.yaml` | service build with docker |
 | `Workiva/frugal` | `.github/workflows/tag.yaml` | `git` sub-action for SSH |
