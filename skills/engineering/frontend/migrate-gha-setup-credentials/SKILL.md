@@ -3,7 +3,7 @@ name: migrate-gha-setup-credentials
 description: Migrate a repository's GitHub Actions workflows to a newer major of Workiva/gha-setup-credentials. Use when a workflow pins an outdated major of gha-setup-credentials, when a run fails with "Unable to get ACTIONS_ID_TOKEN_REQUEST_URL", or when a job fails with "cannot bind to path /tmp/ssh_agent.sock".
 metadata:
   author: Edward Weymouth
-  version: "2.5"
+  version: "2.6"
 ---
 
 # Migrate gha-setup-credentials
@@ -42,7 +42,11 @@ nested `.github/` directory.
 $ grep -rniE 'gha-setup-credentials' --include='*.yml' --include='*.yaml' .
 ```
 
-A repo may pin several versions at once, including in commented-out steps. Catch all of them.
+A repo may pin several versions at once. Catch all of them.
+
+Commented-out steps count. A commented job cannot run, so nothing proves a change to it, but
+step C's verify grep still matches the line. Migrate it in place the same way you would a
+live step, and say in the PR that CI does not cover it.
 Match on `gha-setup-credentials@v<major>`, never on a full tag.
 
 **Confirm the files can run.** GitHub reads workflows from `<repo root>/.github/workflows/`
@@ -92,13 +96,13 @@ Parse each file you touched before you push. A deletion made with `sed` can brea
 indentation in a way that reads fine in a diff:
 
 ```shell
-$ actionlint .github/workflows/*.y*ml
-$ yq '.jobs | keys' .github/workflows/ci.yaml        # if actionlint is absent
-$ ruby -ryaml -e 'YAML.load_file(ARGV[0])' <file>    # ships with macOS
+$ yq '.jobs | keys' .github/workflows/ci.yaml
 ```
 
-Do not reach for `python3 -c "import yaml"`. PyYAML is not in the system Python on a
-standard Workiva Mac.
+`yq` is the one parser that has worked on every machine tried so far. `actionlint` is often
+absent. `python3 -c "import yaml"` depends on the interpreter — pyenv usually carries PyYAML,
+the system Python does not. `ruby` is shadowed by the asdf shim and fails without a
+`.tool-versions` entry. Confirm your parser runs before you trust a clean result.
 
 Then open the PR and read CI. CI green is the acceptance test. Do not claim the migration
 works before then.
@@ -379,9 +383,22 @@ Two exceptions:
   line, yet it is self-sufficient, because it calls `gha-store-artifacts`, which fetches its
   own token. An empty grep is not proof — follow each `uses:` one level down.
 
-  Quote every URL holding a `?`, or zsh fails with `no matches found`, the pipe still runs,
-  and `grep -c` prints `0`. A `0` reads as "keep the step", so an unquoted URL gives a
-  plausible but wrong answer.
+  **A `0` is not evidence.** This recipe fails silently in three ways, and every failure
+  reads as "this action needs a credential step":
+  - An unquoted URL makes zsh fail with `no matches found`; the pipe still runs and prints `0`.
+  - The `download_url` carries a short-lived `?token=`. Run in a loop, later fetches return
+    empty.
+  - A wrong filename or tag 404s.
+
+  Always quote the URL, fetch one action at a time, and check you got a file before you
+  trust the count:
+
+  ```shell
+  $ url=$(gh api "repos/Workiva/<action>/contents/dist/index.js?ref=<tag>" --jq .download_url)
+  $ curl -sL "$url" | tee /tmp/bundle.js | grep -c getIDToken; wc -c < /tmp/bundle.js
+  ```
+
+  A byte count in the low hundreds means the fetch failed, whatever the grep said.
 
 ### 4. Check the FEDX action versions
 
