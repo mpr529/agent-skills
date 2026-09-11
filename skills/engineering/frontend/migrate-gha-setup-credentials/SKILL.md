@@ -309,6 +309,9 @@ $ gh api -H "Accept: application/vnd.github.raw" \
     "repos/Workiva/gha-ts/contents/setup-node/action.yaml?ref=v1.0.4" | grep -n 'credentials'
 ```
 
+Mind the spelling. `gha-ts` and `gha-dart` use `action.yaml`; `gha-setup-credentials` and
+most node actions use `action.yml`. Guessing wrong returns a 404, not an empty result.
+
 ```diff
    steps:
 -    - uses: Workiva/gha-setup-credentials@v2.1.19
