@@ -3,7 +3,7 @@ name: migrate-gha-setup-credentials
 description: Migrate a repository's GitHub Actions workflows to a newer major of Workiva/gha-setup-credentials. Use when a workflow pins an outdated major of gha-setup-credentials, when a run fails with "Unable to get ACTIONS_ID_TOKEN_REQUEST_URL", or when a job fails with "cannot bind to path /tmp/ssh_agent.sock".
 metadata:
   author: Edward Weymouth
-  version: "2.3"
+  version: "2.4"
 ---
 
 # Migrate gha-setup-credentials
@@ -23,6 +23,16 @@ the new shape from the action's source.
 ## Steps that apply to any major
 
 ### A. Find every call site
+
+Check first whether someone already opened a migration PR:
+
+```shell
+$ gh pr list --repo Workiva/<repo> --search creds --state all --limit 10
+```
+
+If one exists, review it instead of opening a second. Also search merged PRs for an earlier
+workaround. A repo that already hit the SSH collision may carry a deliberate step order, an
+`env:` override, or a `disable-ssh: true` that your deletion makes redundant — or strands.
 
 Sweep the whole repo, not just `.github/`. Teams hide credential steps in
 `.github/actions/*/action.yaml`, and a repo folded in from elsewhere can hold a second,
@@ -53,9 +63,10 @@ A job may use `uses:` at job level to call a reusable workflow instead of listin
 Those have no steps of their own to read. Permissions flow from the caller, so the calling
 workflow still needs the `id-token: write` grant.
 
-**A called workflow is out of scope.** `gha-dart/.github/workflows/checks.yaml` carries its
-own credential steps and its own permissions. The repo-wide sweep in step A covers your repo,
-not the actions it calls. Never edit those.
+**A called workflow is out of scope, and such a job needs no work from you.** Confirm the
+caller grants `id-token: write`, then move on. `gha-dart/.github/workflows/checks.yaml`
+carries its own credential steps and its own permissions. The repo-wide sweep in step A
+covers your repo, not the actions it calls. Never edit those.
 
 ### B. Pin one tag
 
@@ -102,6 +113,16 @@ $ gh workflow run <file>.yaml --ref <branch>
 
 Check what the workflow does before you dispatch it. Some open PRs, push tags, or update
 dependencies as a side effect. Do not dispatch those; say which ones you skipped and why.
+
+A workflow gated on `pull_request: types: [labeled]` is a third case. `gh workflow run`
+fails on it with `HTTP 422: Workflow does not have 'workflow_dispatch' trigger`, and the
+only way to run it is to apply the label, which may launch integration tests against other
+repos. Leave it, and say so.
+
+**A skipped job still reports a green check.** This is the worst false pass in the whole
+migration: a check named after the job you edited shows green while your changed line never
+executed. Read the conclusion, not the colour. List every changed job that CI did not
+actually exercise, and say how you verified it instead.
 
 Three cases break the CI test. Say so plainly rather than claiming success:
 - The workflow is inert, so no run can prove the change.
@@ -151,7 +172,7 @@ Delete the v2 step, then add back only what the job's own steps use.
 | runs `docker build`, `docker pull`, or `docker push` itself | `Workiva/gha-setup-credentials/docker@<tag>` |
 | clones over SSH (`git@`, `ssh://`) | `Workiva/gha-setup-credentials/git@<tag>` |
 | clones a private repo with `actions/checkout` and a `token:` | nothing — that is HTTPS. Supply the token with `keys:` |
-| runs `npm`, `pnpm`, `yarn`, or `bun` directly | `Workiva/gha-setup-credentials/javascript@<tag>`. Set `package-manager:` only when it is not the default |
+| runs `npm`, `pnpm`, `yarn`, or `bun` directly | `Workiva/gha-setup-credentials/javascript@<tag>`. `package-manager:` changes behaviour only for `yarn` and `yarn-berry`, which write `.yarnrc`; `npm`, `pnpm`, `bun`, and `rush` all share the `.npmrc` path |
 | runs `pip` or `uv` directly | `Workiva/gha-setup-credentials/python@<tag>` with `package-manager:` |
 | reads a named secret in a `run:` step | `Workiva/gha-setup-credentials@<tag>` with `keys:` |
 | only calls Workiva `gha-*` actions | nothing — see step 3 |
@@ -171,6 +192,19 @@ for one.
 Adding a redundant step is not harmless. It is a second thing to review, and it goes stale
 when the action it duplicates changes.
 
+**A composite action has no job of its own.** Every rule here is scoped to a job, so a
+credential step inside `.github/actions/*/action.yaml` needs a different method. Find every
+caller:
+
+```shell
+$ grep -rn '\./.github/actions/<name>' .github/
+```
+
+Analyse each calling job, then take the union of what they need. The composite must satisfy
+its neediest caller. A caller already covered by its own `gha-dart/setup-dart` will then hold
+a redundant step — accept that. It is the correct outcome, and it is the one case where the
+rule against redundant steps does not apply.
+
 **Place a step immediately before its first consumer.** Order matters inside a job. Put the
 docker login above `gha-setup-wk` even if the old v2 step sat below it — v2 tolerated the
 wrong order, v3 does not. The `javascript` sub-action only writes `.npmrc` and environment
@@ -182,11 +216,15 @@ defensive step to make the diff look balanced.
 To prove a job needs nothing, walk this list. All five must hold:
 
 1. No `run:` or `env:` line reads a runbook secret name.
-2. Every package source is public — `pub.dev`, `registry.npmjs.org` via a Workiva action,
-   `rubygems.org`, PyPI, Docker Hub.
+2. Every package source is either public (`pub.dev`, `rubygems.org`, PyPI, Docker Hub) or
+   `pub.workiva.org`, which needs no credential. An Artifactory npm registry counts only
+   when a Workiva action authenticates it.
 3. No `docker build`, `docker pull`, or `docker push`.
 4. No SSH remote. A `token:` checkout is HTTPS and does not count.
 5. Every `gha-*` action in the job covers itself.
+6. No non-Workiva action installs a package manager — `pnpm/action-setup`,
+   `actions/setup-node` — ahead of a `run:` step that installs dependencies. That is the
+   shape that loses its npm credentials silently.
 
 Then delete the step and add nothing.
 
@@ -312,6 +350,15 @@ Two exceptions:
   A non-zero count means the action fetches its own OIDC token. If instead it reads an env
   var, keep a `keys:` step.
 
+  **Recurse.** A composite action with no `gha-setup-credentials` line of its own may still
+  cover itself through an action it calls. `gha-dart/create-pub-package` has no credential
+  line, yet it is self-sufficient, because it calls `gha-store-artifacts`, which fetches its
+  own token. An empty grep is not proof — follow each `uses:` one level down.
+
+  Quote every URL holding a `?`, or zsh fails with `no matches found`, the pipe still runs,
+  and `grep -c` prints `0`. A `0` reads as "keep the step", so an unquoted URL gives a
+  plausible but wrong answer.
+
 ### 4. Check the FEDX action versions
 
 These must be at or above the listed version to work with v3:
@@ -326,8 +373,12 @@ These must be at or above the listed version to work with v3:
 
 Bump any that fall below. Leave the rest alone — an unrelated bump widens the review.
 
-Actions absent from this table have no floor to check. Verify those with the `dist` grep in
-step 3 instead.
+The minimum applies to the repo tag in any form — a `uses:` step, a sub-action path, or a
+reusable workflow reference such as `gha-dart/.github/workflows/checks.yaml@v3.0.7`.
+
+Actions absent from this table have no floor to check. That includes `gha-build-complete`,
+`gha-store-artifacts`, `gha-upload-test-reports`, and `gha-functional-testing`. Verify those
+with the `dist` grep in step 3 instead.
 
 ### 5. Check the runners
 
@@ -364,10 +415,10 @@ These v2 inputs no longer exist. Delete them, and apply the replacement from ste
 | Error | Cause |
 |-------|-------|
 | `Unable to get ACTIONS_ID_TOKEN_REQUEST_URL` | The `permissions` block is missing. |
-| `ssh_agent.sock: Address already in use` | A v2 step runs before a v3-nesting action such as `gha-dart/setup-dart`. See below. |
+| `unix_listener: cannot bind to path /tmp/ssh_agent.sock: Address already in use` | A v2 step runs before a v3-nesting action such as `gha-dart/setup-dart`. See below. |
 | `Unknown credential key: <name>` | A name in `keys:` is wrong. |
 | `connect ETIMEDOUT` | The job runs on a GitHub-hosted runner. |
-| `ENOTFOUND registry.npmjs.org` | The job installs a package manager with `actions/setup-node` or `pnpm/action-setup` and has no `javascript` credential source. npm fell back to the public registry. |
+| `ENOTFOUND registry.npmjs.org`, or a 401 or 403 from `workivaeast.jfrog.io` | The job installs a package manager with `actions/setup-node` or `pnpm/action-setup` and has no `javascript` credential source. Without a project `.npmrc` it falls back to the public registry and fails DNS; with one it reaches Artifactory unauthenticated. |
 | `unauthorized` on a docker pull | The registry in the docker step does not match the image. |
 
 The SSH collision is one-directional, which is why the order matters. v2 guards only on
