@@ -3,7 +3,7 @@ name: migrate-gha-setup-credentials
 description: Migrate a repository's GitHub Actions workflows to a newer major of Workiva/gha-setup-credentials. Use when a workflow pins an outdated major of gha-setup-credentials, when a run fails with "Unable to get ACTIONS_ID_TOKEN_REQUEST_URL", or when a job fails with "cannot bind to path /tmp/ssh_agent.sock".
 metadata:
   author: Edward Weymouth
-  version: "2.7"
+  version: "2.8"
 ---
 
 # Migrate gha-setup-credentials
@@ -78,7 +78,8 @@ covers your repo, not the actions it calls. Never edit those.
 $ gh release view --repo Workiva/gha-setup-credentials --json tagName --jq .tagName
 ```
 
-Use that exact tag on every step you add. A pure-deletion migration adds no step, so the tag
+CICD's own guidance names `v3.0.4`. Use the release lookup anyway — it stays right after the
+next release. Use that exact tag on every step you add. A pure-deletion migration adds no step, so the tag
 never appears in the diff — that is a normal outcome, not a missed step. Do not mix tags
 across the steps you write. The
 Workiva `gha-*` actions pin their own internal versions; that is not yours to align.
@@ -147,6 +148,10 @@ Three cases break the CI test. Say so plainly rather than claiming success:
 v2 was opt-out: one step pulled every secret and ran every setup routine. v3 is opt-in: each
 credential type is a separate sub-action, and the caller declares its own OIDC permission.
 
+**v2 stops working on 30 September 2026.** There is no fallback. Leaving a job on v2 because
+you cannot verify it is not an option — every call site must move. Where CI cannot prove a
+job, migrate it anyway and say in the PR which jobs went unverified and why.
+
 Reference: [CICD migration guide](https://github.com/Workiva/gha-setup-credentials/blob/master/doc/migration-v2-to-v3.md)
 and the [FEDX gha-* story](https://frontend.workiva.dev/developers-story/2026-08-21-gha-setup-creds-v3.html).
 
@@ -192,6 +197,11 @@ Delete the v2 step, then add back only what the job's own steps use.
 | only calls Workiva `gha-*` actions | nothing — see step 3 |
 | runs `dart pub` against `pub.workiva.org` | nothing. v2 supplied no pub token either |
 | runs `flutter pub get`, `pod update`, or `bundle` | usually nothing. Check `pubspec.lock` for a `git:` or `hosted:` source, and `Podfile.lock` `SPEC REPOS` for anything but `trunk` |
+
+**A sub-action and the main action are not alternatives.** A job may need both. The
+sub-actions set up Docker, git, or a package manager; the main action exports named API
+tokens. A job that builds an image *and* reads a Jira token needs `docker@` and the main
+action with `keys:`. Nothing is set up unless you include the action for it.
 
 **A credential lasts the whole job.** This rule decides most jobs, so apply it before the
 table above. A sub-action writes to `GITHUB_ENV` and the home directory, so its effect
@@ -300,7 +310,11 @@ clones `git@github.com:Workiva/...`, so both Gradle jobs need the `git` sub-acti
 pulled as a container image needs a registry login too, even when the equivalent `gha-*`
 action would have covered itself.
 
-Grep for `env.` references to runbook secret names as well. Under v2 those resolved from the
+Grep for `env.` references to runbook secret names as well. If a workflow touches Jira,
+GitHub, Confluence, LaunchDarkly, or Sourcegraph, it almost certainly needs the main action.
+Common names: `BTR_JIRA_USER`, `BTR_JIRA_TOKEN`, `FEF_GH_TOKEN`, `GITHUB_USER`,
+`GITHUB_PASS`, `LD_ACCESS_TOKEN`, `SRC_ACCESS_TOKEN`, `ARTIFACTORY_PRO_USER`,
+`ARTIFACTORY_PRO_PASS`, `PIP_INDEX_URL`. Under v2 those resolved from the
 blanket dump. Without a `keys:` step they resolve to empty and fail later, inside the step
 that uses them, not at the credential step.
 
