@@ -3,7 +3,7 @@ name: migrate-gha-setup-credentials
 description: Migrate a repository's GitHub Actions workflows to a newer major of Workiva/gha-setup-credentials. Use when a workflow pins an outdated major of gha-setup-credentials, when a run fails with "Unable to get ACTIONS_ID_TOKEN_REQUEST_URL", or when a job fails with "cannot bind to path /tmp/ssh_agent.sock".
 metadata:
   author: Edward Weymouth
-  version: "2.1"
+  version: "2.2"
 ---
 
 # Migrate gha-setup-credentials
@@ -81,8 +81,20 @@ $ actionlint .github/workflows/*.y*ml     # or any YAML parser you have
 Then open the PR and read CI. CI green is the acceptance test. Do not claim the migration
 works before then.
 
-Two cases break that test. Say so plainly rather than claiming success:
+**Read the `on:` block of every file you touched.** A workflow triggered only by `schedule`
+or `workflow_dispatch` never runs on your PR. Green PR checks then prove nothing about the
+lines you changed. Dispatch it on your branch instead:
+
+```shell
+$ gh workflow run <file>.yaml --ref <branch>
+```
+
+Check what the workflow does before you dispatch it. Some open PRs, push tags, or update
+dependencies as a side effect. Do not dispatch those; say which ones you skipped and why.
+
+Three cases break the CI test. Say so plainly rather than claiming success:
 - The workflow is inert, so no run can prove the change.
+- The workflow does not run on PRs and is unsafe to dispatch.
 - The repo reports no Actions checks on a PR. Repos differ in what they run on a draft.
   `Rosie` and `merge-requirements` stay pending on drafts, and some repos never report them
   at all.
@@ -126,12 +138,14 @@ Delete the v2 step, then add back only what the job's own steps use.
 | The job... | Add |
 |------------|-----|
 | runs `docker build`, `docker pull`, or `docker push` itself | `Workiva/gha-setup-credentials/docker@<tag>` |
-| clones a private repo, or runs `git` over SSH | `Workiva/gha-setup-credentials/git@<tag>` |
+| clones over SSH (`git@`, `ssh://`) | `Workiva/gha-setup-credentials/git@<tag>` |
+| clones a private repo with `actions/checkout` and a `token:` | nothing — that is HTTPS. Supply the token with `keys:` |
 | runs `npm`, `pnpm`, `yarn`, or `bun` directly | `Workiva/gha-setup-credentials/javascript@<tag>` with `package-manager:` |
 | runs `pip` or `uv` directly | `Workiva/gha-setup-credentials/python@<tag>` with `package-manager:` |
 | reads a named secret in a `run:` step | `Workiva/gha-setup-credentials@<tag>` with `keys:` |
 | only calls Workiva `gha-*` actions | nothing — see step 3 |
 | runs `dart pub` against `pub.workiva.org` | nothing. v2 supplied no pub token either |
+| runs `flutter pub get`, `pod update`, or `bundle` | usually nothing. Check `pubspec.lock` for a `git:` or `hosted:` source, and `Podfile.lock` `SPEC REPOS` for anything but `trunk` |
 
 **A credential lasts the whole job.** This rule decides most jobs, so apply it before the
 table above. A sub-action writes to `GITHUB_ENV` and the home directory, so its effect
@@ -153,6 +167,17 @@ variables, so it may run before `pnpm/action-setup` installs the package manager
 
 **A pure-deletion diff is a normal result.** Many jobs add nothing back. Do not invent a
 defensive step to make the diff look balanced.
+
+To prove a job needs nothing, walk this list. All five must hold:
+
+1. No `run:` or `env:` line reads a runbook secret name.
+2. Every package source is public — `pub.dev`, `registry.npmjs.org` via a Workiva action,
+   `rubygems.org`, PyPI, Docker Hub.
+3. No `docker build`, `docker pull`, or `docker push`.
+4. No SSH remote. A `token:` checkout is HTTPS and does not count.
+5. Every `gha-*` action in the job covers itself.
+
+Then delete the step and add nothing.
 
 **Pick the docker registry from the image, not from habit.** Read the `FROM` lines in every
 Dockerfile the job builds, and every `docker pull` in its run steps. The registry in the image
@@ -216,7 +241,11 @@ replace, so read the column.
 | `gha-functional-testing/*`, `gha-docker-push` | yes | no |
 | `gha-store-artifacts`, `gha-upload-test-reports`, `gha-build-complete` | yes | no |
 | `gha-download-components`, `gha-setup-k8s`, `gha-parsimony` | yes | no |
-| `gha-vault-updater`, `gha-create-pr` | n/a — they take a token as input | no |
+| `gha-vault-updater` | yes — it uses the built-in `GITHUB_TOKEN` | no |
+
+`gha-create-pr` is **not** self-sufficient. It takes a token as an input and reads
+`FEF_GH_TOKEN` from the environment, so a job calling it needs a `keys:` step. Do not delete
+its credential step.
 
 An action in the right-hand column means a later `pnpm` or `git` step in the same job is
 already authenticated. An action in the left column only means you do not need a step *for
@@ -290,8 +319,11 @@ still reaches Vault must use a Workiva runner such as `xs-al2023` or `small-al20
 GitHub-hosted runner fails with `connect ETIMEDOUT`.
 
 A job you emptied of credential steps needs no such runner. Leave a `ubuntu-latest` job
-alone if nothing in it touches Vault. Flag `macos-*` jobs to a human rather than changing
-them yourself.
+alone if nothing in it touches Vault.
+
+Never change a `macos-*` runner label yourself — flag it to a human. Deleting a credential
+step from a `macos-*` job is a different matter and is always safe, because it removes a
+Vault call rather than adding one.
 
 ### 6. Remove the dead inputs
 
@@ -329,6 +361,7 @@ These v2 inputs no longer exist. Delete them, and apply the replacement from ste
 | `Workiva/shell` | [PR #826](https://github.com/Workiva/shell/pull/826) | 8 steps deleted, none added, across Dart and TS |
 | `Workiva/mobile_qa` | [PR #60](https://github.com/Workiva/mobile_qa/pull/60) | the one-line case: a job left with a single step |
 | `Workiva/mobile-bff` | [PR #1936](https://github.com/Workiva/mobile-bff/pull/1936) | the hard case: `keys:` from Gradle config, registry pruning |
+| `Workiva/workiva_mobile` | [PR #1334](https://github.com/Workiva/workiva_mobile/pull/1334) | Flutter, a `macos-*` job, and dispatch-only workflows |
 | `Workiva/content-management-service` | `.github/workflows/ci.yml` | main action plus `docker` sub-action |
 | `Workiva/scim-service` | `.github/workflows/build.yaml` | service build with docker |
 | `Workiva/frugal` | `.github/workflows/tag.yaml` | `git` sub-action for SSH |
