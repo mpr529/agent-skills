@@ -45,6 +45,10 @@ For each job that has a credential step, record:
 - any `with:` inputs on the credential step,
 - the runner.
 
+Also grep `run:` steps for `$UPPER_CASE` variable reads. Under v2 those resolved from the
+blanket secret dump. A job that reads one needs a `keys:` step, even where the job's
+credential step looked deletable.
+
 A job may use `uses:` at job level to call a reusable workflow instead of listing `steps:`.
 Those have no steps of their own to read. Permissions flow from the caller, so the calling
 workflow still needs the `id-token: write` grant.
@@ -66,6 +70,13 @@ $ grep -rn 'gha-setup-credentials@v2' --include='*.yml' --include='*.yaml' .   #
 
 Use the same repo-wide sweep as step A. A `.github/`-only grep returns nothing in a nested
 layout whether or not you changed anything, which reads as a false pass.
+
+Parse each file you touched before you push. A deletion made with `sed` can break
+indentation in a way that reads fine in a diff:
+
+```shell
+$ actionlint .github/workflows/*.y*ml     # or any YAML parser you have
+```
 
 Then open the PR and read CI. CI green is the acceptance test. Do not claim the migration
 works before then.
@@ -102,7 +113,11 @@ permissions:
 ```
 
 Keep every permission the workflow already needs, such as `security-events: write` for
-`gha-docker-push` or `pull-requests: write` for label actions.
+`gha-docker-push`.
+
+Do not add `pull-requests: write` for `gha-utils/update-labels` or
+`gha-utils/create-or-update-comment`. They authenticate with `FEF_GH_TOKEN`, not the built-in
+`GITHUB_TOKEN`, so the workflow permission is not what grants them write access.
 
 ### 2. Decide what each job really needs
 
@@ -177,6 +192,7 @@ replace, so read the column.
 | `gha-utils/*`, `gha-semver-audit/*`, `gha-scip/*` | yes | no |
 | `gha-functional-testing/*`, `gha-docker-push` | yes | no |
 | `gha-store-artifacts`, `gha-upload-test-reports`, `gha-build-complete` | yes | no |
+| `gha-download-components`, `gha-setup-k8s`, `gha-parsimony` | yes | no |
 
 An action in the right-hand column means a later `pnpm` or `git` step in the same job is
 already authenticated. An action in the left column only means you do not need a step *for
