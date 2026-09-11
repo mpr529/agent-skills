@@ -1,0 +1,39 @@
+# pr-lifecycle configuration
+# Copy this file to pr-lifecycle.yml in the same directory and customize for your team.
+
+# Must match whatever /pr-prepare is configured to use — step 6 hands off to it directly
+# and both skills read/write the same ai-sdlc/PR-{N}/ directory.
+audit_dir: ai-sdlc
+
+# How many plan-critique rounds to run in Step 3 before implementation starts.
+# 0 (default) skips plan review entirely — there is no packaged skill today that
+# critiques a plan *document* the way philip-review/code-review critique a *diff*.
+# Only raise this if plan_review_skill (below) points at something that actually
+# knows how to review plan text, not PR diffs.
+plan_review_rounds: 0
+# plan_review_skill: your-plan-review-skill
+
+# Hard cap on genuine fix-and-recheck cycles in Step 5 when CI fails on this PR's
+# own changes. Once exhausted, the skill records the failure honestly instead of
+# looping indefinitely trying to appease a stubborn or false-positive check.
+max_ci_fix_attempts: 2
+
+# Path globs (fnmatch-style) that trigger a real QA pass in Step 7 instead of
+# auto-marking N/A. Leave empty to always require QA review of every PR touched
+# by this skill, or scope it to UI/frontend-ish paths.
+qa_paths:
+  - "agent/surfaces/**/*.py"
+  - "**/*.tsx"
+  - "**/*.jsx"
+
+# Jira access for Step 2 (ticket snapshot) — same pattern as the jira-ticket skill.
+jira_base: https://jira.atl.workiva.net
+jira_token_env: JIRA_TOKEN
+
+# Slack notifications — same shape as pr-prepare's config. If enabled, this skill
+# posts its own dispatch/ticket/plan/implement/CI updates as separate messages;
+# it never posts into pr-prepare's own review-cycle thread.
+slack_notifications: false
+# slack_channel: D...
+# slack_token_env: MY_SLACK_BOT_TOKEN
+# slack_token_source: ~/.env.myapp.local

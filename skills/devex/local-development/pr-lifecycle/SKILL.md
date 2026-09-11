@@ -1,0 +1,320 @@
+---
+name: pr-lifecycle
+description: Maintains a full 00-06 ai-sdlc/ audit trail across a PR's entire lifecycle (dispatch, ticket, plan, implementation, CI, code review, QA) — not just the review portion, which it delegates to pr-prepare.
+allowed-tools: Bash(git:*), Bash(gh:*), Bash(make:*), Bash(cat:~/.*), Bash(curl:*)
+metadata:
+  owner: jeffrudnick-wk
+  version: "1.0.0"
+---
+
+# Skill: pr-lifecycle
+
+Maintains the full `ai-sdlc/PR-{N}/` audit trail described in the "AI Audit Trail for PRs" proposal — dispatch, ticket snapshot, plan (+ optional plan-review), implementation log, CI result, code review, and QA — for engineers working in a local session rather than through the ai-sdlc-dev/Mastra pipeline ("Mode 2" in the proposal). This skill is "Mode 1, extended": `/pr-prepare` alone only ever covered step 05 (code review); this covers the rest and calls `/pr-prepare` for that step.
+
+## Invocation
+
+`/pr-lifecycle`
+
+Stateful and idempotent — call it as many times as you want, at any point in a PR's life. Each call inspects what already exists in `ai-sdlc/PR-{N}/` and the current git/PR state, then runs every step whose prerequisites are already satisfied, one after another, in the same invocation — the same way `/pr-prepare` runs its entire configured round cycle in one call rather than stopping after each round. It only stops when it hits a step whose prerequisite work genuinely hasn't happened yet (the plan hasn't been discussed, the implementation hasn't been committed, CI hasn't finished) — it does not skip ahead or fabricate a step to keep going.
+
+Operates on the current branch's PR. Run from the repo working directory.
+
+---
+
+## Artifact directory
+
+```
+ai-sdlc/PR-{N}/
+  README.md               ← cross-step status table (see Finalization)
+  00-dispatch.md           ← repo, workflow, PR, branch, timestamp
+  01-ticket.md             ← Jira ticket snapshot (or "no linked ticket")
+  02-dev-plan.md           ← implementation plan
+  02-plan-review-N.md      ← plan review round N findings (optional, see Step 2 config)
+  03-implement.md          ← implementation log
+  04-ci.md                 ← CI result
+  05-review-round-N.md     ← written by /pr-prepare, not this skill
+  06-qa-round-N.md         ← QA findings + fix commit, or "N/A" if not applicable
+  06-qa-artifact-N-NN.*    ← QA artifact (screenshot, video, etc.), if any
+```
+
+All artifact prose should be concise — a human reviewer should be able to scan any file in under a minute.
+
+## First-time setup
+
+Config lives at `~/.claude/skills/pr-lifecycle/pr-lifecycle.yml`, copied from `pr-lifecycle.example.yml` and customized:
+
+```bash
+SKILL_DIR=$(dirname "$(find ~/.claude/skills -name "pr-lifecycle.example.yml" 2>/dev/null | head -1)")
+cp "$SKILL_DIR/pr-lifecycle.example.yml" "$SKILL_DIR/pr-lifecycle.yml"
+```
+
+Load from it:
+- `audit_dir` (default: `ai-sdlc`) — must match whatever `/pr-prepare` is configured to use, since step 05 hands off to it directly.
+- `plan_review_rounds` (default: `0`) — how many plan-critique rounds to run in step 02 before implementation starts. `0` skips plan review entirely (recommended default for most PRs — see Step 2 for why this isn't just "run philip-review on the plan").
+- `max_ci_fix_attempts` (default: `2`) — hard cap on genuine fix-and-recheck cycles in Step 5 when CI fails on this PR's own changes. Once exhausted, stop trying and record the failure honestly in `04-ci.md` rather than looping — see Step 5.
+- `qa_paths` (optional list of path globs, e.g. `["agent/surfaces/*.py", "**/*.tsx"]`) — if any changed file in the PR matches, step 06 requires an actual QA pass instead of auto-marking N/A.
+- `jira_base`, `jira_token_env` — same Jira access pattern as the `jira-ticket` skill, for step 01.
+- `slack_notifications`, `slack_channel`, `slack_token_env`, `slack_token_source` — same shape as `pr-prepare`'s config; if enabled, this skill posts to the same thread `/pr-prepare` uses (see Step 5).
+
+If the config file is missing, stop and tell the user to create it from the example — there are no silent defaults for Jira/Slack access, since those are team-specific.
+
+---
+
+## Step 0 — identify the PR and determine current step
+
+1. `git branch --show-current` → branch name
+2. `git remote get-url origin` → derive owner/repo
+3. `gh pr list --head <branch> --state all --json number,title,url,state` → PR number, title, URL
+4. If no PR exists at all (draft or otherwise), stop and tell the user to open one first — even a draft PR is fine, since `00-dispatch.md` records the PR number and URL.
+5. Extract the Jira key from the PR title (`PROJ-NNN:` prefix) or branch name, if present.
+6. Check `{audit_dir}/PR-{N}/` for which numbered files already exist, and inspect the repo/PR state described in each step below to determine the next incomplete step. Run that step, then immediately re-check whether the *following* step's prerequisites are now satisfied — keep advancing through steps in the same invocation until one genuinely can't proceed (a real external blocker: work not yet done, CI still pending), then stop and report what was done and what's blocking the next step.
+
+---
+
+## Step 1 (file: `00-dispatch.md`) — bootstrap
+
+Runs if `{audit_dir}/PR-{N}/` doesn't exist yet.
+
+Create the directory and write:
+
+```markdown
+# Dispatch — {JIRA-KEY or PR title}
+
+**Repository:** {repo}
+**Workflow:** manual (pr-lifecycle, Claude Code local session)
+**PR:** #{N} ({url})
+**Branch:** {branch}
+**Timestamp:** {ISO-8601 UTC now}
+```
+
+Also write the initial `README.md`:
+
+```markdown
+# AI-SDLC Audit Trail — {JIRA-KEY or PR title}
+
+This directory contains the decision log for this PR's lifecycle, maintained by the
+pr-lifecycle skill. Each numbered file represents one step; 05-review-round-*.md
+files are written by /pr-prepare.
+
+| Step | Status |
+|------|--------|
+| 00 — Dispatch | ✅ |
+```
+
+Commit both files: `git commit -m "chore: bootstrap ai-sdlc audit trail for PR #{N}"`. Push.
+
+---
+
+## Step 2 (file: `01-ticket.md`) — ticket snapshot
+
+Runs if `00-dispatch.md` exists but `01-ticket.md` doesn't.
+
+If no Jira key was found in Step 0.5, write:
+
+```markdown
+# Ticket: none
+
+No Jira ticket linked to this PR (no `PROJ-NNN:` prefix found in the PR title or branch name).
+```
+
+Otherwise, fetch the ticket using the same auth pattern as the `jira-ticket` skill (`$JIRA_TOKEN` bearer auth against `jira_base` from config) and write:
+
+```markdown
+# Ticket: {KEY}
+
+**Repository:** {repo}
+
+Ticket: {KEY}
+Type: {issuetype}
+Status: {status}
+Priority: {priority}
+Components: {components, comma-separated}
+Labels: {labels, comma-separated}
+
+Summary: {summary}
+
+Description:
+{description, raw}
+
+Comments:
+{each comment as "--- Comment by {author} ({timestamp}) ---\n{body}"}
+```
+
+Commit: `git commit -m "chore: snapshot ticket for PR #{N}"`. Update the README status table (add `| 01 — Ticket | ✅ |`), commit, push.
+
+---
+
+## Step 3 (files: `02-dev-plan.md`, optionally `02-plan-review-N.md`) — plan
+
+Runs if `01-ticket.md` exists but `02-dev-plan.md` doesn't.
+
+Write the implementation plan as understood from the current conversation — approach, files to change, key decisions, what's explicitly out of scope, and how it'll be tested. This is documentation of a plan that should already exist in the conversation (e.g. from an `EnterPlanMode` session), not something to invent from nothing; if no plan has actually been discussed yet, stop and tell the user to work one out first.
+
+```markdown
+# Implementation Plan: {JIRA-KEY or PR title}
+
+## Approach
+## Files to change
+## Key decisions
+## Out of scope
+## Test plan
+```
+
+Commit: `git commit -m "chore: record implementation plan for PR #{N}"`.
+
+**If `plan_review_rounds` in config is `0` (default):** skip plan review, update the README, commit, push, stop here.
+
+**If `plan_review_rounds` > 0:** this is a genuine gap in v1 — there is no packaged skill today that critiques a *plan document* the way `philip-review`/`code-review` critique a *diff* (both pull their input via `pull_request_read`/`get_diff`, which doesn't exist yet at plan stage). Do not silently substitute a diff-based skill against the plan text. Either:
+- Point the user at a team-provided plan-review skill referenced in config (`plan_review_skill: <name>`), or
+- Stop and tell the user this needs a dedicated plan-critique skill before this config option is usable, and that `0` is the supported default for now.
+
+---
+
+## Step 4 (file: `03-implement.md`) — implementation log
+
+Runs if `02-dev-plan.md` exists (and any configured plan-review rounds are complete) but `03-implement.md` doesn't, **and** new commits exist on the branch since the plan commit.
+
+If no new commits exist yet, stop and tell the user to implement the plan, commit, and push, then re-run this skill.
+
+Once commits exist, summarize them:
+
+```markdown
+# Implementation — {JIRA-KEY or PR title}
+
+## Changes
+{one bullet per file changed, from `git diff --stat` since the plan commit, with a one-line description of what changed and why}
+
+## Verification
+{what was run locally to confirm correctness — make check/test output, manual testing notes}
+```
+
+Commit: `git commit -m "chore: record implementation log for PR #{N}"`. Update README, push.
+
+---
+
+## Step 5 (file: `04-ci.md`) — CI result
+
+Runs if `03-implement.md` exists but `04-ci.md` doesn't.
+
+```bash
+gh pr checks {N} --json state,bucket 2>&1
+```
+
+If any check is still pending, stop and tell the user to wait for CI. Once all checks report a terminal state and at least one failed:
+
+- If the failure is clearly caused by this PR's own recent changes (not flaky infra, not a pre-existing failure unrelated to this branch), it's reasonable to fix it and push, then re-check CI on the new commit — this is a direct continuation of Step 4's implementation work, not separate from it.
+- Cap this at `max_ci_fix_attempts` in config (default: `2`). Each attempt is: diagnose the actual failure (read the check's annotations/logs, don't guess), apply a fix, push, wait for the new commit's CI to complete.
+
+**GitHub code-scanning failures specifically** (Semgrep OSS via GitHub Advanced Security, CodeQL, etc.) are a distinct case from a normal test/lint failure — they run through GitHub's Code Scanning API, separate from any repo-owned lint/security Action, and don't always honor inline suppression comments (`# nosemgrep`, `# noqa`) the way the repo's own tooling does. Before spending a fix attempt on a code rewrite, check whether this is a known false positive with existing precedent in the same codebase:
+
+```bash
+# Find the current PR's open alerts for the failed rule (PR-specific analysis lives
+# under refs/pull/{N}/merge, not the branch ref)
+gh api "repos/{owner}/{repo}/code-scanning/alerts?ref=refs/pull/{N}/merge&per_page=100" \
+  --jq '.[] | select(.state=="open") | "\(.number) \(.rule.id) \(.most_recent_instance.location.path):\(.most_recent_instance.location.start_line)"'
+
+# Check whether the same rule has an accepted false-positive dismissal elsewhere
+gh api "repos/{owner}/{repo}/code-scanning/alerts?per_page=100" --paginate \
+  --jq '.[] | select(.rule.id=="{rule_id}" and .state=="dismissed") | "\(.number) \(.dismissed_reason) \(.most_recent_instance.location.path):\(.most_recent_instance.location.start_line)"'
+```
+
+If a precedent exists (same rule, same class of finding — e.g. a dynamic-identifier SQL composition pattern already accepted as safe elsewhere), dismiss the new alert(s) the same way, citing the precedent alert number directly in the comment:
+
+```bash
+gh api -X PATCH "repos/{owner}/{repo}/code-scanning/alerts/{number}" \
+  -f state=dismissed \
+  -f dismissed_reason="false positive" \
+  -f dismissed_comment="{why it's safe here}, matching the same accepted precedent as alert #{precedent_number} ({path}:{line})."
+```
+
+This counts as one `max_ci_fix_attempts` attempt, same as a code fix — it's not a way to bypass the cap, it's a legitimate alternate resolution when the finding is genuinely a false positive with a real precedent, not a rubber stamp for anything CI complains about. Never dismiss a finding with no precedent, or one you haven't verified is actually safe — that's suppressing a real issue, not fixing a scanner quirk.
+
+- If a check is still failing after `max_ci_fix_attempts` genuine attempts (code fixes and/or precedent-backed dismissals), **stop trying** and write `04-ci.md` with `**Outcome:** failed`, a `## Failures` section naming what's still failing and what was already tried, and move on — do not keep attempting fixes indefinitely. A stubborn or environment-specific CI failure blocking the entire audit trail forever is worse than an honestly-documented failure a human can look at directly.
+
+Once outcome is determined (passed, or failed-and-exhausted):
+
+```markdown
+# CI Result
+
+**Outcome:** {passed / failed}
+**PR:** #{N}
+**SHA:** {head commit SHA}
+**Timestamp:** {ISO-8601 UTC now}
+```
+
+If failed, add the `## Failures` section described above. Commit, update README, push.
+
+If outcome is `failed`, do not proceed to Step 6 — tell the user CI needs human attention before code review can start.
+
+---
+
+## Step 6 (delegates entirely to `/pr-prepare`) — code review
+
+Runs if `04-ci.md` exists and CI passed, and the `{audit_dir}/PR-{N}/README.md` doesn't yet show `**Cycle result:**` (pr-prepare's own completion marker).
+
+Simply invoke the `pr-prepare` skill and let it run to completion (it has its own resume/round logic — do not duplicate any of it here). It writes its own `05-review-round-*.md` files and updates the shared README's round table directly.
+
+If `slack_notifications` is enabled in this skill's config, do not open a second Slack thread — `/pr-prepare` already manages its own thread for step 05 specifically. This skill's own dispatch/ticket/plan/implement/CI notifications (if any) should go as separate top-level messages, not injected into pr-prepare's thread.
+
+If CI failed in Step 5, do not proceed to this step — tell the user to fix CI first.
+
+---
+
+## Step 7 (files: `06-qa-round-N.md`, optionally `06-qa-artifact-*`) — QA
+
+Runs once `/pr-prepare`'s cycle result is `Ready for external review`.
+
+Check whether any file changed in the PR matches a glob in `qa_paths` (config). If not:
+
+```markdown
+# QA Round 1
+
+**Approved:** n/a — no QA-relevant paths changed in this PR
+```
+
+If it does match, perform an actual QA pass — per this repo's own CLAUDE.md convention, start the dev server and exercise the feature in a browser (golden path and edge cases), not just read the diff. Capture screenshots for anything visually relevant as `06-qa-artifact-1-01.png` etc. Write:
+
+```markdown
+# QA Round 1
+
+**Approved:** {true / false}
+**Fix commit:** {hash, or "n/a — no fixes needed"}
+
+### Findings
+- [{SEVERITY}] {what was wrong} → {what was done, or why deferred}
+
+### Artifacts
+- `06-qa-artifact-1-01.png` — {one-line caption}
+
+### Summary
+{2-3 sentences}
+```
+
+If findings require fixes, apply them, commit, and follow the same stub-then-amend-then-record-hash commit ordering `/pr-prepare` uses for its own rounds — re-run this step as round 2 if fixes were needed, same convergence logic as `require_clean_gate` in `pr-prepare`.
+
+---
+
+## Finalization
+
+Once Step 7 reports a clean QA pass (or N/A), rewrite `README.md`'s status table to show every step complete, in order (00 through 06, with 05's row(s) pulled from what `/pr-prepare` already wrote — do not overwrite its rows, just don't leave a gap in the numbering). Commit: `git commit -m "chore: finalize ai-sdlc audit trail for PR #{N}"`. Push.
+
+---
+
+## Keeping the primary PR diff readable
+
+Add (once, repo-wide, not per-PR) to `.gitattributes`:
+
+```
+ai-sdlc/** linguist-generated=true
+```
+
+This collapses the audit trail out of GitHub's default diff view without moving it out of the PR — the artifacts and the code they describe must land in the same PR, atomically, so that `Fix commit:` references in any artifact always resolve within the same PR's own history. Do not split the audit trail into a companion PR; a second PR can merge out of order, get abandoned, or simply drift from the code it's supposed to document, defeating the entire point of the audit trail traveling with the code.
+
+---
+
+## Notes
+
+- **Advance through every satisfiable step in one invocation.** Only stop at a genuine external blocker (work not yet done, CI still pending, QA needing a real human/browser pass). Each step still gets its own commit for crash-safety and a self-documenting `git log`, matching `/pr-prepare`'s commit-ordering philosophy — but that's a reason to commit separately per step, not a reason to stop and wait for re-invocation between them.
+- **Never invent a plan, implementation, or QA pass that didn't actually happen.** Every step's job is to accurately record work that either already happened (in conversation) or is directly checkable (git log, gh pr checks) — not to backfill a artifact that looks complete without the underlying work.
+- **`/pr-prepare` owns step 05 completely.** Do not write `05-review-round-*.md` files from this skill, do not duplicate its Slack thread, and do not re-implement its round/gate logic here.
+- **Resuming after an interrupted step:** if a step's file exists but is incomplete (e.g. a stub without full content — mirror `/pr-prepare`'s stub-then-amend pattern for any step involving iteration, i.e. Steps 3 and 7), resume filling it in rather than starting over.
