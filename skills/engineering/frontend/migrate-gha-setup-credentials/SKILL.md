@@ -53,13 +53,19 @@ A job may use `uses:` at job level to call a reusable workflow instead of listin
 Those have no steps of their own to read. Permissions flow from the caller, so the calling
 workflow still needs the `id-token: write` grant.
 
+**A called workflow is out of scope.** `gha-dart/.github/workflows/checks.yaml` carries its
+own credential steps and its own permissions. The repo-wide sweep in step A covers your repo,
+not the actions it calls. Never edit those.
+
 ### B. Pin one tag
 
 ```shell
 $ gh release view --repo Workiva/gha-setup-credentials --json tagName --jq .tagName
 ```
 
-Use that exact tag on every step you add. Do not mix tags across the steps you write. The
+Use that exact tag on every step you add. A pure-deletion migration adds no step, so the tag
+never appears in the diff — that is a normal outcome, not a missed step. Do not mix tags
+across the steps you write. The
 Workiva `gha-*` actions pin their own internal versions; that is not yours to align.
 
 ### C. Verify before you claim success
@@ -145,7 +151,7 @@ Delete the v2 step, then add back only what the job's own steps use.
 | runs `docker build`, `docker pull`, or `docker push` itself | `Workiva/gha-setup-credentials/docker@<tag>` |
 | clones over SSH (`git@`, `ssh://`) | `Workiva/gha-setup-credentials/git@<tag>` |
 | clones a private repo with `actions/checkout` and a `token:` | nothing — that is HTTPS. Supply the token with `keys:` |
-| runs `npm`, `pnpm`, `yarn`, or `bun` directly | `Workiva/gha-setup-credentials/javascript@<tag>` with `package-manager:` |
+| runs `npm`, `pnpm`, `yarn`, or `bun` directly | `Workiva/gha-setup-credentials/javascript@<tag>`. Set `package-manager:` only when it is not the default |
 | runs `pip` or `uv` directly | `Workiva/gha-setup-credentials/python@<tag>` with `package-manager:` |
 | reads a named secret in a `run:` step | `Workiva/gha-setup-credentials@<tag>` with `keys:` |
 | only calls Workiva `gha-*` actions | nothing — see step 3 |
@@ -320,6 +326,9 @@ These must be at or above the listed version to work with v3:
 
 Bump any that fall below. Leave the rest alone — an unrelated bump widens the review.
 
+Actions absent from this table have no floor to check. Verify those with the `dist` grep in
+step 3 instead.
+
 ### 5. Check the runners
 
 Every v3 action reaches Vault, which only Workiva-hosted runners can reach. Any job that
@@ -355,11 +364,17 @@ These v2 inputs no longer exist. Delete them, and apply the replacement from ste
 | Error | Cause |
 |-------|-------|
 | `Unable to get ACTIONS_ID_TOKEN_REQUEST_URL` | The `permissions` block is missing. |
-| `ssh_agent.sock: Address already in use` | A v2 step still runs before `gha-dart`. |
+| `ssh_agent.sock: Address already in use` | A v2 step runs before a v3-nesting action such as `gha-dart/setup-dart`. See below. |
 | `Unknown credential key: <name>` | A name in `keys:` is wrong. |
 | `connect ETIMEDOUT` | The job runs on a GitHub-hosted runner. |
 | `ENOTFOUND registry.npmjs.org` | The job installs a package manager with `actions/setup-node` or `pnpm/action-setup` and has no `javascript` credential source. npm fell back to the public registry. |
 | `unauthorized` on a docker pull | The registry in the docker step does not match the image. |
+
+The SSH collision is one-directional, which is why the order matters. v2 guards only on
+`SSH_AUTH_SOCK`; the v3 `git` sub-action guards on `GHA_CREDENTIALS_SSH_CONFIGURED` as well.
+So v2 first binds `/tmp/ssh_agent.sock` without setting the v3 variable, and the v3 action
+then tries to bind the same path and fails. v3 first sets both variables, and a later v2 step
+sees `SSH_AUTH_SOCK` and skips. Deleting the v2 step fixes it either way.
 
 ### Known issues
 
