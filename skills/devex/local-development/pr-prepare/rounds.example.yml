@@ -1,0 +1,42 @@
+# pr-prepare round configuration
+# Copy this file to rounds.yml in the same directory and customize for your team's skills.
+# The last round is always the final gate — it must pass cleanly before the PR is sent for external review.
+# Add `background: true` for skills that spawn a background agent so pr-prepare waits for a
+# task notification before writing the artifact.
+
+# Slack notifications: set to true and fill in the fields below if you have a Slack bot token.
+# When false (default), pr-prepare runs silently with no Slack messages.
+slack_notifications: false
+# slack_channel: D...        # DM channel ID or public channel ID
+# slack_token_env: MY_SLACK_BOT_TOKEN
+# slack_token_source: ~/.env.myapp.local  # file to source before reading the token env var
+
+# Audit trail directory — where ai-sdlc/PR-{N}/ folders are created.
+# Default is repo root (ai-sdlc/). Set to docs/ai-sdlc or similar if your team
+# prefers artifacts under a docs folder.
+# audit_dir: ai-sdlc
+
+# If true, the final gate re-runs after fixing its findings until it passes cleanly.
+# max_rounds is the hard cap on total rounds across the entire cycle (default: 10).
+require_clean_gate: false
+# max_rounds: 10
+
+# gate_pool: optional list of skills to randomly draw from for gate re-runs.
+# If absent, re-runs reuse the last configured round's skill.
+# Useful when you want different review perspectives on each gate pass.
+# gate_pool:
+#   - your-review-skill
+#   - your-automated-review-skill
+
+# Any number of rounds is supported — the 4-round pattern below is an example, not a requirement.
+# The last round is always treated as the final gate regardless of how many rounds you configure.
+rounds:
+  - skill: your-review-skill
+    description: "One-line description of what this skill does and its review methodology. Shown in the audit artifact so reviewers can calibrate the review without knowing the skill."
+  - skill: your-review-skill
+    description: "Same skill, second pass — catches issues that slipped through the first round."
+  - skill: your-automated-review-skill
+    description: "Automated multi-dimension review across correctness, efficiency, and test coverage."
+    background: true  # remove if this skill does not spawn a background agent
+  - skill: your-review-skill
+    description: "Final gate — must pass cleanly. Same methodology as rounds 1 and 2."
