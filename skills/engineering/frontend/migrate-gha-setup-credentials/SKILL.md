@@ -3,7 +3,7 @@ name: migrate-gha-setup-credentials
 description: Migrate a repository's GitHub Actions workflows to a newer major of Workiva/gha-setup-credentials. Use when a workflow pins an outdated major of gha-setup-credentials, when a run fails with "Unable to get ACTIONS_ID_TOKEN_REQUEST_URL", or when a job fails with "cannot bind to path /tmp/ssh_agent.sock".
 metadata:
   author: Edward Weymouth
-  version: "2.4"
+  version: "2.5"
 ---
 
 # Migrate gha-setup-credentials
@@ -128,8 +128,9 @@ Three cases break the CI test. Say so plainly rather than claiming success:
 - The workflow is inert, so no run can prove the change.
 - The workflow does not run on PRs and is unsafe to dispatch.
 - The repo reports no Actions checks on a PR. Repos differ in what they run on a draft.
-  `Rosie` and `merge-requirements` stay pending on drafts, and some repos never report them
-  at all.
+  `Rosie` and `merge-requirements` usually stay pending on drafts. Some repos never report
+  them, and `Rosie` may report `pass` mid-run before returning to pending. Do not stop a
+  poll loop at the first non-pending state.
 
 ---
 
@@ -174,6 +175,7 @@ Delete the v2 step, then add back only what the job's own steps use.
 | clones a private repo with `actions/checkout` and a `token:` | nothing — that is HTTPS. Supply the token with `keys:` |
 | runs `npm`, `pnpm`, `yarn`, or `bun` directly | `Workiva/gha-setup-credentials/javascript@<tag>`. `package-manager:` changes behaviour only for `yarn` and `yarn-berry`, which write `.yarnrc`; `npm`, `pnpm`, `bun`, and `rush` all share the `.npmrc` path |
 | runs `pip` or `uv` directly | `Workiva/gha-setup-credentials/python@<tag>` with `package-manager:` |
+| runs `./gradlew`, `gradle`, or `mvn` | usually the main action with `keys:`. Read the build files — see below |
 | reads a named secret in a `run:` step | `Workiva/gha-setup-credentials@<tag>` with `keys:` |
 | only calls Workiva `gha-*` actions | nothing — see step 3 |
 | runs `dart pub` against `pub.workiva.org` | nothing. v2 supplied no pub token either |
@@ -250,14 +252,33 @@ Read the build log to confirm which images BuildKit actually resolved, then drop
 ```
 
 Valid registries: `docker.workiva.net` (default), `drydock.workiva.net`,
-`drydock-prod.workiva.net`, `dhi.io`, `mcr.microsoft.com`. A job that pulls from two
-registries needs one step per registry.
+`drydock-prod.workiva.net`, `dhi.io`, `mcr.microsoft.com`.
+
+`registry:` accepts a multiline list, so one step can cover several registries:
+
+```yaml
+- uses: Workiva/gha-setup-credentials/docker@v3.0.4
+  with:
+    registry: |
+      dhi.io
+      drydock-prod.workiva.net
+```
+
+Prefer one multiline step. Use separate steps only when the consumers sit far apart in the
+job and placing each login next to its consumer reads better.
 
 **Look outside the workflow for who reads a secret.** The `run:` step is often not the
 consumer. A JVM repo reads credentials from its build files, so grep `build.gradle`,
 `settings.gradle`, and `pom.xml` for `System.getenv`, and treat every `./gradlew` call as
 needing whatever you find. In `mobile-bff` only one of four Gradle jobs named the Artifactory
 pair in its workflow; all four needed it.
+
+**Read what the build file shells out to, not just the names it reads.** A Gradle task can
+invoke a tool that clones over SSH, and nothing in the workflow shows it. In
+`zendesk-service`, `fetchIdentityOASSpecs` runs `parsimony`, which defaults to SSH mode and
+clones `git@github.com:Workiva/...`, so both Gradle jobs need the `git` sub-action. A tool
+pulled as a container image needs a registry login too, even when the equivalent `gha-*`
+action would have covered itself.
 
 Grep for `env.` references to runbook secret names as well. Under v2 those resolved from the
 blanket dump. Without a `keys:` step they resolve to empty and fail later, inside the step
@@ -328,7 +349,7 @@ Two exceptions:
   - uses: Workiva/gha-setup-credentials/docker@v3.0.4
     with:
       registry: drydock-prod.workiva.net
-  - uses: Workiva/gha-setup-wk@v1.0.35
+  - uses: Workiva/gha-setup-wk@<whatever the repo already pins>
   ```
 
 - Any action not in the table above. List its files first, since both `action.yml` and
