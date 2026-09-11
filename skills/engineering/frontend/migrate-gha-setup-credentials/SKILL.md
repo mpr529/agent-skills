@@ -3,7 +3,7 @@ name: migrate-gha-setup-credentials
 description: Migrate a repository's GitHub Actions workflows to a newer major of Workiva/gha-setup-credentials. Use when a workflow pins an outdated major of gha-setup-credentials, when a run fails with "Unable to get ACTIONS_ID_TOKEN_REQUEST_URL", or when a job fails with "cannot bind to path /tmp/ssh_agent.sock".
 metadata:
   author: Edward Weymouth
-  version: "2.0"
+  version: "2.1"
 ---
 
 # Migrate gha-setup-credentials
@@ -24,20 +24,30 @@ the new shape from the action's source.
 
 ### A. Find every call site
 
-Search workflows **and** composite actions. Teams hide credential steps in
-`.github/actions/*/action.yaml`.
+Sweep the whole repo, not just `.github/`. Teams hide credential steps in
+`.github/actions/*/action.yaml`, and a repo folded in from elsewhere can hold a second,
+nested `.github/` directory.
 
 ```shell
-$ grep -rniE 'gha-setup-credentials' .github/
+$ grep -rniE 'gha-setup-credentials' --include='*.yml' --include='*.yaml' .
 ```
 
 A repo may pin several versions at once, including in commented-out steps. Catch all of them.
+Match on `gha-setup-credentials@v<major>`, never on a full tag.
+
+**Confirm the files can run.** GitHub reads workflows from `<repo root>/.github/workflows/`
+only. A workflow at any other path is inert, and migrating it proves nothing. If the only
+match sits somewhere else, stop and tell the user.
 
 For each job that has a credential step, record:
 - the `run:` steps and what tools they call,
-- the other `Workiva/gha-*` actions in the job,
+- the other `Workiva/gha-*` actions in the job, **and their order**,
 - any `with:` inputs on the credential step,
 - the runner.
+
+A job may use `uses:` at job level to call a reusable workflow instead of listing `steps:`.
+Those have no steps of their own to read. Permissions flow from the caller, so the calling
+workflow still needs the `id-token: write` grant.
 
 ### B. Pin one tag
 
@@ -45,16 +55,26 @@ For each job that has a credential step, record:
 $ gh release view --repo Workiva/gha-setup-credentials --json tagName --jq .tagName
 ```
 
-Use that exact tag on every step you add. Do not mix tags in one repo.
+Use that exact tag on every step you add. Do not mix tags across the steps you write. The
+Workiva `gha-*` actions pin their own internal versions; that is not yours to align.
 
 ### C. Verify before you claim success
 
 ```shell
-$ grep -rn 'gha-setup-credentials@v<old major>' .github/    # must return nothing
+$ grep -rn 'gha-setup-credentials@v2' --include='*.yml' --include='*.yaml' .   # nothing
 ```
+
+Use the same repo-wide sweep as step A. A `.github/`-only grep returns nothing in a nested
+layout whether or not you changed anything, which reads as a false pass.
 
 Then open the PR and read CI. CI green is the acceptance test. Do not claim the migration
 works before then.
+
+Two cases break that test. Say so plainly rather than claiming success:
+- The workflow is inert, so no run can prove the change.
+- The repo reports no Actions checks on a PR. Repos differ in what they run on a draft.
+  `Rosie` and `merge-requirements` stay pending on drafts, and some repos never report them
+  at all.
 
 ---
 
@@ -71,7 +91,9 @@ and the [FEDX gha-* story](https://frontend.workiva.dev/developers-story/2026-08
 v3 does not declare `id-token: write` for you. Without it the job fails with
 `Unable to get ACTIONS_ID_TOKEN_REQUEST_URL`.
 
-Many workflows already have the block. Read first, then add only what is missing:
+Many workflows already have the block. Read first, then add only what is missing. A
+workflow may instead grant permissions per job, in which case check every job that keeps a
+credential:
 
 ```yaml
 permissions:
@@ -94,6 +116,25 @@ Delete the v2 step, then add back only what the job's own steps use.
 | runs `pip` or `uv` directly | `Workiva/gha-setup-credentials/python@<tag>` with `package-manager:` |
 | reads a named secret in a `run:` step | `Workiva/gha-setup-credentials@<tag>` with `keys:` |
 | only calls Workiva `gha-*` actions | nothing — see step 3 |
+| runs `dart pub` against `pub.workiva.org` | nothing. v2 supplied no pub token either |
+
+**A credential lasts the whole job.** This rule decides most jobs, so apply it before the
+table above. A sub-action writes to `GITHUB_ENV` and the home directory, so its effect
+persists for every later step in that job. If an earlier `gha-*` action already ran the
+sub-action you are about to add, add nothing.
+
+`gha-ts/setup-node` runs `javascript` and a `keys:` step. `gha-dart/setup-dart` runs `git`
+and `javascript`. So a job that calls `setup-node` and then runs `pnpm install` in a `run:`
+step needs no `javascript` step of your own, even though the table's third row seems to ask
+for one.
+
+Adding a redundant step is not harmless. It is a second thing to review, and it goes stale
+when the action it duplicates changes.
+
+**Place a step immediately before its first consumer.** Order matters inside a job.
+
+**A pure-deletion diff is a normal result.** Many jobs add nothing back. Do not invent a
+defensive step to make the diff look balanced.
 
 **Pick the docker registry from the image, not from habit.** Read the `FROM` lines in every
 Dockerfile the job builds, and every `docker pull` in its run steps. The registry in the image
@@ -125,10 +166,30 @@ Valid names: [credential rotation runbook](https://github.com/Workiva/github-act
 Most Workiva actions fetch their own credentials through OIDC. A credential step before them
 is not needed and can break the job.
 
-Confirmed self-sufficient — they need only the `permissions` block:
-`gha-dart/*`, `gha-ts/*`, `gha-utils/*`, `gha-semver-audit/*`, `gha-scip/*`,
-`gha-functional-testing/*`, `gha-docker-push`, `gha-store-artifacts`,
-`gha-upload-test-reports`, `gha-build-complete`.
+Two kinds of action need no step before them. The difference decides whether you delete or
+replace, so read the column.
+
+| Action | Covers itself | Also covers your later `run:` steps |
+|--------|---------------|--------------------------------------|
+| `gha-ts/setup-node` | yes | yes — `javascript`, plus `GITHUB_USER` and `GITHUB_PASS` |
+| `gha-dart/setup-dart` | yes | yes — `git` and `javascript` |
+| `gha-dart/*` (others), `gha-ts/*` (others) | yes | no |
+| `gha-utils/*`, `gha-semver-audit/*`, `gha-scip/*` | yes | no |
+| `gha-functional-testing/*`, `gha-docker-push` | yes | no |
+| `gha-store-artifacts`, `gha-upload-test-reports`, `gha-build-complete` | yes | no |
+
+An action in the right-hand column means a later `pnpm` or `git` step in the same job is
+already authenticated. An action in the left column only means you do not need a step *for
+it*.
+
+This list is version-scoped. An action covers itself only at the tags that meet the minimums
+in step 4. Read the action at the tag the repo actually pins, not at master and not from a
+local checkout, which may be stale:
+
+```shell
+$ gh api -H "Accept: application/vnd.github.raw" \
+    "repos/Workiva/gha-ts/contents/setup-node/action.yaml?ref=v1.0.4" | grep -n 'credentials'
+```
 
 ```diff
    steps:
@@ -149,9 +210,24 @@ Two exceptions:
   - uses: Workiva/gha-setup-wk@v1.0.35
   ```
 
-- Any action not in the list above. Read its `action.yml` or `action.yaml` — note that both
-  spellings exist. If it calls `gha-setup-credentials` itself, drop your step. If it reads an
-  env var, keep a `keys:` step.
+- Any action not in the table above. List its files first, since both `action.yml` and
+  `action.yaml` spellings exist:
+
+  ```shell
+  $ gh api repos/Workiva/<action>/contents/ --jq '.[].name'
+  ```
+
+  A composite action lists its steps, so a `gha-setup-credentials` line is easy to see. A
+  node action lists none — its `action.yml` looks credential-free either way. Read `dist/`
+  instead:
+
+  ```shell
+  $ gh api repos/Workiva/<action>/contents/dist/index.js --jq .download_url \
+      | xargs curl -sL | grep -c getIDToken
+  ```
+
+  A non-zero count means the action fetches its own OIDC token. If instead it reads an env
+  var, keep a `keys:` step.
 
 ### 4. Check the FEDX action versions
 
@@ -169,10 +245,13 @@ Bump any that fall below. Leave the rest alone — an unrelated bump widens the 
 
 ### 5. Check the runners
 
-Every v3 action reaches Vault, which only Workiva-hosted runners can reach. Any job with a
-credential step must use a Workiva runner such as `xs-al2023` or `small-al2023`. A
-GitHub-hosted runner fails with `connect ETIMEDOUT`. Flag `macos-*` jobs to a human rather
-than changing them yourself.
+Every v3 action reaches Vault, which only Workiva-hosted runners can reach. Any job that
+still reaches Vault must use a Workiva runner such as `xs-al2023` or `small-al2023`. A
+GitHub-hosted runner fails with `connect ETIMEDOUT`.
+
+A job you emptied of credential steps needs no such runner. Leave a `ubuntu-latest` job
+alone if nothing in it touches Vault. Flag `macos-*` jobs to a human rather than changing
+them yourself.
 
 ### 6. Remove the dead inputs
 
@@ -194,6 +273,7 @@ These v2 inputs no longer exist. Delete them, and apply the replacement from ste
 | `ssh_agent.sock: Address already in use` | A v2 step still runs before `gha-dart`. |
 | `Unknown credential key: <name>` | A name in `keys:` is wrong. |
 | `connect ETIMEDOUT` | The job runs on a GitHub-hosted runner. |
+| `ENOTFOUND registry.npmjs.org` | The job installs a package manager with `actions/setup-node` or `pnpm/action-setup` and has no `javascript` credential source. npm fell back to the public registry. |
 | `unauthorized` on a docker pull | The registry in the docker step does not match the image. |
 
 ### Known issues
@@ -206,6 +286,8 @@ These v2 inputs no longer exist. Delete them, and apply the replacement from ste
 | Repo | File | Shows |
 |------|------|-------|
 | `Workiva/walkme-proxy-deploy` | [PR #112](https://github.com/Workiva/walkme-proxy-deploy/pull/112) | full v2 → v3 diff: registry choice, step deletion |
+| `Workiva/shell` | [PR #826](https://github.com/Workiva/shell/pull/826) | 8 steps deleted, none added, across Dart and TS |
+| `Workiva/mobile_qa` | [PR #60](https://github.com/Workiva/mobile_qa/pull/60) | the one-line case: a job left with a single step |
 | `Workiva/content-management-service` | `.github/workflows/ci.yml` | main action plus `docker` sub-action |
 | `Workiva/scim-service` | `.github/workflows/build.yaml` | service build with docker |
 | `Workiva/frugal` | `.github/workflows/tag.yaml` | `git` sub-action for SSH |
