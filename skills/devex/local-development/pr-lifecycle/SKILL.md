@@ -25,16 +25,17 @@ Operates on the current branch's PR. Run from the repo working directory.
 
 ```
 ai-sdlc/PR-{N}/
-  README.md               ← cross-step status table (see Finalization)
-  00-dispatch.md           ← repo, workflow, PR, branch, timestamp
-  01-ticket.md             ← Jira ticket snapshot (or "no linked ticket")
-  02-dev-plan.md           ← implementation plan
-  02-plan-review-N.md      ← plan review round N findings (optional, see Step 2 config)
-  03-implement.md          ← implementation log
-  04-ci.md                 ← CI result
-  05-review-round-N.md     ← written by /pr-prepare, not this skill
-  06-qa-round-N.md         ← QA findings + fix commit, or "N/A" if not applicable
-  06-qa-artifact-N-NN.*    ← QA artifact (screenshot, video, etc.), if any
+  README.md                      ← cross-step status table (see Finalization)
+  00-dispatch.md                  ← repo, workflow, PR, branch, timestamp
+  01-ticket.md                    ← Jira ticket snapshot (or "no linked ticket")
+  02-clarification-needed.md      ← written if ticket lacks required external info (optional)
+  02-dev-plan.md                  ← implementation plan
+  02-plan-review-N.md             ← plan review round N findings (optional, see Step 2 config)
+  03-implement.md                 ← implementation log
+  04-ci.md                        ← CI result
+  05-review-round-N.md            ← written by /pr-prepare, not this skill
+  06-qa-round-N.md                ← QA findings + fix commit, or "N/A" if not applicable
+  06-qa-artifact-N-NN.*           ← QA artifact (screenshot, video, etc.), if any
 ```
 
 All artifact prose should be concise — a human reviewer should be able to scan any file in under a minute.
@@ -68,7 +69,7 @@ If the config file is missing, stop and tell the user to create it from the exam
 4. If no PR exists at all (draft or otherwise), stop and tell the user to open one first — even a draft PR is fine, since `00-dispatch.md` records the PR number and URL.
 5. **Draft enforcement:** if `{audit_dir}/PR-{N}/00-dispatch.md` doesn't exist yet (the audit trail hasn't started) and the PR is not already a draft, convert it to draft now: `gh pr ready {N} --undo` — **unless** any `05-review-round-*.md` files already exist (i.e. `/pr-prepare` already ran against this PR before `pr-lifecycle` did, as happens when bootstrapping steps 00–04/06 retroactively onto an already-reviewed PR). In that case the PR has already gone through real review; converting it back to draft now would be actively wrong, not safe — leave draft status untouched and let Finalization's `gh pr ready` (a no-op if it's already not a draft) be the only thing that touches it. If the audit trail already exists in full (resuming mid-cycle), also don't touch draft status here either way. Converting to draft isn't supported on every plan/repo configuration — if the command errors, note it and proceed anyway rather than blocking the whole lifecycle on it.
 6. Extract the Jira key from the PR title (`PROJ-NNN:` prefix) or branch name, if present.
-7. Check `{audit_dir}/PR-{N}/` for which numbered files already exist, and inspect the repo/PR state described in each step below to determine the next incomplete step. Run that step, then immediately re-check whether the *following* step's prerequisites are now satisfied — keep advancing through steps in the same invocation until one genuinely can't proceed (a real external blocker: work not yet done, CI still pending), then stop and report what was done and what's blocking the next step.
+7. Check `{audit_dir}/PR-{N}/` for which numbered files already exist, and inspect the repo/PR state described in each step below to determine the next incomplete step. Run that step, then immediately re-check whether the *following* step's prerequisites are now satisfied — keep advancing through steps in the same invocation until one genuinely can't proceed (a real blocker needing human input: the plan hasn't been discussed, the code hasn't been written, QA needs a real human/browser pass), then stop and report what was done and what's blocking the next step. CI still pending is a *soft* blocker, not a hard one — see Step 5 for autonomously waiting it out where your environment supports that.
 
 ---
 
@@ -145,11 +146,37 @@ Commit: `git commit -m "chore: snapshot ticket for PR #{N}"`. Update the README 
 
 ---
 
-## Step 3 (files: `02-dev-plan.md`, optionally `02-plan-review-N.md`) — plan
+## Step 3 (files: `02-clarification-needed.md` optional, `02-dev-plan.md`, optionally `02-plan-review-N.md`) — clarification gate + plan
 
 Runs if `01-ticket.md` exists but `02-dev-plan.md` doesn't.
 
-Write the implementation plan as understood from the current conversation — approach, files to change, key decisions, what's explicitly out of scope, and how it'll be tested. This is documentation of a plan that should already exist in the conversation (e.g. from an `EnterPlanMode` session), not something to invent from nothing; if no plan has actually been discussed yet, stop and tell the user to work one out first.
+### Clarification gate
+
+Before writing any plan, assess whether the ticket contains enough *external* information for a correct implementation. External information means facts that cannot be discovered by reading the codebase: table schemas and column mappings for data migrations, API contracts or request/response shapes for external service integrations, field-level details about a data source being replaced, or behavioral specs that are genuinely ambiguous. Do **not** flag:
+- Anything the engineer can discover by reading the code (existing patterns, file structure, test conventions)
+- Standard decisions the engineer makes using judgment (error handling, logging strategy, test approach)
+- Minor implementation details with a reasonable default
+
+If information is missing, write `02-clarification-needed.md`:
+
+```markdown
+# Clarification Needed — {JIRA-KEY}
+
+## Missing information
+1. {specific question whose answer is required before a correct plan can be written}
+2. {…}
+
+## How to resume
+Update the Jira ticket ({JIRA-KEY}) with the above, then re-run `/pr-lifecycle`.
+```
+
+Commit: `git commit -m "chore: clarification needed before planning for PR #{N}"`. Push. Tell the user exactly what's needed and stop — do not proceed to plan writing.
+
+**Resume after ticket update:** if `02-clarification-needed.md` already exists (a prior run flagged it), re-fetch the current ticket from Jira and re-assess. If the gate now passes, proceed to plan writing (leave `02-clarification-needed.md` in place as a record — it documents what was clarified). If still insufficient, update the file with remaining questions, amend the commit, push, and stop again.
+
+### Plan
+
+Once the clarification gate passes, write the implementation plan as understood from the current conversation — approach, files to change, key decisions, what's explicitly out of scope, and how it'll be tested. This is documentation of a plan that should already exist in the conversation (e.g. from an `EnterPlanMode` session), not something to invent from nothing; if no plan has actually been discussed yet, stop and tell the user to work one out first.
 
 ```markdown
 # Implementation Plan: {JIRA-KEY or PR title}
@@ -201,7 +228,9 @@ Runs if `03-implement.md` exists but `04-ci.md` doesn't.
 gh pr checks {N} --json state,bucket 2>&1
 ```
 
-If any check is still pending, stop and tell the user to wait for CI. Once all checks report a terminal state and at least one failed:
+If any check is still pending, this is not the same kind of blocker as "the plan hasn't been discussed" or "the code hasn't been written" — no human action is needed, it will resolve on its own given time. If your environment provides a background polling/watch primitive that can wait on an external condition without blocking the current turn and then resume automatically (e.g. Claude Code's `Monitor` tool, a scheduled callback, an agent framework's async wait primitive), use it: poll `gh pr checks {N}` until every check reports a terminal state, then continue this step and the rest of the lifecycle automatically in the same overall run — the user shouldn't have to remember to come back and re-invoke this. If no such primitive is available in your environment, fall back to stopping here and telling the user to re-invoke once CI completes.
+
+Once all checks report a terminal state and at least one failed:
 
 - If the failure is clearly caused by this PR's own recent changes (not flaky infra, not a pre-existing failure unrelated to this branch), it's reasonable to fix it and push, then re-check CI on the new commit — this is a direct continuation of Step 4's implementation work, not separate from it.
 - Cap this at `max_ci_fix_attempts` in config (default: `2`). Each attempt is: diagnose the actual failure (read the check's annotations/logs, don't guess), apply a fix, push, wait for the new commit's CI to complete.
@@ -317,7 +346,7 @@ This collapses the audit trail out of GitHub's default diff view without moving 
 
 ## Notes
 
-- **Advance through every satisfiable step in one invocation.** Only stop at a genuine external blocker (work not yet done, CI still pending, QA needing a real human/browser pass). Each step still gets its own commit for crash-safety and a self-documenting `git log`, matching `/pr-prepare`'s commit-ordering philosophy — but that's a reason to commit separately per step, not a reason to stop and wait for re-invocation between them.
+- **Advance through every satisfiable step in one invocation.** Only stop at a genuine blocker needing human input (work not yet done, QA needing a real human/browser pass) — CI still pending is a soft blocker your environment may be able to wait out autonomously (see Step 5), not a reason by itself to hand control back to the user. Each step still gets its own commit for crash-safety and a self-documenting `git log`, matching `/pr-prepare`'s commit-ordering philosophy — but that's a reason to commit separately per step, not a reason to stop and wait for re-invocation between them.
 - **Never invent a plan, implementation, or QA pass that didn't actually happen.** Every step's job is to accurately record work that either already happened (in conversation) or is directly checkable (git log, gh pr checks) — not to backfill a artifact that looks complete without the underlying work.
 - **`/pr-prepare` owns step 05 completely.** Do not write `05-review-round-*.md` files from this skill, do not duplicate its Slack thread, and do not re-implement its round/gate logic here.
 - **Resuming after an interrupted step:** if a step's file exists but is incomplete (e.g. a stub without full content — mirror `/pr-prepare`'s stub-then-amend pattern for any step involving iteration, i.e. Steps 3 and 7), resume filling it in rather than starting over.
