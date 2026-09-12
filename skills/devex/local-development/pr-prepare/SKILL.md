@@ -255,12 +255,15 @@ git push
 
 ## Final gate (last round only)
 
-After completing Step D for the last configured round, check the termination condition:
+After completing Step D for the last configured round, check the termination condition. Determine severity by reading the round's own artifact's `### Fixed` section for `[CRITICAL]`/`[MAJOR]` tags:
+```bash
+grep -q '^\- \[CRITICAL\]\|^\- \[MAJOR\]' {audit_dir}/PR-{PR}/05-review-round-{NN}.md
+```
 
-**If `require_clean_gate: true`** and any findings were fixed this round (CRITICAL, MAJOR, or MINOR):
+**If `require_clean_gate: true`** and this round found any CRITICAL or MAJOR finding (regardless of whether MINORs were also found and fixed):
 - Check the total rounds run so far. If already at `max_rounds`, stop and treat as "residual findings" — do not re-run.
 - Otherwise, pick the skill for the next gate re-run: if `gate_pool` is configured, randomly select one skill from the list; if absent, reuse the last configured round's skill. Run it as the next round (incrementing N), following Steps A–D as normal.
-- Keep re-running until the gate passes with zero findings (`Fix commit: n/a — no fixes needed`), or the total round count reaches `max_rounds`.
+- Keep re-running until a round passes with zero CRITICAL or MAJOR findings, or the total round count reaches `max_rounds`. A round whose only findings were MINOR (all fixed, per the Scope rule) ends the loop — MINOR findings don't gate completion, only CRITICAL/MAJOR do.
 - When `max_rounds` is hit without a clean pass, note it explicitly in the README: `**Max rounds ({max_rounds}) reached without clean gate pass.**`
 
 **If `require_clean_gate: false`** (default) or the gate passed cleanly: finalize the README.
@@ -306,6 +309,6 @@ Fixed: {brief list of what changed}
 - **Resuming**: if the cycle was partially run (artifacts exist), start from the next missing round rather than repeating completed rounds. Re-read `rounds.yml` on resume to pick up any config changes.
 - **Custom skills**: add any skill to `rounds.yml` with a `description` that tells future readers what methodology it uses. The description is the important part — a reviewer unfamiliar with the skill name needs to be able to calibrate the review from the artifact alone.
 - **Round count**: the skill supports any number of rounds (not just 4). The last round is always treated as the final gate.
-- **`require_clean_gate`**: when `true`, the final gate re-runs after each round where any fixes were applied (including MINOR), until it passes with zero findings (`Approved: true`, `Fix commit: n/a`). `max_rounds` (default: 10) is the hard cap on total rounds across the full cycle — including configured rounds and gate re-runs — to prevent runaway loops. `gate_pool` optionally lists multiple gate skills to randomly draw from on re-runs, giving each pass a different perspective; if absent, re-runs reuse the last configured round's skill.
+- **`require_clean_gate`**: when `true`, the final gate re-runs after each round that found a CRITICAL or MAJOR, until a round passes with zero CRITICAL/MAJOR findings. MINOR findings are always fixed when caught (per the Scope rule) but don't by themselves trigger another re-run — a round with only MINOR findings ends the loop. `max_rounds` (default: 10) is the hard cap on total rounds across the full cycle — including configured rounds and gate re-runs — to prevent runaway loops. `gate_pool` optionally lists multiple gate skills to randomly draw from on re-runs, giving each pass a different perspective; if absent, re-runs reuse the last configured round's skill.
 - **Commit the audit trail — do not gitignore it**: the audit trail is the point. External reviewers read these files to understand what was already caught and fixed before they look at the code. Adding your `audit_dir` to `.gitignore` defeats the traceability benefit entirely.
 - **`allowed-tools` glob semantics**: in Claude Code's tool permission system, `*` in an `allowed-tools` pattern crosses path separators (unlike POSIX shell glob). So `Bash(cat:~/.*)`  permits `cat` on any path starting with `~/.`, including deep paths like `~/.claude/skills/pr-prepare/rounds.yml`. This is intentional — it limits `cat` to user config directories while covering all install paths.
