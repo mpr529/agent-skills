@@ -20,11 +20,15 @@ max_ci_fix_attempts: 2
 
 # Path globs (fnmatch-style) that trigger a real QA pass in Step 7 instead of
 # auto-marking N/A. Leave empty to always require QA review of every PR touched
-# by this skill, or scope it to UI/frontend-ish paths.
+# by this skill, or scope it to genuinely browser-testable UI/frontend paths --
+# not just anything with "surface"/"ui"/"view" in the name. A directory of Slack
+# bot event handlers, CLI command handlers, or backend "surfaces" has no browser
+# to exercise; pointing this glob at those wastes Step 7 on a QA pass that's
+# always going to auto-mark N/A anyway. Point it at your actual frontend source
+# tree, e.g.:
 qa_paths:
-  - "agent/surfaces/**/*.py"
-  - "**/*.tsx"
-  - "**/*.jsx"
+  - "web/**/*.tsx"
+  - "web/**/*.jsx"
 
 # Jira access for Step 2 (ticket snapshot) — same pattern as the jira-ticket skill.
 jira_base: https://jira.atl.workiva.net

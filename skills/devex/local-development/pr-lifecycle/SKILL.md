@@ -64,10 +64,11 @@ If the config file is missing, stop and tell the user to create it from the exam
 
 1. `git branch --show-current` → branch name
 2. `git remote get-url origin` → derive owner/repo
-3. `gh pr list --head <branch> --state all --json number,title,url,state` → PR number, title, URL
+3. `gh pr list --head <branch> --state all --json number,title,url,state,isDraft` → PR number, title, URL, draft status
 4. If no PR exists at all (draft or otherwise), stop and tell the user to open one first — even a draft PR is fine, since `00-dispatch.md` records the PR number and URL.
-5. Extract the Jira key from the PR title (`PROJ-NNN:` prefix) or branch name, if present.
-6. Check `{audit_dir}/PR-{N}/` for which numbered files already exist, and inspect the repo/PR state described in each step below to determine the next incomplete step. Run that step, then immediately re-check whether the *following* step's prerequisites are now satisfied — keep advancing through steps in the same invocation until one genuinely can't proceed (a real external blocker: work not yet done, CI still pending), then stop and report what was done and what's blocking the next step.
+5. **Draft enforcement:** if `{audit_dir}/PR-{N}/00-dispatch.md` doesn't exist yet (the audit trail hasn't started) and the PR is not already a draft, convert it to draft now: `gh pr ready {N} --undo` — **unless** any `05-review-round-*.md` files already exist (i.e. `/pr-prepare` already ran against this PR before `pr-lifecycle` did, as happens when bootstrapping steps 00–04/06 retroactively onto an already-reviewed PR). In that case the PR has already gone through real review; converting it back to draft now would be actively wrong, not safe — leave draft status untouched and let Finalization's `gh pr ready` (a no-op if it's already not a draft) be the only thing that touches it. If the audit trail already exists in full (resuming mid-cycle), also don't touch draft status here either way. Converting to draft isn't supported on every plan/repo configuration — if the command errors, note it and proceed anyway rather than blocking the whole lifecycle on it.
+6. Extract the Jira key from the PR title (`PROJ-NNN:` prefix) or branch name, if present.
+7. Check `{audit_dir}/PR-{N}/` for which numbered files already exist, and inspect the repo/PR state described in each step below to determine the next incomplete step. Run that step, then immediately re-check whether the *following* step's prerequisites are now satisfied — keep advancing through steps in the same invocation until one genuinely can't proceed (a real external blocker: work not yet done, CI still pending), then stop and report what was done and what's blocking the next step.
 
 ---
 
@@ -297,6 +298,8 @@ If findings require fixes, apply them, commit, and follow the same stub-then-ame
 ## Finalization
 
 Once Step 7 reports a clean QA pass (or N/A), rewrite `README.md`'s status table to show every step complete, in order (00 through 06, with 05's row(s) pulled from what `/pr-prepare` already wrote — do not overwrite its rows, just don't leave a gap in the numbering). Commit: `git commit -m "chore: finalize ai-sdlc audit trail for PR #{N}"`. Push.
+
+**Mark the PR ready for review:** `gh pr ready {N}`. This is the only point in the whole lifecycle that undrafts the PR — every automated step (implementation, CI, code review, QA) runs while it's still a draft, so nothing reaches a human reviewer until the entire pre-review pipeline has actually passed clean. If the PR was never a draft to begin with (e.g. it predates this convention, or `pr-lifecycle` was first run mid-cycle on an already-open PR), `gh pr ready` on an already-ready PR is a harmless no-op — don't special-case it.
 
 ---
 
