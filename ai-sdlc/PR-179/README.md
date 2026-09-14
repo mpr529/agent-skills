@@ -1,0 +1,9 @@
+# AI-SDLC Audit Trail — QAF-2718
+
+This directory contains the decision log for this PR's lifecycle, maintained by the
+pr-lifecycle skill. Each numbered file represents one step; 05-review-round-*.md
+files are written by /pr-prepare.
+
+| Step | Status |
+|------|--------|
+| 00 — Dispatch | ✅ |
