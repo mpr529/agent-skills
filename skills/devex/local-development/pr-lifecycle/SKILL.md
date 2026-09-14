@@ -204,13 +204,15 @@ Runs if `02-dev-plan.md` exists (and any configured plan-review rounds are compl
 
 If no new commits exist yet, stop and tell the user to implement the plan, commit, and push, then re-run this skill.
 
-Once commits exist, summarize them:
+Once commits exist, find the plan commit's SHA — `git log --oneline -- {audit_dir}/PR-{N}/02-dev-plan.md | tail -1 | cut -d' ' -f1` — and diff from there, not from an assumed base. If the branch has since been rebased and that commit is no longer reachable from `HEAD`, fall back to `git merge-base origin/{default_branch} HEAD` instead: diffing against a stale pre-rebase base will silently pull in unrelated upstream commits picked up by the rebase.
+
+Summarize the resulting diff:
 
 ```markdown
 # Implementation — {JIRA-KEY or PR title}
 
 ## Changes
-{one bullet per file changed, from `git diff --stat` since the plan commit, with a one-line description of what changed and why}
+{one bullet per file changed, from `git diff --stat {PLAN_SHA_OR_MERGE_BASE} HEAD -- . ':(exclude){audit_dir}/**'`, with a one-line description of what changed and why}
 
 ## Verification
 {what was run locally to confirm correctness — make check/test output, manual testing notes}
@@ -248,13 +250,15 @@ gh api "repos/{owner}/{repo}/code-scanning/alerts?per_page=100" --paginate \
   --jq '.[] | select(.rule.id=="{rule_id}" and .state=="dismissed") | "\(.number) \(.dismissed_reason) \(.most_recent_instance.location.path):\(.most_recent_instance.location.start_line)"'
 ```
 
-If a precedent exists (same rule, same class of finding — e.g. a dynamic-identifier SQL composition pattern already accepted as safe elsewhere), dismiss the new alert(s) the same way, citing the precedent alert number directly in the comment:
+If a precedent exists (same rule, same class of finding — e.g. a dynamic-identifier SQL composition pattern already accepted as safe elsewhere), dismiss the new alert(s) the same way, citing the precedent alert number directly in the comment. Write the comment text to a file first and pass it with `-F field=@file` rather than interpolating it inline into a `-f field="..."` string — a backtick or `$()` in the generated text gets interpreted as bash command substitution inline, silently corrupting the comment:
 
 ```bash
+TMPFILE=$(mktemp)
+printf '%s' "{why it's safe here}, matching the same accepted precedent as alert #{precedent_number} ({path}:{line})." > "$TMPFILE"
 gh api -X PATCH "repos/{owner}/{repo}/code-scanning/alerts/{number}" \
   -f state=dismissed \
   -f dismissed_reason="false positive" \
-  -f dismissed_comment="{why it's safe here}, matching the same accepted precedent as alert #{precedent_number} ({path}:{line})."
+  -F dismissed_comment=@"$TMPFILE"
 ```
 
 This counts as one `max_ci_fix_attempts` attempt, same as a code fix — it's not a way to bypass the cap, it's a legitimate alternate resolution when the finding is genuinely a false positive with a real precedent, not a rubber stamp for anything CI complains about. Never dismiss a finding with no precedent, or one you haven't verified is actually safe — that's suppressing a real issue, not fixing a scanner quirk.
@@ -294,7 +298,7 @@ If CI failed in Step 5, do not proceed to this step — tell the user to fix CI 
 
 Runs once `/pr-prepare`'s cycle result is `Ready for external review`.
 
-Check whether any file changed in the PR matches a glob in `qa_paths` (config). If not:
+Check whether any file changed in the PR matches a glob in `qa_paths` (config), using the same merge-base-scoped diff as Step 4 (`git diff --name-only $(git merge-base origin/{default_branch} HEAD) HEAD`, or `gh pr diff {N} --name-only`) — not an assumed base commit. If not:
 
 ```markdown
 # QA Round 1
