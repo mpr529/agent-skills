@@ -302,7 +302,7 @@ Once `/pr-prepare` completes, check its `**Cycle result:**` line. If it reads `R
 
 Runs once `/pr-prepare`'s cycle result is `Ready for external review`. (If it instead shows `Residual findings`, Step 6 already stopped the lifecycle before reaching here.)
 
-Check whether any file changed in the PR matches a glob in `qa_paths` (config), using the same merge-base-scoped diff as Step 4 (`git diff --name-only $(git merge-base origin/{default_branch} HEAD) HEAD`, or `gh pr diff {N} --name-only`) — not an assumed base commit. If not:
+Check whether any file changed in the PR matches a glob in `qa_paths` (config), using the same merge-base-scoped diff as Step 4 (`git diff --name-only $(git merge-base origin/{default_branch} HEAD) HEAD`, or `gh pr diff {N} --name-only`) — not an assumed base commit. If `qa_paths` is empty or not configured, treat every PR as requiring QA — there's no path narrowing to apply, not zero matches. If it's configured and nothing changed matches, write:
 
 ```markdown
 # QA Round 1
