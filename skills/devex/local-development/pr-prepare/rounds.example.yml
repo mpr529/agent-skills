@@ -16,8 +16,9 @@ slack_notifications: false
 # prefers artifacts under a docs folder.
 # audit_dir: ai-sdlc
 
-# If true, the final gate re-runs after fixing its findings until it passes cleanly.
-# max_rounds is the hard cap on total rounds across the entire cycle (default: 10).
+# If true, the final gate re-runs after fixing its findings until a round finds zero
+# CRITICAL/MAJOR findings (MINOR-only rounds count as passing). max_rounds is the hard
+# cap on total rounds across the entire cycle (default: 10).
 require_clean_gate: false
 # max_rounds: 10
 

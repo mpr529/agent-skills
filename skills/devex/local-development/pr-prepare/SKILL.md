@@ -255,9 +255,9 @@ git push
 
 ## Final gate (last round only)
 
-After completing Step D for the last configured round, check the termination condition. Determine severity by reading the round's own artifact's `### Fixed` section for `[CRITICAL]`/`[MAJOR]` tags:
+After completing Step D for the last configured round, check the termination condition. Determine severity by reading the round's own artifact's `### Fixed` section only — a CRITICAL/MAJOR finding intentionally listed under `### Deferred` (out of scope per the Scope rule) must not itself force a re-run:
 ```bash
-grep -qE '^- \[CRITICAL\]|^- \[MAJOR\]' {audit_dir}/PR-{PR}/05-review-round-{NN}.md
+sed -n '/^### Fixed$/,/^### /p' {audit_dir}/PR-{PR}/05-review-round-{NN}.md | grep -qE '^- \[CRITICAL\]|^- \[MAJOR\]'
 ```
 
 **If `require_clean_gate: true`** and this round found any CRITICAL or MAJOR finding (regardless of whether MINORs were also found and fixed):
@@ -266,7 +266,7 @@ grep -qE '^- \[CRITICAL\]|^- \[MAJOR\]' {audit_dir}/PR-{PR}/05-review-round-{NN}
 - Keep re-running until a round passes with zero CRITICAL or MAJOR findings, or the total round count reaches `max_rounds`. A round whose only findings were MINOR (all fixed, per the Scope rule) ends the loop — MINOR findings don't gate completion, only CRITICAL/MAJOR do.
 - When `max_rounds` is hit without a clean pass, note it explicitly in the README: `**Max rounds ({max_rounds}) reached without clean gate pass.**`
 
-**If `require_clean_gate: false`** (default) or the gate passed cleanly: finalize the README.
+**If `require_clean_gate: false`** (default) or the gate passed cleanly (zero CRITICAL/MAJOR per the check above): finalize the README with `**Cycle result:** Ready for external review`. Use that check as the finalization signal — not the round's own `**Approved:**` field, which can legitimately be `false` on a passing gate (a MINOR-only round still reports `**Approved:** false` per the reviewing skill's own verdict, but MINOR findings don't block the gate).
 
 Before writing the summary line, derive fix commit hashes by reading each artifact file — do **not** rely on hashes accumulated in memory across rounds (they will be wrong in long sessions):
 ```bash
