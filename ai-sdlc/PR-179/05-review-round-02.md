@@ -2,7 +2,7 @@
 
 **Skill:** code-review — "Multi-dimension review across correctness, efficiency, simplification, and test coverage. Findings adversarially verified before reporting."
 **Approved:** false
-**Fix commit:** TBD
+**Fix commit:** 0fb80f4
 
 ### Fixed
 - [MAJOR] `SKILL.md:207,301` `{default_branch}` is used in two merge-base fallback commands but never derived anywhere in the skill → Step 0 now derives owner, repo, and default branch in one `gh repo view` call (also fixes the owner/repo parsing finding below).

@@ -12,3 +12,4 @@ files are written by /pr-prepare.
 | 03 — Implement | ✅ |
 | 04 — CI | ✅ |
 | 05 (round 1) — philip-review | ❌ Fixed 3, deferred 0 |
+| 05 (round 2) — code-review | ❌ Fixed 9, deferred 2 |
