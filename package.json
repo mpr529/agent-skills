@@ -1,6 +1,6 @@
 {
     "name": "@workiva/agent-skills",
-    "version": "0.0.21",
+    "version": "0.0.22",
     "description": "The Engineering domain's governed repository of reusable AI agent skills.",
     "scripts": {
         "validate:skills": "find . -name 'SKILL.md' -not -path '*/node_modules/*' -exec dirname {} \\; | xargs -I{} pnpm exec skills-ref validate {}"
