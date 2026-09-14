@@ -257,7 +257,7 @@ git push
 
 After completing Step D for the last configured round, check the termination condition. Determine severity by reading the round's own artifact's `### Fixed` section for `[CRITICAL]`/`[MAJOR]` tags:
 ```bash
-grep -q '^\- \[CRITICAL\]\|^\- \[MAJOR\]' {audit_dir}/PR-{PR}/05-review-round-{NN}.md
+grep -qE '^- \[CRITICAL\]|^- \[MAJOR\]' {audit_dir}/PR-{PR}/05-review-round-{NN}.md
 ```
 
 **If `require_clean_gate: true`** and this round found any CRITICAL or MAJOR finding (regardless of whether MINORs were also found and fixed):
