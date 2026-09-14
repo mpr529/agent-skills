@@ -55,7 +55,7 @@ Load from it:
 - `max_ci_fix_attempts` (default: `2`) — hard cap on genuine fix-and-recheck cycles in Step 5 when CI fails on this PR's own changes. Once exhausted, stop trying and record the failure honestly in `04-ci.md` rather than looping — see Step 5.
 - `qa_paths` (optional list of path globs, e.g. `["agent/surfaces/*.py", "**/*.tsx"]`) — if any changed file in the PR matches, step 06 requires an actual QA pass instead of auto-marking N/A.
 - `jira_base`, `jira_token_env` — same Jira access pattern as the `jira-ticket` skill, for step 01.
-- `slack_notifications`, `slack_channel`, `slack_token_env`, `slack_token_source` — same shape as `pr-prepare`'s config; if enabled, this skill posts to the same thread `/pr-prepare` uses (see Step 6).
+- `slack_notifications`, `slack_channel`, `slack_token_env`, `slack_token_source` — same shape as `pr-prepare`'s config; if enabled, this skill posts its own dispatch/ticket/plan/implement/CI updates as separate top-level messages and never injects into `/pr-prepare`'s own review-cycle thread (see Step 6).
 
 If the config file is missing, stop and tell the user to create it from the example — there are no silent defaults for Jira/Slack access, since those are team-specific.
 
@@ -98,10 +98,12 @@ This directory contains the decision log for this PR's lifecycle, maintained by 
 pr-lifecycle skill. Each numbered file represents one step; 05-review-round-*.md
 files are written by /pr-prepare.
 
-| Step | Status |
-|------|--------|
-| 00 — Dispatch | ✅ |
+| Step | Skill | Status |
+|------|-------|--------|
+| 00 — Dispatch | — | ✅ |
 ```
+
+The table is 3-column from the start so `/pr-prepare`'s own native `| {N} | {SKILL_NAME} | {verdict} |` row format (Step 6) fits directly — no reformatting needed when it appends its own rows.
 
 Commit both files: `git commit -m "chore: bootstrap ai-sdlc audit trail for PR #{N}"`. Push.
 
@@ -111,7 +113,7 @@ Commit both files: `git commit -m "chore: bootstrap ai-sdlc audit trail for PR #
 
 Runs if `00-dispatch.md` exists but `01-ticket.md` doesn't.
 
-If no Jira key was found in Step 0.5, write:
+If no Jira key was found when extracting it in Step 0, write:
 
 ```markdown
 # Ticket: none
@@ -142,7 +144,7 @@ Comments:
 {each comment as "--- Comment by {author} ({timestamp}) ---\n{body}"}
 ```
 
-Commit: `git commit -m "chore: snapshot ticket for PR #{N}"`. Update the README status table (add `| 01 — Ticket | ✅ |`), commit, push.
+Commit: `git commit -m "chore: snapshot ticket for PR #{N}"`. Update the README status table (add `| 01 — Ticket | — | ✅ |`), commit, push.
 
 ---
 
@@ -200,11 +202,9 @@ Commit: `git commit -m "chore: record implementation plan for PR #{N}"`.
 
 ## Step 4 (file: `03-implement.md`) — implementation log
 
-Runs if `02-dev-plan.md` exists (and any configured plan-review rounds are complete) but `03-implement.md` doesn't, **and** new commits exist on the branch since the plan commit.
+Runs if `02-dev-plan.md` exists (and any configured plan-review rounds are complete) but `03-implement.md` doesn't, **and** new commits exist on the branch since the plan commit that touch files outside `{audit_dir}/` — this skill's own bookkeeping commits (README status updates, etc.) don't count, since a session that just finished Step 3 will have made exactly one such commit and nothing else yet.
 
-If no new commits exist yet, stop and tell the user to implement the plan, commit, and push, then re-run this skill.
-
-Once commits exist, find the plan commit's SHA — `git log --oneline -- {audit_dir}/PR-{N}/02-dev-plan.md | tail -1 | cut -d' ' -f1` — and diff from there, not from an assumed base. If the branch has since been rebased and that commit is no longer reachable from `HEAD`, fall back to `git merge-base origin/{default_branch} HEAD` instead: diffing against a stale pre-rebase base will silently pull in unrelated upstream commits picked up by the rebase.
+Find the plan commit's SHA — `git log --oneline -- {audit_dir}/PR-{N}/02-dev-plan.md | tail -1 | cut -d' ' -f1` — and diff from there, not from an assumed base. If the branch has since been rebased and that commit is no longer reachable from `HEAD`, fall back to `git merge-base origin/{default_branch} HEAD` instead: diffing against a stale pre-rebase base will silently pull in unrelated upstream commits picked up by the rebase. Check for real changes: `git diff --stat {PLAN_SHA_OR_MERGE_BASE} HEAD -- . ':(exclude){audit_dir}/**'` — if this is empty, no real implementation work exists yet even if bookkeeping commits do. In that case, stop and tell the user to implement the plan, commit, and push, then re-run this skill.
 
 Summarize the resulting diff:
 
@@ -235,7 +235,7 @@ If any check is still pending, this is not the same kind of blocker as "the plan
 Once all checks report a terminal state and at least one failed:
 
 - If the failure is clearly caused by this PR's own recent changes (not flaky infra, not a pre-existing failure unrelated to this branch), it's reasonable to fix it and push, then re-check CI on the new commit — this is a direct continuation of Step 4's implementation work, not separate from it.
-- Cap this at `max_ci_fix_attempts` in config (default: `2`). Each attempt is: diagnose the actual failure (read the check's annotations/logs, don't guess), apply a fix, push, wait for the new commit's CI to complete.
+- Cap this at `max_ci_fix_attempts` in config (default: `2`). Each attempt is: diagnose the actual failure (read the check's annotations/logs, don't guess), apply a fix, push, wait for the new commit's CI to complete. Commit each attempt's fix with a message that includes the attempt number, e.g. `fix: CI attempt {K} for PR #{N} — {short description}` — this skill is stateless across separate invocations (a session may end mid-cycle), so the attempt count must be derived from git history, not held in memory: before starting a new attempt, count matching commits since `03-implement.md`'s commit (`git log --oneline {IMPLEMENT_SHA}..HEAD | grep -c 'fix: CI attempt'`) and treat that as the authoritative attempt number, even on a fresh invocation with no memory of prior ones.
 
 **GitHub code-scanning failures specifically** (Semgrep OSS via GitHub Advanced Security, CodeQL, etc.) are a distinct case from a normal test/lint failure — they run through GitHub's Code Scanning API, separate from any repo-owned lint/security Action, and don't always honor inline suppression comments (`# nosemgrep`, `# noqa`) the way the repo's own tooling does. Before spending a fix attempt on a code rewrite, check whether this is a known false positive with existing precedent in the same codebase:
 
@@ -286,7 +286,7 @@ If outcome is `failed`, do not proceed to Step 6 — tell the user CI needs huma
 
 Runs if `04-ci.md` exists and CI passed, and the `{audit_dir}/PR-{N}/README.md` doesn't yet show `**Cycle result:**` (pr-prepare's own completion marker).
 
-Simply invoke the `pr-prepare` skill and let it run to completion (it has its own resume/round logic — do not duplicate any of it here). It writes its own `05-review-round-*.md` files and appends to the shared README's status table directly — but `/pr-prepare`'s own Step D assumes it owns a 3-column `| N | Skill | Verdict |` table, while this skill's own bootstrap (Step 1) writes a 2-column `| Step | Status |` table. Don't let the two schemas collide in the same file: when transcribing `/pr-prepare`'s round rows into this skill's README, fold round number and skill name into the single `Step` column instead — `| 05 (round {N}) — {SKILL_NAME} | {verdict, e.g. ✅ Approved or ❌ Fixed N, deferred M} |`.
+Simply invoke the `pr-prepare` skill and let it run to completion (it has its own resume/round logic — do not duplicate any of it here). It writes its own `05-review-round-*.md` files and appends its own rows directly to the shared README's status table. Its native row format (`| {N} | {SKILL_NAME} | {verdict} |`) is structurally compatible with this skill's own 3-column bootstrap table (Step 1) — no reformatting or interception needed.
 
 If `slack_notifications` is enabled in this skill's config, do not open a second Slack thread — `/pr-prepare` already manages its own thread for step 05 specifically. This skill's own dispatch/ticket/plan/implement/CI notifications (if any) should go as separate top-level messages, not injected into pr-prepare's thread.
 
