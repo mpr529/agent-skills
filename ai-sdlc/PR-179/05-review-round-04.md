@@ -2,7 +2,7 @@
 
 **Skill:** philip-review — "Senior dev persona (15yr exp): unimpressed, looks for production bugs, edge cases, security gaps, and maintenance nightmares. Severity-rated CRITICAL/MAJOR/MINOR." (gate re-run, drawn from `gate_pool` after round 3 found MAJOR findings)
 **Approved:** false
-**Fix commit:** TBD
+**Fix commit:** 6b303c6
 
 ### Fixed
 - [MAJOR] `SKILL.md:238` (round 3's own CI-attempt-counting fix) references `{IMPLEMENT_SHA}` but never derives it anywhere — the exact same undefined-placeholder bug already fixed once this session for `{default_branch}` (round 3) and the plan commit's SHA (round 1) → added the same style of derivation: `git log --oneline -- {audit_dir}/PR-{N}/03-implement.md | tail -1 | cut -d' ' -f1`.
