@@ -11,3 +11,4 @@ files are written by /pr-prepare.
 | 02 — Plan | ✅ |
 | 03 — Implement | ✅ |
 | 04 — CI | ✅ |
+| 05 (round 1) — philip-review | ❌ Fixed 1, deferred 1 |

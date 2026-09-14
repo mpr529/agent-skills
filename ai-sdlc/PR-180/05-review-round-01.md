@@ -2,7 +2,7 @@
 
 **Skill:** philip-review — "Senior dev persona (15yr exp): unimpressed, looks for production bugs, edge cases, security gaps, and maintenance nightmares. Severity-rated CRITICAL/MAJOR/MINOR."
 **Approved:** false
-**Fix commit:** TBD
+**Fix commit:** 1a357d2
 
 ### Fixed
 - [MINOR] `SKILL.md:260` `grep -q '^\- \[CRITICAL\]\|^\- \[MAJOR\]'` uses `\|` for BRE alternation — works on macOS's native BSD grep and on `ugrep`, tested directly, but is not guaranteed portable across every `grep` implementation an engineer or CI runner might have (e.g. minimal BusyBox-based containers) → switched to `grep -qE '^- \[CRITICAL\]|^- \[MAJOR\]'` (POSIX ERE, plain `|`), unambiguous across implementations.
