@@ -10,3 +10,4 @@ files are written by /pr-prepare.
 | 01 — Ticket | ✅ |
 | 02 — Plan | ✅ |
 | 03 — Implement | ✅ |
+| 04 — CI | ✅ |
