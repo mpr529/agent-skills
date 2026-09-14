@@ -2,7 +2,7 @@
 
 **Skill:** code-review — "Multi-dimension review across correctness, efficiency, simplification, and test coverage. Findings adversarially verified before reporting."
 **Approved:** false
-**Fix commit:** TBD
+**Fix commit:** a7b548c
 
 ### Fixed
 - [MAJOR] `SKILL.md:260` grep checked the whole artifact file, not just the `### Fixed` section, despite the surrounding prose ("Determine severity by reading the round's own artifact's `### Fixed` section") and `02-dev-plan.md`/`03-implement.md` both explicitly claiming Fixed-section-only scoping → scoped the check to the `### Fixed` section with `sed -n '/^### Fixed$/,/^### /p' ... | grep -qE ...`, so a legitimately Deferred CRITICAL/MAJOR (out-of-scope, tracked elsewhere per the Scope rule) no longer forces a spurious gate re-run.
