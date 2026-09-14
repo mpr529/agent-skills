@@ -8,3 +8,4 @@ files are written by /pr-prepare.
 |------|--------|
 | 00 — Dispatch | ✅ |
 | 01 — Ticket | ✅ |
+| 02 — Plan | ✅ |
