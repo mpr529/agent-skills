@@ -15,7 +15,9 @@ jobs:
     runs-on: small-al2023
     timeout-minutes: 10
     steps:
-      - uses: Workiva/gha-setup-credentials@v2.1.19
+      - uses: Workiva/gha-setup-credentials/python@v3.0.5
+        with:
+          package-manager: pip
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0

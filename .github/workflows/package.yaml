@@ -16,7 +16,9 @@ jobs:
     name: Package and Publish NPM
     runs-on: small-al2023
     steps:
-      - uses: Workiva/gha-setup-credentials@v2.1.19
+      - uses: Workiva/gha-setup-credentials/javascript@v3.0.5
+        with:
+          package-manager: pnpm
 
       - uses: actions/checkout@v7
 
