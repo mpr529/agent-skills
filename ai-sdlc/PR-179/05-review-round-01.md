@@ -2,7 +2,7 @@
 
 **Skill:** philip-review — "Senior dev persona (15yr exp): unimpressed, looks for production bugs, edge cases, security gaps, and maintenance nightmares. Severity-rated CRITICAL/MAJOR/MINOR."
 **Approved:** false
-**Fix commit:** TBD
+**Fix commit:** f2b19bc
 
 ### Fixed
 - [MAJOR] `SKILL.md:213` (Step 4) instructs summarizing commits "since the plan commit" but never specifies how to locate that commit's SHA, or what to diff against if the branch was later rebased — the exact ambiguity that produced a real bug earlier in this project's history (an implementation log that diffed against a stale pre-rebase base and incorrectly pulled in 5 unrelated upstream commits) → added an explicit `git log -- {audit_dir}/PR-{N}/02-dev-plan.md` lookup for the plan commit SHA, with a `git merge-base`-scoped fallback if the branch has since been rebased past it.
