@@ -30,7 +30,7 @@ ai-sdlc/PR-{N}/
   01-ticket.md                    ← Jira ticket snapshot (or "no linked ticket")
   02-clarification-needed.md      ← written if ticket lacks required external info (optional)
   02-dev-plan.md                  ← implementation plan
-  02-plan-review-N.md             ← plan review round N findings (optional, see Step 2 config)
+  02-plan-review-N.md             ← plan review round N findings (optional, see Step 3 config)
   03-implement.md                 ← implementation log
   04-ci.md                        ← CI result
   05-review-round-N.md            ← written by /pr-prepare, not this skill
@@ -51,11 +51,11 @@ cp "$SKILL_DIR/pr-lifecycle.example.yml" "$SKILL_DIR/pr-lifecycle.yml"
 
 Load from it:
 - `audit_dir` (default: `ai-sdlc`) — must match whatever `/pr-prepare` is configured to use, since step 05 hands off to it directly.
-- `plan_review_rounds` (default: `0`) — how many plan-critique rounds to run in step 02 before implementation starts. `0` skips plan review entirely (recommended default for most PRs — see Step 2 for why this isn't just "run philip-review on the plan").
+- `plan_review_rounds` (default: `0`) — how many plan-critique rounds to run in step 02 before implementation starts. `0` skips plan review entirely (recommended default for most PRs — see Step 3 for why this isn't just "run philip-review on the plan").
 - `max_ci_fix_attempts` (default: `2`) — hard cap on genuine fix-and-recheck cycles in Step 5 when CI fails on this PR's own changes. Once exhausted, stop trying and record the failure honestly in `04-ci.md` rather than looping — see Step 5.
 - `qa_paths` (optional list of path globs, e.g. `["agent/surfaces/*.py", "**/*.tsx"]`) — if any changed file in the PR matches, step 06 requires an actual QA pass instead of auto-marking N/A.
 - `jira_base`, `jira_token_env` — same Jira access pattern as the `jira-ticket` skill, for step 01.
-- `slack_notifications`, `slack_channel`, `slack_token_env`, `slack_token_source` — same shape as `pr-prepare`'s config; if enabled, this skill posts to the same thread `/pr-prepare` uses (see Step 5).
+- `slack_notifications`, `slack_channel`, `slack_token_env`, `slack_token_source` — same shape as `pr-prepare`'s config; if enabled, this skill posts to the same thread `/pr-prepare` uses (see Step 6).
 
 If the config file is missing, stop and tell the user to create it from the example — there are no silent defaults for Jira/Slack access, since those are team-specific.
 
@@ -64,9 +64,9 @@ If the config file is missing, stop and tell the user to create it from the exam
 ## Step 0 — identify the PR and determine current step
 
 1. `git branch --show-current` → branch name
-2. `git remote get-url origin` → derive owner/repo
-3. `gh pr list --head <branch> --state all --json number,title,url,state,isDraft` → PR number, title, URL, draft status
-4. If no PR exists at all (draft or otherwise), stop and tell the user to open one first — even a draft PR is fine, since `00-dispatch.md` records the PR number and URL.
+2. `gh repo view --json owner,name,defaultBranchRef -q '.owner.login + "/" + .name + " " + .defaultBranchRef.name'` → owner/repo and `{default_branch}` (used later for merge-base-scoped diffs) in one call — robust regardless of the remote URL's scheme (SSH vs HTTPS parse differently, and `{default_branch}` isn't derivable from the remote URL at all).
+3. `gh pr list --head <branch> --state all --json number,title,url,state,isDraft` → PR number, title, URL, state, draft status.
+4. If no PR exists at all (draft or otherwise), stop and tell the user to open one first — even a draft PR is fine, since `00-dispatch.md` records the PR number and URL. If a PR exists but its `state` is `MERGED` or `CLOSED`, also stop — this skill only operates on an open PR; a merged/closed branch has nothing left to audit and pushing new commits to it or calling `gh pr ready` on it would be meaningless at best.
 5. **Draft enforcement:** if `{audit_dir}/PR-{N}/00-dispatch.md` doesn't exist yet (the audit trail hasn't started) and the PR is not already a draft, convert it to draft now: `gh pr ready {N} --undo` — **unless** any `05-review-round-*.md` files already exist (i.e. `/pr-prepare` already ran against this PR before `pr-lifecycle` did, as happens when bootstrapping steps 00–04/06 retroactively onto an already-reviewed PR). In that case the PR has already gone through real review; converting it back to draft now would be actively wrong, not safe — leave draft status untouched and let Finalization's `gh pr ready` (a no-op if it's already not a draft) be the only thing that touches it. If the audit trail already exists in full (resuming mid-cycle), also don't touch draft status here either way. Converting to draft isn't supported on every plan/repo configuration — if the command errors, note it and proceed anyway rather than blocking the whole lifecycle on it.
 6. Extract the Jira key from the PR title (`PROJ-NNN:` prefix) or branch name, if present.
 7. Check `{audit_dir}/PR-{N}/` for which numbered files already exist, and inspect the repo/PR state described in each step below to determine the next incomplete step. Run that step, then immediately re-check whether the *following* step's prerequisites are now satisfied — keep advancing through steps in the same invocation until one genuinely can't proceed (a real blocker needing human input: the plan hasn't been discussed, the code hasn't been written, QA needs a real human/browser pass), then stop and report what was done and what's blocking the next step. CI still pending is a *soft* blocker, not a hard one — see Step 5 for autonomously waiting it out where your environment supports that.
@@ -119,7 +119,7 @@ If no Jira key was found in Step 0.5, write:
 No Jira ticket linked to this PR (no `PROJ-NNN:` prefix found in the PR title or branch name).
 ```
 
-Otherwise, fetch the ticket using the same auth pattern as the `jira-ticket` skill (`$JIRA_TOKEN` bearer auth against `jira_base` from config) and write:
+Otherwise, fetch the ticket using the same auth pattern as the `jira-ticket` skill — bearer auth against `jira_base` from config, using the token env var named by `jira_token_env` (substitute the actual configured name, e.g. `$JIRA_TOKEN`, for the env var in the curl call) — and write:
 
 ```markdown
 # Ticket: {KEY}
@@ -230,7 +230,7 @@ Runs if `03-implement.md` exists but `04-ci.md` doesn't.
 gh pr checks {N} --json state,bucket 2>&1
 ```
 
-If any check is still pending, this is not the same kind of blocker as "the plan hasn't been discussed" or "the code hasn't been written" — no human action is needed, it will resolve on its own given time. If your environment provides a background polling/watch primitive that can wait on an external condition without blocking the current turn and then resume automatically (e.g. Claude Code's `Monitor` tool, a scheduled callback, an agent framework's async wait primitive), use it: poll `gh pr checks {N}` until every check reports a terminal state, then continue this step and the rest of the lifecycle automatically in the same overall run — the user shouldn't have to remember to come back and re-invoke this. If no such primitive is available in your environment, fall back to stopping here and telling the user to re-invoke once CI completes.
+If any check is still pending, this is not the same kind of blocker as "the plan hasn't been discussed" or "the code hasn't been written" — no human action is needed, it will resolve on its own given time. If your environment provides a background polling/watch primitive that can wait on an external condition without blocking the current turn and then resume automatically (e.g. Claude Code's `Monitor` tool, a scheduled callback, an agent framework's async wait primitive), use it to run `gh pr checks {N} --watch` — this blocks and polls to a terminal state on its own, so there's no need to hand-roll a poll loop around the one-shot `--json` form above — then continue this step and the rest of the lifecycle automatically in the same overall run once it exits, the user shouldn't have to remember to come back and re-invoke this. If no such primitive is available in your environment, fall back to stopping here and telling the user to re-invoke once CI completes.
 
 Once all checks report a terminal state and at least one failed:
 
@@ -286,17 +286,19 @@ If outcome is `failed`, do not proceed to Step 6 — tell the user CI needs huma
 
 Runs if `04-ci.md` exists and CI passed, and the `{audit_dir}/PR-{N}/README.md` doesn't yet show `**Cycle result:**` (pr-prepare's own completion marker).
 
-Simply invoke the `pr-prepare` skill and let it run to completion (it has its own resume/round logic — do not duplicate any of it here). It writes its own `05-review-round-*.md` files and updates the shared README's round table directly.
+Simply invoke the `pr-prepare` skill and let it run to completion (it has its own resume/round logic — do not duplicate any of it here). It writes its own `05-review-round-*.md` files and appends to the shared README's status table directly — but `/pr-prepare`'s own Step D assumes it owns a 3-column `| N | Skill | Verdict |` table, while this skill's own bootstrap (Step 1) writes a 2-column `| Step | Status |` table. Don't let the two schemas collide in the same file: when transcribing `/pr-prepare`'s round rows into this skill's README, fold round number and skill name into the single `Step` column instead — `| 05 (round {N}) — {SKILL_NAME} | {verdict, e.g. ✅ Approved or ❌ Fixed N, deferred M} |`.
 
 If `slack_notifications` is enabled in this skill's config, do not open a second Slack thread — `/pr-prepare` already manages its own thread for step 05 specifically. This skill's own dispatch/ticket/plan/implement/CI notifications (if any) should go as separate top-level messages, not injected into pr-prepare's thread.
 
 If CI failed in Step 5, do not proceed to this step — tell the user to fix CI first.
 
+Once `/pr-prepare` completes, check its `**Cycle result:**` line. If it reads `Residual findings — see round {N}` (its `max_rounds` cap was hit without a clean gate pass), stop here — do not proceed to Step 7 or Finalization. Tell the user the review cycle needs human attention; this is the same class of hard blocker as a CI failure, not something to route around.
+
 ---
 
 ## Step 7 (files: `06-qa-round-N.md`, optionally `06-qa-artifact-*`) — QA
 
-Runs once `/pr-prepare`'s cycle result is `Ready for external review`.
+Runs once `/pr-prepare`'s cycle result is `Ready for external review`. (If it instead shows `Residual findings`, Step 6 already stopped the lifecycle before reaching here.)
 
 Check whether any file changed in the PR matches a glob in `qa_paths` (config), using the same merge-base-scoped diff as Step 4 (`git diff --name-only $(git merge-base origin/{default_branch} HEAD) HEAD`, or `gh pr diff {N} --name-only`) — not an assumed base commit. If not:
 
@@ -306,7 +308,7 @@ Check whether any file changed in the PR matches a glob in `qa_paths` (config), 
 **Approved:** n/a — no QA-relevant paths changed in this PR
 ```
 
-If it does match, perform an actual QA pass — per this repo's own CLAUDE.md convention, start the dev server and exercise the feature in a browser (golden path and edge cases), not just read the diff. Capture screenshots for anything visually relevant as `06-qa-artifact-1-01.png` etc. Write:
+If it does match, perform an actual QA pass — start the dev server and exercise the feature in a browser (golden path and edge cases), not just read the diff, following the target repo's own conventions for this if it has any (e.g. a CLAUDE.md note on manual QA). Capture screenshots for anything visually relevant as `06-qa-artifact-1-01.png` etc. Write:
 
 ```markdown
 # QA Round 1
