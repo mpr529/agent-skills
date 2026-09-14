@@ -2,7 +2,7 @@
 
 **Skill:** code-review — "Multi-dimension review across correctness, efficiency, simplification, and test coverage. Findings adversarially verified before reporting." (gate re-run, drawn from `gate_pool` after round 2 found MAJOR findings)
 **Approved:** false
-**Fix commit:** TBD
+**Fix commit:** b1642eb
 
 ### Fixed
 - [MAJOR] `SKILL.md:203` Step 4's precondition ("new commits exist since the plan commit") is satisfied by pr-lifecycle's own README-update chore commit from Step 3, not just real implementation work — on a fresh invocation right after planning, Step 4 would see that commit, diff it (excluding `{audit_dir}/**`), get an empty result, and falsely record implementation as done → precondition now explicitly requires a commit that touches files outside `{audit_dir}/`, not just any commit.
