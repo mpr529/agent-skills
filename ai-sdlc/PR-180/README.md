@@ -7,3 +7,4 @@ files are written by /pr-prepare.
 | Step | Status |
 |------|--------|
 | 00 — Dispatch | ✅ |
+| 01 — Ticket | ✅ |
