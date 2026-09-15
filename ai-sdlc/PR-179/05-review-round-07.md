@@ -2,7 +2,7 @@
 
 **Skill:** code-review — "Multi-dimension review across correctness, efficiency, simplification, and test coverage. Findings adversarially verified before reporting." (gate re-run, drawn from `gate_pool` after round 6 found MAJOR findings)
 **Approved:** false
-**Fix commit:** TBD
+**Fix commit:** 388592b
 
 ### Fixed
 - [MAJOR] `SKILL.md:255` the `max_ci_fix_attempts` counter accumulates for the entire PR lifetime (`git log {IMPLEMENT_SHA}..HEAD`), with no reset boundary between distinct failure episodes — directly interacts with round 6's own "resume after a fixed CI failure" path: after one failure episode exhausts the cap and a human fixes it, a later, unrelated CI failure would be immediately treated as already-exhausted with zero genuine attempts → anchor the count at the most recent write of `04-ci.md` (which round 6's resume path rewrites at the start of each new episode) instead of always at `{IMPLEMENT_SHA}`, so each episode starts its own count.
