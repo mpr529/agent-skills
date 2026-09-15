@@ -59,6 +59,15 @@ Load from it:
 
 If the config file is missing, stop and tell the user to create it from the example — there are no silent defaults for Jira/Slack access, since those are team-specific.
 
+**Slack posting pattern** (used by every step below when `slack_notifications` is enabled): load the token with `source {slack_token_source}`, then post a top-level message (never a reply into `/pr-prepare`'s own thread) using the same shape `/pr-prepare` uses for its own start announcement:
+```bash
+curl -s -X POST https://slack.com/api/chat.postMessage \
+  -H "Authorization: Bearer ${!slack_token_env}" \
+  -H "Content-Type: application/json" \
+  -d "{\"channel\": \"{slack_channel}\", \"text\": \"{step-specific one-line summary}\"}"
+```
+If the post fails, continue without Slack — note it at the end but don't abort the step.
+
 ---
 
 ## Step 0 — identify the PR and determine current step
@@ -121,7 +130,11 @@ If no Jira key was found when extracting it in Step 0, write:
 No Jira ticket linked to this PR (no `PROJ-NNN:` prefix found in the PR title or branch name).
 ```
 
-Otherwise, fetch the ticket using the same auth pattern as the `jira-ticket` skill — bearer auth against `jira_base` from config, using the token env var named by `jira_token_env` (substitute the actual configured name, e.g. `$JIRA_TOKEN`, for the env var in the curl call) — and write:
+Otherwise, fetch the ticket with bearer auth against `jira_base` from config, using the token named by `jira_token_env`:
+```bash
+curl -s -H "Authorization: Bearer ${!jira_token_env}" "{jira_base}/rest/api/2/issue/{KEY}"
+```
+and write:
 
 ```markdown
 # Ticket: {KEY}
@@ -226,6 +239,8 @@ Commit: `git commit -m "chore: record implementation log for PR #{N}"`. Update R
 
 Runs if `03-implement.md` exists but `04-ci.md` doesn't.
 
+**Resume after a failed-and-exhausted outcome:** if `04-ci.md` already exists showing `**Outcome:** failed`, check for new non-bookkeeping commits since it was written (`git diff --stat {CI_SHA} HEAD -- . ':(exclude){audit_dir}/**'`, where `{CI_SHA}` is the recorded `**SHA:**`). If a human has since pushed a real fix, re-run this step against the new `HEAD` and overwrite `04-ci.md` — don't treat the old failed outcome as permanent.
+
 ```bash
 gh pr checks {N} --json state,bucket 2>&1
 ```
@@ -237,7 +252,7 @@ If any check is still pending, this is not the same kind of blocker as "the plan
 Once all checks report a terminal state and at least one failed:
 
 - If the failure is clearly caused by this PR's own recent changes (not flaky infra, not a pre-existing failure unrelated to this branch), it's reasonable to fix it and push, then re-check CI on the new commit — this is a direct continuation of Step 4's implementation work, not separate from it.
-- Cap this at `max_ci_fix_attempts` in config (default: `2`). Each attempt is: diagnose the actual failure (read the check's annotations/logs, don't guess), apply a fix, push, wait for the new commit's CI to complete. Commit each attempt's fix with a message that includes the attempt number, e.g. `fix: CI attempt {K} for PR #{N} — {short description}` — this skill is stateless across separate invocations (a session may end mid-cycle), so the attempt count must be derived from git history, not held in memory: find `03-implement.md`'s commit SHA (`git log --oneline -- {audit_dir}/PR-{N}/03-implement.md | tail -1 | cut -d' ' -f1`), then before starting a new attempt count matching commits since it (`git log --oneline {IMPLEMENT_SHA}..HEAD | grep -c 'fix: CI attempt'`) and treat that as the authoritative attempt number, even on a fresh invocation with no memory of prior ones.
+- Cap this at `max_ci_fix_attempts` in config (default: `2`). Each attempt is: diagnose the actual failure (read the check's annotations/logs, don't guess), apply a fix, push, wait for the new commit's CI to complete. Commit each attempt's fix with a message that includes the attempt number, e.g. `fix: CI attempt {K} for PR #{N} — {short description}` — this skill is stateless across separate invocations (a session may end mid-cycle), so the attempt count must be derived from git history, not held in memory: find `03-implement.md`'s commit SHA (`git log --oneline -- {audit_dir}/PR-{N}/03-implement.md | tail -1 | cut -d' ' -f1`), then before starting a new attempt count matching commits since it (`git log --oneline {IMPLEMENT_SHA}..HEAD | grep -c 'fix: CI attempt'`) — that count is how many attempts already happened, so the new attempt's `{K}` is that count plus one (first attempt is `CI attempt 1`, not `0`) — even on a fresh invocation with no memory of prior ones.
 
 **GitHub code-scanning failures specifically** (Semgrep OSS via GitHub Advanced Security, CodeQL, etc.) are a distinct case from a normal test/lint failure — they run through GitHub's Code Scanning API, separate from any repo-owned lint/security Action, and don't always honor inline suppression comments (`# nosemgrep`, `# noqa`) the way the repo's own tooling does. Before spending a fix attempt on a code rewrite, check whether this is a known false positive with existing precedent in the same codebase:
 
@@ -263,7 +278,7 @@ gh api -X PATCH "repos/{owner}/{repo}/code-scanning/alerts/{number}" \
   -F dismissed_comment=@"$TMPFILE"
 ```
 
-This counts as one `max_ci_fix_attempts` attempt, same as a code fix — it's not a way to bypass the cap, it's a legitimate alternate resolution when the finding is genuinely a false positive with a real precedent, not a rubber stamp for anything CI complains about. Never dismiss a finding with no precedent, or one you haven't verified is actually safe — that's suppressing a real issue, not fixing a scanner quirk.
+This counts as one `max_ci_fix_attempts` attempt, same as a code fix — it's not a way to bypass the cap, it's a legitimate alternate resolution when the finding is genuinely a false positive with a real precedent, not a rubber stamp for anything CI complains about. Never dismiss a finding with no precedent, or one you haven't verified is actually safe — that's suppressing a real issue, not fixing a scanner quirk. A dismissal doesn't touch any tracked file on its own, so it's invisible to the git-log-based attempt counter above unless you make it visible: commit an empty or trivial marker tagged the same way, e.g. `git commit --allow-empty -m "fix: CI attempt {K} for PR #{N} — dismissed alert #{number} as false positive"`, so dismissal-only cycles are counted identically to code fixes.
 
 - If a check is still failing after `max_ci_fix_attempts` genuine attempts (code fixes and/or precedent-backed dismissals), **stop trying** and write `04-ci.md` with `**Outcome:** failed`, a `## Failures` section naming what's still failing and what was already tried, and move on — do not keep attempting fixes indefinitely. A stubborn or environment-specific CI failure blocking the entire audit trail forever is worse than an honestly-documented failure a human can look at directly.
 
@@ -286,15 +301,17 @@ If outcome is `failed`, do not proceed to Step 6 — tell the user CI needs huma
 
 ## Step 6 (delegates entirely to `/pr-prepare`) — code review
 
-Runs if `04-ci.md` exists and CI passed, and the `{audit_dir}/PR-{N}/README.md` doesn't yet show `**Cycle result:**` (pr-prepare's own completion marker).
+Runs if `04-ci.md` exists and CI passed, and either the `{audit_dir}/PR-{N}/README.md` doesn't yet show `**Cycle result:**` (pr-prepare's own completion marker), or it shows `Residual findings` and new commits exist since the last round's fix commit (see "Resume after Residual findings" below) — don't treat a stale `Residual findings` marker as permanently blocking re-entry.
 
-Simply invoke the `pr-prepare` skill and let it run to completion (it has its own resume/round logic — do not duplicate any of it here). It writes its own `05-review-round-*.md` files and appends its own rows directly to the shared README's status table. Its native row format (`| {N} | {SKILL_NAME} | {verdict} |`) is structurally compatible with this skill's own 3-column bootstrap table (Step 1) — no reformatting or interception needed.
+Simply invoke the `pr-prepare` skill and let it run to completion (it has its own resume/round logic — do not duplicate any of it here). It writes its own `05-review-round-*.md` files and appends its own rows directly to the shared README's status table. Its native row format (`| {N} | {SKILL_NAME} | {verdict} |`) is structurally compatible with this skill's own 3-column bootstrap table (Step 1) — no reformatting or interception needed. `/pr-prepare`'s first delegation always finds `{audit_dir}/PR-{N}/` already created (by this skill's Step 1) with zero `05-review-round-*.md` files yet — treat that identically to `/pr-prepare`'s own "directory does not exist" case (start fresh at round 1), since none of its other resume cases describe a pre-existing-but-empty directory.
 
 If `slack_notifications` is enabled in this skill's config, do not open a second Slack thread — `/pr-prepare` already manages its own thread for step 05 specifically. This skill's own dispatch/ticket/plan/implement/CI notifications (if any) should go as separate top-level messages, not injected into pr-prepare's thread.
 
 If CI failed in Step 5, do not proceed to this step — tell the user to fix CI first.
 
 Once `/pr-prepare` completes, check its `**Cycle result:**` line. If it reads `Residual findings — see round {N}` (its `max_rounds` cap was hit without a clean gate pass), stop here — do not proceed to Step 7 or Finalization. Tell the user the review cycle needs human attention; this is the same class of hard blocker as a CI failure, not something to route around.
+
+**Resume after Residual findings:** this guard (README doesn't yet show `**Cycle result:**`) is permanently false once `Residual findings` is recorded, unlike a fresh PR where it's absent — don't treat that as "already done." If `Residual findings` is present and new commits exist since the last round's fix commit, invoke `/pr-prepare extra` to give it another pass rather than stopping again with the same stale message.
 
 ---
 
@@ -335,6 +352,8 @@ If findings require fixes, apply them, commit, and follow the same stub-then-ame
 ## Finalization
 
 Once Step 7 reports a clean QA pass (or N/A), rewrite `README.md`'s status table to show every step complete, in order (00 through 06, with 05's row(s) pulled from what `/pr-prepare` already wrote — do not overwrite its rows, just don't leave a gap in the numbering). Commit: `git commit -m "chore: finalize ai-sdlc audit trail for PR #{N}"`. Push.
+
+If this step is re-invoked after the lifecycle is already fully complete, the finalize commit has nothing staged and `git commit` will simply error with "nothing to commit" — that's expected and harmless, same as `gh pr ready`'s no-op below; there's nothing left to do.
 
 **Mark the PR ready for review:** `gh pr ready {N}`. This is the only point in the whole lifecycle that undrafts the PR — every automated step (implementation, CI, code review, QA) runs while it's still a draft, so nothing reaches a human reviewer until the entire pre-review pipeline has actually passed clean. If the PR was never a draft to begin with (e.g. it predates this convention, or `pr-lifecycle` was first run mid-cycle on an already-open PR), `gh pr ready` on an already-ready PR is a harmless no-op — don't special-case it.
 
