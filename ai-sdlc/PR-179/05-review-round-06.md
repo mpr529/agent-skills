@@ -2,7 +2,7 @@
 
 **Skill:** code-review — "Multi-dimension review across correctness, efficiency, simplification, and test coverage. Findings adversarially verified before reporting." (gate re-run, drawn from `gate_pool` after round 5 found a MAJOR finding)
 **Approved:** false
-**Fix commit:** TBD
+**Fix commit:** bc02f88
 
 ### Fixed
 - [MAJOR] `SKILL.md:227` Step 5's precondition (`03-implement.md` exists, `04-ci.md` doesn't) becomes permanently unsatisfiable once CI fails and `04-ci.md` is written with `Outcome: failed` — even after a human fixes the real issue and pushes a new commit, nothing re-triggers Step 5, unlike Step 3's explicit "Resume after ticket update" path → added an equivalent resume path: if `04-ci.md` shows `failed` and new non-bookkeeping commits exist since it was written, re-run Step 5 against the new HEAD.
