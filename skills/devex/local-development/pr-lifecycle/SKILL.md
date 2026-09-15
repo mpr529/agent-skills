@@ -1,7 +1,7 @@
 ---
 name: pr-lifecycle
 description: Maintains a full 00-06 ai-sdlc/ audit trail across a PR's entire lifecycle (dispatch, ticket, plan, implementation, CI, code review, QA) — not just the review portion, which it delegates to pr-prepare.
-allowed-tools: Bash(git:*), Bash(gh:*), Bash(make:*), Bash(cat:~/.*), Bash(curl:*)
+allowed-tools: Bash(git:*), Bash(gh:*), Bash(make:*), Bash(cat:~/.*), Bash(curl:*), Bash(source:~/.*), Bash(mktemp:*), Bash(printf:*), Bash(read:*), Bash(cp:*)
 metadata:
   owner: jeffrudnick-wk
   version: "1.0.0"
@@ -46,7 +46,7 @@ Config lives at `~/.claude/skills/pr-lifecycle/pr-lifecycle.yml`, copied from `p
 
 ```bash
 SKILL_DIR=$(dirname "$(find ~/.claude/skills -name "pr-lifecycle.example.yml" 2>/dev/null | head -1)")
-cp "$SKILL_DIR/pr-lifecycle.example.yml" "$SKILL_DIR/pr-lifecycle.yml"
+cp -n "$SKILL_DIR/pr-lifecycle.example.yml" "$SKILL_DIR/pr-lifecycle.yml"
 ```
 
 Load from it:
@@ -74,7 +74,7 @@ If the post fails, continue without Slack — note it at the end but don't abort
 
 1. `git branch --show-current` → branch name
 2. `read -r OWNER REPO DEFAULT_BRANCH <<< "$(gh repo view --json owner,name,defaultBranchRef -q '[.owner.login, .name, .defaultBranchRef.name] | join(" ")')"` → owner, repo, and `{default_branch}` (used later for merge-base-scoped diffs) in one call, split into three separate variables — robust regardless of the remote URL's scheme (SSH vs HTTPS parse differently, and `{default_branch}` isn't derivable from the remote URL at all).
-3. `gh pr list --head <branch> --state all --json number,title,url,state,isDraft` → PR number, title, URL, state, draft status.
+3. `gh pr list --head <branch> --state all --json number,title,url,state,isDraft` → PR number, title, URL, state, draft status. `--state all` (not `--state open`, unlike `/pr-prepare`'s equivalent step) is deliberate — it's what lets item 4 below detect and stop on a MERGED/CLOSED PR — but it means a branch with an old closed/merged PR and a newer open one returns multiple results: if so, prefer the `OPEN` one; if none are open, take the most recently updated.
 4. If no PR exists at all (draft or otherwise), stop and tell the user to open one first — even a draft PR is fine, since `00-dispatch.md` records the PR number and URL. If a PR exists but its `state` is `MERGED` or `CLOSED`, also stop — this skill only operates on an open PR; a merged/closed branch has nothing left to audit and pushing new commits to it or calling `gh pr ready` on it would be meaningless at best.
 5. **Draft enforcement:** if `{audit_dir}/PR-{N}/00-dispatch.md` doesn't exist yet (the audit trail hasn't started) and the PR is not already a draft, convert it to draft now: `gh pr ready {N} --undo` — **unless** any `05-review-round-*.md` files already exist (i.e. `/pr-prepare` already ran against this PR before `pr-lifecycle` did, as happens when bootstrapping steps 00–04/06 retroactively onto an already-reviewed PR). In that case the PR has already gone through real review; converting it back to draft now would be actively wrong, not safe — leave draft status untouched and let Finalization's `gh pr ready` (a no-op if it's already not a draft) be the only thing that touches it. If the audit trail already exists in full (resuming mid-cycle), also don't touch draft status here either way. Converting to draft isn't supported on every plan/repo configuration — if the command errors, note it and proceed anyway rather than blocking the whole lifecycle on it.
 6. Extract the Jira key from the PR title (`PROJ-NNN:` prefix) or branch name, if present.
@@ -252,7 +252,7 @@ If any check is still pending, this is not the same kind of blocker as "the plan
 Once all checks report a terminal state and at least one failed:
 
 - If the failure is clearly caused by this PR's own recent changes (not flaky infra, not a pre-existing failure unrelated to this branch), it's reasonable to fix it and push, then re-check CI on the new commit — this is a direct continuation of Step 4's implementation work, not separate from it.
-- Cap this at `max_ci_fix_attempts` in config (default: `2`). Each attempt is: diagnose the actual failure (read the check's annotations/logs, don't guess), apply a fix, push, wait for the new commit's CI to complete. Commit each attempt's fix with a message that includes the attempt number, e.g. `fix: CI attempt {K} for PR #{N} — {short description}` — this skill is stateless across separate invocations (a session may end mid-cycle), so the attempt count must be derived from git history, not held in memory: find `03-implement.md`'s commit SHA (`git log --oneline -- {audit_dir}/PR-{N}/03-implement.md | tail -1 | cut -d' ' -f1`), then before starting a new attempt count matching commits since it (`git log --oneline {IMPLEMENT_SHA}..HEAD | grep -c 'fix: CI attempt'`) — that count is how many attempts already happened, so the new attempt's `{K}` is that count plus one (first attempt is `CI attempt 1`, not `0`) — even on a fresh invocation with no memory of prior ones.
+- Cap this at `max_ci_fix_attempts` in config (default: `2`) **per failure episode** — an episode starts when `03-implement.md` is first written or `04-ci.md` is (re)written after a resumed failure (see "Resume after a failed-and-exhausted outcome" above), and ends when CI passes. Each attempt is: diagnose the actual failure (read the check's annotations/logs, don't guess), apply a fix, push, wait for the new commit's CI to complete. Commit each attempt's fix with a message that includes the attempt number, e.g. `fix: CI attempt {K} for PR #{N} — {short description}` — this skill is stateless across separate invocations (a session may end mid-cycle), so the attempt count must be derived from git history, not held in memory: find the current episode's anchor SHA — if `04-ci.md` already exists, the commit that most recently wrote it (`git log --oneline -- {audit_dir}/PR-{N}/04-ci.md | head -1 | cut -d' ' -f1`); otherwise `03-implement.md`'s commit (`git log --oneline -- {audit_dir}/PR-{N}/03-implement.md | tail -1 | cut -d' ' -f1`) — then before starting a new attempt count matching commits since that anchor (`git log --oneline {ANCHOR_SHA}..HEAD | grep -c 'fix: CI attempt'`) — that count is how many attempts already happened *this episode*, so the new attempt's `{K}` is that count plus one (first attempt is `CI attempt 1`, not `0`). Anchoring at the most recent `04-ci.md` write means each new episode (a fresh failure after a prior one was resolved) starts its own count instead of inheriting exhausted attempts from an unrelated earlier failure.
 
 **GitHub code-scanning failures specifically** (Semgrep OSS via GitHub Advanced Security, CodeQL, etc.) are a distinct case from a normal test/lint failure — they run through GitHub's Code Scanning API, separate from any repo-owned lint/security Action, and don't always honor inline suppression comments (`# nosemgrep`, `# noqa`) the way the repo's own tooling does. Before spending a fix attempt on a code rewrite, check whether this is a known false positive with existing precedent in the same codebase:
 
