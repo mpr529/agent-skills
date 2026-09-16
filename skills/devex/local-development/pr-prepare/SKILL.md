@@ -57,7 +57,9 @@ Every review round writes a `05-review-round-NN.md` file, where `NN` is the roun
 {1–2 sentences: net result and whether anything needs human attention. Not a recap of the bullets above.}
 ```
 
-Each Fixed/Deferred bullet is a single line, ~20 words total. Name the defect and the fix — skip the reasoning that led you there, the mechanism of why it's a bug, and hypothetical failure scenarios; that belongs in the underlying review skill's own output, not the committed artifact. If a bullet needs a "because" clause to make sense, it's too long — cut it or split the file/line reference out instead. Write the artifact yourself; don't paste or lightly trim the raw finding text a review skill produced — raw findings are typically written for a different audience (verifying the finding is real) and are too verbose for a scannable index by design.
+Each Fixed/Deferred bullet is a single line, ~20 words total. Name the defect and the fix — skip the reasoning that led you there, the mechanism of why it's a bug, and hypothetical failure scenarios; that belongs in the underlying review skill's own output, not the committed artifact. If a Fixed bullet needs a "because" clause to make sense, it's too long — cut it, or move detail out of the `{defect}`/`{fix}` text since the `{file}:{line}` prefix is already carrying its own weight. Write the artifact yourself; don't paste or lightly trim the raw finding text a review skill produced — raw findings are typically written for a different audience (verifying the finding is real) and are too verbose for a scannable index by design.
+
+`{file}:{line}` is the common case. If a finding isn't tied to a single line — a cross-file inconsistency, or something missing entirely — name the file or component it belongs to and drop the line number rather than forcing one.
 
 The `description` in the **Skill:** line comes from `rounds.yml`. It's what lets a reviewer unfamiliar with the skill calibrate how thorough the review was — make it meaningful, but still one line.
 
