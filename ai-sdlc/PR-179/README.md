@@ -20,6 +20,7 @@ files are written by /pr-prepare.
 | 7 | code-review (gate re-run) | ❌ Fixed 5, deferred 2 |
 | 8 | philip-review (gate re-run) | ✅ Approved |
 | 06 — QA | — | ✅ N/A (no QA-relevant paths changed) |
+| 9 | philip-review (extra, gate re-run) | ❌ Fixed 6, deferred 0 |
 
 **Cycle result:** Ready for external review — all findings fixed, gate passed clean on round 8.
 **Rounds run:** 8 | **Fix commits:** 7 (f2b19bc, 0fb80f4, b1642eb, 6b303c6, 98b4819, bc02f88, 388592b)
