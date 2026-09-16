@@ -2,7 +2,7 @@
 
 **Skill:** code-review — "Multi-dimension review across correctness, efficiency, simplification, and test coverage. Findings adversarially verified before reporting." (extra round, gate re-run after round 10 found MAJOR findings — drawn from `gate_pool`)
 **Approved:** false
-**Fix commit:** TBD
+**Fix commit:** bd0a289
 
 ### Fixed
 - [CRITICAL] Round 10's fix ("creating `{audit_dir}/PR-{N}/` first if it doesn't exist yet") permanently defeats Step 1's own trigger, which is directory-existence, not file-existence. A pre-bootstrap conflict would create the directory containing only the marker file, so Step 1 would never fire again (its precondition, "`{audit_dir}/PR-{N}/` doesn't exist yet", is now permanently false) — `00-dispatch.md`/`README.md` never get written and the entire lifecycle deadlocks before Step 1 forever. → Removed the early directory-creation clause entirely: the marker is now only written if `{audit_dir}/PR-{N}/` already exists. If it doesn't, this is provably the PR's very first episode (Step 0 fully gates Step 1, so bootstrap can't have already happened without this conflict already having cleared), so skipping the marker here is safe — Step 1 will create the directory on this same pass, and any later episode will find it already in place.
