@@ -38,7 +38,7 @@ Then open `$SKILL_DIR/rounds.yml` and replace the placeholder skill names with r
 
 ## Artifact format
 
-Every review round writes a `05-review-round-NN.md` file, where `NN` is the round number zero-padded to 2 digits (`01`, `02`, `13`, etc.). Keep it concise — a human reviewer should be able to scan it in 30 seconds. The format is:
+Every review round writes a `05-review-round-NN.md` file, where `NN` is the round number zero-padded to 2 digits (`01`, `02`, `13`, etc.). Keep it tight — a human reviewer should be able to scan the whole file in 15 seconds, not read it. The format is:
 
 ```markdown
 # Review Round {N}
@@ -48,16 +48,18 @@ Every review round writes a `05-review-round-NN.md` file, where `NN` is the roun
 **Fix commit:** {hash of the commit that applied fixes, or "n/a — no fixes needed"}
 
 ### Fixed
-- [{SEVERITY}] {File or function}: {what was wrong} → {what was done}
+- [{SEVERITY}] {file}:{line} {defect, ~10 words} → {fix, ~10 words}
 
 ### Deferred
-- [{SEVERITY}] {Finding}: {one-line reason it's out of scope or tracked elsewhere}
+- [{SEVERITY}] {finding, ~10 words} — {why it's out of scope, ~10 words}
 
 ### Summary
-{2–3 sentences max: what the round found, what was fixed, and whether anything needs human attention.}
+{1–2 sentences: net result and whether anything needs human attention. Not a recap of the bullets above.}
 ```
 
-The `description` in the **Skill:** line comes from `rounds.yml`. It's what lets a reviewer unfamiliar with the skill calibrate how thorough the review was — make it meaningful.
+Each Fixed/Deferred bullet is a single line, ~20 words total. Name the defect and the fix — skip the reasoning that led you there, the mechanism of why it's a bug, and hypothetical failure scenarios; that belongs in the underlying review skill's own output, not the committed artifact. If a bullet needs a "because" clause to make sense, it's too long — cut it or split the file/line reference out instead. Write the artifact yourself; don't paste or lightly trim the raw finding text a review skill produced — raw findings are typically written for a different audience (verifying the finding is real) and are too verbose for a scannable index by design.
+
+The `description` in the **Skill:** line comes from `rounds.yml`. It's what lets a reviewer unfamiliar with the skill calibrate how thorough the review was — make it meaningful, but still one line.
 
 **Scope rule:** Fix all findings the review flags, including MINOR. Only add a finding to Deferred if it is genuinely out of scope for this PR (e.g., tracked in a separate ticket, requires a larger refactor). Do not refactor surrounding code or add features.
 
@@ -209,6 +211,7 @@ Now read and analyze the findings. Update `{audit_dir}/PR-{PR}/05-review-round-{
 - Fill in `**Approved:**`, `### Fixed`, `### Deferred`, and `### Summary`.
 - If fixes are needed, keep `Fix commit: TBD`; if no findings, set `Fix commit: n/a — no fixes needed`.
 - If this is the final gate round, note it in the Summary if residual findings remain.
+- Rewrite each finding down to the artifact format's one-line budget (see Artifact format above) — do not transcribe the review skill's own wording. A raw finding's `failure_scenario`/reasoning is there to let you verify it's a real bug; once you've verified it, that reasoning has done its job and doesn't belong in the committed file.
 
 Amend the stub commit with the full content — do NOT create a new commit:
 ```bash
