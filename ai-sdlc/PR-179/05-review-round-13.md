@@ -2,7 +2,7 @@
 
 **Skill:** code-review — "Multi-dimension review across correctness, efficiency, simplification, and test coverage. Findings adversarially verified before reporting." (extra round, gate re-run after round 12 found a CRITICAL finding — drawn from `gate_pool`)
 **Approved:** false
-**Fix commit:** TBD
+**Fix commit:** 99c0ab5
 
 ### Fixed
 - [CRITICAL] The local test command's failure path was undefined: the very next bullet commits and pushes unconditionally ("Push either way"), and the resolved-episode check keys only off `mergeable` no longer being `CONFLICTING` — so a syntactically-clean-but-semantically-broken merge (the exact scenario the test-run bullet itself warns about) gets committed, pushed, and recorded as a successfully closed episode regardless of test outcome, with the failure only surfacing later as an opaque, unexplained Step 5 CI failure. → Added an explicit failure branch: if tests fail, abort/revert the merge (`git merge --abort`, or `git reset --hard` to the pre-merge commit if it auto-committed cleanly) rather than pushing it, and record the failed attempt with an empty marker commit (mirroring Step 5's own `--allow-empty` pattern for attempts that don't naturally touch a file) so it still counts toward `max_merge_conflict_attempts`.
