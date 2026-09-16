@@ -18,6 +18,12 @@ plan_review_rounds: 0
 # looping indefinitely trying to appease a stubborn or false-positive check.
 max_ci_fix_attempts: 2
 
+# Hard cap on genuine merge-and-resolve cycles in Step 0 when the PR has a real
+# merge conflict against the default branch. Once exhausted (or a conflict is too
+# ambiguous to resolve mechanically), the skill stops and reports which files need
+# a human instead of guessing.
+max_merge_conflict_attempts: 2
+
 # Path globs (fnmatch-style) that trigger a real QA pass in Step 7 instead of
 # auto-marking N/A. Leave empty to always require QA review of every PR touched
 # by this skill, or scope it to genuinely browser-testable UI/frontend paths --
