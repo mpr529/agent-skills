@@ -2,7 +2,7 @@
 
 **Skill:** philip-review — "Senior dev persona (15yr exp): unimpressed, looks for production bugs, edge cases, security gaps, and maintenance nightmares. Severity-rated CRITICAL/MAJOR/MINOR." (extra round, gate re-run after round 11 found CRITICAL/MAJOR findings — drawn from `gate_pool`)
 **Approved:** false
-**Fix commit:** TBD
+**Fix commit:** cb13cde
 
 ### Fixed
 - [CRITICAL] The bulleted order still silently drops the attempt tag in the exact branch the prose itself calls out as valid: "a plain merge commit" (no conflicts). `git fetch origin {default_branch} && git merge origin/{default_branch}` auto-commits immediately when the merge is clean, *before* `{K}` is derived and before the later "Commit ... tagged ..." bullet runs — so that bullet finds nothing left to commit and the attempt tag never lands in history at all, for the one case the earlier prose explicitly allowed for. → Derive `{K}` before running `git fetch`/`git merge` at all, and pass the tagged message directly to `git merge -m "..."`. Git preserves a merge `-m` message in `MERGE_MSG` for the follow-up plain `git commit` even when the merge stops on conflicts, so this single change makes both the clean-auto-merge and manual-resolution paths tag correctly with no separate logic needed.
