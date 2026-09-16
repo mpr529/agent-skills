@@ -2,7 +2,7 @@
 
 **Skill:** philip-review — "Senior dev persona (15yr exp): unimpressed, looks for production bugs, edge cases, security gaps, and maintenance nightmares. Severity-rated CRITICAL/MAJOR/MINOR." (extra round — reviewing commit 0406b21 only, pushed after the prior cycle finalized)
 **Approved:** false
-**Fix commit:** TBD
+**Fix commit:** 802d0e9
 
 ### Fixed
 - [MINOR] `SKILL.md:51` Fixed-bullet format required `{file}:{line}` with no fallback → added guidance for findings with no single line.
