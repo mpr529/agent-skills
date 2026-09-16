@@ -2,7 +2,7 @@
 
 **Skill:** philip-review — "Senior dev persona (15yr exp): unimpressed, looks for production bugs, edge cases, security gaps, and maintenance nightmares. Severity-rated CRITICAL/MAJOR/MINOR." (extra round, gate re-run scoped to new commit af09a2f pushed after the prior 8-round cycle completed — drawn from `gate_pool`)
 **Approved:** false
-**Fix commit:** TBD
+**Fix commit:** 1a62563
 
 ### Fixed
 - [MAJOR] Step 0 item 6: the stateless attempt-count anchor falls back to `HEAD` when `03-implement.md` doesn't exist yet. Counting "commits since HEAD" is always zero at the moment it's computed, so `{K}` always evaluates to 1 no matter how many resolution attempts already happened — `max_merge_conflict_attempts` can never actually be enforced in exactly the case most likely to occur (a stale PR with a real conflict before any implementation has been logged), letting the skill loop indefinitely across invocations. → Replaced with deriving `{K}` from the highest existing `(attempt N)` value already present in `merge: resolve conflicts with {default_branch}` commit messages reachable from `HEAD` (max + 1, or 1 if none exist) — a fixed count that doesn't depend on a moving anchor.
