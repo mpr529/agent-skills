@@ -25,6 +25,8 @@ files are written by /pr-prepare.
 | 11 | code-review (extra, gate re-run) | ❌ Fixed 4, deferred 0 |
 | 12 | philip-review (extra, gate re-run) | ❌ Fixed 3, deferred 0 |
 | 13 | code-review (extra, gate re-run) | ❌ Fixed 2, deferred 0 |
+| 14 | philip-review (extra, gate re-run) | ✅ Approved |
 
-**Cycle result:** Ready for external review — all findings fixed, gate passed clean on round 8.
 **Rounds run:** 8 | **Fix commits:** 7 (f2b19bc, 0fb80f4, b1642eb, 6b303c6, 98b4819, bc02f88, 388592b)
+**Extra rounds run:** 6 (rounds 9–14) | **Fix commits:** 5 (1a62563, 211da7e, bd0a289, cb13cde, 99c0ab5)
+**Cycle result:** Ready for external review — all findings fixed including extra rounds.
