@@ -2,7 +2,7 @@
 
 **Skill:** code-review — "Multi-dimension review across correctness, efficiency, simplification, and test coverage. Findings adversarially verified before reporting." (extra round, gate re-run after round 9 found MAJOR findings — drawn from `gate_pool`)
 **Approved:** false
-**Fix commit:** TBD
+**Fix commit:** 211da7e
 
 ### Fixed
 - [MAJOR] Round 9's fix derives `{K}` from the highest `(attempt N)` found anywhere in commit history reachable from `HEAD`, which is scoped to the PR's entire lifetime rather than the current conflict episode. A conflict resolved in 2 attempts weeks ago permanently inflates `{K}` for any later, unrelated conflict — the new episode's very first attempt would compute `K=3`, already past the default cap of 2, so the skill would report the episode as instantly exhausted without ever attempting it. → Added a small persisted boundary marker (`{audit_dir}/PR-{N}/00-last-conflict-resolution.md`, holding just the resolving commit's SHA) written once each time an episode fully resolves. `{K}` is now derived from matching commits *since that marker's SHA* (or, if the marker doesn't exist, from the full history — which is provably safe in that case, since the marker can only be absent when no prior episode has ever fully resolved).
