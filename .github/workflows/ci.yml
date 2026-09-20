@@ -24,5 +24,5 @@ jobs:
     runs-on: small-al2023
     steps:
       - name: Upload Test Artifacts
-        uses: Workiva/gha-upload-test-reports@v2.0.48
+        uses: Workiva/gha-upload-test-reports@v2.0.50
     
