@@ -261,7 +261,7 @@ Commit: `git commit -m "chore: record implementation plan for PR #{N}"`.
 
    Keep findings tight — one line each, no prose paragraphs. If there's nothing to flag, say "No findings — plan is implementation-ready."
 
-4. **If verdict is `Approved`:** commit `02-plan-review-{R}.md` alone (`git commit -m "chore: plan review round {R} for PR #{N}"`). Do not revise the plan. Proceed to step 1 with R+1 (or finalize if all rounds are done).
+4. **If verdict is `Approved` (no findings, no revision):** commit `02-plan-review-{R}.md` alone (`git commit -m "chore: plan review round {R} for PR #{N}"`). **Stop the review cycle early** — a clean round means the plan is implementation-ready. Do not run the next round. Proceed to README update and the human approval gate.
 
 5. **If verdict is `Approved with revisions` or `Needs revision`:** revise `02-dev-plan.md` to address every finding, then append a `## Resolution` section to `02-plan-review-{R}.md` before committing:
 
@@ -273,9 +273,9 @@ Commit: `git commit -m "chore: record implementation plan for PR #{N}"`.
    **Verdict after revision: Approved**
    ```
 
-   Commit all changed files together: `git commit -m "chore: plan review round {R} for PR #{N}"`. Then go back to step 1 with R+1 — the next round critiques the *revised* plan, not the original.
+   Commit all changed files together: `git commit -m "chore: plan review round {R} for PR #{N}"`. Then go back to step 1 with R+1 — the next round critiques the *revised* plan, not the original. This continues until either a round produces no findings (early stop, item 4) or `plan_review_rounds` is exhausted.
 
-After all `plan_review_rounds` complete (or a round returns `Approved` with no revision needed): update the README (add a row for each `02-plan-review-*.md`), commit, push.
+After all `plan_review_rounds` are exhausted (or a round returns `Approved` with no revision needed — early stop): update the README (add a row for each `02-plan-review-*.md`), commit, push.
 
 **Human approval gate:** if `plan_review_rounds` > 0 and `02-plan-approved.md` does not yet exist, write a stub and stop:
 
