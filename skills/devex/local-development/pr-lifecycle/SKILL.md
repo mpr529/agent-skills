@@ -1,6 +1,6 @@
 ---
 name: pr-lifecycle
-description: Maintains a full 00-06 ai-sdlc/ audit trail across a PR's entire lifecycle (dispatch, ticket, plan, implementation, CI, code review, QA) — not just the review portion, which it delegates to pr-prepare.
+description: Maintains a full 00-06 ai-sdlc/ audit trail across a PR's entire lifecycle (dispatch, ticket, plan, implementation, CI, simplify cleanup, code review, QA) — not just the review portion, which it delegates to pr-prepare.
 allowed-tools: Bash(git:*), Bash(gh:*), Bash(make:*), Bash(cat:~/.*), Bash(curl:*), Bash(source:~/.*), Bash(mktemp:*), Bash(printf:*), Bash(read:*), Bash(cp:*)
 metadata:
   owner: jeffrudnick-wk
@@ -34,12 +34,21 @@ ai-sdlc/PR-{N}/
   02-plan-review-N.md             ← plan review round N findings (optional, see Step 3 config)
   03-implement.md                 ← implementation log
   04-ci.md                        ← CI result
+  04.5-simplify.md                ← comment/complexity cleanup pass before code review
   05-review-round-N.md            ← written by /pr-prepare, not this skill
   06-qa-round-N.md                ← QA findings + fix commit, or "N/A" if not applicable
   06-qa-artifact-N-NN.*           ← QA artifact (screenshot, video, etc.), if any
 ```
 
-All artifact prose should be concise — a human reviewer should be able to scan any file in under a minute.
+**Verbosity rule:** every artifact file must be scannable in under a minute. Apply this as a hard constraint, not a suggestion:
+- Plans (`02-dev-plan.md`): use the template headings with short bullets, no prose paragraphs. Each bullet ≤ 15 words. If a decision needs explanation, one sentence max.
+- Plan review findings (`02-plan-review-N.md`): one line per finding — `[SEVERITY] area: what's wrong`. No explaining what was checked, no quoting the plan back.
+- Implementation logs (`03-implement.md`): one bullet per file — name, then a 5-10 word fragment describing what changed. No narrating the design; the plan document holds that.
+- CI logs (`04-ci.md`): outcome, SHA, timestamp, and failures only. No step-by-step recounting of what passed.
+- Simplify logs (`04.5-simplify.md`): one bullet per finding, file:line format.
+- QA round notes (`06-qa-round-N.md`): findings as short bullets, 2-3 sentence summary. No retelling what features were tested unless it's a novel finding.
+
+Before committing any artifact, re-read it and cut any line that (a) narrates what the code does, (b) restates the ticket or plan, or (c) wouldn't confuse a future reader if removed.
 
 ## First-time setup
 
@@ -52,7 +61,7 @@ cp -n "$SKILL_DIR/pr-lifecycle.example.yml" "$SKILL_DIR/pr-lifecycle.yml"
 
 Load from it:
 - `audit_dir` (default: `ai-sdlc`) — must match whatever `/pr-prepare` is configured to use, since step 05 hands off to it directly.
-- `plan_review_rounds` (default: `0`) — how many plan-critique rounds to run in step 02 before implementation starts. `0` skips plan review entirely (recommended default for most PRs — see Step 3 for why this isn't just "run philip-review on the plan").
+- `plan_review_rounds` (default: `0`, max: `3`) — how many plan-critique rounds to run in step 02 before implementation starts. `0` skips plan review entirely (fine for most PRs). `1`–`3` runs that many rounds of critique-and-revise before proceeding to implementation.
 - `max_ci_fix_attempts` (default: `2`) — hard cap on genuine fix-and-recheck cycles in Step 5 when CI fails on this PR's own changes. Once exhausted, stop trying and record the failure honestly in `04-ci.md` rather than looping — see Step 5.
 - `max_merge_conflict_attempts` (default: `2`) — hard cap on genuine merge-and-resolve cycles in Step 0 when the PR has a real merge conflict against `{default_branch}`. Once exhausted (or a conflict is too ambiguous to resolve mechanically), stop and report which files need a human rather than guessing — see Step 0, item 6.
 - `qa_paths` (optional list of path globs, e.g. `["agent/surfaces/*.py", "**/*.tsx"]`) — if any changed file in the PR matches, step 06 requires an actual QA pass instead of auto-marking N/A.
@@ -226,9 +235,36 @@ Commit: `git commit -m "chore: record implementation plan for PR #{N}"`.
 
 **If `plan_review_rounds` in config is `0` (default):** skip plan review, update the README, commit, push, stop here.
 
-**If `plan_review_rounds` > 0:** this is a genuine gap in v1 — there is no packaged skill today that critiques a *plan document* the way `philip-review`/`code-review` critique a *diff* (both pull their input via `pull_request_read`/`get_diff`, which doesn't exist yet at plan stage). Do not silently substitute a diff-based skill against the plan text. Either:
-- Point the user at a team-provided plan-review skill referenced in config (`plan_review_skill: <name>`), or
-- Stop and tell the user this needs a dedicated plan-critique skill before this config option is usable, and that `0` is the supported default for now.
+**If `plan_review_rounds` is 1–3:** run that many rounds of plan critique before proceeding to Step 4. Each round:
+
+1. Determine the current round number `{R}` by counting existing `02-plan-review-*.md` files + 1. If it exceeds `plan_review_rounds`, all rounds are done — proceed to README update and stop.
+
+2. Read `02-dev-plan.md` and critique it across four angles:
+   - **Missing edge cases:** inputs or states the plan doesn't account for (e.g. empty collections, concurrent callers, failure mid-migration)
+   - **Underspecified interfaces:** places where "write a function to do X" leaves the contract (args, errors, return values, ownership) ambiguous enough that two engineers would implement it differently
+   - **Risky assumptions:** things the plan treats as settled that could reasonably be wrong or change (external service behavior, schema guarantee, policy assumption)
+   - **Test coverage gaps:** behavior the plan introduces that has no corresponding test plan entry
+
+3. Write `02-plan-review-{R}.md`:
+
+   ```markdown
+   # Plan Review Round {R}
+
+   ## Findings
+   - [{SEVERITY}] {area or file}: {one-line finding}
+   - …
+
+   ## Verdict
+   {Approved / Approved with revisions / Needs revision}
+   ```
+
+   Keep findings tight — one line each, no prose paragraphs. If there's nothing to flag, say "No findings — plan is implementation-ready." If verdict is `Approved`, do not revise the plan; commit and proceed to the next round (or finalize).
+
+4. If verdict is `Approved with revisions` or `Needs revision`, revise `02-dev-plan.md` to address the findings. Commit both files together: `git commit -m "chore: plan review round {R} for PR #{N}"`. Then loop to the next round (or stop at the cap).
+
+5. If verdict is `Approved` (no changes needed), commit `02-plan-review-{R}.md` alone with the same message.
+
+After all `plan_review_rounds` complete: update the README (add rows for each `02-plan-review-*.md`), commit, push, stop here.
 
 ---
 
@@ -318,9 +354,35 @@ If outcome is `failed`, do not proceed to Step 6 — tell the user CI needs huma
 
 ---
 
+## Step 5.5 (file: `04.5-simplify.md`) — comment and complexity cleanup
+
+Runs if `04-ci.md` exists, CI passed, `04.5-simplify.md` doesn't exist yet, and no `05-review-round-*.md` files exist (i.e. code review hasn't started yet).
+
+Invoke `/simplify` on the PR diff (`git diff origin/{default_branch}...HEAD`), which runs four parallel cleanup agents (reuse, simplification, efficiency, altitude) and applies the fixes it finds.
+
+After `/simplify` completes, write `04.5-simplify.md`:
+
+```markdown
+# Simplify Pass
+
+**PR:** #{N}
+**Fix commit:** {SHA of the fix commit, or "n/a — no fixes needed"}
+**Timestamp:** {ISO-8601 UTC}
+
+## Fixed
+- `{file}:{line}` — {one-line description}
+
+## Skipped
+- `{file}:{line}` — {reason skipped}
+```
+
+Keep both sections to short bullets. If nothing was found, say "No findings — code is already clean." Commit: `git commit -m "chore: record simplify pass for PR #{N}"`. Update README (add `| 04.5 — Simplify | simplify | ✅ |`). Push.
+
+---
+
 ## Step 6 (delegates entirely to `/pr-prepare`) — code review
 
-Runs if `04-ci.md` exists and CI passed, and either the `{audit_dir}/PR-{N}/README.md` doesn't yet show `**Cycle result:**` (pr-prepare's own completion marker), or it shows `Residual findings` and new commits exist since the last round's fix commit (see "Resume after Residual findings" below) — don't treat a stale `Residual findings` marker as permanently blocking re-entry.
+Runs if `04-ci.md` exists, CI passed, `04.5-simplify.md` exists, and either the `{audit_dir}/PR-{N}/README.md` doesn't yet show `**Cycle result:**` (pr-prepare's own completion marker), or it shows `Residual findings` and new commits exist since the last round's fix commit (see "Resume after Residual findings" below) — don't treat a stale `Residual findings` marker as permanently blocking re-entry.
 
 Simply invoke the `pr-prepare` skill and let it run to completion (it has its own resume/round logic — do not duplicate any of it here). It writes its own `05-review-round-*.md` files and appends its own rows directly to the shared README's status table. Its native row format (`| {N} | {SKILL_NAME} | {verdict} |`) is structurally compatible with this skill's own 3-column bootstrap table (Step 1) — no reformatting or interception needed. `/pr-prepare`'s first delegation always finds `{audit_dir}/PR-{N}/` already created (by this skill's Step 1) with zero `05-review-round-*.md` files yet — treat that identically to `/pr-prepare`'s own "directory does not exist" case (start fresh at round 1), since none of its other resume cases describe a pre-existing-but-empty directory.
 
