@@ -258,13 +258,23 @@ Commit: `git commit -m "chore: record implementation plan for PR #{N}"`.
    {Approved / Approved with revisions / Needs revision}
    ```
 
-   Keep findings tight — one line each, no prose paragraphs. If there's nothing to flag, say "No findings — plan is implementation-ready." If verdict is `Approved`, do not revise the plan; commit and proceed to the next round (or finalize).
+   Keep findings tight — one line each, no prose paragraphs. If there's nothing to flag, say "No findings — plan is implementation-ready."
 
-4. If verdict is `Approved with revisions` or `Needs revision`, revise `02-dev-plan.md` to address the findings. Commit both files together: `git commit -m "chore: plan review round {R} for PR #{N}"`. Then loop to the next round (or stop at the cap).
+4. **If verdict is `Approved`:** commit `02-plan-review-{R}.md` alone (`git commit -m "chore: plan review round {R} for PR #{N}"`). Do not revise the plan. Proceed to step 1 with R+1 (or finalize if all rounds are done).
 
-5. If verdict is `Approved` (no changes needed), commit `02-plan-review-{R}.md` alone with the same message.
+5. **If verdict is `Approved with revisions` or `Needs revision`:** revise `02-dev-plan.md` to address every finding, then append a `## Resolution` section to `02-plan-review-{R}.md` before committing:
 
-After all `plan_review_rounds` complete: update the README (add rows for each `02-plan-review-*.md`), commit, push, stop here.
+   ```markdown
+   ## Resolution
+   - [{FINDING}] {one-line description of what changed in the plan}
+   - …
+
+   **Verdict after revision: Approved**
+   ```
+
+   Commit all changed files together: `git commit -m "chore: plan review round {R} for PR #{N}"`. Then go back to step 1 with R+1 — the next round critiques the *revised* plan, not the original.
+
+After all `plan_review_rounds` complete (or a round returns `Approved` with no revision needed): update the README (add a row for each `02-plan-review-*.md`), commit, push, stop here.
 
 ---
 
