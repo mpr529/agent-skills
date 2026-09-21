@@ -32,7 +32,8 @@ ai-sdlc/PR-{N}/
   02-clarification-needed.md      ← written if ticket lacks required external info (optional)
   02-dev-plan.md                  ← implementation plan
   02-plan-review-N.md             ← plan review round N findings (optional, see Step 3 config)
-  02-plan-approved.md             ← human sign-off on the plan before implementation starts
+  02-design-review.md             ← human design sign-off before agentic rounds begin (when plan_review_rounds > 0)
+  02-plan-approved.md             ← human sign-off on the hardened plan before implementation starts
   03-implement.md                 ← implementation log
   04-ci.md                        ← CI result
   04.5-simplify.md                ← comment/complexity cleanup pass before code review
@@ -234,9 +235,32 @@ Once the clarification gate passes, write the implementation plan as understood 
 
 Commit: `git commit -m "chore: record implementation plan for PR #{N}"`.
 
-**If `plan_review_rounds` in config is `0` (default):** skip plan review, update the README, commit, push, stop here.
+**If `plan_review_rounds` in config is `0` (default):** skip plan review and design review gate, update the README, commit, push, stop here.
 
-**If `plan_review_rounds` is 1–3:** run that many rounds of plan critique before proceeding to Step 4. Each round:
+**If `plan_review_rounds` > 0 and `02-design-review.md` doesn't exist yet:** write a stub and stop:
+
+```markdown
+# Design Review — Pending
+
+Plan draft written. Review `02-dev-plan.md`, then re-run `/pr-lifecycle` —
+you'll be asked for any design input before agentic review rounds begin.
+```
+
+Commit (`chore: await design review for PR #{N}`), push. Tell the user to read `02-dev-plan.md` and re-run when ready.
+
+**On re-run when `02-design-review.md` stub exists:** present a one-paragraph summary of the plan's approach and key design decisions. Use `AskUserQuestion` to ask: "Any design changes before agentic review begins?" with options:
+- `Looks good — start review rounds`: overwrite `02-design-review.md` with a confirmation record, commit (`chore: design review confirmed for PR #{N}`), push, and immediately proceed to the agentic review rounds below.
+- `I want to revise the plan first`: stop and tell the user to edit `02-dev-plan.md` directly, commit, and re-run. On next invocation the stub still exists, so the design review gate fires again — they can keep iterating until they're satisfied, then select "Looks good."
+
+```markdown
+# Design Review
+
+**Reviewed by:** {user from git config}
+**Timestamp:** {ISO-8601 UTC}
+**Changes requested:** {none / see plan revisions in git log since initial plan commit}
+```
+
+**If `plan_review_rounds` > 0 and `02-design-review.md` shows confirmation:** proceed to agentic review rounds below. Each round:
 
 1. Determine the current round number `{R}` by counting existing `02-plan-review-*.md` files + 1. If it exceeds `plan_review_rounds`, all rounds are done — proceed to README update and stop.
 
