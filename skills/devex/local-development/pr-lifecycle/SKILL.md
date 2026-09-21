@@ -256,14 +256,14 @@ Commit: `git commit -m "chore: record implementation plan for PR #{N}"`.
    - …
 
    ## Verdict
-   {Approved / Approved with revisions / Needs revision}
+   {Approved / Needs revision (MED+ findings)}
    ```
 
-   Keep findings tight — one line each, no prose paragraphs. If there's nothing to flag, say "No findings — plan is implementation-ready."
+   Keep findings tight — one line each, no prose paragraphs. Severity is `HIGH`, `MED`, or `LOW`. `Approved` means no MED+ findings (there may still be LOW findings). `Needs revision` means one or more MED or HIGH findings. If there's nothing to flag, say "No findings — plan is implementation-ready."
 
-4. **If verdict is `Approved` (no findings, no revision):** commit `02-plan-review-{R}.md` alone (`git commit -m "chore: plan review round {R} for PR #{N}"`). **Stop the review cycle early** — a clean round means the plan is implementation-ready. Do not run the next round. Proceed to README update and the human approval gate.
+4. **If verdict is `Approved` (no MED+ findings):** resolve any LOW findings opportunistically — if a LOW finding has a clear, low-risk fix, update the plan and note it in a `## Resolution` section; otherwise skip it. Commit `02-plan-review-{R}.md` (and revised `02-dev-plan.md` if any LOW findings were addressed) together: `git commit -m "chore: plan review round {R} for PR #{N}"`. **Stop the review cycle early — do not run round R+1.** Proceed to README update and the human approval gate.
 
-5. **If verdict is `Approved with revisions` or `Needs revision`:** revise `02-dev-plan.md` to address every finding, then append a `## Resolution` section to `02-plan-review-{R}.md` before committing:
+5. **If verdict is `Needs revision` (MED+ findings present):** revise `02-dev-plan.md` to address every MED+ finding (LOW findings may be addressed opportunistically too), then append a `## Resolution` section to `02-plan-review-{R}.md` before committing:
 
    ```markdown
    ## Resolution
@@ -273,9 +273,9 @@ Commit: `git commit -m "chore: record implementation plan for PR #{N}"`.
    **Verdict after revision: Approved**
    ```
 
-   Commit all changed files together: `git commit -m "chore: plan review round {R} for PR #{N}"`. Then go back to step 1 with R+1 — the next round critiques the *revised* plan, not the original. This continues until either a round produces no findings (early stop, item 4) or `plan_review_rounds` is exhausted.
+   Commit all changed files together: `git commit -m "chore: plan review round {R} for PR #{N}"`. Then go back to step 1 with R+1 — the next round critiques the *revised* plan, not the original. A round that resolves a MED+ finding always triggers another round, because the revision itself could introduce new issues. This continues until either a round produces no MED+ findings (early stop, item 4) or `plan_review_rounds` is exhausted (hard cap).
 
-After all `plan_review_rounds` are exhausted (or a round returns `Approved` with no revision needed — early stop): update the README (add a row for each `02-plan-review-*.md`), commit, push.
+After all `plan_review_rounds` are exhausted (or a round is `Approved` with no MED+ findings — early stop): update the README (add a row for each `02-plan-review-*.md`), commit, push.
 
 **Human approval gate:** if `plan_review_rounds` > 0 and `02-plan-approved.md` does not yet exist, write a stub and stop:
 
