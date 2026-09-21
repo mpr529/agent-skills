@@ -32,6 +32,7 @@ ai-sdlc/PR-{N}/
   02-clarification-needed.md      ← written if ticket lacks required external info (optional)
   02-dev-plan.md                  ← implementation plan
   02-plan-review-N.md             ← plan review round N findings (optional, see Step 3 config)
+  02-plan-approved.md             ← human sign-off on the plan before implementation starts
   03-implement.md                 ← implementation log
   04-ci.md                        ← CI result
   04.5-simplify.md                ← comment/complexity cleanup pass before code review
@@ -274,13 +275,35 @@ Commit: `git commit -m "chore: record implementation plan for PR #{N}"`.
 
    Commit all changed files together: `git commit -m "chore: plan review round {R} for PR #{N}"`. Then go back to step 1 with R+1 — the next round critiques the *revised* plan, not the original.
 
-After all `plan_review_rounds` complete (or a round returns `Approved` with no revision needed): update the README (add a row for each `02-plan-review-*.md`), commit, push, stop here.
+After all `plan_review_rounds` complete (or a round returns `Approved` with no revision needed): update the README (add a row for each `02-plan-review-*.md`), commit, push.
+
+**Human approval gate:** if `plan_review_rounds` > 0 and `02-plan-approved.md` does not yet exist, write a stub and stop:
+
+```markdown
+# Plan Approval — Pending
+
+Plan review complete. Review `02-dev-plan.md` and all `02-plan-review-*.md` files,
+then re-run `/pr-lifecycle` to approve or reject.
+```
+
+Commit (`chore: await plan approval for PR #{N}`), push, and tell the user exactly which files to review. Do not proceed to Step 4.
+
+**On re-run when stub exists:** this is the human review moment. Present a one-paragraph summary of the plan's approach and key decisions. Use `AskUserQuestion` to ask: "Approve this plan for implementation?" with options `Approve` / `Request changes`. If approved, overwrite `02-plan-approved.md`:
+
+```markdown
+# Plan Approval
+
+**Approved by:** {user from git config}
+**Timestamp:** {ISO-8601 UTC}
+```
+
+Commit (`chore: plan approved for PR #{N}`), push, and proceed to Step 4. If the user requests changes, stop and tell them to revise `02-dev-plan.md` directly, commit, and re-run — the skill will re-run the review round cycle against the revised plan on next invocation.
 
 ---
 
 ## Step 4 (file: `03-implement.md`) — implementation log
 
-Runs if `02-dev-plan.md` exists (and any configured plan-review rounds are complete) but `03-implement.md` doesn't, **and** new commits exist on the branch since the plan commit that touch files outside `{audit_dir}/` — this skill's own bookkeeping commits (README status updates, etc.) don't count, since a session that just finished Step 3 will have made exactly one such commit and nothing else yet.
+Runs if `02-dev-plan.md` exists, all configured plan-review rounds are complete, `02-plan-approved.md` exists and shows approval (not the pending stub), but `03-implement.md` doesn't, **and** new commits exist on the branch since the plan commit that touch files outside `{audit_dir}/` — this skill's own bookkeeping commits (README status updates, etc.) don't count, since a session that just finished Step 3 will have made exactly one such commit and nothing else yet.
 
 Find the plan commit's SHA — `git log --oneline -- {audit_dir}/PR-{N}/02-dev-plan.md | tail -1 | cut -d' ' -f1` — and diff from there, not from an assumed base. If the branch has since been rebased and that commit is no longer reachable from `HEAD`, fall back to `git merge-base origin/{default_branch} HEAD` instead: diffing against a stale pre-rebase base will silently pull in unrelated upstream commits picked up by the rebase. Check for real changes: `git diff --stat {PLAN_SHA_OR_MERGE_BASE} HEAD -- . ':(exclude){audit_dir}/**'` — if this is empty, no real implementation work exists yet even if bookkeeping commits do. In that case, stop and tell the user to implement the plan, commit, and push, then re-run this skill.
 
