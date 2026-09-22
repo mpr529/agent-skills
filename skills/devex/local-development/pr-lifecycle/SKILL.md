@@ -36,10 +36,10 @@ ai-sdlc/PR-{N}/
   02-plan-approved.md             ← human sign-off on the hardened plan before implementation starts
   03-implement.md                 ← implementation log
   04-ci.md                        ← CI result
-  04.5-simplify.md                ← comment/complexity cleanup pass before code review
-  05-review-round-N.md            ← written by /pr-prepare, not this skill
-  06-qa-round-N.md                ← QA findings + fix commit, or "N/A" if not applicable
+  04.5-simplify.md                ← comment/complexity cleanup pass
+  06-qa-round-N.md                ← QA findings + fix commit, or "N/A" if not applicable (runs before code review)
   06-qa-artifact-N-NN.*           ← QA artifact (screenshot, video, etc.), if any
+  05-review-round-N.md            ← written by /pr-prepare (code review, runs after QA)
 ```
 
 **Verbosity rule:** every artifact file must be scannable in under a minute. Apply this as a hard constraint, not a suggestion:
@@ -63,7 +63,7 @@ cp -n "$SKILL_DIR/pr-lifecycle.example.yml" "$SKILL_DIR/pr-lifecycle.yml"
 
 Load from it:
 - `audit_dir` (default: `ai-sdlc`) — must match whatever `/pr-prepare` is configured to use, since step 05 hands off to it directly.
-- `plan_review_rounds` (default: `0`, max: `3`) — how many plan-critique rounds to run in step 02 before implementation starts. `0` skips plan review entirely (fine for most PRs). `1`–`3` runs that many rounds of critique-and-revise before proceeding to implementation.
+- `plan_review_rounds` (default: `0`, max: `10`) — how many plan-critique rounds to run in step 02 before implementation starts. `0` skips plan review entirely (fine for most PRs). `1`–`10` runs that many rounds of critique-and-revise before proceeding to implementation.
 - `max_ci_fix_attempts` (default: `2`) — hard cap on genuine fix-and-recheck cycles in Step 5 when CI fails on this PR's own changes. Once exhausted, stop trying and record the failure honestly in `04-ci.md` rather than looping — see Step 5.
 - `max_merge_conflict_attempts` (default: `2`) — hard cap on genuine merge-and-resolve cycles in Step 0 when the PR has a real merge conflict against `{default_branch}`. Once exhausted (or a conflict is too ambiguous to resolve mechanically), stop and report which files need a human rather than guessing — see Step 0, item 6.
 - `qa_paths` (optional list of path globs, e.g. `["agent/surfaces/*.py", "**/*.tsx"]`) — if any changed file in the PR matches, step 06 requires an actual QA pass instead of auto-marking N/A.
@@ -219,9 +219,23 @@ Commit: `git commit -m "chore: clarification needed before planning for PR #{N}"
 
 **Resume after ticket update:** if `02-clarification-needed.md` already exists (a prior run flagged it), re-fetch the current ticket from Jira and re-assess. If the gate now passes, proceed to plan writing (leave `02-clarification-needed.md` in place as a record — it documents what was clarified). If still insufficient, update the file with remaining questions, amend the commit, push, and stop again.
 
+### Value gate
+
+Before writing any plan, answer one mandatory question: **does this capability already exist in the codebase?** Search for existing implementations — grep for function names, check adjacent files, look at recent commits touching related areas. Document the answer in a `## Value gate` section at the top of `02-dev-plan.md`:
+
+```markdown
+## Value gate
+{Does this capability exist? Where? What gap does this PR fill that isn't already covered?}
+```
+
+If the capability already exists and this PR would duplicate it, stop and tell the user — don't write a plan for something the codebase already does.
+
 ### Plan
 
-Once the clarification gate passes, write the implementation plan as understood from the current conversation — approach, files to change, key decisions, what's explicitly out of scope, and how it'll be tested. This is documentation of a plan that should already exist in the conversation (e.g. from an `EnterPlanMode` session), not something to invent from nothing; if no plan has actually been discussed yet, stop and tell the user to work one out first.
+Once the value gate passes, write the implementation plan. Two cases:
+
+- **Plan already exists in conversation** (e.g. from an `EnterPlanMode` session or prior design discussion): document it as understood — the current session captures what was already decided. Do not reinvent or second-guess it here; that's what the agentic review rounds are for.
+- **No plan has been discussed yet**: spawn a fresh **Opus** agent (`model: "opus"`) and pass it the full ticket content, the codebase context most relevant to the ticket (key files, recent related commits), and the value gate result. Instruct it to draft an implementation plan covering approach, files to change, key decisions, out-of-scope items, and test plan. The agent must have no access to this session's conversation history — it drafts from the ticket and code only. Incorporate its output as `02-dev-plan.md`. The design review gate (below) is then where the engineer reads and refines the Opus-drafted plan before agentic critique begins.
 
 ```markdown
 # Implementation Plan: {JIRA-KEY or PR title}
@@ -260,17 +274,19 @@ Commit (`chore: await design review for PR #{N}`), push. Tell the user to read `
 **Changes requested:** {none / see plan revisions in git log since initial plan commit}
 ```
 
-**If `plan_review_rounds` > 0 and `02-design-review.md` shows confirmation:** proceed to agentic review rounds below. Each round:
+**If `plan_review_rounds` > 0 and `02-design-review.md` shows confirmation:** proceed to agentic review rounds below. Each round uses two different models to eliminate shared blind spots — the same model reviewing its own output is the worst case for confirmation bias.
 
 1. Determine the current round number `{R}` by counting existing `02-plan-review-*.md` files + 1. If it exceeds `plan_review_rounds`, all rounds are done — proceed to README update and stop.
 
-2. Read `02-dev-plan.md` and critique it across four angles:
+2. **Spawn a fresh Opus agent** (`model: "opus"`) with the full content of `02-dev-plan.md` and instruct it to critique the plan across four angles. The agent must be started fresh (not a fork) — no access to this session's conversation history avoids anchoring bias from the plan's authoring context. Collect the agent's structured findings (severity + area + one-line description each):
    - **Missing edge cases:** inputs or states the plan doesn't account for (e.g. empty collections, concurrent callers, failure mid-migration)
    - **Underspecified interfaces:** places where "write a function to do X" leaves the contract (args, errors, return values, ownership) ambiguous enough that two engineers would implement it differently
    - **Risky assumptions:** things the plan treats as settled that could reasonably be wrong or change (external service behavior, schema guarantee, policy assumption)
    - **Test coverage gaps:** behavior the plan introduces that has no corresponding test plan entry
 
-3. Write `02-plan-review-{R}.md`:
+3. **Adversarially verify each HIGH and MED finding** by spawning a fresh **Sonnet** agent (`model: "sonnet"`) per finding. A different model eliminates the shared blind spots a same-model verifier would inherit. Pass each agent: the specific finding, the relevant plan section, and the question "Is this a real gap or a false positive? What evidence in the plan supports or refutes it?" Only findings that survive verification go into the review file as confirmed. LOW findings skip verification and pass through directly (not worth the cost).
+
+4. Write `02-plan-review-{R}.md` with confirmed findings only:
 
    ```markdown
    # Plan Review Round {R}
@@ -285,9 +301,9 @@ Commit (`chore: await design review for PR #{N}`), push. Tell the user to read `
 
    Keep findings tight — one line each, no prose paragraphs. Severity is `HIGH`, `MED`, or `LOW`. `Approved` means no MED+ findings (there may still be LOW findings). `Needs revision` means one or more MED or HIGH findings. If there's nothing to flag, say "No findings — plan is implementation-ready."
 
-4. **If verdict is `Approved` (no MED+ findings):** resolve any LOW findings opportunistically — if a LOW finding has a clear, low-risk fix, update the plan and note it in a `## Resolution` section; otherwise skip it. Commit `02-plan-review-{R}.md` (and revised `02-dev-plan.md` if any LOW findings were addressed) together: `git commit -m "chore: plan review round {R} for PR #{N}"`. **Stop the review cycle early — do not run round R+1.** Proceed to README update and the human approval gate.
+5. **If verdict is `Approved` (no MED+ findings):** resolve any LOW findings opportunistically — if a LOW finding has a clear, low-risk fix, update the plan and note it in a `## Resolution` section; otherwise skip it. Commit `02-plan-review-{R}.md` (and revised `02-dev-plan.md` if any LOW findings were addressed) together: `git commit -m "chore: plan review round {R} for PR #{N}"`. **Stop the review cycle early — do not run round R+1.** Proceed to README update and the human approval gate.
 
-5. **If verdict is `Needs revision` (MED+ findings present):** revise `02-dev-plan.md` to address every MED+ finding (LOW findings may be addressed opportunistically too), then append a `## Resolution` section to `02-plan-review-{R}.md` before committing:
+6. **If verdict is `Needs revision` (MED+ findings present):** revise `02-dev-plan.md` to address every MED+ finding (LOW findings may be addressed opportunistically too), then append a `## Resolution` section to `02-plan-review-{R}.md` before committing:
 
    ```markdown
    ## Resolution
@@ -297,7 +313,7 @@ Commit (`chore: await design review for PR #{N}`), push. Tell the user to read `
    **Verdict after revision: Approved**
    ```
 
-   Commit all changed files together: `git commit -m "chore: plan review round {R} for PR #{N}"`. Then go back to step 1 with R+1 — the next round critiques the *revised* plan, not the original. A round that resolves a MED+ finding always triggers another round, because the revision itself could introduce new issues. This continues until either a round produces no MED+ findings (early stop, item 4) or `plan_review_rounds` is exhausted (hard cap).
+   Commit all changed files together: `git commit -m "chore: plan review round {R} for PR #{N}"`. Then go back to step 1 with R+1 — the next round critiques the *revised* plan, not the original. A round that resolves a MED+ finding always triggers another round, because the revision itself could introduce new issues. This continues until either a round produces no MED+ findings (early stop, item 5) or `plan_review_rounds` is exhausted (hard cap).
 
 After all `plan_review_rounds` are exhausted (or a round is `Approved` with no MED+ findings — early stop): update the README (add a row for each `02-plan-review-*.md`), commit, push.
 
@@ -319,6 +335,7 @@ Commit (`chore: await plan approval for PR #{N}`), push, and tell the user exact
 
 **Approved by:** {user from git config}
 **Timestamp:** {ISO-8601 UTC}
+**SHA:** {HEAD commit SHA at time of approval}
 ```
 
 Commit (`chore: plan approved for PR #{N}`), push, and proceed to Step 4. If the user requests changes, stop and tell them to revise `02-dev-plan.md` directly, commit, and re-run — the skill will re-run the review round cycle against the revised plan on next invocation.
@@ -327,7 +344,9 @@ Commit (`chore: plan approved for PR #{N}`), push, and proceed to Step 4. If the
 
 ## Step 4 (file: `03-implement.md`) — implementation log
 
-Runs if `02-dev-plan.md` exists, all configured plan-review rounds are complete, `02-plan-approved.md` exists and shows approval (not the pending stub), but `03-implement.md` doesn't, **and** new commits exist on the branch since the plan commit that touch files outside `{audit_dir}/` — this skill's own bookkeeping commits (README status updates, etc.) don't count, since a session that just finished Step 3 will have made exactly one such commit and nothing else yet.
+Runs if `02-dev-plan.md` exists, all configured plan-review rounds are complete, `02-plan-approved.md` exists and shows approval (not the pending stub), but `03-implement.md` doesn't, **and** new commits exist on the branch since the plan commit that touch files outside `{audit_dir}/`.
+
+**Stale approval check:** before proceeding, read the `**SHA:**` field from `02-plan-approved.md` and compare it to the current `HEAD`. If they differ, new commits landed after the plan was approved — use `AskUserQuestion` to ask "New commits exist since plan approval — proceed to implementation?" with options `Proceed (plan still valid)` / `Re-review plan first`. If the user chooses to re-review, stop here. This prevents silently implementing a plan that was approved on a different version of the branch. — this skill's own bookkeeping commits (README status updates, etc.) don't count, since a session that just finished Step 3 will have made exactly one such commit and nothing else yet.
 
 Find the plan commit's SHA — `git log --oneline -- {audit_dir}/PR-{N}/02-dev-plan.md | tail -1 | cut -d' ' -f1` — and diff from there, not from an assumed base. If the branch has since been rebased and that commit is no longer reachable from `HEAD`, fall back to `git merge-base origin/{default_branch} HEAD` instead: diffing against a stale pre-rebase base will silently pull in unrelated upstream commits picked up by the rebase. Check for real changes: `git diff --stat {PLAN_SHA_OR_MERGE_BASE} HEAD -- . ':(exclude){audit_dir}/**'` — if this is empty, no real implementation work exists yet even if bookkeeping commits do. In that case, stop and tell the user to implement the plan, commit, and push, then re-run this skill.
 
@@ -413,7 +432,7 @@ If outcome is `failed`, do not proceed to Step 6 — tell the user CI needs huma
 
 ## Step 5.5 (file: `04.5-simplify.md`) — comment and complexity cleanup
 
-Runs if `04-ci.md` exists, CI passed, `04.5-simplify.md` doesn't exist yet, and no `05-review-round-*.md` files exist (i.e. code review hasn't started yet).
+Runs if `04-ci.md` exists, CI passed, `04.5-simplify.md` doesn't exist yet, and no `06-qa-round-*.md` files exist (i.e. QA hasn't started yet).
 
 Invoke `/simplify` on the PR diff (`git diff origin/{default_branch}...HEAD`), which runs four parallel cleanup agents (reuse, simplification, efficiency, altitude) and applies the fixes it finds.
 
@@ -437,25 +456,9 @@ Keep both sections to short bullets. If nothing was found, say "No findings — 
 
 ---
 
-## Step 6 (delegates entirely to `/pr-prepare`) — code review
+## Step 6 (files: `06-qa-round-N.md`) — QA
 
-Runs if `04-ci.md` exists, CI passed, `04.5-simplify.md` exists, and either the `{audit_dir}/PR-{N}/README.md` doesn't yet show `**Cycle result:**` (pr-prepare's own completion marker), or it shows `Residual findings` and new commits exist since the last round's fix commit (see "Resume after Residual findings" below) — don't treat a stale `Residual findings` marker as permanently blocking re-entry.
-
-Simply invoke the `pr-prepare` skill and let it run to completion (it has its own resume/round logic — do not duplicate any of it here). It writes its own `05-review-round-*.md` files and appends its own rows directly to the shared README's status table. Its native row format (`| {N} | {SKILL_NAME} | {verdict} |`) is structurally compatible with this skill's own 3-column bootstrap table (Step 1) — no reformatting or interception needed. `/pr-prepare`'s first delegation always finds `{audit_dir}/PR-{N}/` already created (by this skill's Step 1) with zero `05-review-round-*.md` files yet — treat that identically to `/pr-prepare`'s own "directory does not exist" case (start fresh at round 1), since none of its other resume cases describe a pre-existing-but-empty directory.
-
-If `slack_notifications` is enabled in this skill's config, do not open a second Slack thread — `/pr-prepare` already manages its own thread for step 05 specifically. This skill's own dispatch/ticket/plan/implement/CI notifications (if any) should go as separate top-level messages, not injected into pr-prepare's thread.
-
-If CI failed in Step 5, do not proceed to this step — tell the user to fix CI first.
-
-Once `/pr-prepare` completes, check its `**Cycle result:**` line. If it reads `Residual findings — see round {N}` (its `max_rounds` cap was hit without a clean gate pass), stop here — do not proceed to Step 7 or Finalization. Tell the user the review cycle needs human attention; this is the same class of hard blocker as a CI failure, not something to route around.
-
-**Resume after Residual findings:** this guard (README doesn't yet show `**Cycle result:**`) is permanently false once `Residual findings` is recorded, unlike a fresh PR where it's absent — don't treat that as "already done." If `Residual findings` is present and new commits exist since the last round's fix commit, invoke `/pr-prepare extra` to give it another pass rather than stopping again with the same stale message.
-
----
-
-## Step 7 (files: `06-qa-round-N.md`, optionally `06-qa-artifact-*`) — QA
-
-Runs once `/pr-prepare`'s cycle result is `Ready for external review`. (If it instead shows `Residual findings`, Step 6 already stopped the lifecycle before reaching here.)
+Runs if `04-ci.md` exists, CI passed, `04.5-simplify.md` exists, and `06-qa-round-*.md` doesn't yet exist (or exists but shows findings that required fixes — see convergence logic below). **QA runs before code review** (P35 rationale: human review is scarce and every push after an approval dismisses it; QA is cheap and catches defects before a human reviewer is pulled in).
 
 Check whether any file changed in the PR matches a glob in `qa_paths` (config), using the same merge-base-scoped diff as Step 4 (`git diff --name-only $(git merge-base origin/{default_branch} HEAD) HEAD`, or `gh pr diff {N} --name-only`) — not an assumed base commit. If `qa_paths` is empty or not configured, treat every PR as requiring QA — there's no path narrowing to apply, not zero matches. If it's configured and nothing changed matches, write:
 
@@ -483,7 +486,21 @@ If it does match, perform an actual QA pass — start the dev server and exercis
 {2-3 sentences}
 ```
 
-If findings require fixes, apply them, commit, and follow the same stub-then-amend-then-record-hash commit ordering `/pr-prepare` uses for its own rounds — re-run this step as round 2 if fixes were needed, same convergence logic as `require_clean_gate` in `pr-prepare`.
+If findings require fixes, apply them, commit, and re-run this step as round 2 — same convergence logic as `require_clean_gate` in `pr-prepare`. Do not proceed to Step 7 until QA reports clean (or N/A).
+
+---
+
+## Step 7 (delegates entirely to `/pr-prepare`) — code review
+
+Runs if `04-ci.md` exists, CI passed, `04.5-simplify.md` exists, `06-qa-round-*.md` exists and shows QA clean (or N/A), and either the `{audit_dir}/PR-{N}/README.md` doesn't yet show `**Cycle result:**` (pr-prepare's own completion marker), or it shows `Residual findings` and new commits exist since the last round's fix commit (see "Resume after Residual findings" below).
+
+Simply invoke the `pr-prepare` skill and let it run to completion (it has its own resume/round logic — do not duplicate any of it here). It writes its own `05-review-round-*.md` files and appends its own rows directly to the shared README's status table. Its native row format (`| {N} | {SKILL_NAME} | {verdict} |`) is structurally compatible with this skill's own 3-column bootstrap table (Step 1) — no reformatting or interception needed. `/pr-prepare`'s first delegation always finds `{audit_dir}/PR-{N}/` already created (by this skill's Step 1) with zero `05-review-round-*.md` files yet — treat that identically to `/pr-prepare`'s own "directory does not exist" case (start fresh at round 1), since none of its other resume cases describe a pre-existing-but-empty directory.
+
+If `slack_notifications` is enabled in this skill's config, do not open a second Slack thread — `/pr-prepare` already manages its own thread for step 05 specifically. This skill's own dispatch/ticket/plan/implement/CI notifications (if any) should go as separate top-level messages, not injected into pr-prepare's thread.
+
+Once `/pr-prepare` completes, check its `**Cycle result:**` line. If it reads `Residual findings — see round {N}` (its `max_rounds` cap was hit without a clean gate pass), stop here — do not proceed to Finalization. Tell the user the review cycle needs human attention.
+
+**Resume after Residual findings:** if `Residual findings` is present and new commits exist since the last round's fix commit, invoke `/pr-prepare extra` to give it another pass rather than stopping again with the same stale message.
 
 ---
 
