@@ -37,6 +37,7 @@ ai-sdlc/PR-{N}/
   03-implement.md                 ← implementation log
   04-ci.md                        ← CI result
   04.5-simplify.md                ← comment/complexity cleanup pass before code review
+  06-qa-round-N.md                ← deploy + smoke test result (only when qa_deploy_cmd is configured)
   05-review-round-N.md            ← written by /pr-prepare (AI code review)
 ```
 
@@ -63,6 +64,8 @@ Load from it:
 - `plan_review_rounds` (default: `0`, max: `10`) — how many plan-critique rounds to run in step 02 before implementation starts. `0` skips plan review entirely (fine for most PRs). `1`–`10` runs that many rounds of critique-and-revise before proceeding to implementation.
 - `max_ci_fix_attempts` (default: `2`) — hard cap on genuine fix-and-recheck cycles in Step 5 when CI fails on this PR's own changes. Once exhausted, stop trying and record the failure honestly in `04-ci.md` rather than looping — see Step 5.
 - `max_merge_conflict_attempts` (default: `2`) — hard cap on genuine merge-and-resolve cycles in Step 0 when the PR has a real merge conflict against `{default_branch}`. Once exhausted (or a conflict is too ambiguous to resolve mechanically), stop and report which files need a human rather than guessing — see Step 0, item 6.
+- `qa_deploy_cmd` (optional string) — shell command to deploy the branch to a testable environment (e.g. `wk build --push && wk deploy`). If unset, Step 6 (QA) is skipped entirely. The command is run verbatim — no repo-specific logic is hardcoded in the skill.
+- `qa_smoke_tests` (optional list of shell commands) — commands to run after `qa_deploy_cmd` succeeds (e.g. `["python scripts/smoke_test_auth.py"]`). Each command must exit 0 to pass. If empty or unset, deploy success alone is recorded as the QA result.
 - `jira_base`, `jira_token_env` — same Jira access pattern as the `jira-ticket` skill, for step 01.
 - `slack_notifications`, `slack_channel`, `slack_token_env`, `slack_token_source` — same shape as `pr-prepare`'s config; if enabled, this skill posts its own dispatch/ticket/plan/implement/CI updates as separate top-level messages and never injects into `/pr-prepare`'s own review-cycle thread (see Step 6).
 
@@ -462,9 +465,41 @@ Keep both sections to short bullets. If nothing was found, say "No findings — 
 
 ---
 
-## Step 6 (delegates entirely to `/pr-prepare`) — AI code review
+## Step 6 (file: `06-qa-round-N.md`) — deploy and smoke test
 
-Runs if `04-ci.md` exists, CI passed, `04.5-simplify.md` exists, and either the `{audit_dir}/PR-{N}/README.md` doesn't yet show `**Cycle result:**` (pr-prepare's own completion marker), or it shows `Residual findings` and new commits exist since the last round's fix commit (see "Resume after Residual findings" below).
+**Skipped entirely if `qa_deploy_cmd` is not set in config.** When skipped, proceed directly to Step 7.
+
+Runs if `04-ci.md` exists, CI passed, `04.5-simplify.md` exists, `qa_deploy_cmd` is configured, and `06-qa-round-N.md` doesn't yet exist (or exists but shows a failed result — see convergence logic below).
+
+Run `qa_deploy_cmd` from config verbatim. Wait for it to complete. If it fails, record the failure and stop — do not proceed to Step 7.
+
+If `qa_smoke_tests` is configured, run each command in sequence. If any exits non-zero, that's a QA failure.
+
+Write `06-qa-round-1.md`:
+
+```markdown
+# QA Round 1
+
+**Approved:** {true / false}
+**Deploy cmd:** {qa_deploy_cmd value}
+**Fix commit:** {hash, or "n/a — no fixes needed"}
+
+### Findings
+- [{SEVERITY}] {what failed and what the output showed}
+
+### Summary
+{2-3 sentences}
+```
+
+If findings require code fixes, apply them, commit, push, and re-run this step as round 2 (same convergence logic as `require_clean_gate` in `pr-prepare`). Do not proceed to Step 7 until QA reports clean.
+
+Commit: `git commit -m "chore: record QA pass for PR #{N}"`. Update README. Push.
+
+---
+
+## Step 7 (delegates entirely to `/pr-prepare`) — AI code review
+
+Runs if `04-ci.md` exists, CI passed, `04.5-simplify.md` exists, Step 6 is either skipped (no `qa_deploy_cmd`) or shows QA clean, and either the `{audit_dir}/PR-{N}/README.md` doesn't yet show `**Cycle result:**` (pr-prepare's own completion marker), or it shows `Residual findings` and new commits exist since the last round's fix commit (see "Resume after Residual findings" below).
 
 Simply invoke the `pr-prepare` skill and let it run to completion (it has its own resume/round logic — do not duplicate any of it here). It writes its own `05-review-round-*.md` files and appends its own rows directly to the shared README's status table. Its native row format (`| {N} | {SKILL_NAME} | {verdict} |`) is structurally compatible with this skill's own 3-column bootstrap table (Step 1) — no reformatting or interception needed. `/pr-prepare`'s first delegation always finds `{audit_dir}/PR-{N}/` already created (by this skill's Step 1) with zero `05-review-round-*.md` files yet — treat that identically to `/pr-prepare`'s own "directory does not exist" case (start fresh at round 1), since none of its other resume cases describe a pre-existing-but-empty directory.
 
@@ -478,7 +513,7 @@ Once `/pr-prepare` completes, check its `**Cycle result:**` line. If it reads `R
 
 ## Finalization
 
-Once Step 6 completes with a clean result, rewrite `README.md`'s status table to show every step complete, in order (00 through 05, with 05's row(s) pulled from what `/pr-prepare` already wrote — do not overwrite its rows, just don't leave a gap in the numbering). Commit: `git commit -m "chore: finalize ai-sdlc audit trail for PR #{N}"`. Push.
+Once Step 7 completes with a clean result, rewrite `README.md`'s status table to show every step complete, in order (00 through 05, with 05's row(s) pulled from what `/pr-prepare` already wrote — do not overwrite its rows, just don't leave a gap in the numbering). Commit: `git commit -m "chore: finalize ai-sdlc audit trail for PR #{N}"`. Push.
 
 If this step is re-invoked after the lifecycle is already fully complete, the finalize commit has nothing staged and `git commit` will simply error with "nothing to commit" — that's expected and harmless, same as `gh pr ready`'s no-op below; there's nothing left to do.
 
