@@ -342,15 +342,25 @@ Commit (`chore: plan approved for PR #{N}`), push, and proceed to Step 4. If the
 
 ---
 
-## Step 4 (file: `03-implement.md`) — implementation log
+## Step 4 (file: `03-implement.md`) — implementation
 
-Runs if `02-dev-plan.md` exists, all configured plan-review rounds are complete, `02-plan-approved.md` exists and shows approval (not the pending stub), but `03-implement.md` doesn't, **and** new commits exist on the branch since the plan commit that touch files outside `{audit_dir}/`.
+Runs if `02-dev-plan.md` exists, all configured plan-review rounds are complete, `02-plan-approved.md` exists and shows approval (not the pending stub), but `03-implement.md` doesn't.
 
 **Stale approval check:** before proceeding, read the `**SHA:**` field from `02-plan-approved.md` and compare it to the current `HEAD`. If they differ, new commits landed after the plan was approved — use `AskUserQuestion` to ask "New commits exist since plan approval — proceed to implementation?" with options `Proceed (plan still valid)` / `Re-review plan first`. If the user chooses to re-review, stop here. This prevents silently implementing a plan that was approved on a different version of the branch. — this skill's own bookkeeping commits (README status updates, etc.) don't count, since a session that just finished Step 3 will have made exactly one such commit and nothing else yet.
 
-Find the plan commit's SHA — `git log --oneline -- {audit_dir}/PR-{N}/02-dev-plan.md | tail -1 | cut -d' ' -f1` — and diff from there, not from an assumed base. If the branch has since been rebased and that commit is no longer reachable from `HEAD`, fall back to `git merge-base origin/{default_branch} HEAD` instead: diffing against a stale pre-rebase base will silently pull in unrelated upstream commits picked up by the rebase. Check for real changes: `git diff --stat {PLAN_SHA_OR_MERGE_BASE} HEAD -- . ':(exclude){audit_dir}/**'` — if this is empty, no real implementation work exists yet even if bookkeeping commits do. In that case, stop and tell the user to implement the plan, commit, and push, then re-run this skill.
+Find the plan commit's SHA — `git log --oneline -- {audit_dir}/PR-{N}/02-dev-plan.md | tail -1 | cut -d' ' -f1` — and diff from there, not from an assumed base. If the branch has since been rebased and that commit is no longer reachable from `HEAD`, fall back to `git merge-base origin/{default_branch} HEAD` instead. Check for real changes: `git diff --stat {PLAN_SHA_OR_MERGE_BASE} HEAD -- . ':(exclude){audit_dir}/**'` — this tells you whether implementation commits already exist.
 
-Summarize the resulting diff:
+**If implementation commits already exist** (diff is non-empty): skip the coding agent below and proceed directly to writing `03-implement.md`.
+
+**If no implementation commits exist yet:** spawn a fresh **coding agent** (default model — no override needed) with the following context:
+- Full contents of `02-dev-plan.md`
+- The PR title, Jira key, and branch name
+- The repo's CLAUDE.md (or equivalent project instructions) so the agent understands conventions, test commands, and constraints
+- Instruction to: read the plan carefully, explore the relevant code before writing anything, implement every file listed in `## Files to change`, follow the project's existing patterns (check adjacent files), run `make check` and `make test` (or the repo's own equivalent) and fix any failures, then commit with a conventional message referencing the Jira key (e.g. `feat: BAYMAX-200 add service auth primitives`)
+
+The agent must **not** short-circuit: it reads the actual code before writing, runs tests before committing, and only commits when tests pass. It commits its own work — do not re-commit it from this skill. If the agent reports it could not implement cleanly (tests failing, ambiguous plan section, missing information), stop and surface the agent's specific blocker to the user rather than proceeding.
+
+Once the agent commits (or implementation commits already existed), check the diff again to confirm non-empty. Write `03-implement.md`:
 
 ```markdown
 # Implementation — {JIRA-KEY or PR title}
