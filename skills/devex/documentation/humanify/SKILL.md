@@ -76,6 +76,18 @@ Apply this aggressively. If a sentence still has `—`, `(`, or `+` joining idea
 
 Apply this aggressively. If prose still contains `word/word` label pairs, it is not done.
 
+### Write in full sentences (mandatory)
+
+Write in full sentences. Do not use contractions, shorthands, telegram-style fragments, or arrow symbols. Any acronym should be fully defined on first use.
+
+| Pattern | Fix |
+|---------|-----|
+| `don't`, `it's`, `won't` | Spell out: `do not`, `it is`, `will not` |
+| `auth`, `config`, `repo` as shorthand | Use the full word unless it is a proper name or code identifier |
+| `Cutover after sign-off.` | Write a complete sentence with subject and verb |
+| `ADR` on first use | `Architecture Decision Record (ADR)`; use `ADR` alone after that |
+| `→`, `->` | Numbered steps or separate sentences; no arrow symbols |
+
 ### Prefer plain sentences over compressed notation
 
 - Use **subject-verb-object** grammar. Name who does what to what.
@@ -94,6 +106,8 @@ Apply this aggressively. If prose still contains `word/word` label pairs, it is 
 | `A/B` slash pairs | Hedging between labels without choosing | **Commit to one label**; never output `A/B` for synonyms or alternate doc names |
 | Bespoke `Task #` references | No link to a source document | Keep the ID but add source: `Task 15 from the implementation plan` |
 | Arrow ligatures (`→`, `->`) | Mini flowcharts in prose | Break into numbered steps or bullets; state who expects what |
+| Contractions and shorthands | Informal or compressed wording | Spell out full words; use complete sentences |
+| Undefined acronyms | Reader may not know the term | Define on first use: `Full Name (ACR)` |
 | Dropped subjects/objects | Reader cannot tell who acts or what is affected | Restore explicit subjects and objects |
 
 ### Work items section
@@ -127,7 +141,9 @@ When the input is mainly technical or product documentation, pull tracking refer
 - [ ] **Zero parentheticals `(...)`** in the output (rewrite with *which is*, *that*, etc.).
 - [ ] **Zero `+` joiners** between ideas (use *and* or *or*).
 - [ ] **Zero `A/B` slash pairs** for labels or doc names (commit to one term).
-- [ ] No `→` or `->` chains remain in prose (use bullets or numbered steps).
+- [ ] **No contractions, shorthands, or telegram-style fragments** in the output.
+- [ ] **No arrow symbols** (`→`, `->`) anywhere in the output.
+- [ ] **Every acronym is defined on first use** as `Full Name (ACR)`.
 - [ ] No unexplained `Task N` without a source document when one was given.
 - [ ] Compound sentences with 3+ clauses are split or bulleted.
 - [ ] Each sentence has a clear subject and verb.

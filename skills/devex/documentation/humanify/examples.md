@@ -10,6 +10,16 @@
 
 ---
 
+## Full sentences, no contractions, defined acronyms
+
+**Before:**
+> ADR covers auth changes. Don't merge until QA signs off → prod cutover.
+
+**After:**
+> The Architecture Decision Record covers authentication changes. Do not merge until quality assurance signs off. After sign-off, cut over to production.
+
+---
+
 ## Adjective-adjective noun triplets
 
 **Before:**
