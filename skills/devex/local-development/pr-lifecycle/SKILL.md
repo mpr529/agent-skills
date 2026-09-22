@@ -36,10 +36,8 @@ ai-sdlc/PR-{N}/
   02-plan-approved.md             ← human sign-off on the hardened plan before implementation starts
   03-implement.md                 ← implementation log
   04-ci.md                        ← CI result
-  04.5-simplify.md                ← comment/complexity cleanup pass
-  06-qa-round-N.md                ← QA findings + fix commit, or "N/A" if not applicable (runs before code review)
-  06-qa-artifact-N-NN.*           ← QA artifact (screenshot, video, etc.), if any
-  05-review-round-N.md            ← written by /pr-prepare (code review, runs after QA)
+  04.5-simplify.md                ← comment/complexity cleanup pass before code review
+  05-review-round-N.md            ← written by /pr-prepare (AI code review)
 ```
 
 **Verbosity rule:** every artifact file must be scannable in under a minute. Apply this as a hard constraint, not a suggestion:
@@ -48,7 +46,6 @@ ai-sdlc/PR-{N}/
 - Implementation logs (`03-implement.md`): one bullet per file — name, then a 5-10 word fragment describing what changed. No narrating the design; the plan document holds that.
 - CI logs (`04-ci.md`): outcome, SHA, timestamp, and failures only. No step-by-step recounting of what passed.
 - Simplify logs (`04.5-simplify.md`): one bullet per finding, file:line format.
-- QA round notes (`06-qa-round-N.md`): findings as short bullets, 2-3 sentence summary. No retelling what features were tested unless it's a novel finding.
 
 Before committing any artifact, re-read it and cut any line that (a) narrates what the code does, (b) restates the ticket or plan, or (c) wouldn't confuse a future reader if removed.
 
@@ -66,7 +63,6 @@ Load from it:
 - `plan_review_rounds` (default: `0`, max: `10`) — how many plan-critique rounds to run in step 02 before implementation starts. `0` skips plan review entirely (fine for most PRs). `1`–`10` runs that many rounds of critique-and-revise before proceeding to implementation.
 - `max_ci_fix_attempts` (default: `2`) — hard cap on genuine fix-and-recheck cycles in Step 5 when CI fails on this PR's own changes. Once exhausted, stop trying and record the failure honestly in `04-ci.md` rather than looping — see Step 5.
 - `max_merge_conflict_attempts` (default: `2`) — hard cap on genuine merge-and-resolve cycles in Step 0 when the PR has a real merge conflict against `{default_branch}`. Once exhausted (or a conflict is too ambiguous to resolve mechanically), stop and report which files need a human rather than guessing — see Step 0, item 6.
-- `qa_paths` (optional list of path globs, e.g. `["agent/surfaces/*.py", "**/*.tsx"]`) — if any changed file in the PR matches, step 06 requires an actual QA pass instead of auto-marking N/A.
 - `jira_base`, `jira_token_env` — same Jira access pattern as the `jira-ticket` skill, for step 01.
 - `slack_notifications`, `slack_channel`, `slack_token_env`, `slack_token_source` — same shape as `pr-prepare`'s config; if enabled, this skill posts its own dispatch/ticket/plan/implement/CI updates as separate top-level messages and never injects into `/pr-prepare`'s own review-cycle thread (see Step 6).
 
@@ -436,13 +432,13 @@ Once outcome is determined (passed, or failed-and-exhausted):
 
 If failed, add the `## Failures` section described above. Commit, update README, push.
 
-If outcome is `failed`, do not proceed to Step 6 — tell the user CI needs human attention before code review can start.
+If outcome is `failed`, do not proceed to Step 5.5 — tell the user CI needs human attention before code review can start.
 
 ---
 
 ## Step 5.5 (file: `04.5-simplify.md`) — comment and complexity cleanup
 
-Runs if `04-ci.md` exists, CI passed, `04.5-simplify.md` doesn't exist yet, and no `06-qa-round-*.md` files exist (i.e. QA hasn't started yet).
+Runs if `04-ci.md` exists, CI passed, and `04.5-simplify.md` doesn't exist yet.
 
 Invoke `/simplify` on the PR diff (`git diff origin/{default_branch}...HEAD`), which runs four parallel cleanup agents (reuse, simplification, efficiency, altitude) and applies the fixes it finds.
 
@@ -466,43 +462,9 @@ Keep both sections to short bullets. If nothing was found, say "No findings — 
 
 ---
 
-## Step 6 (files: `06-qa-round-N.md`) — QA
+## Step 6 (delegates entirely to `/pr-prepare`) — AI code review
 
-Runs if `04-ci.md` exists, CI passed, `04.5-simplify.md` exists, and `06-qa-round-*.md` doesn't yet exist (or exists but shows findings that required fixes — see convergence logic below). **QA runs before code review** (P35 rationale: human review is scarce and every push after an approval dismisses it; QA is cheap and catches defects before a human reviewer is pulled in).
-
-Check whether any file changed in the PR matches a glob in `qa_paths` (config), using the same merge-base-scoped diff as Step 4 (`git diff --name-only $(git merge-base origin/{default_branch} HEAD) HEAD`, or `gh pr diff {N} --name-only`) — not an assumed base commit. If `qa_paths` is empty or not configured, treat every PR as requiring QA — there's no path narrowing to apply, not zero matches. If it's configured and nothing changed matches, write:
-
-```markdown
-# QA Round 1
-
-**Approved:** n/a — no QA-relevant paths changed in this PR
-```
-
-If it does match, perform an actual QA pass — start the dev server and exercise the feature in a browser (golden path and edge cases), not just read the diff, following the target repo's own conventions for this if it has any (e.g. a CLAUDE.md note on manual QA). Capture screenshots for anything visually relevant as `06-qa-artifact-1-01.png` etc. Write:
-
-```markdown
-# QA Round 1
-
-**Approved:** {true / false}
-**Fix commit:** {hash, or "n/a — no fixes needed"}
-
-### Findings
-- [{SEVERITY}] {what was wrong} → {what was done, or why deferred}
-
-### Artifacts
-- `06-qa-artifact-1-01.png` — {one-line caption}
-
-### Summary
-{2-3 sentences}
-```
-
-If findings require fixes, apply them, commit, and re-run this step as round 2 — same convergence logic as `require_clean_gate` in `pr-prepare`. Do not proceed to Step 7 until QA reports clean (or N/A).
-
----
-
-## Step 7 (delegates entirely to `/pr-prepare`) — code review
-
-Runs if `04-ci.md` exists, CI passed, `04.5-simplify.md` exists, `06-qa-round-*.md` exists and shows QA clean (or N/A), and either the `{audit_dir}/PR-{N}/README.md` doesn't yet show `**Cycle result:**` (pr-prepare's own completion marker), or it shows `Residual findings` and new commits exist since the last round's fix commit (see "Resume after Residual findings" below).
+Runs if `04-ci.md` exists, CI passed, `04.5-simplify.md` exists, and either the `{audit_dir}/PR-{N}/README.md` doesn't yet show `**Cycle result:**` (pr-prepare's own completion marker), or it shows `Residual findings` and new commits exist since the last round's fix commit (see "Resume after Residual findings" below).
 
 Simply invoke the `pr-prepare` skill and let it run to completion (it has its own resume/round logic — do not duplicate any of it here). It writes its own `05-review-round-*.md` files and appends its own rows directly to the shared README's status table. Its native row format (`| {N} | {SKILL_NAME} | {verdict} |`) is structurally compatible with this skill's own 3-column bootstrap table (Step 1) — no reformatting or interception needed. `/pr-prepare`'s first delegation always finds `{audit_dir}/PR-{N}/` already created (by this skill's Step 1) with zero `05-review-round-*.md` files yet — treat that identically to `/pr-prepare`'s own "directory does not exist" case (start fresh at round 1), since none of its other resume cases describe a pre-existing-but-empty directory.
 
@@ -516,11 +478,11 @@ Once `/pr-prepare` completes, check its `**Cycle result:**` line. If it reads `R
 
 ## Finalization
 
-Once Step 7 reports a clean QA pass (or N/A), rewrite `README.md`'s status table to show every step complete, in order (00 through 06, with 05's row(s) pulled from what `/pr-prepare` already wrote — do not overwrite its rows, just don't leave a gap in the numbering). Commit: `git commit -m "chore: finalize ai-sdlc audit trail for PR #{N}"`. Push.
+Once Step 6 completes with a clean result, rewrite `README.md`'s status table to show every step complete, in order (00 through 05, with 05's row(s) pulled from what `/pr-prepare` already wrote — do not overwrite its rows, just don't leave a gap in the numbering). Commit: `git commit -m "chore: finalize ai-sdlc audit trail for PR #{N}"`. Push.
 
 If this step is re-invoked after the lifecycle is already fully complete, the finalize commit has nothing staged and `git commit` will simply error with "nothing to commit" — that's expected and harmless, same as `gh pr ready`'s no-op below; there's nothing left to do.
 
-**Mark the PR ready for review:** `gh pr ready {N}`. This is the only point in the whole lifecycle that undrafts the PR — every automated step (implementation, CI, code review, QA) runs while it's still a draft, so nothing reaches a human reviewer until the entire pre-review pipeline has actually passed clean. If the PR was never a draft to begin with (e.g. it predates this convention, or `pr-lifecycle` was first run mid-cycle on an already-open PR), `gh pr ready` on an already-ready PR is a harmless no-op — don't special-case it.
+**Mark the PR ready for review:** `gh pr ready {N}`. This is the only point in the whole lifecycle that undrafts the PR — every automated step (implementation, CI, simplify, AI code review) runs while it's still a draft, so nothing reaches a human reviewer until the pre-review pipeline has passed clean. Human code review, QA, and merge happen on GitHub after this point. If the PR was never a draft to begin with (e.g. it predates this convention, or `pr-lifecycle` was first run mid-cycle on an already-open PR), `gh pr ready` on an already-ready PR is a harmless no-op — don't special-case it.
 
 ---
 
