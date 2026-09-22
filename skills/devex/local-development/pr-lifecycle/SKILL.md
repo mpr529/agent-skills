@@ -278,13 +278,13 @@ Commit (`chore: await design review for PR #{N}`), push. Tell the user to read `
 
 1. Determine the current round number `{R}` by counting existing `02-plan-review-*.md` files + 1. If it exceeds `plan_review_rounds`, all rounds are done — proceed to README update and stop.
 
-2. **Spawn a fresh Opus agent** (`model: "opus"`) with the full content of `02-dev-plan.md` and instruct it to critique the plan across four angles. The agent must be started fresh (not a fork) — no access to this session's conversation history avoids anchoring bias from the plan's authoring context. Collect the agent's structured findings (severity + area + one-line description each):
+2. **Spawn a fresh Sonnet agent** (`model: "sonnet"`) with the full content of `02-dev-plan.md` and instruct it to critique the plan across four angles. Sonnet critiques because Opus drafted — a different model avoids the same blind spots the author would have. The agent must be started fresh (not a fork) — no access to this session's conversation history avoids anchoring bias from the plan's authoring context. Collect the agent's structured findings (severity + area + one-line description each):
    - **Missing edge cases:** inputs or states the plan doesn't account for (e.g. empty collections, concurrent callers, failure mid-migration)
    - **Underspecified interfaces:** places where "write a function to do X" leaves the contract (args, errors, return values, ownership) ambiguous enough that two engineers would implement it differently
    - **Risky assumptions:** things the plan treats as settled that could reasonably be wrong or change (external service behavior, schema guarantee, policy assumption)
    - **Test coverage gaps:** behavior the plan introduces that has no corresponding test plan entry
 
-3. **Adversarially verify each HIGH and MED finding** by spawning a fresh **Sonnet** agent (`model: "sonnet"`) per finding. A different model eliminates the shared blind spots a same-model verifier would inherit. Pass each agent: the specific finding, the relevant plan section, and the question "Is this a real gap or a false positive? What evidence in the plan supports or refutes it?" Only findings that survive verification go into the review file as confirmed. LOW findings skip verification and pass through directly (not worth the cost).
+3. **Adversarially verify each HIGH and MED finding** by spawning a fresh **Opus** agent (`model: "opus"`) per finding. Opus verifies because Sonnet critiqued — the alternating model pairing eliminates shared blind spots at each stage. Pass each agent: the specific finding, the relevant plan section, and the question "Is this a real gap or a false positive? What evidence in the plan supports or refutes it?" Only findings that survive verification go into the review file as confirmed. LOW findings skip verification and pass through directly (not worth the cost).
 
 4. Write `02-plan-review-{R}.md` with confirmed findings only:
 
