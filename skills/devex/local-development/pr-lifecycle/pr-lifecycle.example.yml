@@ -1,9 +1,11 @@
 # pr-lifecycle configuration
 # Copy this file to pr-lifecycle.yml in the same directory and customize for your team.
 
-# Must match whatever /pr-prepare is configured to use — step 6 hands off to it directly
-# and both skills read/write the same ai-sdlc/PR-{N}/ directory.
-audit_dir: ai-sdlc
+# Must match /pr-prepare's rounds.yml — Step 7 hands off to it and both skills
+# read/write the same PR's stages in the ai-sdlc-artifacts service.
+# artifacts_api_key_source is a file containing a line API_KEY=<key>.
+artifacts_base_url: "https://h.wk-dev.wdesk.org/s/ai-sdlc-artifacts"
+artifacts_api_key_source: ~/.env.myapp.local
 
 # How many plan-critique rounds to run in Step 3 before implementation starts.
 # 0 (default) skips plan review entirely — there is no packaged skill today that
@@ -24,17 +26,25 @@ max_ci_fix_attempts: 2
 # a human instead of guessing.
 max_merge_conflict_attempts: 2
 
-# Path globs (fnmatch-style) that trigger a real QA pass in Step 7 instead of
-# auto-marking N/A. Leave empty to always require QA review of every PR touched
-# by this skill, or scope it to genuinely browser-testable UI/frontend paths --
-# not just anything with "surface"/"ui"/"view" in the name. A directory of Slack
-# bot event handlers, CLI command handlers, or backend "surfaces" has no browser
-# to exercise; pointing this glob at those wastes Step 7 on a QA pass that's
-# always going to auto-mark N/A anyway. Point it at your actual frontend source
-# tree, e.g.:
+# Step 6 — deployed QA. `qa_runner: pr-qa` delegates to the pr-qa skill (Bender
+# deploy, SHA check, regression + PR-specific HTTP checks). Leave unset (and
+# qa_deploy_cmd unset) to skip Step 6.
+# qa_runner: pr-qa
+# qa_services: [my-service-dev-01, my-service-dev-02]   # override pr-qa's targets
+
+# Step 6 runs only for PRs touching these fnmatch globs; empty = every PR.
+# Point it at what a deployed check can actually exercise (HTTP routes, a UI),
+# not backend code with no externally observable surface.
 qa_paths:
   - "web/**/*.tsx"
   - "web/**/*.jsx"
+
+# Commits touching only these don't make an approved QA round stale.
+# qa_exempt_paths: ["**/*.md", "docs/**"]
+
+# Legacy alternative to qa_runner: a deploy command run verbatim, then smoke tests.
+# qa_deploy_cmd: "wk build --push && wk deploy"
+# qa_smoke_tests: ["python scripts/smoke_test.py"]
 
 # Jira access for Step 2 (ticket snapshot) — same pattern as the jira-ticket skill.
 jira_base: https://jira.atl.workiva.net

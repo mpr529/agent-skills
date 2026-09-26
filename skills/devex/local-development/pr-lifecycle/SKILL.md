@@ -1,54 +1,59 @@
 ---
 name: pr-lifecycle
-description: Maintains a full 00-06 ai-sdlc/ audit trail across a PR's entire lifecycle (dispatch, ticket, plan, implementation, CI, simplify cleanup, code review, QA) — not just the review portion, which it delegates to pr-prepare.
-allowed-tools: Bash(git:*), Bash(gh:*), Bash(make:*), Bash(cat:~/.*), Bash(curl:*), Bash(source:~/.*), Bash(mktemp:*), Bash(printf:*), Bash(read:*), Bash(cp:*)
+description: Maintains a full 00-06 audit trail (via ai-sdlc-artifacts service) across a PR's entire lifecycle (dispatch, ticket, plan, implementation, CI, simplify cleanup, code review, QA) — not just the review portion, which it delegates to pr-prepare.
+allowed-tools: Bash(git:*), Bash(gh:*), Bash(make:*), Bash(cat:~/.*), Bash(curl:*), Bash(source:~/.*), Bash(mktemp:*), Bash(printf:*), Bash(read:*), Bash(cp:*), Bash(jq:*)
 metadata:
   owner: jeffrudnick-wk
-  version: "1.0.0"
+  version: "2.1.0"
 ---
 
 # Skill: pr-lifecycle
 
-Maintains the full `ai-sdlc/PR-{N}/` audit trail described in the "AI Audit Trail for PRs" proposal — dispatch, ticket snapshot, plan (+ optional plan-review), implementation log, CI result, code review, and QA — for engineers working in a local session rather than through the ai-sdlc-dev/Mastra pipeline ("Mode 2" in the proposal). This skill is "Mode 1, extended": `/pr-prepare` alone only ever covered step 05 (code review); this covers the rest and calls `/pr-prepare` for that step.
+Maintains the full audit trail described in the "AI Audit Trail for PRs" proposal — dispatch, ticket snapshot, plan (+ optional plan-review), implementation log, CI result, code review, and QA — for engineers working in a local session rather than through the ai-sdlc-dev/Mastra pipeline ("Mode 2" in the proposal). This skill is "Mode 1, extended": `/pr-prepare` alone only ever covered step 05 (code review); this covers the rest and calls `/pr-prepare` for that step.
+
+Audit artifacts are stored in the **ai-sdlc-artifacts service** (S3/DynamoDB), not committed to git. No `ai-sdlc/` directory in the repo.
 
 ## Invocation
 
 `/pr-lifecycle`
 
-Stateful and idempotent — call it as many times as you want, at any point in a PR's life. Each call inspects what already exists in `ai-sdlc/PR-{N}/` and the current git/PR state, then runs every step whose prerequisites are already satisfied, one after another, in the same invocation — the same way `/pr-prepare` runs its entire configured round cycle in one call rather than stopping after each round. It only stops when it hits a step whose prerequisite work genuinely hasn't happened yet (the plan hasn't been discussed, the implementation hasn't been committed, CI hasn't finished) — it does not skip ahead or fabricate a step to keep going.
+Stateful and idempotent — call it as many times as you want, at any point in a PR's life. Each call inspects what already exists in the service and the current git/PR state, then runs every step whose prerequisites are already satisfied, one after another, in the same invocation — the same way `/pr-prepare` runs its entire configured round cycle in one call rather than stopping after each round. It only stops when it hits a step whose prerequisite work genuinely hasn't happened yet (the plan hasn't been discussed, the implementation hasn't been committed, CI hasn't finished) — it does not skip ahead or fabricate a step to keep going.
 
 Operates on the current branch's PR. Run from the repo working directory.
 
 ---
 
-## Artifact directory
+## Audit stages
+
+Stages stored in the service for each PR (using `post_artifact`/`get_artifact` helpers defined in Setup):
 
 ```
-ai-sdlc/PR-{N}/
-  README.md                      ← cross-step status table (see Finalization)
-  00-dispatch.md                  ← repo, workflow, PR, branch, timestamp
-  00-last-conflict-resolution.md  ← SHA of the commit that resolved the most recent merge-conflict episode (see Step 0, item 6); absent if no episode has resolved yet
-  01-ticket.md                    ← Jira ticket snapshot (or "no linked ticket")
-  02-clarification-needed.md      ← written if ticket lacks required external info (optional)
-  02-dev-plan.md                  ← implementation plan
-  02-plan-review-N.md             ← plan review round N findings (optional, see Step 3 config)
-  02-design-review.md             ← human design sign-off before agentic rounds begin (when plan_review_rounds > 0)
-  02-plan-approved.md             ← human sign-off on the hardened plan before implementation starts
-  03-implement.md                 ← implementation log
-  04-ci.md                        ← CI result
-  04.5-simplify.md                ← comment/complexity cleanup pass before code review
-  06-qa-round-N.md                ← deploy + smoke test result (only when qa_deploy_cmd is configured)
-  05-review-round-N.md            ← written by /pr-prepare (AI code review)
+README                          ← cross-step status table (see Finalization)
+00-dispatch                     ← repo, workflow, PR, branch, timestamp
+00-last-conflict-resolution     ← SHA of the commit that resolved the most recent merge-conflict episode (see Step 0, item 6); absent if no episode has resolved yet
+01-ticket                       ← Jira ticket snapshot (or "no linked ticket")
+02-clarification-needed         ← written if ticket lacks required external info (optional)
+02-dev-plan                     ← implementation plan
+02-plan-review-N                ← plan review round N findings (optional, see Step 3 config)
+02-design-review                ← human design sign-off before agentic rounds begin (when plan_review_rounds > 0)
+02-plan-approved                ← human sign-off on the hardened plan before implementation starts
+03-implement                    ← implementation log
+04-ci                           ← CI result
+04.5-simplify                   ← comment/complexity cleanup pass before code review
+06-qa-plan                      ← deployed-QA check plan (written by /pr-qa)
+06-qa-round-N                   ← deployed-QA result (by /pr-qa, or legacy qa_deploy_cmd); see Step 6
+05-review-round-N               ← written by /pr-prepare (AI code review)
 ```
 
-**Verbosity rule:** every artifact file must be scannable in under a minute. Apply this as a hard constraint, not a suggestion:
-- Plans (`02-dev-plan.md`): use the template headings with short bullets, no prose paragraphs. Each bullet ≤ 15 words. If a decision needs explanation, one sentence max.
-- Plan review findings (`02-plan-review-N.md`): one line per finding — `[SEVERITY] area: what's wrong`. No explaining what was checked, no quoting the plan back.
-- Implementation logs (`03-implement.md`): one bullet per file — name, then a 5-10 word fragment describing what changed. No narrating the design; the plan document holds that.
-- CI logs (`04-ci.md`): outcome, SHA, timestamp, and failures only. No step-by-step recounting of what passed.
-- Simplify logs (`04.5-simplify.md`): one bullet per finding, file:line format.
+**Verbosity rule:** every artifact must be scannable in under a minute. Apply this as a hard constraint, not a suggestion:
+- Plans (`02-dev-plan`): use the template headings with short bullets, no prose paragraphs. Each bullet ≤ 15 words. If a decision needs explanation, one sentence max.
+- Plan review findings (`02-plan-review-N`): one line per finding — `[SEVERITY] area: what's wrong`. No explaining what was checked, no quoting the plan back.
+- Implementation logs (`03-implement`): one bullet per file — name, then a 5-10 word fragment describing what changed. No narrating the design; the plan document holds that.
+- CI logs (`04-ci`): outcome, SHA, timestamp, and failures only. No step-by-step recounting of what passed.
+- Simplify logs (`04.5-simplify`): one bullet per finding, file:line format.
+- QA round notes (`06-qa-round-N`): findings as short bullets, 2-3 sentence summary. No retelling what features were tested unless it's a novel finding.
 
-Before committing any artifact, re-read it and cut any line that (a) narrates what the code does, (b) restates the ticket or plan, or (c) wouldn't confuse a future reader if removed.
+Before uploading any artifact, re-read it and cut any line that (a) narrates what the code does, (b) restates the ticket or plan, or (c) wouldn't confuse a future reader if removed.
 
 ## First-time setup
 
@@ -60,16 +65,54 @@ cp -n "$SKILL_DIR/pr-lifecycle.example.yml" "$SKILL_DIR/pr-lifecycle.yml"
 ```
 
 Load from it:
-- `audit_dir` (default: `ai-sdlc`) — must match whatever `/pr-prepare` is configured to use, since step 05 hands off to it directly.
-- `plan_review_rounds` (default: `0`, max: `10`) — how many plan-critique rounds to run in step 02 before implementation starts. `0` skips plan review entirely (fine for most PRs). `1`–`10` runs that many rounds of critique-and-revise before proceeding to implementation.
-- `max_ci_fix_attempts` (default: `2`) — hard cap on genuine fix-and-recheck cycles in Step 5 when CI fails on this PR's own changes. Once exhausted, stop trying and record the failure honestly in `04-ci.md` rather than looping — see Step 5.
+- `artifacts_base_url` — base URL of the ai-sdlc-artifacts service
+- `artifacts_api_key_source` — path to file containing `API_KEY=...` (expand `~` to `$HOME`)
+- `plan_review_rounds` (default: `0`, max: `10`) — how many plan-critique rounds to run in step 02 before implementation starts. `0` skips plan review entirely (fine for most PRs). Setting to `10` is the recommended max — early stop fires automatically when a round produces no MED+ findings.
+- `max_ci_fix_attempts` (default: `2`) — hard cap on genuine fix-and-recheck cycles in Step 5 when CI fails on this PR's own changes. Once exhausted, stop trying and record the failure honestly in `04-ci` rather than looping — see Step 5.
 - `max_merge_conflict_attempts` (default: `2`) — hard cap on genuine merge-and-resolve cycles in Step 0 when the PR has a real merge conflict against `{default_branch}`. Once exhausted (or a conflict is too ambiguous to resolve mechanically), stop and report which files need a human rather than guessing — see Step 0, item 6.
-- `qa_deploy_cmd` (optional string) — shell command to deploy the branch to a testable environment (e.g. `wk build --push && wk deploy`). If unset, Step 6 (QA) is skipped entirely. The command is run verbatim — no repo-specific logic is hardcoded in the skill.
-- `qa_smoke_tests` (optional list of shell commands) — commands to run after `qa_deploy_cmd` succeeds (e.g. `["python scripts/smoke_test_auth.py"]`). Each command must exit 0 to pass. If empty or unset, deploy success alone is recorded as the QA result.
+- `qa_runner` (optional, `pr-qa`) — delegate Step 6 to the `pr-qa` skill (Bender deploy, SHA verification, regression + PR-specific HTTP checks). Preferred over `qa_deploy_cmd`.
+- `qa_services` (optional list) — overrides `pr-qa`'s deploy targets for this repo; passed as `service=`.
+- `qa_paths` (optional list of fnmatch globs) — Step 6 runs only if the PR changes a matching file; empty/missing = every PR.
+- `qa_exempt_paths` (optional list of globs, default `["**/*.md", "docs/**"]`) — commits touching only these don't make an approved QA round stale.
+- `qa_deploy_cmd` (optional string, legacy) — shell command to deploy the branch (e.g. `wk build --push && wk deploy`), run verbatim. Used only when `qa_runner` isn't set.
+- `qa_smoke_tests` (optional list of shell commands, legacy) — run after `qa_deploy_cmd`; each must exit 0. If empty, deploy success alone is recorded.
 - `jira_base`, `jira_token_env` — same Jira access pattern as the `jira-ticket` skill, for step 01.
 - `slack_notifications`, `slack_channel`, `slack_token_env`, `slack_token_source` — same shape as `pr-prepare`'s config; if enabled, this skill posts its own dispatch/ticket/plan/implement/CI updates as separate top-level messages and never injects into `/pr-prepare`'s own review-cycle thread (see Step 6).
 
 If the config file is missing, stop and tell the user to create it from the example — there are no silent defaults for Jira/Slack access, since those are team-specific.
+
+After loading config, initialize service access and define helpers (used throughout all steps):
+
+```bash
+BASE_URL="$artifacts_base_url"
+API_KEY=$(grep '^API_KEY=' "$(eval echo $artifacts_api_key_source)" | cut -d= -f2)
+REPO=$(gh repo view --json name -q '.name')
+
+post_artifact() {
+  local stage="$1" content="$2"
+  curl -s -X POST "$BASE_URL/artifacts" \
+    -H "Authorization: Bearer $API_KEY" \
+    -H "Content-Type: application/json" \
+    -d "{\"repo\":\"$REPO\",\"pr\":\"$PR_NUMBER\",\"stage\":\"$stage\",\"content\":$(jq -Rs . <<<"$content"),\"contentType\":\"text/markdown\"}" \
+    | jq -r 'if .ok then "ok" else "error: \(.error)" end'
+}
+
+get_artifact() {
+  local stage="$1"
+  curl -s "$BASE_URL/artifacts/$REPO/$PR_NUMBER/$stage" \
+    -H "Authorization: Bearer $API_KEY"
+}
+
+list_stages() {
+  curl -s "$BASE_URL/artifacts/$REPO/$PR_NUMBER" \
+    -H "Authorization: Bearer $API_KEY" \
+    | jq -r '.artifacts[].stage' 2>/dev/null
+}
+
+stage_exists() {
+  list_stages | grep -q "^$1$"
+}
+```
 
 **Slack posting pattern** (used by every step below when `slack_notifications` is enabled): load the token with `source {slack_token_source}`, then post a top-level message (never a reply into `/pr-prepare`'s own thread) using the same shape `/pr-prepare` uses for its own start announcement:
 ```bash
@@ -87,33 +130,36 @@ If the post fails, continue without Slack — note it at the end but don't abort
 1. `git branch --show-current` → branch name
 2. `read -r OWNER REPO DEFAULT_BRANCH <<< "$(gh repo view --json owner,name,defaultBranchRef -q '[.owner.login, .name, .defaultBranchRef.name] | join(" ")')"` → owner, repo, and `{default_branch}` (used later for merge-base-scoped diffs) in one call, split into three separate variables — robust regardless of the remote URL's scheme (SSH vs HTTPS parse differently, and `{default_branch}` isn't derivable from the remote URL at all).
 3. `gh pr list --head <branch> --state all --json number,title,url,state,isDraft` → PR number, title, URL, state, draft status. `--state all` (not `--state open`, unlike `/pr-prepare`'s equivalent step) is deliberate — it's what lets item 4 below detect and stop on a MERGED/CLOSED PR — but it means a branch with an old closed/merged PR and a newer open one returns multiple results: if so, prefer the `OPEN` one; if none are open, take the most recently updated.
-4. If no PR exists at all (draft or otherwise), stop and tell the user to open one first — even a draft PR is fine, since `00-dispatch.md` records the PR number and URL. If a PR exists but its `state` is `MERGED` or `CLOSED`, also stop — this skill only operates on an open PR; a merged/closed branch has nothing left to audit and pushing new commits to it or calling `gh pr ready` on it would be meaningless at best.
-5. **Draft enforcement:** if `{audit_dir}/PR-{N}/00-dispatch.md` doesn't exist yet (the audit trail hasn't started) and the PR is not already a draft, convert it to draft now: `gh pr ready {N} --undo` — **unless** any `05-review-round-*.md` files already exist (i.e. `/pr-prepare` already ran against this PR before `pr-lifecycle` did, as happens when bootstrapping steps 00–04/06 retroactively onto an already-reviewed PR). In that case the PR has already gone through real review; converting it back to draft now would be actively wrong, not safe — leave draft status untouched and let Finalization's `gh pr ready` (a no-op if it's already not a draft) be the only thing that touches it. If the audit trail already exists in full (resuming mid-cycle), also don't touch draft status here either way. Converting to draft isn't supported on every plan/repo configuration — if the command errors, note it and proceed anyway rather than blocking the whole lifecycle on it.
+4. If no PR exists at all (draft or otherwise), stop and tell the user to open one first — even a draft PR is fine, since `00-dispatch` records the PR number and URL. If a PR exists but its `state` is `MERGED` or `CLOSED`, also stop — this skill only operates on an open PR; a merged/closed branch has nothing left to audit and pushing new commits to it or calling `gh pr ready` on it would be meaningless at best.
+
+Set `PR_NUMBER` to the PR number (string, used in all service calls).
+
+5. **Draft enforcement:** if the `00-dispatch` stage doesn't exist yet (the audit trail hasn't started) and the PR is not already a draft, convert it to draft now: `gh pr ready {N} --undo` — **unless** any `05-review-round-*` stages already exist in the service (i.e. `/pr-prepare` already ran against this PR before `pr-lifecycle` did, as happens when bootstrapping steps 00–04/06 retroactively onto an already-reviewed PR). In that case the PR has already gone through real review; converting it back to draft now would be actively wrong, not safe — leave draft status untouched and let Finalization's `gh pr ready` (a no-op if it's already not a draft) be the only thing that touches it. If the audit trail already exists in full (resuming mid-cycle), also don't touch draft status here either way. Converting to draft isn't supported on every plan/repo configuration — if the command errors, note it and proceed anyway rather than blocking the whole lifecycle on it.
 6. **Merge-conflict check:** `gh pr view {N} --json mergeable,mergeStateStatus`. Only `mergeable` gates this logic — `mergeStateStatus` is fetched for context only (e.g. it can read `BLOCKED` for reasons unrelated to conflicts, like a missing required review; don't treat that as a conflict signal).
    - If the command itself fails (network/API error), retry once; if it still fails, stop and report rather than guessing at the merge state — silently proceeding here risks the exact stuck-CI-wait scenario this check exists to prevent.
    - If `mergeable` is `UNKNOWN` (GitHub computes it asynchronously and often hasn't finished right after a push), treat it the same as Step 5's "no checks reported yet" case — it's still pending, not "no conflict." Unlike Step 5, there's no single blocking `--watch` equivalent for `mergeable`; if your environment provides a background polling primitive, use it to wrap repeated `gh pr view {N} --json mergeable` calls until `mergeable` is no longer `UNKNOWN`, otherwise stop here and tell the user to re-invoke once GitHub finishes computing mergeability. Don't guess by proceeding as if there's no conflict.
    - If `mergeable` is `CONFLICTING`, resolve it now, before doing anything else — a conflicting PR's CI checks are frequently stale, delayed, or entirely absent until the conflict is resolved, so proceeding to any other step (especially Step 5's CI wait) risks getting stuck waiting on a signal that may never arrive or never meant anything. This is a direct continuation of implementation work, the same way a CI failure gets fixed, not a separate concern:
      - Cap this at `max_merge_conflict_attempts` in config (default: `2`), counted **per episode** (one episode = one continuous run of resolution attempts against a single detected conflict; a later, separate conflict starts a fresh count). Derive `{K}` first, before touching git, since the merge command itself needs to carry the tagged message:
-       - Find this episode's anchor: if `{audit_dir}/PR-{N}/00-last-conflict-resolution.md` exists **and** its recorded SHA is still an ancestor of `HEAD` (`git merge-base --is-ancestor {SHA} HEAD`), use that SHA as the anchor. If the file doesn't exist, or the recorded SHA is no longer an ancestor of `HEAD` (e.g. the branch was rebased or force-pushed since), treat the anchor as unset and count from the start of history instead — the same fall-back-to-a-safe-default principle Step 4 applies for its own unreachable-anchor case (Step 4's specific fallback is `git merge-base origin/{default_branch} HEAD`; the mechanism here differs because the anchor itself is a different kind of reference, but the intent — never trust a SHA that isn't actually an ancestor of `HEAD` — is the same).
-       - `git log --oneline {ANCHOR_SHA}..HEAD` (or `git log --oneline HEAD` if the anchor is unset) `| grep -oE 'merge: resolve conflicts with .* \(attempt [0-9]+\) for PR #{N}' | grep -oE 'attempt [0-9]+' | grep -oE '[0-9]+' | sort -n | tail -1` — take the highest existing attempt number in that range and add 1, or use `1` if none exists. (Do not use "commits since `03-implement.md`'s commit, or `HEAD` if that file doesn't exist yet" as the anchor instead — counting commits since `HEAD` is always zero at the moment it's computed, so that approach always yields `{K}=1` and never actually enforces the cap; and counting from the start of history with no anchor at all would wrongly inherit attempt numbers from an earlier, already-resolved episode.)
+       - Find this episode's anchor: if the `00-last-conflict-resolution` stage exists in the service **and** its recorded SHA is still an ancestor of `HEAD` (`git merge-base --is-ancestor {SHA} HEAD`), use that SHA as the anchor. If the stage doesn't exist, or the recorded SHA is no longer an ancestor of `HEAD` (e.g. the branch was rebased or force-pushed since), treat the anchor as unset and count from the start of history instead — the same fall-back-to-a-safe-default principle Step 4 applies for its own unreachable-anchor case (Step 4's specific fallback is `git merge-base origin/{default_branch} HEAD`; the mechanism here differs because the anchor itself is a different kind of reference, but the intent — never trust a SHA that isn't actually an ancestor of `HEAD` — is the same).
+       - `git log --oneline {ANCHOR_SHA}..HEAD` (or `git log --oneline HEAD` if the anchor is unset) `| grep -oE 'merge: resolve conflicts with .* \(attempt [0-9]+\) for PR #{N}' | grep -oE 'attempt [0-9]+' | grep -oE '[0-9]+' | sort -n | tail -1` — take the highest existing attempt number in that range and add 1, or use `1` if none exists. (Do not use "commits since `03-implement`'s commit, or `HEAD` if that file doesn't exist yet" as the anchor instead — counting commits since `HEAD` is always zero at the moment it's computed, so that approach always yields `{K}=1` and never actually enforces the cap; and counting from the start of history with no anchor at all would wrongly inherit attempt numbers from an earlier, already-resolved episode.)
      - Capture the pre-merge commit first — `PRE_MERGE_SHA=$(git rev-parse HEAD)` — so a failed attempt can be cleanly undone below.
      - `git fetch origin {default_branch} && git merge origin/{default_branch} -m "merge: resolve conflicts with {default_branch} (attempt {K}) for PR #{N}"`. Passing `-m` up front matters: if the merge succeeds without conflicts, git auto-commits immediately using that message; if it stops on conflicts instead, git preserves the same message in `MERGE_MSG` for the follow-up `git commit` below. Without this, a clean auto-merge would commit with git's own default message before there's any later step left to tag it, silently dropping the attempt tag entirely.
      - If there are conflicts, resolve each conflicted file by understanding what *both* sides actually intended — read the surrounding code and, if it's not obvious from context alone, the commit that introduced the other side's change. Never blindly keep "ours" or "theirs" wholesale, and never resolve a conflict by discarding the other side's work without understanding why it's there.
      - Run the project's local test command (e.g. `make test`, or whatever the target repo's own convention is) before committing. A syntactically-resolved conflict can still be semantically wrong — e.g. two unrelated changes touching the same function, where a naive resolution silently drops one side's actual behavior even though the merge itself has no conflict markers left.
      - **If tests fail:** this attempt failed — do not commit or push the merge. Back out to a clean state: `git merge --abort` if still mid-conflict, or `git reset --hard {PRE_MERGE_SHA}` if it had already auto-committed cleanly. The failed attempt still needs to be visible to the next attempt's `{K}` derivation even though nothing meaningful was pushed, so record it with an empty commit (mirroring Step 5's `--allow-empty` pattern for attempts that don't naturally touch a tracked file): `git commit --allow-empty -m "merge: resolve conflicts with {default_branch} (attempt {K}) for PR #{N} — tests failed, reverted"` and push. Then retry from the top of this bullet (re-fetching `{default_branch}`, which may have moved) if attempts remain, or stop per the cap below if exhausted.
      - **If tests pass:** commit now (`git commit`, no `-m` needed — it reuses the message already set on `git merge` above) if conflicts required manual resolution; if the merge succeeded automatically with no conflicts, it's already committed. Push.
-     - Once this episode's conflict is fully resolved (a passing attempt was pushed, and this attempt's `gh pr view {N} --json mergeable` no longer reports `CONFLICTING`), record the boundary for future episodes: if `{audit_dir}/PR-{N}/` already exists, write the resolving commit's SHA to `{audit_dir}/PR-{N}/00-last-conflict-resolution.md`, commit (`chore: record resolved merge-conflict boundary for PR #{N}`), and push. If the directory doesn't exist yet, skip this — do not create it here. A pre-bootstrap conflict is provably this PR's very first episode (Step 0 fully gates Step 1, so bootstrap can't already have happened without this conflict having already cleared), so there's no earlier boundary to lose from *this* episode specifically; Step 1 will create the directory on this same pass (see item 8) and backfill this episode's resolution SHA as part of its own bootstrap (see Step 1) so the next episode still starts with a correct anchor. Creating the directory here instead of leaving it to Step 1 would permanently defeat Step 1's own trigger, which is directory-existence, not file-existence.
+     - Once this episode's conflict is fully resolved (a passing attempt was pushed, and this attempt's `gh pr view {N} --json mergeable` no longer reports `CONFLICTING`), record the boundary for future episodes: if the `00-dispatch` stage already exists in the service, POST the resolving commit's SHA to the `00-last-conflict-resolution` stage. If the stage doesn't exist yet, skip this — do not bootstrap the audit trail here. A pre-bootstrap conflict is provably this PR's very first episode (Step 0 fully gates Step 1, so bootstrap can't already have happened without this conflict having already cleared), so there's no earlier boundary to lose from *this* episode specifically; Step 1 will bootstrap on this same pass and backfill this episode's resolution SHA as part of its own bootstrap (see Step 1) so the next episode still starts with a correct anchor.
      - If conflicts remain after that many genuine attempts, or a conflict is genuinely ambiguous (both sides plausibly correct — this needs a product/design call, not a mechanical merge), stop and clearly report which files/hunks need a human. Don't guess at a resolution you're not confident in just to keep the pipeline moving.
 7. Extract the Jira key from the PR title (`PROJ-NNN:` prefix) or branch name, if present.
-8. Check `{audit_dir}/PR-{N}/` for which numbered files already exist, and inspect the repo/PR state described in each step below to determine the next incomplete step. Run that step, then immediately re-check whether the *following* step's prerequisites are now satisfied — keep advancing through steps in the same invocation until one genuinely can't proceed (a real blocker needing human input: the plan hasn't been discussed, the code hasn't been written, QA needs a real human/browser pass), then stop and report what was done and what's blocking the next step. CI still pending is a *soft* blocker, not a hard one — see Step 5 for autonomously waiting it out where your environment supports that.
+8. Check which stages exist in the service via `list_stages`, and inspect the repo/PR state described in each step below to determine the next incomplete step. Run that step, then immediately re-check whether the *following* step's prerequisites are now satisfied — keep advancing through steps in the same invocation until one genuinely can't proceed (a real blocker needing human input: the plan hasn't been discussed, the code hasn't been written, QA needs a real human/browser pass), then stop and report what was done and what's blocking the next step. CI still pending is a *soft* blocker, not a hard one — see Step 5 for autonomously waiting it out where your environment supports that.
 
 ---
 
-## Step 1 (file: `00-dispatch.md`) — bootstrap
+## Step 1 (stage: `00-dispatch`) — bootstrap
 
-Runs if `{audit_dir}/PR-{N}/` doesn't exist yet.
+Runs if the `00-dispatch` stage doesn't exist yet in the service.
 
-Create the directory and write:
+POST the dispatch artifact:
 
 ```markdown
 # Dispatch — {JIRA-KEY or PR title}
@@ -125,33 +171,33 @@ Create the directory and write:
 **Timestamp:** {ISO-8601 UTC now}
 ```
 
-Also write the initial `README.md`:
+Also POST the initial `README` stage:
 
 ```markdown
 # AI-SDLC Audit Trail — {JIRA-KEY or PR title}
 
-This directory contains the decision log for this PR's lifecycle, maintained by the
-pr-lifecycle skill. Each numbered file represents one step; 05-review-round-*.md
-files are written by /pr-prepare.
+This is the decision log for this PR's lifecycle, maintained by the
+pr-lifecycle skill. Each numbered stage represents one step; 05-review-round-N
+stages are written by /pr-prepare.
 
 | Step | Skill | Status |
 |------|-------|--------|
 | 00 — Dispatch | — | ✅ |
 ```
 
-The table is 3-column from the start so `/pr-prepare`'s own native `| {N} | {SKILL_NAME} | {verdict} |` row format (Step 6) fits directly — no reformatting needed when it appends its own rows.
+The table is 3-column from the start so `/pr-prepare`'s own native `| {N} | {SKILL_NAME} | {verdict} |` row format (Step 7) fits directly — no reformatting needed when it appends its own rows.
 
-**Backfill a pre-bootstrap conflict-resolution boundary, if any:** `{audit_dir}/PR-{N}/` not existing yet doesn't mean no merge conflict has ever been resolved on this branch — Step 0 item 6 can resolve a conflict before this step ever runs, and it deliberately doesn't create this directory itself (see item 6). Check for that now: `git log --oneline HEAD | grep -oE 'merge: resolve conflicts with .* \(attempt [0-9]+\) for PR #{N}'` — if any match, take the one closest to `HEAD` (the first line, since `git log` lists newest-first) and write its commit SHA to `{audit_dir}/PR-{N}/00-last-conflict-resolution.md` alongside the other bootstrap files in the same commit below. If no match, skip this file entirely — its absence is what tells item 6 there's no prior episode to anchor against. Without this backfill, the *next* conflict episode (the first one after bootstrap) would find no marker and wrongly inherit this pre-bootstrap episode's attempt count.
+**Backfill a pre-bootstrap conflict-resolution boundary, if any:** the `00-dispatch` stage not existing yet doesn't mean no merge conflict has ever been resolved on this branch — Step 0 item 6 can resolve a conflict before this step ever runs, and it deliberately doesn't POST `00-last-conflict-resolution` itself (see item 6). Check for that now: `git log --oneline HEAD | grep -oE 'merge: resolve conflicts with .* \(attempt [0-9]+\) for PR #{N}'` — if any match, take the one closest to `HEAD` (the first line, since `git log` lists newest-first) and POST its commit SHA to the `00-last-conflict-resolution` stage. If no match, skip this stage — its absence is what tells item 6 there's no prior episode to anchor against. Without this backfill, the *next* conflict episode (the first one after bootstrap) would find no marker and wrongly inherit this pre-bootstrap episode's attempt count.
 
-Commit all files written this step (`00-dispatch.md`, `README.md`, and `00-last-conflict-resolution.md` if backfilled): `git commit -m "chore: bootstrap ai-sdlc audit trail for PR #{N}"`. Push.
+No git commits for these artifacts — all writes go to the service only.
 
 ---
 
-## Step 2 (file: `01-ticket.md`) — ticket snapshot
+## Step 2 (stage: `01-ticket`) — ticket snapshot
 
-Runs if `00-dispatch.md` exists but `01-ticket.md` doesn't.
+Runs if `00-dispatch` exists but `01-ticket` doesn't.
 
-If no Jira key was found when extracting it in Step 0, write:
+If no Jira key was found when extracting it in Step 0, POST:
 
 ```markdown
 # Ticket: none
@@ -163,7 +209,7 @@ Otherwise, fetch the ticket with bearer auth against `jira_base` from config, us
 ```bash
 curl -s -H "Authorization: Bearer ${!jira_token_env}" "{jira_base}/rest/api/2/issue/{KEY}"
 ```
-and write:
+and POST:
 
 ```markdown
 # Ticket: {KEY}
@@ -186,13 +232,13 @@ Comments:
 {each comment as "--- Comment by {author} ({timestamp}) ---\n{body}"}
 ```
 
-Commit: `git commit -m "chore: snapshot ticket for PR #{N}"`. Update the README status table (add `| 01 — Ticket | — | ✅ |`), commit, push.
+Update README stage (fetch current content, append `| 01 — Ticket | — | ✅ |`, POST back).
 
 ---
 
-## Step 3 (files: `02-clarification-needed.md` optional, `02-dev-plan.md`, optionally `02-plan-review-N.md`) — clarification gate + plan
+## Step 3 (stages: `02-clarification-needed` optional, `02-dev-plan`, optionally `02-plan-review-N`) — clarification gate + plan
 
-Runs if `01-ticket.md` exists but `02-dev-plan.md` doesn't.
+Runs if `01-ticket` exists but `02-dev-plan` doesn't.
 
 ### Clarification gate
 
@@ -201,7 +247,7 @@ Before writing any plan, assess whether the ticket contains enough *external* in
 - Standard decisions the engineer makes using judgment (error handling, logging strategy, test approach)
 - Minor implementation details with a reasonable default
 
-If information is missing, write `02-clarification-needed.md`:
+If information is missing, POST `02-clarification-needed`:
 
 ```markdown
 # Clarification Needed — {JIRA-KEY}
@@ -214,13 +260,13 @@ If information is missing, write `02-clarification-needed.md`:
 Update the Jira ticket ({JIRA-KEY}) with the above, then re-run `/pr-lifecycle`.
 ```
 
-Commit: `git commit -m "chore: clarification needed before planning for PR #{N}"`. Push. Tell the user exactly what's needed and stop — do not proceed to plan writing.
+Tell the user exactly what's needed and stop — do not proceed to plan writing.
 
-**Resume after ticket update:** if `02-clarification-needed.md` already exists (a prior run flagged it), re-fetch the current ticket from Jira and re-assess. If the gate now passes, proceed to plan writing (leave `02-clarification-needed.md` in place as a record — it documents what was clarified). If still insufficient, update the file with remaining questions, amend the commit, push, and stop again.
+**Resume after ticket update:** if `02-clarification-needed` already exists (a prior run flagged it), re-fetch the current ticket from Jira and re-assess. If the gate now passes, proceed to plan writing (leave `02-clarification-needed` in place as a record — it documents what was clarified). If still insufficient, overwrite the stage with remaining questions and stop again.
 
 ### Value gate
 
-Before writing any plan, answer one mandatory question: **does this capability already exist in the codebase?** Search for existing implementations — grep for function names, check adjacent files, look at recent commits touching related areas. Document the answer in a `## Value gate` section at the top of `02-dev-plan.md`:
+Before writing any plan, answer one mandatory question: **does this capability already exist in the codebase?** Search for existing implementations — grep for function names, check adjacent files, look at recent commits touching related areas. Document the answer in a `## Value gate` section at the top of `02-dev-plan`:
 
 ```markdown
 ## Value gate
@@ -234,7 +280,9 @@ If the capability already exists and this PR would duplicate it, stop and tell t
 Once the value gate passes, write the implementation plan. Two cases:
 
 - **Plan already exists in conversation** (e.g. from an `EnterPlanMode` session or prior design discussion): document it as understood — the current session captures what was already decided. Do not reinvent or second-guess it here; that's what the agentic review rounds are for.
-- **No plan has been discussed yet**: spawn a fresh **Opus** agent (`model: "opus"`) and pass it the full ticket content, the codebase context most relevant to the ticket (key files, recent related commits), and the value gate result. Instruct it to draft an implementation plan covering approach, files to change, key decisions, out-of-scope items, and test plan. The agent must have no access to this session's conversation history — it drafts from the ticket and code only. Incorporate its output as `02-dev-plan.md`. The design review gate (below) is then where the engineer reads and refines the Opus-drafted plan before agentic critique begins.
+- **No plan has been discussed yet**: spawn a fresh **Opus** agent (`model: "opus"`) and pass it the full ticket content, the codebase context most relevant to the ticket (key files, recent related commits), and the value gate result. Instruct it to draft an implementation plan covering approach, files to change, key decisions, out-of-scope items, and test plan. The agent must have no access to this session's conversation history — it drafts from the ticket and code only. Incorporate its output as the plan content. The design review gate (below) is then where the engineer reads and refines the Opus-drafted plan before agentic critique begins.
+
+POST `02-dev-plan`:
 
 ```markdown
 # Implementation Plan: {JIRA-KEY or PR title}
@@ -246,24 +294,22 @@ Once the value gate passes, write the implementation plan. Two cases:
 ## Test plan
 ```
 
-Commit: `git commit -m "chore: record implementation plan for PR #{N}"`.
+**If `plan_review_rounds` in config is `0` (default):** skip plan review and design review gate, update the README stage, and stop here.
 
-**If `plan_review_rounds` in config is `0` (default):** skip plan review and design review gate, update the README, commit, push, stop here.
-
-**If `plan_review_rounds` > 0 and `02-design-review.md` doesn't exist yet:** write a stub and stop:
+**If `plan_review_rounds` > 0 and `02-design-review` doesn't exist yet:** POST a stub and stop:
 
 ```markdown
 # Design Review — Pending
 
-Plan draft written. Review `02-dev-plan.md`, then re-run `/pr-lifecycle` —
+Plan draft written. Review the plan via the service browser UI, then re-run `/pr-lifecycle` —
 you'll be asked for any design input before agentic review rounds begin.
 ```
 
-Commit (`chore: await design review for PR #{N}`), push. Tell the user to read `02-dev-plan.md` and re-run when ready.
+Tell the user to review `02-dev-plan` and re-run when ready.
 
-**On re-run when `02-design-review.md` stub exists:** present a one-paragraph summary of the plan's approach and key design decisions. Use `AskUserQuestion` to ask: "Any design changes before agentic review begins?" with options:
-- `Looks good — start review rounds`: overwrite `02-design-review.md` with a confirmation record, commit (`chore: design review confirmed for PR #{N}`), push, and immediately proceed to the agentic review rounds below.
-- `I want to revise the plan first`: stop and tell the user to edit `02-dev-plan.md` directly, commit, and re-run. On next invocation the stub still exists, so the design review gate fires again — they can keep iterating until they're satisfied, then select "Looks good."
+**On re-run when `02-design-review` stub exists:** present a one-paragraph summary of the plan's approach and key design decisions. Use `AskUserQuestion` to ask: "Any design changes before agentic review begins?" with options:
+- `Looks good — start review rounds`: overwrite `02-design-review` with a confirmation record and immediately proceed to the agentic review rounds below.
+- `I want to revise the plan first`: stop and tell the user to re-run after revising. On next invocation the stub still exists, so the design review gate fires again — they can keep iterating until they're satisfied, then select "Looks good."
 
 ```markdown
 # Design Review
@@ -273,19 +319,19 @@ Commit (`chore: await design review for PR #{N}`), push. Tell the user to read `
 **Changes requested:** {none / see plan revisions in git log since initial plan commit}
 ```
 
-**If `plan_review_rounds` > 0 and `02-design-review.md` shows confirmation:** proceed to agentic review rounds below. Each round uses two different models to eliminate shared blind spots — the same model reviewing its own output is the worst case for confirmation bias.
+**If `plan_review_rounds` > 0 and `02-design-review` shows confirmation:** proceed to agentic review rounds below. Each round uses two different models to eliminate shared blind spots — the same model reviewing its own output is the worst case for confirmation bias.
 
-1. Determine the current round number `{R}` by counting existing `02-plan-review-*.md` files + 1. If it exceeds `plan_review_rounds`, all rounds are done — proceed to README update and stop.
+1. Determine the current round number `{R}` by counting existing `02-plan-review-*` stages + 1. If it exceeds `plan_review_rounds`, all rounds are done — proceed to README update and stop.
 
-2. **Spawn a fresh Sonnet agent** (`model: "sonnet"`) with the full content of `02-dev-plan.md` and instruct it to critique the plan across four angles. Sonnet critiques because Opus drafted — a different model avoids the same blind spots the author would have. The agent must be started fresh (not a fork) — no access to this session's conversation history avoids anchoring bias from the plan's authoring context. Collect the agent's structured findings (severity + area + one-line description each):
+2. **Spawn a fresh Sonnet agent** (`model: "sonnet"`) with the full content of `02-dev-plan` and instruct it to critique the plan across four angles. Sonnet critiques because Opus drafted — a different model avoids the same blind spots the author would have. The agent must be started fresh (not a fork) — no access to this session's conversation history avoids anchoring bias from the plan's authoring context. Collect the agent's structured findings (severity + area + one-line description each):
    - **Missing edge cases:** inputs or states the plan doesn't account for (e.g. empty collections, concurrent callers, failure mid-migration)
    - **Underspecified interfaces:** places where "write a function to do X" leaves the contract (args, errors, return values, ownership) ambiguous enough that two engineers would implement it differently
    - **Risky assumptions:** things the plan treats as settled that could reasonably be wrong or change (external service behavior, schema guarantee, policy assumption)
    - **Test coverage gaps:** behavior the plan introduces that has no corresponding test plan entry
 
-3. **Adversarially verify each HIGH and MED finding** by spawning a fresh **Opus** agent (`model: "opus"`) per finding. Opus verifies because Sonnet critiqued — the alternating model pairing eliminates shared blind spots at each stage. Pass each agent: the specific finding, the relevant plan section, and the question "Is this a real gap or a false positive? What evidence in the plan supports or refutes it?" Only findings that survive verification go into the review file as confirmed. LOW findings skip verification and pass through directly (not worth the cost).
+3. **Adversarially verify each HIGH and MED finding** by spawning a fresh **Opus** agent (`model: "opus"`) per finding. Opus verifies because Sonnet critiqued — the alternating model pairing eliminates shared blind spots at each stage. Pass each agent: the specific finding, the relevant plan section, and the question "Is this a real gap or a false positive? What evidence in the plan supports or refutes it?" Only findings that survive verification go into the review stage as confirmed. LOW findings skip verification and pass through directly (not worth the cost).
 
-4. Write `02-plan-review-{R}.md` with confirmed findings only:
+4. POST `02-plan-review-{R}` with confirmed findings only:
 
    ```markdown
    # Plan Review Round {R}
@@ -300,9 +346,9 @@ Commit (`chore: await design review for PR #{N}`), push. Tell the user to read `
 
    Keep findings tight — one line each, no prose paragraphs. Severity is `HIGH`, `MED`, or `LOW`. `Approved` means no MED+ findings (there may still be LOW findings). `Needs revision` means one or more MED or HIGH findings. If there's nothing to flag, say "No findings — plan is implementation-ready."
 
-5. **If verdict is `Approved` (no MED+ findings):** resolve any LOW findings opportunistically — if a LOW finding has a clear, low-risk fix, update the plan and note it in a `## Resolution` section; otherwise skip it. Commit `02-plan-review-{R}.md` (and revised `02-dev-plan.md` if any LOW findings were addressed) together: `git commit -m "chore: plan review round {R} for PR #{N}"`. **Stop the review cycle early — do not run round R+1.** Proceed to README update and the human approval gate.
+5. **If verdict is `Approved` (no MED+ findings):** resolve any LOW findings opportunistically — if a LOW finding has a clear, low-risk fix, update `02-dev-plan` (POST it) and note the change in a `## Resolution` section on the review stage; otherwise skip it. Check if `02-plan-more-reviews-requested` stage exists. If it does, DELETE it (by POSTing an empty marker or overwriting with tombstone content — the service doesn't have a delete endpoint, so POST an empty-ish tombstone noting "deleted"). **If the marker was present:** do not stop — proceed to round R+1 (the human explicitly requested this extra round). **Otherwise (normal early stop):** stop the review cycle — do not run round R+1. Proceed to README update and the human approval gate.
 
-6. **If verdict is `Needs revision` (MED+ findings present):** revise `02-dev-plan.md` to address every MED+ finding (LOW findings may be addressed opportunistically too), then append a `## Resolution` section to `02-plan-review-{R}.md` before committing:
+6. **If verdict is `Needs revision` (MED+ findings present):** revise `02-dev-plan` (POST overwrite) to address every MED+ finding (LOW findings may be addressed opportunistically too), then update `02-plan-review-{R}` with a `## Resolution` section before finaling it:
 
    ```markdown
    ## Resolution
@@ -312,22 +358,33 @@ Commit (`chore: await design review for PR #{N}`), push. Tell the user to read `
    **Verdict after revision: Approved**
    ```
 
-   Commit all changed files together: `git commit -m "chore: plan review round {R} for PR #{N}"`. Then go back to step 1 with R+1 — the next round critiques the *revised* plan, not the original. A round that resolves a MED+ finding always triggers another round, because the revision itself could introduce new issues. This continues until either a round produces no MED+ findings (early stop, item 5) or `plan_review_rounds` is exhausted (hard cap).
+   Then go back to step 1 with R+1 — the next round critiques the *revised* plan, not the original. A round that resolves a MED+ finding always triggers another round, because the revision itself could introduce new issues. This continues until either a round produces no MED+ findings (early stop, item 4) or `plan_review_rounds` is exhausted (hard cap).
 
-After all `plan_review_rounds` are exhausted (or a round is `Approved` with no MED+ findings — early stop): update the README (add a row for each `02-plan-review-*.md`), commit, push.
+After all `plan_review_rounds` are exhausted (or a round is `Approved` with no MED+ findings — early stop): update the README stage (add a row for each `02-plan-review-*` stage).
 
-**Human approval gate:** if `plan_review_rounds` > 0 and `02-plan-approved.md` does not yet exist, write a stub and stop:
+**Human approval gate:** if `plan_review_rounds` > 0 and `02-plan-approved` does not yet exist, POST a stub and stop:
 
 ```markdown
 # Plan Approval — Pending
 
-Plan review complete. Review `02-dev-plan.md` and all `02-plan-review-*.md` files,
-then re-run `/pr-lifecycle` to approve or reject.
+Plan review complete. Review `02-dev-plan` and all `02-plan-review-*` artifacts
+via the service browser UI, then re-run `/pr-lifecycle` to approve or reject.
 ```
 
-Commit (`chore: await plan approval for PR #{N}`), push, and tell the user exactly which files to review. Do not proceed to Step 4.
+Tell the user exactly which stages to review. Do not proceed to Step 4.
 
-**On re-run when stub exists:** this is the human review moment. Present a one-paragraph summary of the plan's approach and key decisions. Use `AskUserQuestion` to ask: "Approve this plan for implementation?" with options `Approve` / `Request changes`. If approved, overwrite `02-plan-approved.md`:
+**On re-run when stub exists:** this is the human review moment. Present a one-paragraph summary of the plan's approach, key decisions, and how many review rounds have completed. Use `AskUserQuestion` to ask: "Approve this plan for implementation?" with three options:
+
+- **`Approve`** — overwrite `02-plan-approved` with the approval record and proceed to Step 4.
+- **`Run more review rounds`** — POST `02-plan-more-reviews-requested`:
+  ```markdown
+  # More Review Rounds Requested
+  **Timestamp:** {ISO-8601 UTC}
+  ```
+  Then immediately re-enter the round loop in the same invocation starting at R = existing count + 1. This runs exactly one additional critique round (bypassing the config cap, since the human explicitly requested it). After that round completes the marker is deleted (see item 5 above) and the approval gate fires again — the human can keep selecting this option to accumulate more rounds if desired.
+- **`Revise plan first`** — stop and tell the user to re-run after revising the plan (which they'd discuss in conversation and then trigger a re-run). The skill will re-run the review round cycle against the revised plan on next invocation.
+
+If approved, overwrite `02-plan-approved`:
 
 ```markdown
 # Plan Approval
@@ -337,49 +394,47 @@ Commit (`chore: await plan approval for PR #{N}`), push, and tell the user exact
 **SHA:** {HEAD commit SHA at time of approval}
 ```
 
-Commit (`chore: plan approved for PR #{N}`), push, and proceed to Step 4. If the user requests changes, stop and tell them to revise `02-dev-plan.md` directly, commit, and re-run — the skill will re-run the review round cycle against the revised plan on next invocation.
-
 ---
 
-## Step 4 (file: `03-implement.md`) — implementation
+## Step 4 (stage: `03-implement`) — implementation
 
-Runs if `02-dev-plan.md` exists, all configured plan-review rounds are complete, `02-plan-approved.md` exists and shows approval (not the pending stub), but `03-implement.md` doesn't.
+Runs if `02-dev-plan` exists, all configured plan-review rounds are complete, `02-plan-approved` exists and shows approval (not the pending stub), but `03-implement` doesn't.
 
-**Stale approval check:** before proceeding, read the `**SHA:**` field from `02-plan-approved.md` and compare it to the current `HEAD`. If they differ, new commits landed after the plan was approved — use `AskUserQuestion` to ask "New commits exist since plan approval — proceed to implementation?" with options `Proceed (plan still valid)` / `Re-review plan first`. If the user chooses to re-review, stop here. This prevents silently implementing a plan that was approved on a different version of the branch. — this skill's own bookkeeping commits (README status updates, etc.) don't count, since a session that just finished Step 3 will have made exactly one such commit and nothing else yet.
+**Stale approval check:** before proceeding, fetch `02-plan-approved` from the service and read the `**SHA:**` field, compare it to the current `HEAD`. If they differ, new commits landed after the plan was approved — use `AskUserQuestion` to ask "New commits exist since plan approval — proceed to implementation?" with options `Proceed (plan still valid)` / `Re-review plan first`. If the user chooses to re-review, stop here. This prevents silently implementing a plan that was approved on a different version of the branch. — this skill's own bookkeeping commits (README status updates, etc.) don't count, since a session that just finished Step 3 will have made exactly one such commit and nothing else yet.
 
-Find the plan commit's SHA — `git log --oneline -- {audit_dir}/PR-{N}/02-dev-plan.md | tail -1 | cut -d' ' -f1` — and diff from there, not from an assumed base. If the branch has since been rebased and that commit is no longer reachable from `HEAD`, fall back to `git merge-base origin/{default_branch} HEAD` instead. Check for real changes: `git diff --stat {PLAN_SHA_OR_MERGE_BASE} HEAD -- . ':(exclude){audit_dir}/**'` — this tells you whether implementation commits already exist.
+Find the plan commit's SHA — `git log --oneline -- {relevant_path} | tail -1 | cut -d' ' -f1` — and diff from there, not from an assumed base. If the branch has since been rebased and that commit is no longer reachable from `HEAD`, fall back to `git merge-base origin/{default_branch} HEAD` instead. Check for real changes: `git diff --stat {PLAN_SHA_OR_MERGE_BASE} HEAD` — this tells you whether implementation commits already exist.
 
-**If implementation commits already exist** (diff is non-empty): skip the coding agent below and proceed directly to writing `03-implement.md`.
+**If implementation commits already exist** (diff is non-empty): skip the coding agent below and proceed directly to writing `03-implement`.
 
 **If no implementation commits exist yet:** spawn a fresh **coding agent** (default model — no override needed) with the following context:
-- Full contents of `02-dev-plan.md`
+- Full contents of `02-dev-plan` (fetched from service)
 - The PR title, Jira key, and branch name
 - The repo's CLAUDE.md (or equivalent project instructions) so the agent understands conventions, test commands, and constraints
 - Instruction to: read the plan carefully, explore the relevant code before writing anything, implement every file listed in `## Files to change`, follow the project's existing patterns (check adjacent files), run `make check` and `make test` (or the repo's own equivalent) and fix any failures, then commit with a conventional message referencing the Jira key (e.g. `feat: BAYMAX-200 add service auth primitives`)
 
 The agent must **not** short-circuit: it reads the actual code before writing, runs tests before committing, and only commits when tests pass. It commits its own work — do not re-commit it from this skill. If the agent reports it could not implement cleanly (tests failing, ambiguous plan section, missing information), stop and surface the agent's specific blocker to the user rather than proceeding.
 
-Once the agent commits (or implementation commits already existed), check the diff again to confirm non-empty. Write `03-implement.md`:
+Once the agent commits (or implementation commits already existed), check the diff again to confirm non-empty. POST `03-implement`:
 
 ```markdown
 # Implementation — {JIRA-KEY or PR title}
 
 ## Changes
-{one bullet per file changed, from `git diff --stat {PLAN_SHA_OR_MERGE_BASE} HEAD -- . ':(exclude){audit_dir}/**'`, with a one-line description of what changed and why}
+{one bullet per file changed, from `git diff --stat {PLAN_SHA_OR_MERGE_BASE} HEAD`, with a one-line description of what changed and why}
 
 ## Verification
 {what was run locally to confirm correctness — make check/test output, manual testing notes}
 ```
 
-Commit: `git commit -m "chore: record implementation log for PR #{N}"`. Update README, push.
+Update README stage. Push (code changes only — no audit files in git).
 
 ---
 
-## Step 5 (file: `04-ci.md`) — CI result
+## Step 5 (stage: `04-ci`) — CI result
 
-Runs if `03-implement.md` exists but `04-ci.md` doesn't.
+Runs if `03-implement` exists but `04-ci` doesn't.
 
-**Resume after a failed-and-exhausted outcome:** if `04-ci.md` already exists showing `**Outcome:** failed`, check for new non-bookkeeping commits since it was written (`git diff --stat {CI_SHA} HEAD -- . ':(exclude){audit_dir}/**'`, where `{CI_SHA}` is the recorded `**SHA:**`). If a human has since pushed a real fix, re-run this step against the new `HEAD` and overwrite `04-ci.md` — don't treat the old failed outcome as permanent.
+**Resume after a failed-and-exhausted outcome:** if `04-ci` already exists showing `**Outcome:** failed`, fetch it from the service and check the `**SHA:**` field. If a human has since pushed a real fix since that SHA (`git diff --stat {CI_SHA} HEAD`), re-run this step and overwrite `04-ci` — don't treat the old failed outcome as permanent.
 
 ```bash
 gh pr checks {N} --json state,bucket 2>&1
@@ -392,7 +447,7 @@ If any check is still pending, this is not the same kind of blocker as "the plan
 Once all checks report a terminal state and at least one failed:
 
 - If the failure is clearly caused by this PR's own recent changes (not flaky infra, not a pre-existing failure unrelated to this branch), it's reasonable to fix it and push, then re-check CI on the new commit — this is a direct continuation of Step 4's implementation work, not separate from it.
-- Cap this at `max_ci_fix_attempts` in config (default: `2`) **per failure episode** — an episode starts when `03-implement.md` is first written or `04-ci.md` is (re)written after a resumed failure (see "Resume after a failed-and-exhausted outcome" above), and ends when CI passes. Each attempt is: diagnose the actual failure (read the check's annotations/logs, don't guess), apply a fix, push, wait for the new commit's CI to complete. Commit each attempt's fix with a message that includes the attempt number, e.g. `fix: CI attempt {K} for PR #{N} — {short description}` — this skill is stateless across separate invocations (a session may end mid-cycle), so the attempt count must be derived from git history, not held in memory: find the current episode's anchor SHA — if `04-ci.md` already exists, the commit that most recently wrote it (`git log --oneline -- {audit_dir}/PR-{N}/04-ci.md | head -1 | cut -d' ' -f1`); otherwise `03-implement.md`'s commit (`git log --oneline -- {audit_dir}/PR-{N}/03-implement.md | tail -1 | cut -d' ' -f1`) — then before starting a new attempt count matching commits since that anchor (`git log --oneline {ANCHOR_SHA}..HEAD | grep -c 'fix: CI attempt'`) — that count is how many attempts already happened *this episode*, so the new attempt's `{K}` is that count plus one (first attempt is `CI attempt 1`, not `0`). Anchoring at the most recent `04-ci.md` write means each new episode (a fresh failure after a prior one was resolved) starts its own count instead of inheriting exhausted attempts from an unrelated earlier failure.
+- Cap this at `max_ci_fix_attempts` in config (default: `2`) **per failure episode** — an episode starts when `03-implement` is first written or `04-ci` is (re)written after a resumed failure (see "Resume after a failed-and-exhausted outcome" above), and ends when CI passes. Each attempt is: diagnose the actual failure (read the check's annotations/logs, don't guess), apply a fix, push, wait for the new commit's CI to complete. Commit each attempt's fix with a message that includes the attempt number, e.g. `fix: CI attempt {K} for PR #{N} — {short description}` — this skill is stateless across separate invocations (a session may end mid-cycle), so the attempt count must be derived from git history, not held in memory: find the current episode's anchor SHA — if `04-ci` already exists in the service, anchor to the fix commit hash recorded in it (the `**SHA:**` field); otherwise, anchor to `03-implement`'s corresponding implementation commit by looking for `fix: CI attempt` commits in `git log --oneline HEAD` and using the first one found, or falling back to `git merge-base origin/{default_branch} HEAD` if none exist yet — then count matching commits since that anchor (`git log --oneline {ANCHOR_SHA}..HEAD | grep -c 'fix: CI attempt'`) — that count is how many attempts already happened *this episode*, so the new attempt's `{K}` is that count plus one (first attempt is `CI attempt 1`, not `0`). Anchoring at the most recent `04-ci` POST means each new episode (a fresh failure after a prior one was resolved) starts its own count instead of inheriting exhausted attempts from an unrelated earlier failure.
 
 **GitHub code-scanning failures specifically** (Semgrep OSS via GitHub Advanced Security, CodeQL, etc.) are a distinct case from a normal test/lint failure — they run through GitHub's Code Scanning API, separate from any repo-owned lint/security Action, and don't always honor inline suppression comments (`# nosemgrep`, `# noqa`) the way the repo's own tooling does. Before spending a fix attempt on a code rewrite, check whether this is a known false positive with existing precedent in the same codebase:
 
@@ -420,9 +475,9 @@ gh api -X PATCH "repos/{owner}/{repo}/code-scanning/alerts/{number}" \
 
 This counts as one `max_ci_fix_attempts` attempt, same as a code fix — it's not a way to bypass the cap, it's a legitimate alternate resolution when the finding is genuinely a false positive with a real precedent, not a rubber stamp for anything CI complains about. Never dismiss a finding with no precedent, or one you haven't verified is actually safe — that's suppressing a real issue, not fixing a scanner quirk. A dismissal doesn't touch any tracked file on its own, so it's invisible to the git-log-based attempt counter above unless you make it visible: commit an empty or trivial marker tagged the same way, e.g. `git commit --allow-empty -m "fix: CI attempt {K} for PR #{N} — dismissed alert #{number} as false positive"`, so dismissal-only cycles are counted identically to code fixes.
 
-- If a check is still failing after `max_ci_fix_attempts` genuine attempts (code fixes and/or precedent-backed dismissals), **stop trying** and write `04-ci.md` with `**Outcome:** failed`, a `## Failures` section naming what's still failing and what was already tried, and move on — do not keep attempting fixes indefinitely. A stubborn or environment-specific CI failure blocking the entire audit trail forever is worse than an honestly-documented failure a human can look at directly.
+- If a check is still failing after `max_ci_fix_attempts` genuine attempts (code fixes and/or precedent-backed dismissals), **stop trying** and POST `04-ci` with `**Outcome:** failed`, a `## Failures` section naming what's still failing and what was already tried, and move on — do not keep attempting fixes indefinitely. A stubborn or environment-specific CI failure blocking the entire audit trail forever is worse than an honestly-documented failure a human can look at directly.
 
-Once outcome is determined (passed, or failed-and-exhausted):
+Once outcome is determined (passed, or failed-and-exhausted), POST `04-ci`:
 
 ```markdown
 # CI Result
@@ -433,19 +488,19 @@ Once outcome is determined (passed, or failed-and-exhausted):
 **Timestamp:** {ISO-8601 UTC now}
 ```
 
-If failed, add the `## Failures` section described above. Commit, update README, push.
+If failed, add the `## Failures` section described above. Update README stage. Push (code only — no audit files in git).
 
 If outcome is `failed`, do not proceed to Step 5.5 — tell the user CI needs human attention before code review can start.
 
 ---
 
-## Step 5.5 (file: `04.5-simplify.md`) — comment and complexity cleanup
+## Step 5.5 (stage: `04.5-simplify`) — comment and complexity cleanup
 
-Runs if `04-ci.md` exists, CI passed, and `04.5-simplify.md` doesn't exist yet.
+Runs if `04-ci` exists, CI passed, and `04.5-simplify` doesn't exist yet.
 
 Invoke `/simplify` on the PR diff (`git diff origin/{default_branch}...HEAD`), which runs four parallel cleanup agents (reuse, simplification, efficiency, altitude) and applies the fixes it finds.
 
-After `/simplify` completes, write `04.5-simplify.md`:
+After `/simplify` completes, POST `04.5-simplify`:
 
 ```markdown
 # Simplify Pass
@@ -461,27 +516,42 @@ After `/simplify` completes, write `04.5-simplify.md`:
 - `{file}:{line}` — {reason skipped}
 ```
 
-Keep both sections to short bullets. If nothing was found, say "No findings — code is already clean." Commit: `git commit -m "chore: record simplify pass for PR #{N}"`. Update README (add `| 04.5 — Simplify | simplify | ✅ |`). Push.
+Keep both sections to short bullets. If nothing was found, say "No findings — code is already clean." Update README stage (add `| 04.5 — Simplify | simplify | ✅ |`). Push (code only).
 
 ---
 
-## Step 6 (file: `06-qa-round-N.md`) — deploy and smoke test
+## Step 6 (stages: `06-qa-plan`, `06-qa-round-N`) — deployed QA
 
-**Skipped entirely if `qa_deploy_cmd` is not set in config.** When skipped, proceed directly to Step 7.
+**Which runner:** if `qa_runner: pr-qa` is set and the `pr-qa` skill is installed, this step delegates to it (preferred). Otherwise, if `qa_deploy_cmd` is set, use the legacy deploy-and-smoke path below. If neither is set, Step 6 is skipped: proceed to Step 7.
 
-Runs if `04-ci.md` exists, CI passed, `04.5-simplify.md` exists, `qa_deploy_cmd` is configured, and `06-qa-round-N.md` doesn't yet exist (or exists but shows a failed result — see convergence logic below).
+**Does this PR need QA:** if `qa_paths` is set and none of the PR's changed files (`gh pr diff --name-only`) match any glob, write no QA stages, add `| 06 — QA | — | N/A (no qa_paths changes) |` to README and proceed to Step 7. An empty or missing `qa_paths` means every PR gets QA.
+
+**Runs if** `04-ci` exists, CI passed, `04.5-simplify` exists, and the latest `06-qa-round-N` is missing, failed/inconclusive, or **stale**. Stale means its recorded SHA (the `@ <sha>` in its `**Deploy:**` line, possibly abbreviated — prefix-match) isn't the current PR head *and* some commit since then changes a file outside `qa_exempt_paths` (default: `**/*.md`, `docs/**` — not `qa/**`: a changed check suite has to actually run). If every commit since only touches exempt paths, the round still stands. Record that in README (`… — later commits QA-exempt: {short SHAs}`) and proceed.
+
+### With pr-qa (preferred)
+
+Invoke the `pr-qa` skill for this PR and let it run to completion. It owns `06-qa-plan`, `06-qa-round-N`, its own README row, deploy confirmation, the Bender reservation, and the regression suite. Do not duplicate any of that here. Pass `service=` through if `qa_services` is set in this skill's config (per-repo override of pr-qa's own list).
+
+pr-qa asks the user before deploying, so this is a legitimate stop point. It is not a failure: report that QA is waiting on deploy confirmation.
+
+After it returns, read the latest `06-qa-round-N`:
+- `**Approved:** true` → proceed to Step 7. List its "Not run" human/cluster checks in the final summary so a person can do them before merge.
+- `false` → the findings need code fixes. Apply them, commit, push, wait for CI (Step 5 logic), then invoke pr-qa again, which writes round N+1. Same convergence cap as `require_clean_gate` in `pr-prepare`. Do not proceed to Step 7 until a round is approved.
+- `inconclusive` (someone redeployed mid-run, or no target service was free) → stop and report. Don't retry in a loop.
+
+### Legacy: qa_deploy_cmd
 
 Run `qa_deploy_cmd` from config verbatim. Wait for it to complete. If it fails, record the failure and stop — do not proceed to Step 7.
 
 If `qa_smoke_tests` is configured, run each command in sequence. If any exits non-zero, that's a QA failure.
 
-Write `06-qa-round-1.md`:
+POST `06-qa-round-N` (N = highest existing + 1):
 
 ```markdown
-# QA Round 1
+# QA Round {N}
 
 **Approved:** {true / false}
-**Deploy cmd:** {qa_deploy_cmd value}
+**Deploy:** `{qa_deploy_cmd value}` @ {PR head SHA}
 **Fix commit:** {hash, or "n/a — no fixes needed"}
 
 ### Findings
@@ -491,21 +561,19 @@ Write `06-qa-round-1.md`:
 {2-3 sentences}
 ```
 
-If findings require code fixes, apply them, commit, push, and re-run this step as round 2 (same convergence logic as `require_clean_gate` in `pr-prepare`). Do not proceed to Step 7 until QA reports clean.
-
-Commit: `git commit -m "chore: record QA pass for PR #{N}"`. Update README. Push.
+Same fix → rerun convergence as above. Update README stage (`| 06 — QA Round {N} | deploy_cmd | ✅/❌ |`). Push (code only).
 
 ---
 
 ## Step 7 (delegates entirely to `/pr-prepare`) — AI code review
 
-Runs if `04-ci.md` exists, CI passed, `04.5-simplify.md` exists, Step 6 is either skipped (no `qa_deploy_cmd`) or shows QA clean, and either the `{audit_dir}/PR-{N}/README.md` doesn't yet show `**Cycle result:**` (pr-prepare's own completion marker), or it shows `Residual findings` and new commits exist since the last round's fix commit (see "Resume after Residual findings" below).
+Runs if `04-ci` exists, CI passed, `04.5-simplify` exists, Step 6 is either skipped/N/A or shows an approved, non-stale QA round, and either the `README` stage in the service doesn't yet show `**Cycle result:**` (pr-prepare's own completion marker), or it shows `Residual findings` and new commits exist since the last round's fix commit (see "Resume after Residual findings" below).
 
-Simply invoke the `pr-prepare` skill and let it run to completion (it has its own resume/round logic — do not duplicate any of it here). It writes its own `05-review-round-*.md` files and appends its own rows directly to the shared README's status table. Its native row format (`| {N} | {SKILL_NAME} | {verdict} |`) is structurally compatible with this skill's own 3-column bootstrap table (Step 1) — no reformatting or interception needed. `/pr-prepare`'s first delegation always finds `{audit_dir}/PR-{N}/` already created (by this skill's Step 1) with zero `05-review-round-*.md` files yet — treat that identically to `/pr-prepare`'s own "directory does not exist" case (start fresh at round 1), since none of its other resume cases describe a pre-existing-but-empty directory.
+Simply invoke the `pr-prepare` skill and let it run to completion (it has its own resume/round logic — do not duplicate any of it here). It writes its own `05-review-round-*` stages and appends its own rows directly to the shared `README` stage's status table. Its native row format (`| {N} | {SKILL_NAME} | {verdict} |`) is structurally compatible with this skill's own 3-column bootstrap table (Step 1) — no reformatting or interception needed. `/pr-prepare`'s first delegation always finds `00-dispatch` and `README` stages already created (by this skill's Step 1) with zero `05-review-round-*` stages yet — treat that identically to `/pr-prepare`'s own "no stages exist" case (start fresh at round 1), since none of its other resume cases describe pre-existing-but-review-empty stages.
 
 If `slack_notifications` is enabled in this skill's config, do not open a second Slack thread — `/pr-prepare` already manages its own thread for step 05 specifically. This skill's own dispatch/ticket/plan/implement/CI notifications (if any) should go as separate top-level messages, not injected into pr-prepare's thread.
 
-Once `/pr-prepare` completes, check its `**Cycle result:**` line. If it reads `Residual findings — see round {N}` (its `max_rounds` cap was hit without a clean gate pass), stop here — do not proceed to Finalization. Tell the user the review cycle needs human attention.
+Once `/pr-prepare` completes, fetch the `README` stage and check its `**Cycle result:**` line. If it reads `Residual findings — see round {N}` (its `max_rounds` cap was hit without a clean gate pass), stop here — do not proceed to Finalization. Tell the user the review cycle needs human attention.
 
 **Resume after Residual findings:** if `Residual findings` is present and new commits exist since the last round's fix commit, invoke `/pr-prepare extra` to give it another pass rather than stopping again with the same stale message.
 
@@ -513,29 +581,19 @@ Once `/pr-prepare` completes, check its `**Cycle result:**` line. If it reads `R
 
 ## Finalization
 
-Once Step 7 completes with a clean result, rewrite `README.md`'s status table to show every step complete, in order (00 through 05, with 05's row(s) pulled from what `/pr-prepare` already wrote — do not overwrite its rows, just don't leave a gap in the numbering). Commit: `git commit -m "chore: finalize ai-sdlc audit trail for PR #{N}"`. Push.
+Once Step 7 completes with a clean result, fetch the `README` stage, rewrite its status table to show every step complete, in order (00 through 05, with 05's row(s) pulled from what `/pr-prepare` already wrote — do not overwrite its rows, just don't leave a gap in the numbering), and POST it back. No git commit needed — the README lives only in the service.
 
-If this step is re-invoked after the lifecycle is already fully complete, the finalize commit has nothing staged and `git commit` will simply error with "nothing to commit" — that's expected and harmless, same as `gh pr ready`'s no-op below; there's nothing left to do.
+If this step is re-invoked after the lifecycle is already fully complete, `post_artifact` overwrites idempotently — that's expected and harmless; there's nothing left to do.
 
 **Mark the PR ready for review:** `gh pr ready {N}`. This is the only point in the whole lifecycle that undrafts the PR — every automated step (implementation, CI, simplify, AI code review) runs while it's still a draft, so nothing reaches a human reviewer until the pre-review pipeline has passed clean. Human code review, QA, and merge happen on GitHub after this point. If the PR was never a draft to begin with (e.g. it predates this convention, or `pr-lifecycle` was first run mid-cycle on an already-open PR), `gh pr ready` on an already-ready PR is a harmless no-op — don't special-case it.
 
 ---
 
-## Keeping the primary PR diff readable
-
-Add (once, repo-wide, not per-PR) to `.gitattributes`:
-
-```
-ai-sdlc/** linguist-generated=true
-```
-
-This collapses the audit trail out of GitHub's default diff view without moving it out of the PR — the artifacts and the code they describe must land in the same PR, atomically, so that `Fix commit:` references in any artifact always resolve within the same PR's own history. Do not split the audit trail into a companion PR; a second PR can merge out of order, get abandoned, or simply drift from the code it's supposed to document, defeating the entire point of the audit trail traveling with the code.
-
----
-
 ## Notes
 
-- **Advance through every satisfiable step in one invocation.** Only stop at a genuine blocker needing human input (work not yet done, QA needing a real human/browser pass) — CI still pending is a soft blocker your environment may be able to wait out autonomously (see Step 5), not a reason by itself to hand control back to the user. Each step still gets its own commit for crash-safety and a self-documenting `git log`, matching `/pr-prepare`'s commit-ordering philosophy — but that's a reason to commit separately per step, not a reason to stop and wait for re-invocation between them.
-- **Never invent a plan, implementation, or QA pass that didn't actually happen.** Every step's job is to accurately record work that either already happened (in conversation) or is directly checkable (git log, gh pr checks) — not to backfill a artifact that looks complete without the underlying work.
-- **`/pr-prepare` owns step 05 completely.** Do not write `05-review-round-*.md` files from this skill, do not duplicate its Slack thread, and do not re-implement its round/gate logic here.
-- **Resuming after an interrupted step:** if a step's file exists but is incomplete (e.g. a stub without full content — mirror `/pr-prepare`'s stub-then-amend pattern for any step involving iteration, i.e. Steps 3 and 7), resume filling it in rather than starting over.
+- **Advance through every satisfiable step in one invocation.** Only stop at a genuine blocker needing human input (work not yet done, QA needing a real human/browser pass) — CI still pending is a soft blocker your environment may be able to wait out autonomously (see Step 5), not a reason by itself to hand control back to the user. Each step still uses a discrete service POST for crash-safety and a self-documenting trail — but that's a reason to POST separately per step, not a reason to stop and wait for re-invocation between them.
+- **Never invent a plan, implementation, or QA pass that didn't actually happen.** Every step's job is to accurately record work that either already happened (in conversation) or is directly checkable (git log, gh pr checks) — not to backfill an artifact that looks complete without the underlying work.
+- **`/pr-prepare` owns step 05 completely.** Do not POST `05-review-round-*` stages from this skill, do not duplicate its Slack thread, and do not re-implement its round/gate logic here.
+- **Resuming after an interrupted step:** if a stage exists but is incomplete (e.g. a stub without full content), resume filling it in rather than starting over. The same stub-then-overwrite pattern as `/pr-prepare` applies here.
+- **Browser UI:** artifacts are browsable at `{artifacts_base_url}/{repo}/{pr}` (the older `/ui/{repo}/{pr}` form still works but now 302-redirects to this) — share this link with reviewers instead of pointing them to git-committed files.
+- **No git audit files.** All audit content lives in the service only. Git commits in this skill are exclusively for real code changes (implementation, CI fixes, merge conflict resolutions).
