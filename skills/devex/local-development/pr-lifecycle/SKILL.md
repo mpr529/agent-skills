@@ -4,7 +4,7 @@ description: Maintains a full 00-06 audit trail (via ai-sdlc-artifacts service) 
 allowed-tools: Bash(git:*), Bash(gh:*), Bash(make:*), Bash(cat:~/.*), Bash(curl:*), Bash(source:~/.*), Bash(mktemp:*), Bash(printf:*), Bash(read:*), Bash(cp:*), Bash(jq:*)
 metadata:
   owner: jeffrudnick-wk
-  version: "2.1.0"
+  version: "2.2.0"
 ---
 
 # Skill: pr-lifecycle
@@ -41,7 +41,7 @@ README                          ← cross-step status table (see Finalization)
 04-ci                           ← CI result
 04.5-simplify                   ← comment/complexity cleanup pass before code review
 06-qa-plan                      ← deployed-QA check plan (written by /pr-qa)
-06-qa-round-N                   ← deployed-QA result (by /pr-qa, or legacy qa_deploy_cmd); see Step 6
+06-qa-round-N                   ← deployed-QA result (by /pr-qa, or legacy qa_deploy_cmd); gating round in Step 6, final round after review in Step 7.5
 05-review-round-N               ← written by /pr-prepare (AI code review)
 ```
 
@@ -69,6 +69,7 @@ Load from it:
 - `artifacts_api_key_source` — path to file containing `API_KEY=...` (expand `~` to `$HOME`)
 - `plan_review_rounds` (default: `0`, max: `10`) — how many plan-critique rounds to run in step 02 before implementation starts. `0` skips plan review entirely (fine for most PRs). Setting to `10` is the recommended max — early stop fires automatically when a round produces no MED+ findings.
 - `max_ci_fix_attempts` (default: `2`) — hard cap on genuine fix-and-recheck cycles in Step 5 when CI fails on this PR's own changes. Once exhausted, stop trying and record the failure honestly in `04-ci` rather than looping — see Step 5.
+- `merge_gate_checks` (optional list of check names, default: `[]`) — CI checks that only gate the final merge (e.g. `gha-security`'s `security +1` requirement, `Semgrep OSS` code scanning). Their failures are recorded in `04-ci` but don't block the lifecycle or consume `max_ci_fix_attempts` — see Step 5.
 - `max_merge_conflict_attempts` (default: `2`) — hard cap on genuine merge-and-resolve cycles in Step 0 when the PR has a real merge conflict against `{default_branch}`. Once exhausted (or a conflict is too ambiguous to resolve mechanically), stop and report which files need a human rather than guessing — see Step 0, item 6.
 - `qa_runner` (optional, `pr-qa`) — delegate Step 6 to the `pr-qa` skill (Bender deploy, SHA verification, regression + PR-specific HTTP checks). Preferred over `qa_deploy_cmd`.
 - `qa_services` (optional list) — overrides `pr-qa`'s deploy targets for this repo; passed as `service=`.
@@ -97,6 +98,7 @@ post_artifact() {
     | jq -r 'if .ok then "ok" else "error: \(.error)" end'
 }
 
+# Returns the stage's raw markdown body (not JSON) — use the output directly, don't pipe through jq.
 get_artifact() {
   local stage="$1"
   curl -s "$BASE_URL/artifacts/$REPO/$PR_NUMBER/$stage" \
@@ -446,6 +448,8 @@ If any check is still pending, this is not the same kind of blocker as "the plan
 
 Once all checks report a terminal state and at least one failed:
 
+**Merge-gate checks first:** split failures into merge-gate checks (names listed in `merge_gate_checks`) and everything else. Merge-gate failures never block this step and never consume a fix attempt — they're resolved by humans at merge time (e.g. a security reviewer's `+1`). Record each one in `04-ci`'s `## Merge-gate checks (deferred)` section with a one-line reason (from the check's annotations/summary). If a code-scanning merge-gate check shows alerts introduced by this cycle's own changes, you may still fix them opportunistically when a clean code fix exists (e.g. `psycopg.sql.Identifier` for a dynamic-identifier SQL finding) — but that's optional polish, not a gate. If *only* merge-gate checks failed, the outcome is `passed` — continue to Step 5.5. The rules below apply to the remaining (non-merge-gate) failures.
+
 - If the failure is clearly caused by this PR's own recent changes (not flaky infra, not a pre-existing failure unrelated to this branch), it's reasonable to fix it and push, then re-check CI on the new commit — this is a direct continuation of Step 4's implementation work, not separate from it.
 - Cap this at `max_ci_fix_attempts` in config (default: `2`) **per failure episode** — an episode starts when `03-implement` is first written or `04-ci` is (re)written after a resumed failure (see "Resume after a failed-and-exhausted outcome" above), and ends when CI passes. Each attempt is: diagnose the actual failure (read the check's annotations/logs, don't guess), apply a fix, push, wait for the new commit's CI to complete. Commit each attempt's fix with a message that includes the attempt number, e.g. `fix: CI attempt {K} for PR #{N} — {short description}` — this skill is stateless across separate invocations (a session may end mid-cycle), so the attempt count must be derived from git history, not held in memory: find the current episode's anchor SHA — if `04-ci` already exists in the service, anchor to the fix commit hash recorded in it (the `**SHA:**` field); otherwise, anchor to `03-implement`'s corresponding implementation commit by looking for `fix: CI attempt` commits in `git log --oneline HEAD` and using the first one found, or falling back to `git merge-base origin/{default_branch} HEAD` if none exist yet — then count matching commits since that anchor (`git log --oneline {ANCHOR_SHA}..HEAD | grep -c 'fix: CI attempt'`) — that count is how many attempts already happened *this episode*, so the new attempt's `{K}` is that count plus one (first attempt is `CI attempt 1`, not `0`). Anchoring at the most recent `04-ci` POST means each new episode (a fresh failure after a prior one was resolved) starts its own count instead of inheriting exhausted attempts from an unrelated earlier failure.
 
@@ -488,7 +492,7 @@ Once outcome is determined (passed, or failed-and-exhausted), POST `04-ci`:
 **Timestamp:** {ISO-8601 UTC now}
 ```
 
-If failed, add the `## Failures` section described above. Update README stage. Push (code only — no audit files in git).
+If failed, add the `## Failures` section described above. If any merge-gate checks failed, add `## Merge-gate checks (deferred)` — one bullet per check: name, what it needs, and that it's deferred to merge. Update README stage. Push (code only — no audit files in git).
 
 If outcome is `failed`, do not proceed to Step 5.5 — tell the user CI needs human attention before code review can start.
 
@@ -579,11 +583,25 @@ Once `/pr-prepare` completes, fetch the `README` stage and check its `**Cycle re
 
 ---
 
+## Step 7.5 (stage: `06-qa-round-N`, final) — final QA after code review
+
+Runs after Step 7 completes clean, if Step 6 ran for this PR (not skipped/N/A). Review fixes land *after* the QA gate, so the commit that gets marked ready must be re-verified.
+
+- If the latest gating QA round isn't **stale** (same staleness rule as Step 6: no commit since its SHA touches a non-`qa_exempt_paths` file), there's nothing to do. Add `| 06 — Final QA | — | ✅ not needed (no code changes since round {N}) |` to README and proceed.
+- Otherwise invoke the `pr-qa` skill with `final`. It redeploys the current head (asking the user first, as always), re-runs the committed regression suite plus the automated checks from the latest `06-qa-plan` (no new plan), and writes the next `06-qa-round-N` with `**Kind:** final`.
+  - Human/cluster checks from the gating round carry over as "not run — carried from round {M}". Exception: re-list one as needing a human if any commit since changed a file its check covers.
+- `**Approved:** true` → Finalization. `false` → the review fixes broke something: fix, push, wait for CI (Step 5 logic), then invoke `pr-qa final` again (same convergence cap). **Do not re-run Step 7** unless the fix is non-trivial. If it is, stop and ask the user whether to run another `/pr-prepare extra` pass.
+- `inconclusive` → stop and report.
+
+---
+
 ## Finalization
 
-Once Step 7 completes with a clean result, fetch the `README` stage, rewrite its status table to show every step complete, in order (00 through 05, with 05's row(s) pulled from what `/pr-prepare` already wrote — do not overwrite its rows, just don't leave a gap in the numbering), and POST it back. No git commit needed — the README lives only in the service.
+Once Step 7 completes with a clean result and Step 7.5 shows final QA approved or not needed, fetch the `README` stage, rewrite its status table to show every step complete, in order (00 through 05, with 05's row(s) pulled from what `/pr-prepare` already wrote — do not overwrite its rows, just don't leave a gap in the numbering), and POST it back. No git commit needed — the README lives only in the service.
 
 If this step is re-invoked after the lifecycle is already fully complete, `post_artifact` overwrites idempotently — that's expected and harmless; there's nothing left to do.
+
+If `04-ci` lists any `## Merge-gate checks (deferred)`, repeat them in the final report to the user — they still need human action before merge.
 
 **Mark the PR ready for review:** `gh pr ready {N}`. This is the only point in the whole lifecycle that undrafts the PR — every automated step (implementation, CI, simplify, AI code review) runs while it's still a draft, so nothing reaches a human reviewer until the pre-review pipeline has passed clean. Human code review, QA, and merge happen on GitHub after this point. If the PR was never a draft to begin with (e.g. it predates this convention, or `pr-lifecycle` was first run mid-cycle on an already-open PR), `gh pr ready` on an already-ready PR is a harmless no-op — don't special-case it.
 
