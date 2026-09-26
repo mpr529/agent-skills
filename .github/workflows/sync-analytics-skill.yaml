@@ -1,0 +1,23 @@
+name: Sync Analytics skill
+
+# Temporary end-to-end test for Workiva/gha-utils#251 (FEDX-7384). Runs only on this scratch
+# branch, so the sync pull request targets this branch rather than master.
+on:
+  push:
+    branches:
+      - FEDX-7384-sync-from-repo-e2e
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  id-token: write
+
+jobs:
+  sync:
+    uses: Workiva/gha-utils/.github/workflows/sync-from-repo.yaml@FEDX-7384
+    with:
+      source-repository: Workiva/analytics
+      pr-labels: Hold Auto-Merge
+      paths: |
+        agent-skills/analytics:skills/engineering/frontend/analytics
