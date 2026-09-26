@@ -21,3 +21,4 @@ jobs:
       pr-labels: Hold Auto-Merge
       paths: |
         agent-skills/analytics:skills/engineering/frontend/analytics
+      exclude: evals/
