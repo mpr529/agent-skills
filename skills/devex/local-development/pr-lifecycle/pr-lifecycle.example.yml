@@ -20,6 +20,13 @@ plan_review_rounds: 0
 # looping indefinitely trying to appease a stubborn or false-positive check.
 max_ci_fix_attempts: 2
 
+# CI checks that only gate the final merge, not the pre-review lifecycle — e.g.
+# gha-security's "security +1" requirement or GitHub code scanning. Failures are
+# recorded in 04-ci as deferred and don't consume max_ci_fix_attempts.
+# merge_gate_checks:
+#   - gha-security
+#   - Semgrep OSS
+
 # Hard cap on genuine merge-and-resolve cycles in Step 0 when the PR has a real
 # merge conflict against the default branch. Once exhausted (or a conflict is too
 # ambiguous to resolve mechanically), the skill stops and reports which files need
