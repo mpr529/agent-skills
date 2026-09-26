@@ -1,6 +1,6 @@
 ---
 name: pr-lifecycle
-description: Maintains a full 00-06 audit trail (via ai-sdlc-artifacts service) across a PR's entire lifecycle (dispatch, ticket, plan, implementation, CI, simplify cleanup, code review, QA) — not just the review portion, which it delegates to pr-prepare.
+description: Maintains a full 00-06 audit trail (via ai-sdlc-artifacts service) across a PR's entire lifecycle — dispatch, ticket, plan, implementation, CI, simplify cleanup, deployed QA gate, AI code review, and a final QA pass on the reviewed commit — delegating QA to pr-qa and code review to pr-prepare.
 allowed-tools: Bash(git:*), Bash(gh:*), Bash(make:*), Bash(cat:~/.*), Bash(curl:*), Bash(source:~/.*), Bash(mktemp:*), Bash(printf:*), Bash(read:*), Bash(cp:*), Bash(jq:*)
 metadata:
   owner: jeffrudnick-wk
@@ -9,7 +9,9 @@ metadata:
 
 # Skill: pr-lifecycle
 
-Maintains the full audit trail described in the "AI Audit Trail for PRs" proposal — dispatch, ticket snapshot, plan (+ optional plan-review), implementation log, CI result, code review, and QA — for engineers working in a local session rather than through the ai-sdlc-dev/Mastra pipeline ("Mode 2" in the proposal). This skill is "Mode 1, extended": `/pr-prepare` alone only ever covered step 05 (code review); this covers the rest and calls `/pr-prepare` for that step.
+Maintains the full audit trail described in the "AI Audit Trail for PRs" proposal — dispatch, ticket snapshot, plan (+ optional plan-review), implementation log, CI result, simplify pass, deployed QA, code review, and final QA — for engineers working in a local session rather than through the ai-sdlc-dev/Mastra pipeline ("Mode 2" in the proposal). This skill is "Mode 1, extended": `/pr-prepare` alone only ever covered step 05 (code review); this covers the rest, calling `/pr-qa` for deployed QA and `/pr-prepare` for code review.
+
+**Order:** CI → simplify → **QA gate** (Step 6: don't spend review rounds on code that doesn't work) → **code review** (Step 7) → **final QA** (Step 7.5: review fixes land after the gate, so the commit marked ready is re-verified; a no-op if review changed nothing) → Finalization.
 
 Audit artifacts are stored in the **ai-sdlc-artifacts service** (S3/DynamoDB), not committed to git. No `ai-sdlc/` directory in the repo.
 
@@ -597,7 +599,7 @@ Runs after Step 7 completes clean, if Step 6 ran for this PR (not skipped/N/A). 
 
 ## Finalization
 
-Once Step 7 completes with a clean result and Step 7.5 shows final QA approved or not needed, fetch the `README` stage, rewrite its status table to show every step complete, in order (00 through 05, with 05's row(s) pulled from what `/pr-prepare` already wrote — do not overwrite its rows, just don't leave a gap in the numbering), and POST it back. No git commit needed — the README lives only in the service.
+Once Step 7 completes with a clean result and Step 7.5 shows final QA approved or not needed, fetch the `README` stage, rewrite its status table to show every step complete, in order (00 through 06 including the final QA row, with 05's row(s) pulled from what `/pr-prepare` already wrote — do not overwrite its rows, just don't leave a gap in the numbering), and POST it back. No git commit needed — the README lives only in the service.
 
 If this step is re-invoked after the lifecycle is already fully complete, `post_artifact` overwrites idempotently — that's expected and harmless; there's nothing left to do.
 
