@@ -4,7 +4,7 @@ description: Deploys a PR to a free dev service via Bender, confirms the PR's ex
 allowed-tools: Bash(git:*), Bash(gh:*), Bash(curl:*), Bash(jq:*), Bash(python3:~/.claude/skills/pr-qa/scripts/*)
 metadata:
   owner: jeffrudnick-wk
-  version: "0.3.0"
+  version: "0.4.0"
 ---
 
 # Skill: pr-qa
@@ -101,7 +101,9 @@ How Bender reports the SHA (verified against bender-service source, 2026-09-26):
 
 ## Phase 4 — report (stage `06-qa-round-N`)
 
-N = highest existing `06-qa-round-*` + 1. Same shape pr-lifecycle Step 6 expects:
+N = highest existing `06-qa-round-*` + 1. Same shape pr-lifecycle Step 6 expects.
+
+**Exploratory rounds:** if the PR's `04-ci` doesn't show a pass or `04.5-simplify` doesn't exist (the lifecycle hasn't reached QA), title the round `# QA Round {N} (exploratory)` and add `**Exploratory:** true` under the title, plus the same marker on `06-qa-plan` and in the README row. pr-lifecycle never counts an exploratory round as its QA gate. Say so to the user before running.
 
 ```markdown
 # QA Round {N}
