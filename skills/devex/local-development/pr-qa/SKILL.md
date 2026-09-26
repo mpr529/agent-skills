@@ -4,15 +4,16 @@ description: Deploys a PR to a free dev service via Bender, confirms the PR's ex
 allowed-tools: Bash(git:*), Bash(gh:*), Bash(curl:*), Bash(jq:*), Bash(python3:~/.claude/skills/pr-qa/scripts/*)
 metadata:
   owner: jeffrudnick-wk
-  version: "0.4.0"
+  version: "0.5.0"
 ---
 
 # Skill: pr-qa
 
-Invoke as `/pr-qa [PR-number] [plan-only|no-deploy] [service=<name>[,<name>...]]`. Default PR: the current branch's open PR.
+Invoke as `/pr-qa [PR-number] [plan-only|no-deploy|final] [service=<name>[,<name>...]]`. Default PR: the current branch's open PR.
 
 - `plan-only` — write and upload the check plan, stop.
 - `no-deploy` — skip Phase 2; run checks against whatever the chosen service already runs, but only if its deployed SHA already equals the PR head (Phase 2 step 5 still applies).
+- `final` — post-code-review re-verification (pr-lifecycle Step 7.5). Skip Phase 1: reuse the checks from the latest `06-qa-plan` whatever its `**PR head:**`, then deploy the current head and run as normal. The round gets `**Kind:** final`, and its "Not run" list carries over the gating round's human/cluster checks as `carried from round {M}`.
 - `service=` — deploy targets for this run, tried in order, replacing `qa_services` from config. Use it when the PR changes a different service from the repo default (e.g. an admin UI rather than the bot).
 
 Helpers in `scripts/` (run with `python3 $SKILL_DIR/scripts/<file>`; `SKILL_DIR` is set in Setup):
@@ -109,6 +110,7 @@ N = highest existing `06-qa-round-*` + 1. Same shape pr-lifecycle Step 6 expects
 # QA Round {N}
 
 **Approved:** {true | false | inconclusive}
+**Kind:** {gating | final | exploratory}
 **Deploy:** {service} via Bender @ {HEAD_SHA short} ({deploy→ready time}, or "already deployed")
 **Fix commit:** n/a — no fixes needed
 
