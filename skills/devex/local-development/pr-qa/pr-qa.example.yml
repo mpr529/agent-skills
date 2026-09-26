@@ -15,6 +15,12 @@ secrets_env_file: ~/.env.myapp.local
 qa_services:
   - my-service-dev-01
   - my-service-dev-02
+# Deploy target -> committed regression suite directory (qa/checks/<suite>/).
+# Single-service repos can leave this out and keep checks flat in qa/checks/.
+# qa_suites:
+#   my-service-dev-01: api
+#   my-service-dev-02: api
+#   my-ui-dev-01: ui
 cluster: wk-dev
 reserve_minutes: 60
 bender_mcp_url: http://localhost:8938/mcp

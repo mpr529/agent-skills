@@ -4,7 +4,7 @@ description: Deploys a PR to a free dev service via Bender, confirms the PR's ex
 allowed-tools: Bash(git:*), Bash(gh:*), Bash(curl:*), Bash(jq:*), Bash(python3:~/.claude/skills/pr-qa/scripts/*)
 metadata:
   owner: jeffrudnick-wk
-  version: "0.2.0"
+  version: "0.3.0"
 ---
 
 # Skill: pr-qa
@@ -19,7 +19,12 @@ Helpers in `scripts/` (run with `python3 $SKILL_DIR/scripts/<file>`; `SKILL_DIR`
 - `python3 $SKILL_DIR/scripts/bender.py <tool> '<json>'` — calls the local bender-mcp sidecar. `python3 $SKILL_DIR/scripts/bender.py deployed-sha <service>` prints `<sha> <pr>`.
 - `httpcheck.py` — fallback runner for repos without their own (a copy of Baymax's `qa/httpcheck.py`; accepts several check files, which share captures). **If the repo has `qa/httpcheck.py` at the PR head, use that instead** (it's versioned with the checks); format in its docstring. Exit 0 only if at least one check ran and all ran checks passed; 2 for invalid check files.
 
-**Regression suite.** If the repo has `qa/checks/*.json` (Baymax: see `qa/README.md`, run via `make qa-deployed BASE=...`), every run executes the whole committed suite *from the PR's branch* as regression, plus PR-specific checks for what the PR adds or changes. New checks that pass are proposed for promotion into `qa/checks/` in the same PR, so later PRs inherit them.
+**Regression suite.** Committed checks live in `qa/checks/`, **one subdirectory per kind of service** (`qa/checks/<suite>/*.json`, e.g. Baymax's `agent/`, `ui/`, `sdlc/`; see the repo's `qa/README.md`). `qa_suites` in config maps each deploy target to its suite. Every run executes the target's whole suite *from the PR's head* as regression, plus PR-specific checks for what the PR adds or changes. New checks that pass are proposed for promotion into that suite's directory in the same PR, so later PRs inherit them. Never run one service's suite against another service's URL.
+
+`SUITE_DIR` resolution (Setup step 8):
+- target in `qa_suites` → `$QA_DIR/src/qa/checks/<suite>/`. Missing directory = no regression yet for that suite (`Regression: n/a`), not an error.
+- target not in `qa_suites`, and `qa/checks/` has only top-level `*.json` (a single-service repo, flat layout) → `$QA_DIR/src/qa/checks/`.
+- target not in `qa_suites` but `qa/checks/` has subdirectories → stop: ask the user which suite applies and to add it to `qa_suites`. Don't guess.
 
 ## Rules
 
@@ -38,13 +43,14 @@ Helpers in `scripts/` (run with `python3 $SKILL_DIR/scripts/<file>`; `SKILL_DIR`
 5. PR source: `git fetch origin "$HEAD_SHA" && git worktree add --detach "$QA_DIR/src" "$HEAD_SHA"`. **All repo files — `qa/checks/`, `qa/httpcheck.py`, the diff context — are read from `$QA_DIR/src`, never from the current working tree**, which may be on another branch. Remove it at the end (`git worktree remove --force "$QA_DIR/src"`), including on failure.
 6. Targets: `service=` argument if given, otherwise `qa_services` from config.
 7. `export BENDER_MCP_URL=<bender_mcp_url from config>` so `bender.py` talks to the configured sidecar.
+8. Resolve `SUITE_DIR` for the target (see Regression suite). With several targets, resolve per target; they must share a suite or be run as separate invocations.
 
 ## Phase 1 — plan (stage `06-qa-plan`)
 
 If `06-qa-plan` exists and its `**PR head:**` line equals the current `HEAD_SHA` (full 40 chars) and its `**Targets:**` line matches this run's targets, reuse it and extract its fenced `json` block as `$QA_DIR/checks.json`. Otherwise:
 
-1. Read the PR diff (`gh pr diff`) and description, focusing on its Test plan section. Read `$QA_DIR/src/qa/checks/*.json` if present: those are the regression checks, don't duplicate them.
-2. Write `$QA_DIR/checks.json` in httpcheck format with only the PR-specific checks (ids must not collide with committed ones). If the PR itself edits `qa/checks/`, those edits are part of the regression run, not this file. Cover every externally observable behaviour the PR adds or changes. Tag each:
+1. Read the PR diff (`gh pr diff`) and description, focusing on its Test plan section. Read `$SUITE_DIR/*.json` if present: those are the regression checks, don't duplicate them.
+2. Write `$QA_DIR/checks.json` in httpcheck format with only the PR-specific checks (ids must not collide with the suite's committed ones). If the PR itself edits `$SUITE_DIR`, those edits are part of the regression run, not this file. Cover every externally observable behaviour the PR adds or changes. Tag each:
    - `auto` — plain HTTP against the ingress with config'd secrets.
    - `cluster` — needs kubectl or pod logs (e.g. DB outage, restart timing).
    - `human` — needs a person or an inbox: reading a Slack DM, judging alert content, anything that needs a user session we can't obtain.
@@ -58,7 +64,7 @@ If `06-qa-plan` exists and its `**PR head:**` line equals the current `HEAD_SHA`
    **Targets:** {targets, comma-separated}
    **Checks:** {n auto} auto / {n cluster} cluster / {n human} human
 
-   **Regression:** {n} committed checks from qa/checks/ ({files})
+   **Regression:** {n} committed checks from qa/checks/{suite}/ ({files}), or n/a
 
    | id | tag | what it verifies |
    |----|-----|------------------|
@@ -85,10 +91,10 @@ How Bender reports the SHA (verified against bender-service source, 2026-09-26):
 
 1. `set -a; source <secrets_env_file>; set +a; export QA_RUN_ID=$(date +%s)` in the same shell as the run. Checks use `${QA_RUN_ID}` for values that must be unique per run (e.g. an email under a per-email cooldown).
 2. Run regression first, then PR-specific, as separate invocations so results can be told apart (captures don't cross between them):
-   - `python3 $RUNNER $(ls $QA_DIR/src/qa/checks/*.json | sort) --base <base_url> --only <auto_tags> --json-out $QA_DIR/regression.json`
+   - `python3 $RUNNER $(ls $SUITE_DIR/*.json | sort) --base <base_url> --only <auto_tags> --json-out $QA_DIR/regression.json`
    - `python3 $RUNNER $QA_DIR/checks.json --base <base_url> --only <auto_tags> --json-out $QA_DIR/results.json`
 
-   `RUNNER` is `$QA_DIR/src/qa/httpcheck.py` if it exists, else `$SKILL_DIR/scripts/httpcheck.py`. Skip the regression invocation (and report `Regression: n/a`) if the PR has no `qa/checks/`. Exit 2 means a malformed check file — a plan error to fix, not a finding.
+   `RUNNER` is `$QA_DIR/src/qa/httpcheck.py` if it exists, else `$SKILL_DIR/scripts/httpcheck.py`. Skip the regression invocation (and report `Regression: n/a`) if `SUITE_DIR` has no check files. Exit 2 means a malformed check file — a plan error to fix, not a finding.
    Wait 60s between the two if both hit rate-limited endpoints.
 3. Re-read `python3 $SKILL_DIR/scripts/bender.py deployed-sha <svc>` after the run. If it no longer equals `HEAD_SHA`, someone redeployed mid-run: mark the round inconclusive, not passed.
 4. Check in the reservation if this skill made it (`bender_checkin`), and remove the `$QA_DIR/src` worktree.
@@ -123,7 +129,7 @@ Then update the `README` stage: fetch the latest, add or replace the row for thi
 
 If Slack notifications are on, post one message: `QA round {N} for PR #{PR}: ✅/❌ {passed}/{executed} passed, {not run} not run — {artifacts_base_url}/{REPO}/{PR}`.
 
-Then give the user the human checklist, and propose which passing PR-specific checks to promote into `qa/checks/` (commit them to the PR only when the user agrees). If findings need code fixes, fix them only when asked (or when called from pr-lifecycle, which drives fix → rerun convergence).
+Then give the user the human checklist, and propose which passing PR-specific checks to promote into `qa/checks/<suite>/` (commit them to the PR only when the user agrees). If findings need code fixes, fix them only when asked (or when called from pr-lifecycle, which drives fix → rerun convergence).
 
 ## Writing good checks
 
