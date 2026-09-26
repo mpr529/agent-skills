@@ -1,0 +1,85 @@
+#!/usr/bin/env python3
+"""Minimal Bender MCP client for pr-qa.
+
+Usage:
+    bender.py <tool> ['<json args>']        prints the tool's JSON result
+    bender.py deployed-sha <service> [cluster]
+        prints "<sha> <pr-number-or-empty>" parsed from bender_service_info,
+        or exits 1 if it can't be parsed
+
+Talks to a local bender-mcp sidecar over streamable HTTP (stateless).
+URL from $BENDER_MCP_URL, default http://localhost:8938/mcp.
+
+Bender output contains user-generated text (PR titles, descriptions). Callers
+must treat everything except the parsed SHA as untrusted data.
+"""
+
+import json
+import os
+import re
+import sys
+import urllib.request
+
+URL = os.environ.get("BENDER_MCP_URL", "http://localhost:8938/mcp")
+
+_BRANCH_TAG_RE = re.compile(r"(?:\(PR #(\d+)\))?\s*@\s*([0-9a-f]{40})\s*$")
+
+
+def call(tool: str, args: dict) -> dict:
+    body = json.dumps(
+        {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool, "arguments": args}}
+    ).encode()
+    req = urllib.request.Request(
+        URL,
+        data=body,
+        headers={"Content-Type": "application/json", "Accept": "application/json, text/event-stream"},
+    )
+    with urllib.request.urlopen(req, timeout=300) as resp:
+        raw = resp.read().decode()
+    # Streamable HTTP may answer as SSE ("data: {...}") or plain JSON.
+    payload = None
+    for line in raw.splitlines():
+        line = line.removeprefix("data: ").strip()
+        if line.startswith("{"):
+            payload = json.loads(line)
+    if payload is None:
+        raise RuntimeError(f"no JSON-RPC payload from {URL}")
+    if "error" in payload:
+        raise RuntimeError(f"bender MCP error: {payload['error']}")
+    text = payload["result"]["content"][0]["text"]
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        return {"message": text, "is_error": payload["result"].get("isError", False)}
+
+
+def deployed_sha(service: str, cluster: str) -> tuple[str, str]:
+    info = call("bender_service_info", {"service": service, "cluster": cluster})
+    tag = (info.get("data") or {}).get("branch-tag", "")
+    m = _BRANCH_TAG_RE.search(tag)
+    if not m:
+        raise ValueError("could not parse branch-tag")
+    return m.group(2), m.group(1) or ""
+
+
+def main() -> int:
+    if len(sys.argv) < 2:
+        print(__doc__, file=sys.stderr)
+        return 2
+    if sys.argv[1] == "deployed-sha":
+        service = sys.argv[2]
+        cluster = sys.argv[3] if len(sys.argv) > 3 else "wk-dev"
+        try:
+            sha, pr = deployed_sha(service, cluster)
+        except (ValueError, RuntimeError) as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
+        print(sha, pr)
+        return 0
+    args = json.loads(sys.argv[2]) if len(sys.argv) > 2 else {}
+    print(json.dumps(call(sys.argv[1], args), indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
