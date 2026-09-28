@@ -4,7 +4,7 @@ description: Runs a structured multi-round pre-review cycle before sending a PR 
 allowed-tools: Bash(git:*), Bash(gh:*), Bash(make:*), Bash(cat:~/.*), Bash(curl:*), Bash(jq:*), Bash(grep:*)
 metadata:
   owner: jeffrudnick-wk
-  version: "2.0.0"
+  version: "2.1.0"
 ---
 
 # Skill: pr-prepare
@@ -259,13 +259,13 @@ If `slack_notifications` is enabled, thread under Step 3's message:
 Round {N} ({SKILL_NAME}): ✅ PASS / ❌ FAIL — {fixed} fixed, {deferred} deferred
 ```
 
-Fetch the current README from the service, append a row to the table, and POST it back:
-```bash
-README=$(get_artifact "README")
-README="${README}
-| {N} | {SKILL_NAME} | ✅ Approved / ❌ Fixed N, deferred M |"
-post_artifact "README" "$README"
+Fetch the current README from the service, add a row for this round, and POST it back. The row is labelled `05 — Code Review {N}` so review rounds line up with the stage numbering:
+
 ```
+| 05 — Code Review {N} | {SKILL_NAME} | ✅ Approved / ❌ Fixed N, deferred M |
+```
+
+Place it after the last existing `| 05 — Code Review` row; if there is none, after the last `| 04` row (e.g. `04.5 — Simplify`); if neither exists, at the end of the table. Never put it below the table's footer lines (`**Cycle result:**` etc.). If a row for the same round already exists (re-run after a crash), replace it instead of adding a second.
 
 ---
 
