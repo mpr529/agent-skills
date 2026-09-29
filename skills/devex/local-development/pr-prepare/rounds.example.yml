@@ -25,19 +25,25 @@ require_clean_gate: false
 # gate_pool: optional list of skills to randomly draw from for gate re-runs.
 # If absent, re-runs reuse the last configured round's skill.
 # Useful when you want different review perspectives on each gate pass.
+# Keep gate_pool on cheaper skills: re-runs only need to verify fixes, and with
+# require_clean_gate an expensive gate skill can loop up to max_rounds times.
 # gate_pool:
 #   - your-review-skill
 #   - your-automated-review-skill
 
-# Any number of rounds is supported — the 4-round pattern below is an example, not a requirement.
+# Any number of rounds is supported — the pattern below is an example, not a requirement.
 # The last round is always treated as the final gate regardless of how many rounds you configure.
+#
+# Cost tip — tier models across rounds. Skills and commands can pin a model in their
+# frontmatter (`model: sonnet` / `model: opus`). Run the early rounds on a cheaper model
+# to clear the obvious findings, then use one stronger-model pass as the final gate.
+# In practice an Opus final pass regularly finds real issues that several Sonnet rounds
+# missed, and it's cheaper to run once at the end than on every round.
 rounds:
   - skill: your-review-skill
     description: "One-line description of what this skill does and its review methodology. Shown in the audit artifact so reviewers can calibrate the review without knowing the skill."
-  - skill: your-review-skill
-    description: "Same skill, second pass — catches issues that slipped through the first round."
   - skill: your-automated-review-skill
     description: "Automated multi-dimension review across correctness, efficiency, and test coverage."
     background: true  # remove if this skill does not spawn a background agent
-  - skill: your-review-skill
-    description: "Final gate — must pass cleanly. Same methodology as rounds 1 and 2."
+  - skill: your-review-skill-deep
+    description: "Final gate on a stronger model (e.g. `model: opus`) — same methodology as round 1, focused on cross-file interactions, concurrency, error propagation, and partial-failure behavior."
