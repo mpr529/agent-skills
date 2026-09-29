@@ -1,48 +1,31 @@
-# pr-qa configuration
-# Copy to pr-qa.yml in this directory and fill in your team's values.
+# pr-qa USER configuration — settings that follow you across repos.
+# Copy to pr-qa.yml in this directory.
+#
+# Deploy targets, suites, readiness, and base URL are repo-specific: put them in
+# the target repo's committed .claude/pr-qa.yml (see pr-qa.repo.example.yml).
+# Repo config overrides this file key-by-key, except the keys below marked
+# user-only, which are ignored in a repo file.
 
-# Audit trail storage (same service as pr-prepare / pr-lifecycle).
+# user-only. Audit trail storage (same service as pr-prepare / pr-lifecycle).
 # artifacts_api_key_source is a file containing a line API_KEY=<key>.
 artifacts_base_url: "https://h.wk-dev.wdesk.org/s/ai-sdlc-artifacts"
 artifacts_api_key_source: ~/.env.myapp.local
 
-# Env file sourced before running checks (machine tokens etc.). Checks reference
-# values as ${ENV_NAME}; they are never printed or uploaded.
+# user-only. Env file sourced before running checks (machine tokens etc.).
+# Checks reference values as ${ENV_NAME}; they are never printed or uploaded.
 secrets_env_file: ~/.env.myapp.local
 
-# Deploy targets, tried in order; the first one Bender reports available is used.
-# Override per run with /pr-qa <PR> service=<name>.
-qa_services:
-  - my-service-dev-01
-  - my-service-dev-02
-# Deploy target -> committed regression suite directory (qa/checks/<suite>/).
-# Single-service repos can leave this out and keep checks flat in qa/checks/.
-# qa_suites:
-#   my-service-dev-01: api
-#   my-service-dev-02: api
-#   my-ui-dev-01: ui
-cluster: wk-dev
-reserve_minutes: 60
+# user-only. Local bender-mcp sidecar.
 bender_mcp_url: http://localhost:8938/mcp
 
-# {service} is replaced with the chosen qa_services entry.
-base_url_template: "https://h.wk-dev.wdesk.org/s/{service}"
-
-# Readiness after the deployed SHA matches: poll until this returns `status`.
-# Prefer a route that fails until the service is fully initialised, not just a
-# liveness probe.
-ready_check:
-  path: /health
-  # headers:
-  #   Authorization: "Bearer ${MY_SERVICE_QA_TOKEN}"
-  status: 200
-  timeout_minutes: 15
-
-# Tags executed automatically. `cluster` needs kubectl access; `human` is always
-# handed back as a checklist.
-auto_tags: [auto]
-
+# user-only.
 slack_notifications: false
 # slack_channel: D...
 # slack_token_env: MY_SLACK_BOT_TOKEN
 # slack_token_source: ~/.env.myapp.local
+
+# Personal defaults for repos that don't set them.
+cluster: wk-dev
+reserve_minutes: 60
+auto_tags: [auto]
+base_url_template: "https://h.wk-dev.wdesk.org/s/{service}"

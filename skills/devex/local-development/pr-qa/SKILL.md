@@ -4,7 +4,7 @@ description: Deploys a PR to a free dev service via Bender, confirms the PR's ex
 allowed-tools: Bash(git:*), Bash(gh:*), Bash(curl:*), Bash(jq:*), Bash(python3:~/.claude/skills/pr-qa/scripts/*)
 metadata:
   owner: jeffrudnick-wk
-  version: "0.5.0"
+  version: "0.6.0"
 ---
 
 # Skill: pr-qa
@@ -14,13 +14,13 @@ Invoke as `/pr-qa [PR-number] [plan-only|no-deploy|final] [service=<name>[,<name
 - `plan-only` — write and upload the check plan, stop.
 - `no-deploy` — skip Phase 2; run checks against whatever the chosen service already runs, but only if its deployed SHA already equals the PR head (Phase 2 step 5 still applies).
 - `final` — post-code-review re-verification (pr-lifecycle Step 7.5). Skip Phase 1: reuse the checks from the latest `06-qa-plan` whatever its `**PR head:**`, then deploy the current head and run as normal. The round gets `**Kind:** final`, and its "Not run" list carries over the gating round's human/cluster checks as `carried from round {M}`.
-- `service=` — deploy targets for this run, tried in order, replacing `qa_services` from config. Use it when the PR changes a different service from the repo default (e.g. an admin UI rather than the bot).
+- `service=` — deploy targets for this run, tried in order, replacing `qa_services` from the merged config. Use it when the PR changes a different service from the repo default (e.g. an admin UI rather than the bot).
 
 Helpers in `scripts/` (run with `python3 $SKILL_DIR/scripts/<file>`; `SKILL_DIR` is set in Setup):
 - `python3 $SKILL_DIR/scripts/bender.py <tool> '<json>'` — calls the local bender-mcp sidecar. `python3 $SKILL_DIR/scripts/bender.py deployed-sha <service>` prints `<sha> <pr>`.
 - `httpcheck.py` — fallback runner for repos without their own (a copy of Baymax's `qa/httpcheck.py`; accepts several check files, which share captures). **If the repo has `qa/httpcheck.py` at the PR head, use that instead** (it's versioned with the checks); format in its docstring. Exit 0 only if at least one check ran and all ran checks passed; 2 for invalid check files.
 
-**Regression suite.** Committed checks live in `qa/checks/`, **one subdirectory per kind of service** (`qa/checks/<suite>/*.json`, e.g. Baymax's `agent/`, `ui/`, `sdlc/`; see the repo's `qa/README.md`). `qa_suites` in config maps each deploy target to its suite. Every run executes the target's whole suite *from the PR's head* as regression, plus PR-specific checks for what the PR adds or changes. New checks that pass are proposed for promotion into that suite's directory in the same PR, so later PRs inherit them. Never run one service's suite against another service's URL.
+**Regression suite.** Committed checks live in `qa/checks/`, **one subdirectory per kind of service** (`qa/checks/<suite>/*.json`, e.g. Baymax's `agent/`, `ui/`, `sdlc/`; see the repo's `qa/README.md`). `qa_suites` in the repo config maps each deploy target to its suite. Every run executes the target's whole suite *from the PR's head* as regression, plus PR-specific checks for what the PR adds or changes. New checks that pass are proposed for promotion into that suite's directory in the same PR, so later PRs inherit them. Never run one service's suite against another service's URL.
 
 `SUITE_DIR` resolution (Setup step 8):
 - target in `qa_suites` → `$QA_DIR/src/qa/checks/<suite>/`. Missing directory = no regression yet for that suite (`Regression: n/a`), not an error.
@@ -37,12 +37,13 @@ Helpers in `scripts/` (run with `python3 $SKILL_DIR/scripts/<file>`; `SKILL_DIR`
 
 ## Setup
 
-1. `SKILL_DIR=$(dirname "$(find ~/.claude/skills -name pr-qa.example.yml 2>/dev/null | head -1)")`. Load `$SKILL_DIR/pr-qa.yml`. If missing, stop and tell the user to copy it from `pr-qa.example.yml` and fill in their services: there are no silent defaults for deploy targets.
+1. `SKILL_DIR=$(dirname "$(find ~/.claude/skills -name pr-qa.example.yml 2>/dev/null | head -1)")`. Load the **user config** `$SKILL_DIR/pr-qa.yml` (copied from `pr-qa.example.yml`): artifacts service, `secrets_env_file`, `bender_mcp_url`, Slack, and optional personal defaults. If missing, stop and tell the user to create it from the example.
 2. PR: `gh pr view <N> --json number,headRefOid,url,title,isDraft`. Record `HEAD_SHA` (full 40 chars).
 3. Artifact helpers — same `post_artifact` / `get_artifact` / `list_stages` as pr-prepare, with `REPO=$(gh repo view --json name -q .name)` and `API_KEY` read from `artifacts_api_key_source`.
 4. Work dir: `QA_DIR=$(mktemp -d)` (use the session scratchpad if one exists).
 5. PR source: `git fetch origin "$HEAD_SHA" && git worktree add --detach "$QA_DIR/src" "$HEAD_SHA"`. **All repo files — `qa/checks/`, `qa/httpcheck.py`, the diff context — are read from `$QA_DIR/src`, never from the current working tree**, which may be on another branch. Remove it at the end (`git worktree remove --force "$QA_DIR/src"`), including on failure.
-6. Targets: `service=` argument if given, otherwise `qa_services` from config.
+6. **Repo config:** if `$QA_DIR/src/.claude/pr-qa.yml` exists (read from the PR head, like `qa/checks/`, so a PR changing its own QA config is tested with that change), merge it over the user config key-by-key (shallow; same python/yaml pattern as pr-lifecycle's loader). It holds everything repo-specific — `qa_services`, `qa_suites`, `base_url_template`, `ready_check`, `cluster`, `reserve_minutes`, `auto_tags` — copied from `pr-qa.repo.example.yml`. **User-only keys** (`artifacts_*`, `slack_*`, `secrets_env_file`, `bender_mcp_url`) are ignored in the repo file (warn once): a committed file must not choose which local secrets get sourced or where notifications go.
+   Targets: `service=` argument if given, otherwise `qa_services` from the merged config. If there are none, stop: "No deploy targets for {repo} — add `.claude/pr-qa.yml` (see `pr-qa.repo.example.yml`) or pass `service=`." Never fall back to another repo's services.
 7. `export BENDER_MCP_URL=<bender_mcp_url from config>` so `bender.py` talks to the configured sidecar.
 8. Resolve `SUITE_DIR` for the target (see Regression suite). With several targets, resolve per target; they must share a suite or be run as separate invocations.
 
