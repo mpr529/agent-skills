@@ -4,7 +4,7 @@ description: Maintains a full 00-06 audit trail (via ai-sdlc-artifacts service) 
 allowed-tools: Bash(git:*), Bash(gh:*), Bash(make:*), Bash(cat:~/.*), Bash(curl:*), Bash(source:~/.*), Bash(mktemp:*), Bash(printf:*), Bash(read:*), Bash(cp:*), Bash(jq:*)
 metadata:
   owner: jeffrudnick-wk
-  version: "2.3.0"
+  version: "2.4.0"
 ---
 
 # Skill: pr-lifecycle
@@ -48,7 +48,7 @@ README                          ← cross-step status table (see Finalization)
 ```
 
 **Verbosity rule:** every artifact must be scannable in under a minute. Apply this as a hard constraint, not a suggestion:
-- Plans (`02-dev-plan`): use the template headings with short bullets, no prose paragraphs. Each bullet ≤ 15 words. If a decision needs explanation, one sentence max.
+- Plans (`02-dev-plan`): use the template headings with short bullets, no prose paragraphs — except the one `## Summary` paragraph (≤ 5 sentences) at the top. Each bullet ≤ 15 words. If a decision needs explanation, one sentence max.
 - Plan review findings (`02-plan-review-N`): one line per finding — `[SEVERITY] area: what's wrong`. No explaining what was checked, no quoting the plan back.
 - Implementation logs (`03-implement`): one bullet per file — name, then a 5-10 word fragment describing what changed. No narrating the design; the plan document holds that.
 - CI logs (`04-ci`): outcome, SHA, timestamp, and failures only. No step-by-step recounting of what passed.
@@ -316,6 +316,10 @@ POST `02-dev-plan`:
 ```markdown
 # Implementation Plan: {JIRA-KEY or PR title}
 
+## Summary
+{One paragraph, ≤ 5 sentences, for a reviewer who hasn't read the ticket: the problem and its evidence, what this PR changes, and the main trade-off or caveat.}
+
+## Value gate
 ## Approach
 ## Files to change
 ## Key decisions
