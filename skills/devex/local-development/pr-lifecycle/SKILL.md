@@ -410,7 +410,7 @@ Find the plan commit's SHA — `git log --oneline -- {relevant_path} | tail -1 |
 
 **If implementation commits already exist** (diff is non-empty): skip the coding agent below and proceed directly to writing `03-implement`.
 
-**If no implementation commits exist yet:** spawn a fresh **coding agent** (default model — no override needed) with the following context:
+**If no implementation commits exist yet:** spawn a fresh **Sonnet** coding agent (`model: "sonnet"`) with the following context. Sonnet implements because Opus drafted and verified the plan, and the `/pr-prepare` code review checks the result; writing code against a reviewed plan doesn't need Opus-tier reasoning, and Sonnet costs half as much per token:
 - Full contents of `02-dev-plan` (fetched from service)
 - The PR title, Jira key, and branch name
 - The repo's CLAUDE.md (or equivalent project instructions) so the agent understands conventions, test commands, and constraints
