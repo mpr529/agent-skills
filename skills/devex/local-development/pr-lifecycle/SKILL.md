@@ -4,7 +4,7 @@ description: Maintains a full 00-06 audit trail (via ai-sdlc-artifacts service) 
 allowed-tools: Bash(git:*), Bash(gh:*), Bash(make:*), Bash(cat:~/.*), Bash(curl:*), Bash(source:~/.*), Bash(mktemp:*), Bash(printf:*), Bash(read:*), Bash(cp:*), Bash(jq:*)
 metadata:
   owner: jeffrudnick-wk
-  version: "2.2.0"
+  version: "2.3.0"
 ---
 
 # Skill: pr-lifecycle
@@ -57,32 +57,56 @@ README                          ← cross-step status table (see Finalization)
 
 Before uploading any artifact, re-read it and cut any line that (a) narrates what the code does, (b) restates the ticket or plan, or (c) wouldn't confuse a future reader if removed.
 
-## First-time setup
+## Configuration
 
-Config lives at `~/.claude/skills/pr-lifecycle/pr-lifecycle.yml`, copied from `pr-lifecycle.example.yml` and customized:
+Config is layered so the skill works on any repo:
+
+1. **User config** — `~/.claude/skills/pr-lifecycle/pr-lifecycle.yml`, copied from `pr-lifecycle.example.yml`. Holds settings that follow *you* across repos: artifacts service, Jira and Slack access, default caps.
+2. **Repo config** (optional) — `.claude/pr-lifecycle.yml` at the target repo's root, committed so teammates share it. Copy from `pr-lifecycle.repo.example.yml`. Holds settings that belong to *the repo*: QA runner/paths/services, merge-gate checks, plan-review depth.
+
+Repo config overrides user config key-by-key (shallow merge). **User-only keys** — `artifacts_*`, `jira_*`, `slack_*` — are ignored if they appear in a repo file (warn once): a committed file must not redirect your credentials or notifications.
 
 ```bash
 SKILL_DIR=$(dirname "$(find ~/.claude/skills -name "pr-lifecycle.example.yml" 2>/dev/null | head -1)")
-cp -n "$SKILL_DIR/pr-lifecycle.example.yml" "$SKILL_DIR/pr-lifecycle.yml"
+cp -n "$SKILL_DIR/pr-lifecycle.example.yml" "$SKILL_DIR/pr-lifecycle.yml"   # first run only
+
+CONFIG_JSON=$(python3 - "$SKILL_DIR/pr-lifecycle.yml" "$(git rev-parse --show-toplevel)/.claude/pr-lifecycle.yml" <<'EOF'
+import json, os, re, sys, yaml
+user_path, repo_path = sys.argv[1], sys.argv[2]
+cfg = yaml.safe_load(open(user_path)) or {}
+if os.path.exists(repo_path):
+    repo = yaml.safe_load(open(repo_path)) or {}
+    ignored = [k for k in repo if re.match(r'(artifacts|jira|slack)_', k)]
+    if ignored:
+        print(f"warning: ignoring user-only keys in {repo_path}: {', '.join(ignored)}", file=sys.stderr)
+    cfg.update({k: v for k, v in repo.items() if k not in ignored})
+print(json.dumps(cfg))
+EOF
+)
+# Read values with jq, e.g.: jq -r '.plan_review_rounds // 0' <<<"$CONFIG_JSON"
 ```
 
-Load from it:
+If the user config is missing, stop and tell the user to create it from the example — there are no silent defaults for Jira/Slack access. A missing repo config is normal: every repo-scoped key falls back to its default (which means no deployed QA — Step 6 is skipped).
+
+**User-scoped keys** (user config only):
 - `artifacts_base_url` — base URL of the ai-sdlc-artifacts service
 - `artifacts_api_key_source` — path to file containing `API_KEY=...` (expand `~` to `$HOME`)
+- `jira_base`, `jira_token_env` — same Jira access pattern as the `jira-ticket` skill, for step 01.
+- `slack_notifications`, `slack_channel`, `slack_token_env`, `slack_token_source` — same shape as `pr-prepare`'s config; if enabled, this skill posts its own dispatch/ticket/plan/implement/CI updates as separate top-level messages and never injects into `/pr-prepare`'s own review-cycle thread (see Step 7).
+
+**Repo-scoped keys** (normally in repo config; a value in user config acts as your personal default for repos that don't set it — keep QA keys *out* of user config, since QA paths and services are never portable across repos):
 - `plan_review_rounds` (default: `0`, max: `10`) — how many plan-critique rounds to run in step 02 before implementation starts. `0` skips plan review entirely (fine for most PRs). Setting to `10` is the recommended max — early stop fires automatically when a round produces no MED+ findings.
 - `max_ci_fix_attempts` (default: `2`) — hard cap on genuine fix-and-recheck cycles in Step 5 when CI fails on this PR's own changes. Once exhausted, stop trying and record the failure honestly in `04-ci` rather than looping — see Step 5.
 - `merge_gate_checks` (optional list of check names, default: `[]`) — CI checks that only gate the final merge (e.g. `gha-security`'s `security +1` requirement, `Semgrep OSS` code scanning). Their failures are recorded in `04-ci` but don't block the lifecycle or consume `max_ci_fix_attempts` — see Step 5.
 - `max_merge_conflict_attempts` (default: `2`) — hard cap on genuine merge-and-resolve cycles in Step 0 when the PR has a real merge conflict against `{default_branch}`. Once exhausted (or a conflict is too ambiguous to resolve mechanically), stop and report which files need a human rather than guessing — see Step 0, item 6.
 - `qa_runner` (optional, `pr-qa`) — delegate Step 6 to the `pr-qa` skill (Bender deploy, SHA verification, regression + PR-specific HTTP checks). Preferred over `qa_deploy_cmd`.
-- `qa_services` (optional list) — overrides `pr-qa`'s deploy targets for this repo; passed as `service=`.
-- `qa_paths` (optional list of fnmatch globs) — Step 6 runs only if the PR changes a matching file; empty/missing = every PR.
+- `qa_services` (optional list) — overrides `pr-qa`'s deploy targets; passed as `service=`. Usually unnecessary: pr-qa reads the same repo's `.claude/pr-qa.yml`.
+- `qa_paths` (optional list of fnmatch globs) — Step 6 runs only if the PR changes a matching file; empty/missing = every PR (when a QA runner is configured).
 - `qa_exempt_paths` (optional list of globs, default `["**/*.md", "docs/**"]`) — commits touching only these don't make an approved QA round stale.
 - `qa_deploy_cmd` (optional string, legacy) — shell command to deploy the branch (e.g. `wk build --push && wk deploy`), run verbatim. Used only when `qa_runner` isn't set.
 - `qa_smoke_tests` (optional list of shell commands, legacy) — run after `qa_deploy_cmd`; each must exit 0. If empty, deploy success alone is recorded.
-- `jira_base`, `jira_token_env` — same Jira access pattern as the `jira-ticket` skill, for step 01.
-- `slack_notifications`, `slack_channel`, `slack_token_env`, `slack_token_source` — same shape as `pr-prepare`'s config; if enabled, this skill posts its own dispatch/ticket/plan/implement/CI updates as separate top-level messages and never injects into `/pr-prepare`'s own review-cycle thread (see Step 6).
 
-If the config file is missing, stop and tell the user to create it from the example — there are no silent defaults for Jira/Slack access, since those are team-specific.
+Record the config sources in `00-dispatch` (`**Config:** user + repo` or `user only`) so a reader knows which settings applied.
 
 After loading config, initialize service access and define helpers (used throughout all steps):
 
@@ -173,6 +197,7 @@ POST the dispatch artifact:
 **PR:** #{N} ({url})
 **Branch:** {branch}
 **Timestamp:** {ISO-8601 UTC now}
+**Config:** {user + repo (`.claude/pr-lifecycle.yml`) / user only}
 ```
 
 Also POST the initial `README` stage:
@@ -528,7 +553,7 @@ Keep both sections to short bullets. If nothing was found, say "No findings — 
 
 ## Step 6 (stages: `06-qa-plan`, `06-qa-round-N`) — deployed QA
 
-**Which runner:** if `qa_runner: pr-qa` is set and the `pr-qa` skill is installed, this step delegates to it (preferred). Otherwise, if `qa_deploy_cmd` is set, use the legacy deploy-and-smoke path below. If neither is set, Step 6 is skipped: proceed to Step 7.
+**Which runner:** if `qa_runner: pr-qa` is set and the `pr-qa` skill is installed, this step delegates to it (preferred). Otherwise, if `qa_deploy_cmd` is set, use the legacy deploy-and-smoke path below. If neither is set (the normal case for a repo with no `.claude/pr-lifecycle.yml`), Step 6 is skipped: add `| 06 — QA | — | N/A (no QA runner configured for this repo) |` to README and proceed to Step 7.
 
 **Does this PR need QA:** if `qa_paths` is set and none of the PR's changed files (`gh pr diff --name-only`) match any glob, write no QA stages, add `| 06 — QA | — | N/A (no qa_paths changes) |` to README and proceed to Step 7. An empty or missing `qa_paths` means every PR gets QA.
 
@@ -536,7 +561,7 @@ Keep both sections to short bullets. If nothing was found, say "No findings — 
 
 ### With pr-qa (preferred)
 
-Invoke the `pr-qa` skill for this PR and let it run to completion. It owns `06-qa-plan`, `06-qa-round-N`, its own README row, deploy confirmation, the Bender reservation, and the regression suite. Do not duplicate any of that here. Pass `service=` through if `qa_services` is set in this skill's config (per-repo override of pr-qa's own list).
+Invoke the `pr-qa` skill for this PR and let it run to completion. It owns `06-qa-plan`, `06-qa-round-N`, its own README row, deploy confirmation, the Bender reservation, and the regression suite. Do not duplicate any of that here. Pass `service=` through only if `qa_services` is set in the merged config; otherwise pr-qa resolves targets from the repo's own `.claude/pr-qa.yml`.
 
 pr-qa asks the user before deploying, so this is a legitimate stop point. It is not a failure: report that QA is waiting on deploy confirmation.
 

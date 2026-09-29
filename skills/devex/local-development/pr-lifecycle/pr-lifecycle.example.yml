@@ -1,57 +1,16 @@
-# pr-lifecycle configuration
-# Copy this file to pr-lifecycle.yml in the same directory and customize for your team.
+# pr-lifecycle USER configuration — settings that follow you across repos.
+# Copy to ~/.claude/skills/pr-lifecycle/pr-lifecycle.yml and customize.
+#
+# Repo-specific settings (QA runner/paths, merge-gate checks, plan-review depth)
+# belong in the target repo's committed .claude/pr-lifecycle.yml — see
+# pr-lifecycle.repo.example.yml. Repo config overrides this file key-by-key,
+# except artifacts_*, jira_*, and slack_* keys, which are only read from here.
 
 # Must match /pr-prepare's rounds.yml — Step 7 hands off to it and both skills
 # read/write the same PR's stages in the ai-sdlc-artifacts service.
 # artifacts_api_key_source is a file containing a line API_KEY=<key>.
 artifacts_base_url: "https://h.wk-dev.wdesk.org/s/ai-sdlc-artifacts"
 artifacts_api_key_source: ~/.env.myapp.local
-
-# How many plan-critique rounds to run in Step 3 before implementation starts.
-# 0 (default) skips plan review entirely — there is no packaged skill today that
-# critiques a plan *document* the way philip-review/code-review critique a *diff*.
-# Only raise this if plan_review_skill (below) points at something that actually
-# knows how to review plan text, not PR diffs.
-plan_review_rounds: 0
-# plan_review_skill: your-plan-review-skill
-
-# Hard cap on genuine fix-and-recheck cycles in Step 5 when CI fails on this PR's
-# own changes. Once exhausted, the skill records the failure honestly instead of
-# looping indefinitely trying to appease a stubborn or false-positive check.
-max_ci_fix_attempts: 2
-
-# CI checks that only gate the final merge, not the pre-review lifecycle — e.g.
-# gha-security's "security +1" requirement or GitHub code scanning. Failures are
-# recorded in 04-ci as deferred and don't consume max_ci_fix_attempts.
-# merge_gate_checks:
-#   - gha-security
-#   - Semgrep OSS
-
-# Hard cap on genuine merge-and-resolve cycles in Step 0 when the PR has a real
-# merge conflict against the default branch. Once exhausted (or a conflict is too
-# ambiguous to resolve mechanically), the skill stops and reports which files need
-# a human instead of guessing.
-max_merge_conflict_attempts: 2
-
-# Step 6 — deployed QA. `qa_runner: pr-qa` delegates to the pr-qa skill (Bender
-# deploy, SHA check, regression + PR-specific HTTP checks). Leave unset (and
-# qa_deploy_cmd unset) to skip Step 6.
-# qa_runner: pr-qa
-# qa_services: [my-service-dev-01, my-service-dev-02]   # override pr-qa's targets
-
-# Step 6 runs only for PRs touching these fnmatch globs; empty = every PR.
-# Point it at what a deployed check can actually exercise (HTTP routes, a UI),
-# not backend code with no externally observable surface.
-qa_paths:
-  - "web/**/*.tsx"
-  - "web/**/*.jsx"
-
-# Commits touching only these don't make an approved QA round stale.
-# qa_exempt_paths: ["**/*.md", "docs/**"]
-
-# Legacy alternative to qa_runner: a deploy command run verbatim, then smoke tests.
-# qa_deploy_cmd: "wk build --push && wk deploy"
-# qa_smoke_tests: ["python scripts/smoke_test.py"]
 
 # Jira access for Step 2 (ticket snapshot) — same pattern as the jira-ticket skill.
 jira_base: https://jira.atl.workiva.net
@@ -64,3 +23,9 @@ slack_notifications: false
 # slack_channel: D...
 # slack_token_env: MY_SLACK_BOT_TOKEN
 # slack_token_source: ~/.env.myapp.local
+
+# Optional personal defaults for repo-scoped caps, used when a repo doesn't set
+# them. Don't put qa_* keys here — QA paths and services never carry across repos.
+# plan_review_rounds: 0
+# max_ci_fix_attempts: 2
+# max_merge_conflict_attempts: 2

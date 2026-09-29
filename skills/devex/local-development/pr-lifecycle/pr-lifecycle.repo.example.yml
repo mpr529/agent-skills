@@ -1,0 +1,42 @@
+# pr-lifecycle REPO configuration — commit as .claude/pr-lifecycle.yml at the
+# repo root so everyone running /pr-lifecycle here gets the same behavior.
+# Every key is optional; omitted keys fall back to the user config, then defaults.
+# artifacts_*, jira_*, and slack_* keys are ignored here (user config only).
+
+# How many plan-critique rounds to run in Step 3 before implementation starts.
+# 0 (default) skips plan review; 10 is the recommended max (early stop fires
+# automatically when a round finds no MED+ issues).
+plan_review_rounds: 0
+
+# Hard cap on genuine fix-and-recheck cycles in Step 5 when CI fails on this
+# PR's own changes.
+max_ci_fix_attempts: 2
+
+# CI checks that only gate the final merge, not the pre-review lifecycle — e.g.
+# gha-security's "security +1" requirement or GitHub code scanning. Failures are
+# recorded in 04-ci as deferred and don't consume max_ci_fix_attempts.
+# merge_gate_checks:
+#   - gha-security
+#   - Semgrep OSS
+
+# Hard cap on merge-and-resolve cycles in Step 0 for real merge conflicts.
+max_merge_conflict_attempts: 2
+
+# Step 6 — deployed QA. `qa_runner: pr-qa` delegates to the pr-qa skill, which
+# reads its deploy targets from this repo's .claude/pr-qa.yml. Leave unset (and
+# qa_deploy_cmd unset) to skip Step 6.
+# qa_runner: pr-qa
+# qa_services: [my-service-dev-01]   # rarely needed; overrides pr-qa's targets
+
+# Step 6 runs only for PRs touching these fnmatch globs; empty = every PR.
+# Point it at what a deployed check can actually exercise (HTTP routes, a UI),
+# not backend code with no externally observable surface.
+# qa_paths:
+#   - "src/routes/**"
+
+# Commits touching only these don't make an approved QA round stale.
+# qa_exempt_paths: ["**/*.md", "docs/**"]
+
+# Legacy alternative to qa_runner: a deploy command run verbatim, then smoke tests.
+# qa_deploy_cmd: "wk build --push && wk deploy"
+# qa_smoke_tests: ["python scripts/smoke_test.py"]
