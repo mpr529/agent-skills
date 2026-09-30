@@ -443,7 +443,7 @@ Find the plan commit's SHA — `git log --oneline -- {relevant_path} | tail -1 |
 - Full contents of `02-dev-plan` (fetched from service)
 - The PR title, Jira key, and branch name
 - The repo's CLAUDE.md (or equivalent project instructions) so the agent understands conventions, test commands, and constraints
-- Instruction to: read the plan carefully, explore the relevant code before writing anything, implement every file listed in `## Files to change`, follow the project's existing patterns (check adjacent files), run `make check` and `make test` (or the repo's own equivalent) and fix any failures, then commit with a conventional message referencing the Jira key (e.g. `feat: BAYMAX-200 add service auth primitives`)
+- Instruction to: read the plan carefully, explore the relevant code before writing anything, implement every file listed in `## Files to change`, follow the project's existing patterns (check adjacent files), run `make check` and `make test` (or the repo's own equivalent) and fix any failures, then commit with a conventional message referencing the Jira key (e.g. `feat: PROJ-123 add service auth primitives`)
 
 The agent must **not** short-circuit: it reads the actual code before writing, runs tests before committing, and only commits when tests pass. It commits its own work — do not re-commit it from this skill. If the agent reports it could not implement cleanly (tests failing, ambiguous plan section, missing information), stop and surface the agent's specific blocker to the user rather than proceeding.
 
