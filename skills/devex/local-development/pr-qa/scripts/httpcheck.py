@@ -21,7 +21,7 @@ listed as skipped even when `cluster` is selected.
       "request": {
         "method": "GET",                    # default GET
         "path": "/api/v1/tools",
-        "headers": {"Authorization": "Bearer ${BAYMAX_SERVICE_TOKEN_QA_TEST}"},
+        "headers": {"Authorization": "Bearer ${SERVICE_TOKEN}"},
         "json": {...},                      # JSON body, or
         "body_bytes": 5000,                 # raw body of N 'x' bytes (for size-limit checks)
         "content_type": "application/json"
