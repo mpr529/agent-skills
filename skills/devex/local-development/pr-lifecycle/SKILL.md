@@ -11,7 +11,7 @@ metadata:
 
 Maintains the full audit trail described in the "AI Audit Trail for PRs" proposal — dispatch, ticket snapshot, plan (+ optional plan-review), implementation log, CI result, simplify pass, deployed QA, code review, and final QA — for engineers working in a local session rather than through the ai-sdlc-dev/Mastra pipeline ("Mode 2" in the proposal). This skill is "Mode 1, extended": `/pr-prepare` alone only ever covered step 05 (code review); this covers the rest, calling `/pr-qa` for deployed QA and `/pr-prepare` for code review.
 
-**Order:** CI → simplify → **QA gate** (Step 6: don't spend review rounds on code that doesn't work) → **code review** (Step 7) → **final QA** (Step 7.5: review fixes land after the gate, so the commit marked ready is re-verified; a no-op if review changed nothing) → Finalization.
+**Order:** CI → simplify → **QA gate** (Step 6: don't spend review rounds on code that doesn't work) → **code review** (Step 7) → **final QA** (Step 7.5: review fixes land after the gate, so the commit marked ready is re-verified; a no-op if review changed nothing) → Finalization (README + cost, then `/pr-description-sync`, then undraft).
 
 Audit artifacts are stored in the **ai-sdlc-artifacts service** (S3/DynamoDB), not committed to git. No `ai-sdlc/` directory in the repo.
 
@@ -730,6 +730,8 @@ Once Step 7 completes with a clean result and Step 7.5 shows final QA approved o
 If this step is re-invoked after the lifecycle is already fully complete, `post_artifact` overwrites idempotently — that's expected and harmless; there's nothing left to do.
 
 If `04-ci` lists any `## Merge-gate checks (deferred)`, repeat them in the final report to the user — they still need human action before merge.
+
+**Sync the PR description:** run `/pr-description-sync {N}` after the README and `07-cost` are posted and before undrafting, so the body is re-derived from the final diff (not the plan-time draft) and ends with the Agentic Audit Trail link. If it fails, report that in the final message and continue; a stale description must not block readiness, but say so.
 
 **Mark the PR ready for review:** `gh pr ready {N}`. This is the only point in the whole lifecycle that undrafts the PR — every automated step (implementation, CI, simplify, AI code review) runs while it's still a draft, so nothing reaches a human reviewer until the pre-review pipeline has passed clean. Human code review, QA, and merge happen on GitHub after this point. If the PR was never a draft to begin with (e.g. it predates this convention, or `pr-lifecycle` was first run mid-cycle on an already-open PR), `gh pr ready` on an already-ready PR is a harmless no-op — don't special-case it.
 
