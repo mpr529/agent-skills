@@ -3,6 +3,8 @@
 # The last round is always the final gate — it must pass cleanly before the PR is sent for external review.
 # Add `background: true` for skills that spawn a background agent so pr-prepare waits for a
 # task notification before writing the artifact.
+# Add `sync_before: true` to merge the PR's base branch (and run the tests) before that round,
+# so an expensive round reviews the merged result rather than a stale branch.
 
 # Slack notifications: set to true and fill in the fields below if you have a Slack bot token.
 # When false (default), pr-prepare runs silently with no Slack messages.
@@ -47,3 +49,4 @@ rounds:
     background: true  # remove if this skill does not spawn a background agent
   - skill: your-review-skill-deep
     description: "Final gate on a stronger model (e.g. `model: opus`) — same methodology as round 1, focused on cross-file interactions, concurrency, error propagation, and partial-failure behavior."
+    sync_before: true  # merge the base branch and re-test before this round runs

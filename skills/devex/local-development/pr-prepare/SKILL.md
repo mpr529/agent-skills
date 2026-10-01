@@ -4,7 +4,7 @@ description: Runs a structured multi-round pre-review cycle before sending a PR 
 allowed-tools: Bash(git:*), Bash(gh:*), Bash(make:*), Bash(cat:~/.*), Bash(curl:*), Bash(jq:*), Bash(grep:*)
 metadata:
   owner: jeffrudnick-wk
-  version: "2.2.0"
+  version: "2.3.0"
 ---
 
 # Skill: pr-prepare
@@ -108,9 +108,10 @@ Validate before proceeding:
 - `rounds` list must be present and non-empty.
 - Each entry must have both `skill` (non-empty string) and `description` (non-empty string).
 - `background` is optional (defaults to `false`).
+- `sync_before` is optional (defaults to `false`): merge the PR's base branch before this round runs. See "Sync before round" under Rounds.
 
 Load:
-- The `rounds` list (skill name, description, background flag for each round)
+- The `rounds` list (skill name, description, background flag, sync_before flag for each round)
 - `slack_notifications` (default: `false` if absent)
 - `slack_channel`, `slack_token_env`, `slack_token_source` (only used if notifications enabled)
 - `artifacts_base_url` — base URL of the ai-sdlc-artifacts service
@@ -205,6 +206,13 @@ Save the returned `ts` for threading follow-up messages. If the post fails, cont
 For each round N from 1 to the total number of rounds, using the skill name and description from config:
 
 ### Step A — run the skill
+
+**Sync before round:** if this round has `sync_before: true` and its `05-review-round-NN` stub does not exist yet (a resumed round already ran), bring the branch up to date with its base first, so the round reviews the merged result. A branch can be green alone and still break once merged with master; a stronger, more expensive round should not spend its review on a stale tree.
+
+1. `git fetch origin {base}` (`{base}` is the PR's base branch, from `gh pr view --json baseRefName`). If `git merge-base --is-ancestor origin/{base} HEAD` succeeds, the branch is up to date: continue to the skill below.
+2. `git merge origin/{base} -m "merge: sync with {base} before review round {N} for PR #{PR}"`. If it conflicts, resolve each file by understanding what both sides intended (never blanket ours/theirs); if a conflict is ambiguous, stop and report the files rather than guessing.
+3. Run the repo's local test command (`make test` or its convention) on the merged tree before pushing. If tests fail, do not push (`git merge --abort`, or `git reset --hard {PRE_MERGE_SHA}` if it already auto-committed). Then decide where the failure lives: if this PR's code or tests are wrong against the new `{base}`, fix it and re-run; if `{base}` itself is red (confirm by running the same tests on a clean checkout of `origin/{base}`), stop and report that instead of fixing someone else's breakage in this PR.
+4. Push, and wait for CI on the merge commit (`gh pr checks --watch`) before starting the round. Record in the round's artifact summary that a sync happened and which commit it produced.
 
 Invoke the configured skill using your AI tool's skill runner, passing the PR number as the argument if applicable.
 
