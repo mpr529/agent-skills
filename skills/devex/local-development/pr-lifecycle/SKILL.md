@@ -383,9 +383,14 @@ Tell the user to review `02-dev-plan` and re-run when ready.
    - [{SEVERITY}] {area or file}: {one-line finding}
    - …
 
+   ## Verification
+   - [{SEVERITY}] {area}: {verifier agent result — confirmed / false positive, one line}
+
    ## Verdict
    {Approved / Needs revision (MED+ findings)}
    ```
+
+   The `## Verification` section lists every HIGH and MED finding with its Opus verifier's result. The orchestrator checking findings itself does not count as verification; if a verifier was not spawned, say so in the section and treat the round as unverified (it may not be used to reach `Approved`).
 
    Keep findings tight — one line each, no prose paragraphs. Severity is `HIGH`, `MED`, or `LOW`. `Approved` means no MED+ findings (there may still be LOW findings). `Needs revision` means one or more MED or HIGH findings. If there's nothing to flag, say "No findings — plan is implementation-ready."
 
@@ -398,12 +403,16 @@ Tell the user to review `02-dev-plan` and re-run when ready.
    - [{FINDING}] {one-line description of what changed in the plan}
    - …
 
-   **Verdict after revision: Approved**
+   **Verdict after revision: Revised — round {R+1} required**
    ```
+
+   A `## Resolution` section never turns the round's verdict into `Approved`. Only a later round that returns no MED+ findings can.
 
    Then go back to step 1 with R+1 — the next round critiques the *revised* plan, not the original. A round that resolves a MED+ finding always triggers another round, because the revision itself could introduce new issues. This continues until either a round produces no MED+ findings (early stop, item 4) or `plan_review_rounds` is exhausted (hard cap).
 
 After all `plan_review_rounds` are exhausted (or a round is `Approved` with no MED+ findings — early stop): update the README stage (add a linked row for each `02-plan-review-*` stage).
+
+**Gate precondition (hard rule):** do not run the human approval gate unless the latest `02-plan-review-N` has verdict `Approved` (no MED+ findings, all verified) or `plan_review_rounds` is exhausted. If the latest round has MED+ findings, or its Resolution says another round is required, run the next round. The agent may not judge remaining findings "implementation-level" or "good enough" to skip rounds; only the human can, via the gate's `Approve` choice after the precondition holds.
 
 **Human approval gate:** if `plan_review_rounds` > 0 and `02-plan-approved` does not yet exist, POST a stub and stop:
 
