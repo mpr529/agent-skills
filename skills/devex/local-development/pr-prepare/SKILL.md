@@ -4,7 +4,7 @@ description: Runs a structured multi-round pre-review cycle before sending a PR 
 allowed-tools: Bash(git:*), Bash(gh:*), Bash(make:*), Bash(cat:~/.*), Bash(curl:*), Bash(jq:*), Bash(grep:*)
 metadata:
   owner: jeffrudnick-wk
-  version: "2.1.0"
+  version: "2.2.0"
 ---
 
 # Skill: pr-prepare
@@ -28,6 +28,9 @@ Every review round uploads a `05-review-round-NN` stage (zero-padded, e.g. `05-r
 ```markdown
 # Review Round {N}
 
+**Model:** {exact model id of the reviewing agent, or the session model if run inline; `unknown` if not reported}
+**Reviewer role:** {two sentences max: what this reviewer focuses on and what it deliberately ignores}
+**Usage:** {tokens} tokens, {N} tool calls, {duration}
 **Skill:** {skill-name} — "{one-line description of what this skill does and its review methodology}"
 **Approved:** {true / false}
 **Fix commit:** {hash of the commit that applied fixes, or "n/a — no fixes needed"}
@@ -45,6 +48,8 @@ Every review round uploads a `05-review-round-NN` stage (zero-padded, e.g. `05-r
 Each Fixed/Deferred bullet is a single line, ~20 words total. Name the defect and the fix — skip the reasoning that led you there, the mechanism of why it's a bug, and hypothetical failure scenarios; that belongs in the underlying review skill's own output, not the committed artifact. Write the artifact yourself; don't paste or lightly trim raw finding text.
 
 `{file}:{line}` is the common case. If a finding isn't tied to a single line — a cross-file inconsistency, or something missing entirely — name the file or component and drop the line number.
+
+`**Usage:**` comes from the Agent/skill completion stats (`subagent_tokens`, `tool_uses`, `duration_ms`; format duration as `1m 42s`). Write `unknown` for any figure not reported — never estimate. For a round run inline in the orchestrator, write `(inline, see 07-cost orchestrator line)`.
 
 The `description` in the **Skill:** line comes from `rounds.yml`. It's what lets a reviewer unfamiliar with the skill calibrate how thorough the review was.
 
@@ -174,6 +179,7 @@ If no new commits exist, tell the user there is nothing new to review and stop. 
 When the extra cycle completes, POST an updated README with:
 ```markdown
 **Extra rounds run:** {COUNT} (rounds {START}–{END}) | **Fix commits:** {hashes}
+
 **Cycle result:** Ready for external review — all findings fixed including extra rounds.
 ```
 
@@ -213,6 +219,9 @@ As soon as the skill completes and the repo context check passes, POST a minimal
 ```bash
 post_artifact "05-review-round-$(printf '%02d' $N)" "# Review Round $N
 
+**Model:** {model}
+**Reviewer role:** {role}
+**Usage:** {tokens} tokens, {N} tool calls, {duration}
 **Skill:** {skill-name} — \"{description}\"
 **Approved:** TBD
 **Fix commit:** TBD"
@@ -223,6 +232,7 @@ This is the crash-safety checkpoint.
 ### Step B — POST full artifact
 
 Now read and analyze the findings. Build the full artifact content:
+- Keep the `**Model:**`, `**Reviewer role:**`, and `**Usage:**` lines from the stub.
 - Fill in `**Approved:**`, `### Fixed`, `### Deferred`, and `### Summary`.
 - If fixes are needed, keep `Fix commit: TBD`; if no findings, set `Fix commit: n/a — no fixes needed`.
 - Rewrite each finding down to the artifact format's one-line budget.
@@ -262,8 +272,10 @@ Round {N} ({SKILL_NAME}): ✅ PASS / ❌ FAIL — {fixed} fixed, {deferred} defe
 Fetch the current README from the service, add a row for this round, and POST it back. The row is labelled `05 — Code Review {N}` so review rounds line up with the stage numbering:
 
 ```
-| 05 — Code Review {N} | {SKILL_NAME} | ✅ Approved / ❌ Fixed N, deferred M |
+| 05 — Code Review {N} | {SKILL_NAME} | ✅ Approved / 🔧 Fixed N, deferred M | {tokens} | n/a |
 ```
+
+🔧 means findings were fixed (not a failure). If the lifecycle README's table has trailing `Tokens` / `Est. cost` columns, fill them: tokens from the round's `**Usage:**` line, cost `n/a` unless the model is priced. If the table has only 3 columns, emit just the first three cells and leave the rest blank.
 
 Place it after the last existing `| 05 — Code Review` row; if there is none, after the last `| 04` row (e.g. `04.5 — Simplify`); if neither exists, at the end of the table. Never put it below the table's footer lines (`**Cycle result:**` etc.). If a row for the same round already exists (re-run after a crash), replace it instead of adding a second.
 
@@ -295,6 +307,7 @@ done
 Fetch the README, append the finalization block, and POST it:
 ```markdown
 **Cycle result:** Ready for external review / Residual findings — see round {N}.
+
 **Rounds run:** {TOTAL} | **Fix commits:** {COUNT} ({hashes})
 ```
 
