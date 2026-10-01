@@ -4,14 +4,14 @@ description: Maintains a full 00-06 audit trail (via ai-sdlc-artifacts service) 
 allowed-tools: Bash(git:*), Bash(gh:*), Bash(make:*), Bash(cat:~/.*), Bash(curl:*), Bash(source:~/.*), Bash(mktemp:*), Bash(printf:*), Bash(read:*), Bash(cp:*), Bash(jq:*)
 metadata:
   owner: jeffrudnick-wk
-  version: "2.7.2"
+  version: "2.8.0"
 ---
 
 # Skill: pr-lifecycle
 
 Maintains the full audit trail described in the "AI Audit Trail for PRs" proposal — dispatch, ticket snapshot, plan (+ optional plan-review), implementation log, CI result, simplify pass, deployed QA, code review, and final QA — for engineers working in a local session rather than through the ai-sdlc-dev/Mastra pipeline ("Mode 2" in the proposal). This skill is "Mode 1, extended": `/pr-prepare` alone only ever covered step 05 (code review); this covers the rest, calling `/pr-qa` for deployed QA and `/pr-prepare` for code review.
 
-**Order:** CI → simplify → **QA gate** (Step 6: don't spend review rounds on code that doesn't work) → **code review** (Step 7) → **final QA** (Step 7.5: review fixes land after the gate, so the commit marked ready is re-verified; a no-op if review changed nothing) → Finalization (README + cost, then `/pr-description-sync`, then undraft).
+**Order:** CI → simplify → **QA gate** (Step 6: don't spend review rounds on code that doesn't work) → **sync with `{default_branch}`** (Step 6.9: merge + test before the review cycle, whose last round is the Opus deep pass) → **code review** (Step 7) → **sync with `{default_branch}`** again (Step 7.4) → **final QA** (Step 7.5: review fixes land after the gate, so the commit marked ready is re-verified; a no-op if review changed nothing) → Finalization (README + cost, then `/pr-description-sync`, then undraft).
 
 Audit artifacts are stored in the **ai-sdlc-artifacts service** (S3/DynamoDB), not committed to git. No `ai-sdlc/` directory in the repo.
 
@@ -722,9 +722,28 @@ Same fix → rerun convergence as above. Update README stage (`| [06 — QA Roun
 
 ---
 
+## Sync with `{default_branch}` (procedure used by Steps 6.9 and 7.4 and by Finalization)
+
+A branch can be green on its own and still break once merged with `{default_branch}` (BAYMAX-239: #318 passed CI on a branch that predated #319, then master went red when both landed). This procedure makes sure the commit that gets reviewed and marked ready is the merged result, not a stale branch.
+
+1. `git fetch origin {default_branch}`. If `git merge-base --is-ancestor origin/{default_branch} HEAD` succeeds, the branch is already up to date: nothing to do, record "already up to date" and return.
+2. `git merge origin/{default_branch} -m "merge: sync with {default_branch} before {GATE} for PR #{N}"` where `{GATE}` is the caller's label (`code review`, `final QA`, `ready`). Do not reuse the `merge: resolve conflicts with ...` wording from Step 0 item 6: that text is parsed to count conflict-resolution attempts, and a routine sync must not consume that cap.
+3. Conflicts: resolve them exactly as Step 0 item 6 describes (understand both sides, never blanket ours/theirs, stop and report files that need a human if ambiguous, capped by `max_merge_conflict_attempts`).
+4. Run the project's local test command (`make test`, or the repo's convention) on the merged tree before pushing. If tests fail, do not push: `git merge --abort`, or `git reset --hard {PRE_MERGE_SHA}` if it already auto-committed. Then decide where the failure lives: if the PR's own code or tests are wrong against the new `{default_branch}`, fix it, commit, and re-run; if `{default_branch}` itself is red (verify by running the same tests on a clean checkout of `origin/{default_branch}`), stop and report that to the user instead of fixing someone else's breakage inside this PR.
+5. Push, then wait for CI on the merge commit using Step 5 logic (merge-gate checks stay deferred). A CI failure caused by the merge counts against `max_ci_fix_attempts` like any other.
+6. If the merge brought in files outside `qa_exempt_paths`, any gating QA round is now stale by Step 6's rule. That is expected: Step 7.5's final QA re-verifies the merged head, so do not re-run Step 6 here.
+
+---
+
+## Step 6.9 — sync before code review
+
+Runs after Step 6 is done (approved, skipped, or N/A) and before Step 7 starts. Run the "Sync with `{default_branch}`" procedure with `{GATE}` = `code review`. Step 7 delegates to `/pr-prepare`, whose last round is the Opus deep pass, so syncing here means every round, including the Opus one, reviews the merged result. If `{default_branch}` moves while the review cycle runs, Step 7.4 catches it afterwards.
+
+---
+
 ## Step 7 (delegates entirely to `/pr-prepare`) — AI code review
 
-Runs if `04-ci` exists, CI passed, `04.5-simplify` exists, Step 6 is either skipped/N/A or shows an approved, non-stale QA round, and either the `README` stage in the service doesn't yet show `**Cycle result:**` (pr-prepare's own completion marker), or it shows `Residual findings` and new commits exist since the last round's fix commit (see "Resume after Residual findings" below).
+Runs if `04-ci` exists, CI passed, `04.5-simplify` exists, Step 6 is either skipped/N/A or shows an approved, non-stale QA round, Step 6.9 has run, and either the `README` stage in the service doesn't yet show `**Cycle result:**` (pr-prepare's own completion marker), or it shows `Residual findings` and new commits exist since the last round's fix commit (see "Resume after Residual findings" below).
 
 Simply invoke the `pr-prepare` skill and let it run to completion (it has its own resume/round logic — do not duplicate any of it here). It writes its own `05-review-round-*` stages and appends its own rows directly to the shared `README` stage's status table. Its row format (`| 05 — Code Review {N} | {SKILL_NAME} | {verdict} |`, placed after the 04.x rows and before 06) is structurally compatible with this skill's own 3-column bootstrap table (Step 1) — no reformatting or interception needed. `/pr-prepare`'s first delegation always finds `00-dispatch` and `README` stages already created (by this skill's Step 1) with zero `05-review-round-*` stages yet — treat that identically to `/pr-prepare`'s own "no stages exist" case (start fresh at round 1), since none of its other resume cases describe pre-existing-but-review-empty stages.
 
@@ -736,9 +755,15 @@ Once `/pr-prepare` completes, fetch the `README` stage and check its `**Cycle re
 
 ---
 
+## Step 7.4 — sync after code review
+
+Runs after Step 7 completes clean, before Step 7.5, whether or not QA applies to this PR. Run the "Sync with `{default_branch}`" procedure with `{GATE}` = `final QA` (or `ready` if Step 6 was skipped/N/A). Doing it before final QA means the commit QA verifies is the same one that gets marked ready. If the merge pulls in changes that look non-trivial relative to the PR's own files (the same files touched, or tests failing in a way that needed a code fix), stop and ask the user whether to run another `/pr-prepare extra` pass rather than undrafting code the reviewers never saw.
+
+---
+
 ## Step 7.5 (stage: `06-qa-round-N`, final) — final QA after code review
 
-Runs after Step 7 completes clean, if Step 6 ran for this PR (not skipped/N/A). Review fixes land *after* the QA gate, so the commit that gets marked ready must be re-verified.
+Runs after Step 7.4, if Step 6 ran for this PR (not skipped/N/A). Review fixes land *after* the QA gate, so the commit that gets marked ready must be re-verified.
 
 - If the latest gating QA round isn't **stale** (same staleness rule as Step 6: no commit since its SHA touches a non-`qa_exempt_paths` file), there's nothing to do. Add `| 06 — Final QA | — | ✅ not needed (no code changes since round {N}) |` to README and proceed.
 - Otherwise invoke the `pr-qa` skill with `final`. It redeploys the current head (asking the user first, as always), re-runs the committed regression suite plus the automated checks from the latest `06-qa-plan` (no new plan), and writes the next `06-qa-round-N` with `**Kind:** final`.
@@ -757,6 +782,8 @@ If this step is re-invoked after the lifecycle is already fully complete, `post_
 If `04-ci` lists any `## Merge-gate checks (deferred)`, repeat them in the final report to the user — they still need human action before merge.
 
 **Sync the PR description:** run `/pr-description-sync {N}` after the README and `07-cost` are posted and before undrafting, so the body is re-derived from the final diff (not the plan-time draft) and ends with the Agentic Audit Trail link. If it fails, report that in the final message and continue; a stale description must not block readiness, but say so.
+
+**Last sync before ready:** immediately before `gh pr ready`, run the "Sync with `{default_branch}`" procedure with `{GATE}` = `ready`. Normally it is a no-op (Step 7.4 just ran). If `{default_branch}` moved during final QA, finalization or the description sync, it merges, tests and waits for CI again. Only mark ready once the merged head's CI is green. If that merge touched non-exempt files after final QA, say so in the final report (the merged head was tested and CI-verified but not redeployed).
 
 **Mark the PR ready for review:** `gh pr ready {N}`. This is the only point in the whole lifecycle that undrafts the PR — every automated step (implementation, CI, simplify, AI code review) runs while it's still a draft, so nothing reaches a human reviewer until the pre-review pipeline has passed clean. Human code review, QA, and merge happen on GitHub after this point. If the PR was never a draft to begin with (e.g. it predates this convention, or `pr-lifecycle` was first run mid-cycle on an already-open PR), `gh pr ready` on an already-ready PR is a harmless no-op — don't special-case it.
 
