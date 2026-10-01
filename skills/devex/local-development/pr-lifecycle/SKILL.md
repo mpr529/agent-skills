@@ -57,6 +57,16 @@ README                          ← cross-step status table (see Finalization)
 
 Before uploading any artifact, re-read it and cut any line that (a) narrates what the code does, (b) restates the ticket or plan, or (c) wouldn't confuse a future reader if removed.
 
+## README links
+
+Every README status row links to the stage artifact(s) it summarizes, so a reader can click straight from the table to the step. The per-stage page URL is `{artifacts_base_url}/{repo}/{pr}/{stage}` (the bare `{artifacts_base_url}/{repo}/{pr}` page lists all stages).
+
+- Link the first column's label: `| [00 — Dispatch]({artifacts_base_url}/{repo}/{pr}/00-dispatch) | — | ✅ |`.
+- A row backed by several stages links each one in the first column, e.g. `[02 — Plan](…/02-dev-plan) · [review 1](…/02-plan-review-1) · [approved](…/02-plan-approved)`.
+- Per-round rows link their own round: `[05 — Code Review 2](…/05-review-round-2)`, `[06 — QA Round 1](…/06-qa-round-1)`.
+- Build links only for stages that exist (check `list_stages`); N/A and pending rows stay unlinked.
+- Whenever this skill rewrites the README (any "update README" step), re-link every row it touches, including `05` rows that `/pr-prepare` appended unlinked. Never change a row's status text while doing so.
+
 ## Configuration
 
 Config is layered so the skill works on any repo:
@@ -211,10 +221,10 @@ stages are written by /pr-prepare.
 
 | Step | Skill | Status |
 |------|-------|--------|
-| 00 — Dispatch | — | ✅ |
+| [00 — Dispatch]({artifacts_base_url}/{repo}/{pr}/00-dispatch) | — | ✅ |
 ```
 
-The table is 3-column from the start so `/pr-prepare`'s own `| 05 — Code Review {N} | {SKILL_NAME} | {verdict} |` rows (Step 7) fit directly — no reformatting needed when it appends its own rows.
+The table is 3-column from the start (rows link per "README links" above) so `/pr-prepare`'s own `| 05 — Code Review {N} | {SKILL_NAME} | {verdict} |` rows (Step 7) fit directly — no reformatting needed when it appends its own rows.
 
 **Backfill a pre-bootstrap conflict-resolution boundary, if any:** the `00-dispatch` stage not existing yet doesn't mean no merge conflict has ever been resolved on this branch — Step 0 item 6 can resolve a conflict before this step ever runs, and it deliberately doesn't POST `00-last-conflict-resolution` itself (see item 6). Check for that now: `git log --oneline HEAD | grep -oE 'merge: resolve conflicts with .* \(attempt [0-9]+\) for PR #{N}'` — if any match, take the one closest to `HEAD` (the first line, since `git log` lists newest-first) and POST its commit SHA to the `00-last-conflict-resolution` stage. If no match, skip this stage — its absence is what tells item 6 there's no prior episode to anchor against. Without this backfill, the *next* conflict episode (the first one after bootstrap) would find no marker and wrongly inherit this pre-bootstrap episode's attempt count.
 
@@ -261,7 +271,7 @@ Comments:
 {each comment as "--- Comment by {author} ({timestamp}) ---\n{body}"}
 ```
 
-Update README stage (fetch current content, append `| 01 — Ticket | — | ✅ |`, POST back).
+Update README stage (fetch current content, append `| [01 — Ticket](…/01-ticket) | — | ✅ |`, POST back).
 
 ---
 
@@ -393,7 +403,7 @@ Tell the user to review `02-dev-plan` and re-run when ready.
 
    Then go back to step 1 with R+1 — the next round critiques the *revised* plan, not the original. A round that resolves a MED+ finding always triggers another round, because the revision itself could introduce new issues. This continues until either a round produces no MED+ findings (early stop, item 4) or `plan_review_rounds` is exhausted (hard cap).
 
-After all `plan_review_rounds` are exhausted (or a round is `Approved` with no MED+ findings — early stop): update the README stage (add a row for each `02-plan-review-*` stage).
+After all `plan_review_rounds` are exhausted (or a round is `Approved` with no MED+ findings — early stop): update the README stage (add a linked row for each `02-plan-review-*` stage).
 
 **Human approval gate:** if `plan_review_rounds` > 0 and `02-plan-approved` does not yet exist, POST a stub and stop:
 
@@ -551,7 +561,7 @@ After `/simplify` completes, POST `04.5-simplify`:
 - `{file}:{line}` — {reason skipped}
 ```
 
-Keep both sections to short bullets. If nothing was found, say "No findings — code is already clean." Update README stage (add `| 04.5 — Simplify | simplify | ✅ |`). Push (code only).
+Keep both sections to short bullets. If nothing was found, say "No findings — code is already clean." Update README stage (add `| [04.5 — Simplify](…/04.5-simplify) | simplify | ✅ |`). Push (code only).
 
 ---
 
@@ -596,7 +606,7 @@ POST `06-qa-round-N` (N = highest existing + 1):
 {2-3 sentences}
 ```
 
-Same fix → rerun convergence as above. Update README stage (`| 06 — QA Round {N} | deploy_cmd | ✅/❌ |`). Push (code only).
+Same fix → rerun convergence as above. Update README stage (`| [06 — QA Round {N}](…/06-qa-round-{N}) | deploy_cmd | ✅/❌ |`). Push (code only).
 
 ---
 
@@ -628,7 +638,7 @@ Runs after Step 7 completes clean, if Step 6 ran for this PR (not skipped/N/A). 
 
 ## Finalization
 
-Once Step 7 completes with a clean result and Step 7.5 shows final QA approved or not needed, fetch the `README` stage, rewrite its status table to show every step complete, in order (00 through 06 including the final QA row, with 05's row(s) pulled from what `/pr-prepare` already wrote — do not overwrite its rows, just don't leave a gap in the numbering), and POST it back. No git commit needed — the README lives only in the service.
+Once Step 7 completes with a clean result and Step 7.5 shows final QA approved or not needed, fetch the `README` stage, rewrite its status table to show every step complete, in order (00 through 06 including the final QA row, with 05's row(s) pulled from what `/pr-prepare` already wrote — do not overwrite its rows' status text, just don't leave a gap in the numbering), link every row to its stage(s) per "README links" (this is where `/pr-prepare`'s unlinked `05` rows get linked to `05-review-round-N`), and POST it back. No git commit needed — the README lives only in the service.
 
 If this step is re-invoked after the lifecycle is already fully complete, `post_artifact` overwrites idempotently — that's expected and harmless; there's nothing left to do.
 
