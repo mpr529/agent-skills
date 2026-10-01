@@ -57,6 +57,20 @@ README                          ← cross-step status table (see Finalization)
 
 Before uploading any artifact, re-read it and cut any line that (a) narrates what the code does, (b) restates the ticket or plan, or (c) wouldn't confuse a future reader if removed.
 
+## Author attribution
+
+Every artifact this skill writes from model work (`02-dev-plan`, `02-plan-review-N`, and the verifiers inside it) opens, right under the title, with two lines:
+
+```markdown
+**Model:** {exact model id or name that did the work, e.g. claude-opus-5-5}
+**Reviewer role:** {two sentences max: what this author/reviewer focuses on and what it deliberately ignores}
+```
+
+- `02-dev-plan`: Model = the model that drafted it (the session model if documented from conversation, else the Opus drafter). Role example: "Architect drafting from the ticket and code only. Focuses on approach, interfaces, and test plan; does not judge its own plan's risks."
+- `02-plan-review-N`: Model = the critic's model; add a `**Verifiers:** {model} ×{count}` line (or `none — LOWs only`). Role example: "Fresh adversarial critic with no session history. Looks for missing edge cases, underspecified interfaces, risky assumptions, and test gaps; does not redesign the plan."
+- Report the model actually used (the `model` passed to the Agent call, or the session model), never a guess; if unknown, write `unknown`.
+- Include the model in the README plan/review row link text where there's room, e.g. `[review 2 (sonnet)](…)`.
+
 ## README links
 
 Every README status row links to the stage artifact(s) it summarizes, so a reader can click straight from the table to the step. The per-stage page URL is `{artifacts_base_url}/{repo}/{pr}/{stage}` (the bare `{artifacts_base_url}/{repo}/{pr}` page lists all stages).
@@ -326,6 +340,9 @@ POST `02-dev-plan`:
 ```markdown
 # Implementation Plan: {JIRA-KEY or PR title}
 
+**Model:** {drafting model}
+**Reviewer role:** {two sentences per "Author attribution"}
+
 ## Summary
 {One paragraph, ≤ 5 sentences, for a reviewer who hasn't read the ticket: the problem and its evidence, what this PR changes, and the main trade-off or caveat.}
 
@@ -378,6 +395,10 @@ Tell the user to review `02-dev-plan` and re-run when ready.
 
    ```markdown
    # Plan Review Round {R}
+
+   **Model:** {critic model}
+   **Verifiers:** {verifier model} ×{count} | none — LOWs only
+   **Reviewer role:** {two sentences: what this critic focuses on and ignores}
 
    ## Findings
    - [{SEVERITY}] {area or file}: {one-line finding}
