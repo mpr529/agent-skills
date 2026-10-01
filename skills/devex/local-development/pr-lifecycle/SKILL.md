@@ -4,7 +4,7 @@ description: Maintains a full 00-06 audit trail (via ai-sdlc-artifacts service) 
 allowed-tools: Bash(git:*), Bash(gh:*), Bash(make:*), Bash(cat:~/.*), Bash(curl:*), Bash(source:~/.*), Bash(mktemp:*), Bash(printf:*), Bash(read:*), Bash(cp:*), Bash(jq:*)
 metadata:
   owner: jeffrudnick-wk
-  version: "2.4.0"
+  version: "2.5.0"
 ---
 
 # Skill: pr-lifecycle
@@ -45,6 +45,7 @@ README                          ← cross-step status table (see Finalization)
 06-qa-plan                      ← deployed-QA check plan (written by /pr-qa)
 06-qa-round-N                   ← deployed-QA result (by /pr-qa, or legacy qa_deploy_cmd); gating round in Step 6, final round after review in Step 7.5
 05-review-round-N               ← written by /pr-prepare (AI code review)
+07-cost                         ← token/cost table per stage and model, audit-overhead split (see Usage and cost)
 ```
 
 **Verbosity rule:** every artifact must be scannable in under a minute. Apply this as a hard constraint, not a suggestion:
@@ -59,17 +60,49 @@ Before uploading any artifact, re-read it and cut any line that (a) narrates wha
 
 ## Author attribution
 
-Every artifact this skill writes from model work (`02-dev-plan`, `02-plan-review-N`, and the verifiers inside it) opens, right under the title, with two lines:
+Every artifact this skill writes from model work (`02-dev-plan`, `02-plan-review-N`, and the verifiers inside it) opens, right under the title, with three lines:
 
 ```markdown
 **Model:** {exact model id or name that did the work, e.g. claude-opus-5-5}
 **Reviewer role:** {two sentences max: what this author/reviewer focuses on and what it deliberately ignores}
+**Usage:** {tokens} tokens, {N} tool calls, {duration}
 ```
 
 - `02-dev-plan`: Model = the model that drafted it (the session model if documented from conversation, else the Opus drafter). Role example: "Architect drafting from the ticket and code only. Focuses on approach, interfaces, and test plan; does not judge its own plan's risks."
 - `02-plan-review-N`: Model = the critic's model; add a `**Verifiers:** {model} ×{count}` line (or `none — LOWs only`). Role example: "Fresh adversarial critic with no session history. Looks for missing edge cases, underspecified interfaces, risky assumptions, and test gaps; does not redesign the plan."
 - Report the model actually used (the `model` passed to the Agent call, or the session model), never a guess; if unknown, write `unknown`.
+- `**Usage:**` comes from the Agent tool's completion usage (`subagent_tokens`, `tool_uses`, `duration_ms`; format duration as `1m 42s`). For a verifier set, sum the agents. Never estimate; write `unknown` for any figure not reported. When the orchestrator session did the work itself (e.g. documenting a plan from conversation), take usage from the session transcript instead — see "Usage and cost" — and append `(estimated, transcript slice)`.
 - Include the model in the README plan/review row link text where there's room, e.g. `[review 2 (sonnet)](…)`.
+
+## Usage and cost
+
+Record resource use per stage so the audit shows what the lifecycle cost. Never invent figures.
+
+- **Subagents** (plan drafter, critic, verifiers, coding agent, `/simplify`, `/pr-qa`, `/pr-prepare` agents): note `subagent_tokens`, `tool_uses`, `duration_ms` from each Agent completion, with the model passed. Input/output/cache splits are usually not reported there; leave them `unknown` rather than guess.
+- **Orchestrator session:** read the session transcript `~/.claude/projects/<project>/<session>.jsonl` (`<project>` is the cwd with `/` and `.` replaced by `-`; newest `.jsonl` is the current session). Sum each assistant message's `message.usage` (`input_tokens`, `output_tokens`, `cache_read_input_tokens`, `cache_creation_input_tokens`) between a stage's start and end timestamps (use the artifact POST times; the first stage starts at `00-dispatch`). Label these `(estimated, transcript slice)`. Group by `message.model`.
+- Record per-stage figures as you go (artifact `**Usage:**` line, or the `07-cost` row), so a resumed session doesn't have to reconstruct them.
+
+### `07-cost`
+
+POST (overwrite) at Finalization and whenever the README is rewritten:
+
+```markdown
+# Cost
+
+| Stage | Model | Input | Output | Cache read / write | Est. cost |
+|-------|-------|-------|--------|--------------------|-----------|
+| 02 — Plan | {model} | … | … | … / … | $… |
+| … | | | | | |
+| **Total** | | … | … | … / … | **$…** |
+
+## Audit overhead vs core work (estimate, judgment call)
+- Overhead (plan review, verification, simplify, QA, code review): ~{tokens} tokens, ~${…} ({P}%)
+- Core (plan drafting, implementation, fixes): ~{tokens} tokens, ~${…} ({P}%)
+```
+
+- One row per stage and model. Subagent rows with only a total token count put it in a single column labeled by what is known and use `unknown` elsewhere; they count toward token totals but not toward dollar cost.
+- **Dollar cost:** requires `model_prices` in user config (USD per million tokens: `input`, `output`, `cache_read`, `cache_write` per model id). Cost = sum of tokens × price / 1e6 using only the rows with a full split and a priced model. If `model_prices` is missing or a model has no entry, show tokens only and `n/a` for cost; never use remembered prices.
+- The overhead/core split is a judgment call on how to classify each stage; say so in the section header (already in the template). Fix commits made in response to review or QA findings count as core.
 
 ## README links
 
@@ -88,7 +121,7 @@ Config is layered so the skill works on any repo:
 1. **User config** — `~/.claude/skills/pr-lifecycle/pr-lifecycle.yml`, copied from `pr-lifecycle.example.yml`. Holds settings that follow *you* across repos: artifacts service, Jira and Slack access, default caps.
 2. **Repo config** (optional) — `.claude/pr-lifecycle.yml` at the target repo's root, committed so teammates share it. Copy from `pr-lifecycle.repo.example.yml`. Holds settings that belong to *the repo*: QA runner/paths/services, merge-gate checks, plan-review depth.
 
-Repo config overrides user config key-by-key (shallow merge). **User-only keys** — `artifacts_*`, `jira_*`, `slack_*` — are ignored if they appear in a repo file (warn once): a committed file must not redirect your credentials or notifications.
+Repo config overrides user config key-by-key (shallow merge). **User-only keys** — `artifacts_*`, `jira_*`, `slack_*`, `model_prices` — are ignored if they appear in a repo file (warn once): a committed file must not redirect your credentials or notifications.
 
 ```bash
 SKILL_DIR=$(dirname "$(find ~/.claude/skills -name "pr-lifecycle.example.yml" 2>/dev/null | head -1)")
@@ -100,7 +133,7 @@ user_path, repo_path = sys.argv[1], sys.argv[2]
 cfg = yaml.safe_load(open(user_path)) or {}
 if os.path.exists(repo_path):
     repo = yaml.safe_load(open(repo_path)) or {}
-    ignored = [k for k in repo if re.match(r'(artifacts|jira|slack)_', k)]
+    ignored = [k for k in repo if re.match(r'(artifacts|jira|slack)_|model_prices$', k)]
     if ignored:
         print(f"warning: ignoring user-only keys in {repo_path}: {', '.join(ignored)}", file=sys.stderr)
     cfg.update({k: v for k, v in repo.items() if k not in ignored})
@@ -116,6 +149,7 @@ If the user config is missing, stop and tell the user to create it from the exam
 - `artifacts_base_url` — base URL of the ai-sdlc-artifacts service
 - `artifacts_api_key_source` — path to file containing `API_KEY=...` (expand `~` to `$HOME`)
 - `jira_base`, `jira_token_env` — same Jira access pattern as the `jira-ticket` skill, for step 01.
+- `model_prices` (optional) — USD per million tokens, keyed by model id, each with `input`, `output`, `cache_read`, `cache_write`; enables dollar figures in `07-cost`. Absent = tokens only. See the example config.
 - `slack_notifications`, `slack_channel`, `slack_token_env`, `slack_token_source` — same shape as `pr-prepare`'s config; if enabled, this skill posts its own dispatch/ticket/plan/implement/CI updates as separate top-level messages and never injects into `/pr-prepare`'s own review-cycle thread (see Step 7).
 
 **Repo-scoped keys** (normally in repo config; a value in user config acts as your personal default for repos that don't set it — keep QA keys *out* of user config, since QA paths and services are never portable across repos):
@@ -237,6 +271,8 @@ stages are written by /pr-prepare.
 |------|-------|--------|
 | [00 — Dispatch]({artifacts_base_url}/{repo}/{pr}/00-dispatch) | — | ✅ |
 ```
+
+The README also carries a `Total: ~{X} tokens, ~${Y} (est.) — [07 — Cost]({artifacts_base_url}/{repo}/{pr}/07-cost)` line below the table (tokens only when `model_prices` is not configured; `unknown` if nothing was reported), added at Finalization and refreshed whenever the README is rewritten.
 
 The table is 3-column from the start (rows link per "README links" above) so `/pr-prepare`'s own `| 05 — Code Review {N} | {SKILL_NAME} | {verdict} |` rows (Step 7) fit directly — no reformatting needed when it appends its own rows.
 
@@ -668,7 +704,7 @@ Runs after Step 7 completes clean, if Step 6 ran for this PR (not skipped/N/A). 
 
 ## Finalization
 
-Once Step 7 completes with a clean result and Step 7.5 shows final QA approved or not needed, fetch the `README` stage, rewrite its status table to show every step complete, in order (00 through 06 including the final QA row, with 05's row(s) pulled from what `/pr-prepare` already wrote — do not overwrite its rows' status text, just don't leave a gap in the numbering), link every row to its stage(s) per "README links" (this is where `/pr-prepare`'s unlinked `05` rows get linked to `05-review-round-N`), and POST it back. No git commit needed — the README lives only in the service.
+Once Step 7 completes with a clean result and Step 7.5 shows final QA approved or not needed, fetch the `README` stage, rewrite its status table to show every step complete, in order (00 through 06 including the final QA row, with 05's row(s) pulled from what `/pr-prepare` already wrote — do not overwrite its rows' status text, just don't leave a gap in the numbering), link every row to its stage(s) per "README links" (this is where `/pr-prepare`'s unlinked `05` rows get linked to `05-review-round-N`), add the `Total:` line, and POST it back. Build and POST `07-cost` first (see "Usage and cost") so the total is real. No git commit needed — the README lives only in the service.
 
 If this step is re-invoked after the lifecycle is already fully complete, `post_artifact` overwrites idempotently — that's expected and harmless; there's nothing left to do.
 

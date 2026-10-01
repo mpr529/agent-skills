@@ -29,3 +29,13 @@ slack_notifications: false
 # plan_review_rounds: 0
 # max_ci_fix_attempts: 2
 # max_merge_conflict_attempts: 2
+
+# Optional: enables dollar figures in the 07-cost stage. USD per million tokens,
+# keyed by model id. Look the numbers up yourself; the skill never hardcodes
+# prices. Without this block, 07-cost reports tokens only.
+# model_prices:
+#   claude-opus-5-5:
+#     input: 0.00
+#     output: 0.00
+#     cache_read: 0.00
+#     cache_write: 0.00
