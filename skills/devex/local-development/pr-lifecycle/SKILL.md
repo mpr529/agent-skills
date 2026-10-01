@@ -4,7 +4,7 @@ description: Maintains a full 00-06 audit trail (via ai-sdlc-artifacts service) 
 allowed-tools: Bash(git:*), Bash(gh:*), Bash(make:*), Bash(cat:~/.*), Bash(curl:*), Bash(source:~/.*), Bash(mktemp:*), Bash(printf:*), Bash(read:*), Bash(cp:*), Bash(jq:*)
 metadata:
   owner: jeffrudnick-wk
-  version: "2.8.0"
+  version: "2.8.1"
 ---
 
 # Skill: pr-lifecycle
@@ -737,7 +737,7 @@ A branch can be green on its own and still break once merged with `{default_bran
 
 ## Step 6.9 — sync before code review
 
-Runs after Step 6 is done (approved, skipped, or N/A) and before Step 7 starts. Run the "Sync with `{default_branch}`" procedure with `{GATE}` = `code review`. Step 7 delegates to `/pr-prepare`, whose last round is the Opus deep pass, so syncing here means every round, including the Opus one, reviews the merged result. If `{default_branch}` moves while the review cycle runs, Step 7.4 catches it afterwards.
+Runs after Step 6 is done (approved, skipped, or N/A) and before Step 7 starts. Run the "Sync with `{default_branch}`" procedure with `{GATE}` = `code review`. Step 7 delegates to `/pr-prepare`, whose last round is the Opus deep pass, so syncing here means every round, including the Opus one, reviews the merged result. If `{default_branch}` moves while the cycle runs, `/pr-prepare`'s `sync_before: true` on the deep round (set in `rounds.yml`) re-syncs right before the Opus pass, and Step 7.4 catches any later move.
 
 ---
 
