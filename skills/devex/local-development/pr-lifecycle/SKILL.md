@@ -71,7 +71,7 @@ Every artifact this skill writes from model work (`02-dev-plan`, `02-plan-review
 - `02-dev-plan`: Model = the model that drafted it (the session model if documented from conversation, else the Opus drafter). Role example: "Architect drafting from the ticket and code only. Focuses on approach, interfaces, and test plan; does not judge its own plan's risks."
 - `02-plan-review-N`: Model = the critic's model; add a `**Verifiers:** {model} ×{count}` line (or `none — LOWs only`). Role example: "Fresh adversarial critic with no session history. Looks for missing edge cases, underspecified interfaces, risky assumptions, and test gaps; does not redesign the plan."
 - Report the model actually used (the `model` passed to the Agent call, or the session model), never a guess; if unknown, write `unknown`.
-- `**Usage:**` comes from the Agent tool's completion usage (`subagent_tokens`, `tool_uses`, `duration_ms`; format duration as `1m 42s`). For a verifier set, sum the agents. Never estimate; write `unknown` for any figure not reported. When the orchestrator session did the work itself (e.g. documenting a plan from conversation), take usage from the session transcript instead — see "Usage and cost" — and append `(estimated, transcript slice)`.
+- `**Usage:**` comes from the Agent tool's completion usage (`subagent_tokens`, `tool_uses`, `duration_ms`; format duration as `1m 42s`). For a verifier set, sum the agents. Never estimate; write `unknown` for any figure not reported. When the orchestrator session did the work itself (e.g. documenting a plan from conversation), take usage from the session transcript instead — see "Usage and cost" — and append `(estimated, transcript slice)`. Never write `unknown` when a session transcript exists: run `refresh_cost` (below) and cite `07-cost`, or slice the transcript to that step's window.
 - Include the model in the README plan/review row link text where there's room, e.g. `[review 2 (sonnet)](…)`.
 
 ## Usage and cost
@@ -98,7 +98,9 @@ Record resource use so the audit shows what the lifecycle cost. Never invent fig
 
 ### `07-cost`
 
-POST (overwrite) at Finalization and whenever the README is rewritten:
+**Track as you go.** Cost is recorded continuously, not only at the end: every step that updates the README ends by calling `refresh_cost` (defined in Setup), which regenerates `07-cost` and rewrites the README `Total:` line. That includes the stop points at human gates (design review, plan approval), so a reviewer opening the trail mid-cycle sees cost to date. Interim figures are labeled `interim`; Finalization posts the last refresh and marks the total final. Each refresh is itself Audit recording cost (a few cents); that is expected and reported as audit overhead.
+
+The generation commands (run by `refresh_cost`; POST overwrites):
 
 ```bash
 SESSION=$(ls -t ~/.claude/projects/<project>/*.jsonl | head -1)
@@ -228,7 +230,21 @@ list_stages() {
 stage_exists() {
   list_stages | grep -q "^$1$"
 }
+
+# Regenerate 07-cost and the README Total line. Call as the LAST action of every step that
+# updates the README. Needs $CARD (daily rate card, see "Daily rate card"), $SESSION (newest
+# session .jsonl), $TICKET, $TMP (scratch dir). A price or report failure never blocks the step.
+refresh_cost() {
+  printf '%s' "$CARD" > "$TMP/card.json"
+  python3 "$SKILL_DIR/cost-report.py" --session "$SESSION" --rates "$TMP/card.json" \
+    --title "$TICKET" ${COST_OVERRIDES:+--overrides "$COST_OVERRIDES"} > "$TMP/07-cost.md" 2>/dev/null || return 0
+  post_artifact 07-cost "$(<"$TMP/07-cost.md")" >/dev/null
+  # Then: read "By group" totals (or --json), replace the README `Total:` line (append `interim`
+  # until Finalization), and fill the `Tokens` / `Est. cost` cells of every row written so far.
+}
 ```
+
+**Cost tracking state** (needed by `refresh_cost`): once per invocation, after the rate card is loaded, set `TICKET` (Jira key or PR title), `SESSION=$(ls -t ~/.claude/projects/<project>/*.jsonl | head -1)`, `TMP=$(mktemp -d)`, and `SKILL_DIR`. Resumed invocations re-derive these; nothing is stored between runs except the posted `07-cost`.
 
 **Slack posting pattern** (used by every step below when `slack_notifications` is enabled): load the token with `source {slack_token_source}`, then post a top-level message (never a reply into `/pr-prepare`'s own thread) using the same shape `/pr-prepare` uses for its own start announcement:
 ```bash
@@ -302,9 +318,9 @@ stages are written by /pr-prepare.
 | [00 — Dispatch]({artifacts_base_url}/{repo}/{pr}/00-dispatch) | — | ✅ | — | — |
 ```
 
-The README also carries a `Total: ~${Y} (est., PR total = core + quality gates + audit recording; audit overhead ~${A}, {P}%; skill development excluded) — [07 — Cost]({artifacts_base_url}/{repo}/{pr}/07-cost)` line below the table (tokens only when no price is available from `model_prices` or the daily rate card; `unknown` if nothing was reported), added at Finalization and refreshed whenever the README is rewritten.
+The README also carries a `Total: ~${Y} (est., PR total = core + quality gates + audit recording; audit overhead ~${A}, {P}%; skill development excluded) — [07 — Cost]({artifacts_base_url}/{repo}/{pr}/07-cost)` line below the table (tokens only when no price is available from `model_prices` or the daily rate card; `unknown` if nothing was reported), written the first time a step after bootstrap updates the README and refreshed by `refresh_cost` at every later step (marked `interim` until Finalization).
 
-The table has two trailing per-row columns, `Tokens` and `Est. cost`, filled at Finalization from `cost-report.py --json` `stages` (one README row = its stage agents plus orchestrator turns in its window; a row that maps to no turns or agents gets a one-line pointer to `07-cost`; `—` when a step used no model, `unknown` when not reported, `n/a` cost when no price is available). Per-row values must match `07-cost`; they need not sum to the `Total:` line (turns outside any row window, such as audit recording, are only in `07-cost`). The first three columns stay as below (rows link per "README links" above) so `/pr-prepare`'s own `| 05 — Code Review {N} | {SKILL_NAME} | {verdict} |` rows (Step 7) fit directly — no reformatting needed when it appends its own rows (GFM renders the missing trailing cells blank; Finalization fills them for the `05` rows from `05-review-round-N` usage lines).
+The table has two trailing per-row columns, `Tokens` and `Est. cost`, filled by `refresh_cost` as each row is written, from `cost-report.py --json` `stages` (one README row = its stage agents plus orchestrator turns in its window; a row that maps to no turns or agents gets a one-line pointer to `07-cost`; `—` when a step used no model, `unknown` when not reported, `n/a` cost when no price is available). Per-row values must match `07-cost`; they need not sum to the `Total:` line (turns outside any row window, such as audit recording, are only in `07-cost`). The first three columns stay as below (rows link per "README links" above) so `/pr-prepare`'s own `| 05 — Code Review {N} | {SKILL_NAME} | {verdict} |` rows (Step 7) fit directly — no reformatting needed when it appends its own rows (GFM renders the missing trailing cells blank; the next `refresh_cost` fills them for the `05` rows from `05-review-round-N` usage lines).
 
 **Backfill a pre-bootstrap conflict-resolution boundary, if any:** the `00-dispatch` stage not existing yet doesn't mean no merge conflict has ever been resolved on this branch — Step 0 item 6 can resolve a conflict before this step ever runs, and it deliberately doesn't POST `00-last-conflict-resolution` itself (see item 6). Check for that now: `git log --oneline HEAD | grep -oE 'merge: resolve conflicts with .* \(attempt [0-9]+\) for PR #{N}'` — if any match, take the one closest to `HEAD` (the first line, since `git log` lists newest-first) and POST its commit SHA to the `00-last-conflict-resolution` stage. If no match, skip this stage — its absence is what tells item 6 there's no prior episode to anchor against. Without this backfill, the *next* conflict episode (the first one after bootstrap) would find no marker and wrongly inherit this pre-bootstrap episode's attempt count.
 
@@ -351,7 +367,7 @@ Comments:
 {each comment as "--- Comment by {author} ({timestamp}) ---\n{body}"}
 ```
 
-Update README stage (fetch current content, append `| [01 — Ticket](…/01-ticket) | — | ✅ |`, POST back).
+Update README stage (fetch current content, append `| [01 — Ticket](…/01-ticket) | — | ✅ |`, POST back), then `refresh_cost`.
 
 ---
 
@@ -420,9 +436,9 @@ POST `02-dev-plan`:
 ## Test plan
 ```
 
-**If `plan_review_rounds` in config is `0` (default):** skip plan review and design review gate, update the README stage, and stop here.
+**If `plan_review_rounds` in config is `0` (default):** skip plan review and design review gate, update the README stage, run `refresh_cost`, and stop here.
 
-**If `plan_review_rounds` > 0 and `02-design-review` doesn't exist yet:** POST a stub and stop:
+**If `plan_review_rounds` > 0 and `02-design-review` doesn't exist yet:** POST a stub, run `refresh_cost` (so the reviewer sees cost to date), and stop:
 
 ```markdown
 # Design Review — Pending
@@ -497,11 +513,11 @@ Tell the user to review `02-dev-plan` and re-run when ready.
 
    Then go back to step 1 with R+1 — the next round critiques the *revised* plan, not the original. A round that resolves a MED+ finding always triggers another round, because the revision itself could introduce new issues. This continues until either a round produces no MED+ findings (early stop, item 4) or `plan_review_rounds` is exhausted (hard cap).
 
-After all `plan_review_rounds` are exhausted (or a round is `Approved` with no MED+ findings — early stop): update the README stage (add a linked row for each `02-plan-review-*` stage).
+After all `plan_review_rounds` are exhausted (or a round is `Approved` with no MED+ findings — early stop): update the README stage (add a linked row for each `02-plan-review-*` stage) and run `refresh_cost`.
 
 **Gate precondition (hard rule):** do not run the human approval gate unless the latest `02-plan-review-N` has verdict `Approved` (no MED+ findings, all verified) or `plan_review_rounds` is exhausted. If the latest round has MED+ findings, or its Resolution says another round is required, run the next round. The agent may not judge remaining findings "implementation-level" or "good enough" to skip rounds; only the human can, via the gate's `Approve` choice after the precondition holds.
 
-**Human approval gate:** if `plan_review_rounds` > 0 and `02-plan-approved` does not yet exist, POST a stub and stop:
+**Human approval gate:** if `plan_review_rounds` > 0 and `02-plan-approved` does not yet exist, POST a stub, run `refresh_cost`, and stop:
 
 ```markdown
 # Plan Approval — Pending
@@ -565,7 +581,7 @@ Once the agent commits (or implementation commits already existed), check the di
 {what was run locally to confirm correctness — make check/test output, manual testing notes}
 ```
 
-Update README stage. Push (code changes only — no audit files in git).
+Update README stage, run `refresh_cost`. Push (code changes only — no audit files in git).
 
 ---
 
@@ -629,7 +645,7 @@ Once outcome is determined (passed, or failed-and-exhausted), POST `04-ci`:
 **Timestamp:** {ISO-8601 UTC now}
 ```
 
-If failed, add the `## Failures` section described above. If any merge-gate checks failed, add `## Merge-gate checks (deferred)` — one bullet per check: name, what it needs, and that it's deferred to merge. Update README stage. Push (code only — no audit files in git).
+If failed, add the `## Failures` section described above. If any merge-gate checks failed, add `## Merge-gate checks (deferred)` — one bullet per check: name, what it needs, and that it's deferred to merge. Update README stage, run `refresh_cost`. Push (code only — no audit files in git).
 
 If outcome is `failed`, do not proceed to Step 5.5 — tell the user CI needs human attention before code review can start.
 
@@ -657,7 +673,7 @@ After `/simplify` completes, POST `04.5-simplify`:
 - `{file}:{line}` — {reason skipped}
 ```
 
-Keep both sections to short bullets. If nothing was found, say "No findings — code is already clean." Update README stage (add `| [04.5 — Simplify](…/04.5-simplify) | simplify | ✅ |`). Push (code only).
+Keep both sections to short bullets. If nothing was found, say "No findings — code is already clean." Update README stage (add `| [04.5 — Simplify](…/04.5-simplify) | simplify | ✅ |`), run `refresh_cost`. Push (code only).
 
 ---
 
@@ -702,7 +718,7 @@ POST `06-qa-round-N` (N = highest existing + 1):
 {2-3 sentences}
 ```
 
-Same fix → rerun convergence as above. Update README stage (`| [06 — QA Round {N}](…/06-qa-round-{N}) | deploy_cmd | ✅/❌ |`). Push (code only).
+Same fix → rerun convergence as above. Update README stage (`| [06 — QA Round {N}](…/06-qa-round-{N}) | deploy_cmd | ✅/❌ |`), run `refresh_cost`. Push (code only).
 
 ---
 
@@ -734,7 +750,7 @@ Runs after Step 7 completes clean, if Step 6 ran for this PR (not skipped/N/A). 
 
 ## Finalization
 
-Once Step 7 completes with a clean result and Step 7.5 shows final QA approved or not needed, fetch the `README` stage, rewrite its status table to show every step complete, in order (00 through 06 including the final QA row, with 05's row(s) pulled from what `/pr-prepare` already wrote — do not overwrite its rows' status text, just don't leave a gap in the numbering), link every row to its stage(s) per "README links" (this is where `/pr-prepare`'s unlinked `05` rows get linked to `05-review-round-N`), add the `Total:` line, and POST it back. Build and POST `07-cost` first (see "Usage and cost") so the total is real. End the README with the footer as separate paragraphs (blank line between): a `**Result:**` paragraph (e.g. `✅ Ready for external review`; 🔧 in a row means findings were fixed, not a failure) then a `**Cost:**` paragraph (the `Total:` line, with audit overhead as Audit recording only). No git commit needed — the README lives only in the service.
+Once Step 7 completes with a clean result and Step 7.5 shows final QA approved or not needed, fetch the `README` stage, rewrite its status table to show every step complete, in order (00 through 06 including the final QA row, with 05's row(s) pulled from what `/pr-prepare` already wrote — do not overwrite its rows' status text, just don't leave a gap in the numbering), link every row to its stage(s) per "README links" (this is where `/pr-prepare`'s unlinked `05` rows get linked to `05-review-round-N`), drop the `interim` label from the `Total:` line, and POST it back. Run `refresh_cost` first (see "Usage and cost") so the total is real and final. End the README with the footer as separate paragraphs (blank line between): a `**Result:**` paragraph (e.g. `✅ Ready for external review`; 🔧 in a row means findings were fixed, not a failure) then a `**Cost:**` paragraph (the `Total:` line, with audit overhead as Audit recording only). No git commit needed — the README lives only in the service.
 
 If this step is re-invoked after the lifecycle is already fully complete, `post_artifact` overwrites idempotently — that's expected and harmless; there's nothing left to do.
 
