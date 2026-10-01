@@ -21,9 +21,13 @@ GROUPS
            rewrites, usage/cost tracking (transcript reads, fetch-prices.py,
            cost-report.py, 07-cost generation). "Audit overhead" means this
            group only.
-  nonpr    Non-PR work (skill edits, agent-skills syncs, consuming-repo audits,
-           memory writes, unrelated chat). Excluded from the PR total and shown
-           under "Not counted".
+  skilldev Skill development: editing or syncing the skills themselves
+           (~/.claude/skills, ~/.claude/commands, agent-skills, this script)
+           and the agents that do it. Not work for the PR: excluded from the
+           breakdown entirely; 07-cost shows only a one-line footnote total.
+  Everything else done in the session for the PR counts in the PR total
+  (core + quality + audit), including QA test PRs, consuming-repo checks,
+  description syncs and memory notes.
 
 UNITS AND DEDUPE
   A "turn" is one assistant API response. Transcript lines that share a
@@ -55,6 +59,7 @@ ATTRIBUTION (orchestrator session), evaluated per response:
         "agent_overrides":  {"<agent id>": {"group": g, "note": "..."}},
         "stages":           [{"row": "02 — Plan", "from": ts, "to": ts,
                               "agents": ["<description regex>"]}],
+                              # or "windows": [[from, to], ...] instead of from/to
         "rules": {"PROMPT_RULES": [...], "CALL_RULES": [...], ...}}  # replace defaults
      Timestamps compare as ISO strings (UTC, `2026-10-01T14:25:32`).
   Subagents: group from agent_overrides, else AGENT_RULES on the
@@ -76,24 +81,25 @@ PRICING
 """
 import argparse, glob, json, os, re, sys
 
-GROUPS = ["core", "quality", "audit", "nonpr"]
+GROUPS = ["core", "quality", "audit", "skilldev"]
+PR_GROUPS = ("core", "quality", "audit")
 LABEL = {"core": "Core work", "quality": "Quality gates",
-         "audit": "Audit recording", "nonpr": "Non-PR work"}
+         "audit": "Audit recording", "skilldev": "Skill development (excluded)"}
 
 PROMPT_RULES = [
     ["inherit", r"^This session is being continued|^\[Image"],
     ["quality", r"^Base directory for this skill: \S*/(pr-prepare|pr-qa|simplify)\b"],
     ["core", r"^Base directory for this skill: \S*/(pr-lifecycle|pr-description-sync|jira-ticket)\b|^<command-message>pr-description-sync|^The user wants to create a Jira ticket"],
     ["quality", r"^Review ONLY the changes|skeptic-review|external (code )?review|plan reviews?\b.*(keep going|another round)"],
-    ["nonpr", r"\bskills?\b|agent-skill|codeowners|\bcosts?\b|pricing|rate card"],
-    ["audit", r"\breadme\b|07-cost"],
+    ["skilldev", r"\b(update|fix|edit|change|sync|add)\b[^\n]{0,80}(/pr-[a-z-]+ skill|\bskills?\b|agent-skills?)|agent-skills? PR|make it so the skill|skills? (all )?updated|\bpr for /[a-z-]+"],
+    ["audit", r"\breadme\b|07-cost|ai-sdlc-artifacts|\bcosts?\b|pricing|rate card"],
     ["core", r"\bPR #?\d+\b"],
 ]
 PROMPT_DEFAULT = "core"
 SHORT_PROMPT_INHERIT = 60  # an unmatched prompt shorter than this ("yes", "keep going") keeps the previous default
 
 AGENT_RULES = [
-    ["nonpr", r"\bskills?\b|cost tracking|07-cost|QA test PRs?|scout"],
+    ["skilldev", r"\bskills?\b|cost tracking"],
     ["audit", r"artifact|README|audit trail"],
     ["quality", r"review|verif|critique|simplify|skeptic|\bQA\b"],
     ["core", r"implement"],
@@ -101,11 +107,9 @@ AGENT_RULES = [
 AGENT_DEFAULT = "core"
 
 CALL_RULES = [
-    ["nonpr", r"^(Edit|Write|Read|NotebookEdit) .*\"file_path\": \"[^\"]*/\.claude/(skills|commands)/|cd (~|/Users/[^/\s]+)/\.claude/skills\b"],
+    ["skilldev", r"^(Edit|Write|NotebookEdit) .*\"file_path\": \"[^\"]*/\.claude/(skills|commands)/|cd (~|/Users/[^/\s]+)/\.claude/skills\b"],
     ["audit", r"curl[^\n]*(/s/ai-sdlc-artifacts|\$\{?(B|U|BASE|BASE_URL)\b)|post_artifact|\bpost\s*\(\)\s*\{"],
-    ["nonpr", r"\.claude/projects/[^\s\"']*/memory\b"],
-    ["nonpr", r"agent-skills"],
-    ["nonpr", r"gh search code"],
+    ["skilldev", r"agent-skills"],
     ["audit", r"python3?\s+\S*(fetch-prices|cost-report)\.py"],
     ["audit", r"\.claude/projects/[^\s\"']*(\.jsonl|/subagents)"],
     ["quality", r"^Skill .*\"skill\": \"(skeptic-review(-deep)?|code-review|simplify|pr-prepare|pr-qa)\""],
@@ -379,7 +383,7 @@ def main():
     for s in subs:
         for k in TK + ["cost", "unpriced"]:
             groups[s["group"]][k] += s[k]
-    pr_cost = sum(groups[g]["cost"] for g in ("core", "quality", "audit"))
+    pr_cost = sum(groups[g]["cost"] for g in PR_GROUPS)
     share = lambda g: (100.0 * groups[g]["cost"] / pr_cost) if pr_cost else 0.0
 
     # README rows
@@ -387,13 +391,13 @@ def main():
     for st in ov.get("stages", []):
         acc = acc_new()
         for p in per_turn:
-            if st["from"] <= p["ts"] < st["to"]:
+            if any(w[0] <= p["ts"] < w[1] for w in (st.get("windows") or [[st["from"], st["to"]]])):
                 for g, f in p["groups"].items():
-                    if g != "nonpr":
+                    if g in PR_GROUPS:
                         acc_add(acc, p["tokens"], p["cost"], f)
         names = []
         for s in subs:
-            if s["group"] != "nonpr" and any(re.search(rx, s["description"], re.I) for rx in st.get("agents", [])):
+            if s["group"] in PR_GROUPS and any(re.search(rx, s["description"], re.I) for rx in st.get("agents", [])):
                 for k in TK + ["cost", "unpriced"]:
                     acc[k] += s[k]
                 names.append(s["description"])
@@ -424,8 +428,8 @@ def main():
     L.append("")
     L.append("| Group | What it covers | Output tokens | Input+cache tokens | Est. cost | Share of PR total |")
     L.append("|-------|----------------|---------------|--------------------|-----------|-------------------|")
-    covers = {"core": "dispatch analysis, ticket, plan drafting, implementation, CI, PR description",
-              "quality": "plan review + verifiers, simplify, code-review agents, inline reviews, review/QA fixes",
+    covers = {"core": "dispatch analysis, ticket, plan drafting, implementation, CI, PR description syncs, session notes",
+              "quality": "plan review + verifiers, simplify, code-review agents, inline reviews, review/QA fixes, QA and QA test PRs",
               "audit": "ai-sdlc-artifacts uploads, README rewrites, transcript reads, fetch-prices.py, 07-cost"}
     for g in ("core", "quality", "audit"):
         L.append("| %s | %s | %s | %s | %s | %.0f%% |" % (LABEL[g], covers[g], fmt_n(groups[g]["output"]),
@@ -437,17 +441,16 @@ def main():
     L.append("| **PR total** | | %s | %s | **%s** | 100%% |" % (fmt_n(tot["output"]), fmt_n(inc(tot)), fmt_c(tot)))
     L.append("")
     L.append("**Audit overhead (Audit recording only): %s, %.0f%% of the PR total.** Quality gates are not audit "
-             "overhead; they would run without the audit trail. Non-PR work (%s) is excluded; see Not counted." % (
-                 fmt_c(groups["audit"]), share("audit"), fmt_c(groups["nonpr"])))
+             "overhead; they would run without the audit trail." % (fmt_c(groups["audit"]), share("audit")))
     L.append("")
     L.append("## Orchestrator session, split by group (estimate)")
     L.append("")
     L.append("| Group | Turns | Output | Input | Cache read | Cache write | Est. cost |")
     L.append("|-------|-------|--------|-------|------------|-------------|-----------|")
-    for g in GROUPS:
+    for g in PR_GROUPS:
         o = orch[g]
         L.append("| %s | %s | %s | %s | %s | %s | %s |" % (
-            LABEL[g] + (" (not counted)" if g == "nonpr" else ""), ("%.1f" % o["turns"]).rstrip("0").rstrip("."),
+            LABEL[g], ("%.1f" % o["turns"]).rstrip("0").rstrip("."),
             fmt_n(o["output"]), fmt_n(o["input"]), fmt_n(o["cache_read"]),
             fmt_n(o["cache_write_5m"] + o["cache_write_1h"]), fmt_c(o)))
     L.append("")
@@ -457,12 +460,12 @@ def main():
     L.append("")
     L.append("| Agent | Model | Group | Output | Input+cache | Est. cost |")
     L.append("|-------|-------|-------|--------|-------------|-----------|")
-    for s in sorted(subs, key=lambda s: (GROUPS.index(s["group"]), s["start"])):
+    for s in sorted((s for s in subs if s["group"] in PR_GROUPS), key=lambda s: (GROUPS.index(s["group"]), s["start"])):
         L.append("| %s%s | %s | %s | %s | %s | %s |" % (
             s["description"], " (%s)" % s["note"] if s["note"] else "", s["model"].replace("claude-", ""),
             LABEL[s["group"]], fmt_n(s["output"]) + ("*" if s["output_estimated"] else ""), fmt_n(inc(s)), fmt_c(s)))
     L.append("")
-    if any(s["output_estimated"] for s in subs):
+    if any(s["output_estimated"] for s in subs if s["group"] in PR_GROUPS):
         L.append("\\* Subagent transcripts log `output_tokens` at stream start, so output is estimated from visible "
                  "content size at this session's observed %.2f output tokens per character (includes thinking). "
                  "Input and cache figures are as logged." % OUT_PER_CHAR["ratio"])
@@ -480,9 +483,8 @@ def main():
     L.append("")
     L.append("- Each orchestrator API response is one turn. Its tool calls are classified: artifact-service calls "
              "(`ai-sdlc-artifacts`, `post_artifact`), `fetch-prices.py` / `cost-report.py` runs and transcript reads "
-             "-> Audit recording; review / simplify / QA skills and review-type agents -> Quality gates; skill, "
-             "memory and agent-skills edits and consuming-repo code searches -> Non-PR; implementation agents and "
-             "anything else -> the prompt segment's default group (set by the latest user prompt).")
+             "-> Audit recording; review / simplify / QA skills and review-type agents -> Quality gates; edits to "
+             "skills and agent-skills syncs -> skill development (excluded); implementation agents and anything else -> the prompt segment's default group (set by the latest user prompt).")
     if a.mixed == "split":
         L.append("- **Mixed turns:** cost and tokens are split across groups in proportion to the size of each "
                  "group's tool inputs (a proxy for the output tokens spent on them).")
@@ -497,20 +499,10 @@ def main():
     if n_ov:
         L.append("- %d manual overrides applied (session-specific prompts the generic rules misread)." % n_ov)
     L.append("")
-    L.append("## Not counted (non-PR work)")
-    L.append("")
-    L.append("| Item | Output | Input+cache | Est. cost |")
-    L.append("|------|--------|-------------|-----------|")
-    no = orch["nonpr"]
-    L.append("| Orchestrator turns unrelated to this PR (%s turns: skill edits, agent-skills syncs, consuming-repo "
-             "audits, memory writes, other chat) | %s | %s | %s |" % (
-                 ("%.1f" % no["turns"]).rstrip("0").rstrip("."), fmt_n(no["output"]), fmt_n(inc(no)), fmt_c(no)))
-    for s in subs:
-        if s["group"] == "nonpr":
-            L.append("| Subagent: %s%s | %s | %s | %s |" % (s["description"], " (%s)" % s["note"] if s["note"] else "",
-                                                            fmt_n(s["output"]), fmt_n(inc(s)), fmt_c(s)))
-    L.append("| **Total not counted** | %s | %s | **%s** |" % (fmt_n(groups["nonpr"]["output"]),
-                                                            fmt_n(inc(groups["nonpr"])), fmt_c(groups["nonpr"])))
+    sd = groups["skilldev"]
+    if sd["cost"] or sd["output"]:
+        L.append("Skill-development work (editing and syncing the lifecycle skills and their agents; not work for "
+                 "this PR) is excluded from this breakdown: ~%s." % fmt_c(sd))
     print("\n".join(L))
 
 
