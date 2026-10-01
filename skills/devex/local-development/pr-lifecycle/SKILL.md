@@ -101,7 +101,26 @@ POST (overwrite) at Finalization and whenever the README is rewritten:
 ```
 
 - One row per stage and model. Subagent rows with only a total token count put it in a single column labeled by what is known and use `unknown` elsewhere; they count toward token totals but not toward dollar cost.
-- **Dollar cost:** requires `model_prices` in user config (USD per million tokens: `input`, `output`, `cache_read`, `cache_write` per model id). Cost = sum of tokens × price / 1e6 using only the rows with a full split and a priced model. If `model_prices` is missing or a model has no entry, show tokens only and `n/a` for cost; never use remembered prices.
+- **Dollar cost:** cost = sum of tokens × price / 1e6 over rows with a full token split and a priced model. Prices come from, in order: (1) `model_prices` in user config (per model id: `input`, `output`, `cache_read`, `cache_write`), (2) the shared daily rate card (below). A model with no price in either gets tokens only and `n/a` cost; never use remembered prices. Label dollars `list price, {tier}, rates as of {as_of}` — they ignore enterprise discounts and provisioned throughput.
+
+### Daily rate card
+
+A shared artifact holds public AWS Bedrock list rates so every lifecycle run in a day reuses one fetch: `repo=_shared`, `pr=0` (the service requires a numeric PR; 0 is the reserved shared slot), `stage={YYYY-MM-DD}` (UTC date). At setup (after helpers are defined), before any cost math:
+
+```bash
+TODAY=$(date -u +%F)
+CARD=$(curl -sf "$BASE_URL/artifacts/_shared/0/$TODAY" -H "Authorization: Bearer $API_KEY") || CARD=""
+if [ -z "$CARD" ]; then
+  CARD=$(python3 "$SKILL_DIR/fetch-prices.py" "${price_region:-us-east-1}" 2>/dev/null) && \
+    jq -Rs --arg s "$TODAY" '{repo:"_shared",pr:"0",stage:$s,content:.,contentType:"application/json"}' <<<"$CARD" \
+    | curl -s -X POST "$BASE_URL/artifacts" -H "Authorization: Bearer $API_KEY" -H "Content-Type: application/json" -d @- >/dev/null
+fi
+```
+
+- If today's card is missing and the fetch fails, look back (up to 7 days of `_shared/0/{date}`) for the newest card and label rates with its `as_of`; if none, report tokens only. A price problem never blocks the lifecycle.
+- `fetch-prices.py` reads the public AWS Price List (no credentials) and writes per-model `standard` and `global` tiers with `input`, `output`, `cache_read`, `cache_write_5m`, `cache_write_1h` (USD per 1M tokens). Look a full model id up by longest slug prefix (`claude-opus-5-5` for `claude-opus-5-5-…`). Only models with a complete rate set appear; others are unpriced.
+- Tier is `price_tier` (default `standard`, the higher regional rate, so estimates err high). Cache writes use `cache_write_5m` unless the transcript shows 1-hour cache creation.
+- Two runs racing to post the same day's card is harmless (latest wins).
 - The overhead/core split is a judgment call on how to classify each stage; say so in the section header (already in the template). Fix commits made in response to review or QA findings count as core.
 
 ## README links
@@ -149,7 +168,8 @@ If the user config is missing, stop and tell the user to create it from the exam
 - `artifacts_base_url` — base URL of the ai-sdlc-artifacts service
 - `artifacts_api_key_source` — path to file containing `API_KEY=...` (expand `~` to `$HOME`)
 - `jira_base`, `jira_token_env` — same Jira access pattern as the `jira-ticket` skill, for step 01.
-- `model_prices` (optional) — USD per million tokens, keyed by model id, each with `input`, `output`, `cache_read`, `cache_write`; enables dollar figures in `07-cost`. Absent = tokens only. See the example config.
+- `model_prices` (optional) — USD per million tokens, keyed by model id, each with `input`, `output`, `cache_read`, `cache_write`; overrides the daily rate card per model (e.g. negotiated rates). See the example config.
+- `price_tier` (optional, default `standard`; or `global`) and `price_region` (default `us-east-1`) — which public Bedrock rate set the daily rate card uses.
 - `slack_notifications`, `slack_channel`, `slack_token_env`, `slack_token_source` — same shape as `pr-prepare`'s config; if enabled, this skill posts its own dispatch/ticket/plan/implement/CI updates as separate top-level messages and never injects into `/pr-prepare`'s own review-cycle thread (see Step 7).
 
 **Repo-scoped keys** (normally in repo config; a value in user config acts as your personal default for repos that don't set it — keep QA keys *out* of user config, since QA paths and services are never portable across repos):
@@ -272,9 +292,9 @@ stages are written by /pr-prepare.
 | [00 — Dispatch]({artifacts_base_url}/{repo}/{pr}/00-dispatch) | — | ✅ | — | — |
 ```
 
-The README also carries a `Total: ~{X} tokens, ~${Y} (est.) — [07 — Cost]({artifacts_base_url}/{repo}/{pr}/07-cost)` line below the table (tokens only when `model_prices` is not configured; `unknown` if nothing was reported), added at Finalization and refreshed whenever the README is rewritten.
+The README also carries a `Total: ~{X} tokens, ~${Y} (est.) — [07 — Cost]({artifacts_base_url}/{repo}/{pr}/07-cost)` line below the table (tokens only when no price is available from `model_prices` or the daily rate card; `unknown` if nothing was reported), added at Finalization and refreshed whenever the README is rewritten.
 
-The table has two trailing per-row columns, `Tokens` and `Est. cost`, filled at Finalization from the `07-cost` rows (one README row = the sum of its stages; `—` when a step used no model, `unknown` when not reported, `n/a` cost without `model_prices`). Per-row values must match `07-cost` and sum to the `Total:` line. The first three columns stay as below (rows link per "README links" above) so `/pr-prepare`'s own `| 05 — Code Review {N} | {SKILL_NAME} | {verdict} |` rows (Step 7) fit directly — no reformatting needed when it appends its own rows (GFM renders the missing trailing cells blank; Finalization fills them for the `05` rows from `05-review-round-N` usage lines).
+The table has two trailing per-row columns, `Tokens` and `Est. cost`, filled at Finalization from the `07-cost` rows (one README row = the sum of its stages; `—` when a step used no model, `unknown` when not reported, `n/a` cost when no price is available). Per-row values must match `07-cost` and sum to the `Total:` line. The first three columns stay as below (rows link per "README links" above) so `/pr-prepare`'s own `| 05 — Code Review {N} | {SKILL_NAME} | {verdict} |` rows (Step 7) fit directly — no reformatting needed when it appends its own rows (GFM renders the missing trailing cells blank; Finalization fills them for the `05` rows from `05-review-round-N` usage lines).
 
 **Backfill a pre-bootstrap conflict-resolution boundary, if any:** the `00-dispatch` stage not existing yet doesn't mean no merge conflict has ever been resolved on this branch — Step 0 item 6 can resolve a conflict before this step ever runs, and it deliberately doesn't POST `00-last-conflict-resolution` itself (see item 6). Check for that now: `git log --oneline HEAD | grep -oE 'merge: resolve conflicts with .* \(attempt [0-9]+\) for PR #{N}'` — if any match, take the one closest to `HEAD` (the first line, since `git log` lists newest-first) and POST its commit SHA to the `00-last-conflict-resolution` stage. If no match, skip this stage — its absence is what tells item 6 there's no prior episode to anchor against. Without this backfill, the *next* conflict episode (the first one after bootstrap) would find no marker and wrongly inherit this pre-bootstrap episode's attempt count.
 
