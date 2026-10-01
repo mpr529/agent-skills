@@ -4,7 +4,7 @@ description: Maintains a full 00-06 audit trail (via ai-sdlc-artifacts service) 
 allowed-tools: Bash(git:*), Bash(gh:*), Bash(make:*), Bash(cat:~/.*), Bash(curl:*), Bash(source:~/.*), Bash(mktemp:*), Bash(printf:*), Bash(read:*), Bash(cp:*), Bash(jq:*)
 metadata:
   owner: jeffrudnick-wk
-  version: "2.5.0"
+  version: "2.6.0"
 ---
 
 # Skill: pr-lifecycle
@@ -78,7 +78,8 @@ Every artifact this skill writes from model work (`02-dev-plan`, `02-plan-review
 
 Record resource use per stage so the audit shows what the lifecycle cost. Never invent figures.
 
-- **Subagents** (plan drafter, critic, verifiers, coding agent, `/simplify`, `/pr-qa`, `/pr-prepare` agents): note `subagent_tokens`, `tool_uses`, `duration_ms` from each Agent completion, with the model passed. Input/output/cache splits are usually not reported there; leave them `unknown` rather than guess.
+- **Subagents** (plan drafter, critic, verifiers, coding agent, `/simplify`, `/pr-qa`, `/pr-prepare` agents): price each from its own transcript, `~/.claude/projects/<project-dir>/<session-id>/subagents/agent-<id>.jsonl`, with sibling `agent-<id>.meta.json` (has `description`, `model`). Sum per-message `message.usage` (`input_tokens`, `output_tokens`, `cache_read_input_tokens`, `cache_creation_input_tokens`) per agent. Agent completion stats give only one combined token total, which cannot be priced. Map agents to stages by `description`. Keep the completion stats (`subagent_tokens`, `tool_uses`, `duration_ms`) as the fallback for the artifact `**Usage:**` line when transcripts are unavailable; the split is then `unknown`, never guessed.
+- **Rows from `/pr-prepare` and `/pr-qa`** already carry `Tokens` / `Est. cost` cells. Finalization keeps them unless they conflict with `07-cost`, in which case `07-cost` wins. Rows for code-review rounds that ran inline (skeptic reviews) are priced inside the orchestrator line.
 - **Orchestrator session:** read the session transcript `~/.claude/projects/<project>/<session>.jsonl` (`<project>` is the cwd with `/` and `.` replaced by `-`; newest `.jsonl` is the current session). Sum each assistant message's `message.usage` (`input_tokens`, `output_tokens`, `cache_read_input_tokens`, `cache_creation_input_tokens`) between a stage's start and end timestamps (use the artifact POST times; the first stage starts at `00-dispatch`). Label these `(estimated, transcript slice)`. Group by `message.model`.
 - Record per-stage figures as you go (artifact `**Usage:**` line, or the `07-cost` row), so a resumed session doesn't have to reconstruct them.
 
@@ -724,7 +725,7 @@ Runs after Step 7 completes clean, if Step 6 ran for this PR (not skipped/N/A). 
 
 ## Finalization
 
-Once Step 7 completes with a clean result and Step 7.5 shows final QA approved or not needed, fetch the `README` stage, rewrite its status table to show every step complete, in order (00 through 06 including the final QA row, with 05's row(s) pulled from what `/pr-prepare` already wrote — do not overwrite its rows' status text, just don't leave a gap in the numbering), link every row to its stage(s) per "README links" (this is where `/pr-prepare`'s unlinked `05` rows get linked to `05-review-round-N`), add the `Total:` line, and POST it back. Build and POST `07-cost` first (see "Usage and cost") so the total is real. No git commit needed — the README lives only in the service.
+Once Step 7 completes with a clean result and Step 7.5 shows final QA approved or not needed, fetch the `README` stage, rewrite its status table to show every step complete, in order (00 through 06 including the final QA row, with 05's row(s) pulled from what `/pr-prepare` already wrote — do not overwrite its rows' status text, just don't leave a gap in the numbering), link every row to its stage(s) per "README links" (this is where `/pr-prepare`'s unlinked `05` rows get linked to `05-review-round-N`), add the `Total:` line, and POST it back. Build and POST `07-cost` first (see "Usage and cost") so the total is real. End the README with the footer as separate paragraphs (blank line between): a `**Result:**` paragraph (e.g. `✅ Ready for external review`; 🔧 in a row means findings were fixed, not a failure) then a `**Cost:**` paragraph (the `Total:` line). No git commit needed — the README lives only in the service.
 
 If this step is re-invoked after the lifecycle is already fully complete, `post_artifact` overwrites idempotently — that's expected and harmless; there's nothing left to do.
 
