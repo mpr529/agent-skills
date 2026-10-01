@@ -4,7 +4,7 @@ description: Deploys a PR to a free dev service via Bender, confirms the PR's ex
 allowed-tools: Bash(git:*), Bash(gh:*), Bash(curl:*), Bash(jq:*), Bash(python3:~/.claude/skills/pr-qa/scripts/*)
 metadata:
   owner: jeffrudnick-wk
-  version: "0.6.0"
+  version: "0.7.0"
 ---
 
 # Skill: pr-qa
@@ -62,6 +62,10 @@ If `06-qa-plan` exists and its `**PR head:**` line equals the current `HEAD_SHA`
    ```markdown
    # QA Plan
 
+   **Model:** {exact model id that planned the checks, or the session model}
+   **Reviewer role:** {two sentences max: what the planner focuses on and what it deliberately ignores}
+   **Usage:** {tokens} tokens, {N} tool calls, {duration}
+
    **PR head:** {HEAD_SHA}
    **Targets:** {targets, comma-separated}
    **Checks:** {n auto} auto / {n cluster} cluster / {n human} human
@@ -72,6 +76,8 @@ If `06-qa-plan` exists and its `**PR head:**` line equals the current `HEAD_SHA`
    |----|-----|------------------|
    ... (PR-specific checks only)
    ```
+   `**Usage:**` comes from the Agent completion stats (`unknown` if not reported, never estimated). Reused plans keep their original lines.
+
    Append the raw checks.json after the table in a fenced `json` block.
 4. Show the user the table and ask whether to proceed. If `plan-only`, stop here.
 
@@ -110,6 +116,10 @@ N = highest existing `06-qa-round-*` + 1. Same shape pr-lifecycle Step 6 expects
 ```markdown
 # QA Round {N}
 
+**Model:** {model that analysed results/findings, or "none (deploy and HTTP checks use no model)"}
+**Reviewer role:** {two sentences max: what the analysis covers and what it ignores; or "n/a"}
+**Usage:** {tokens} tokens, {N} tool calls, {duration} (or "none")
+
 **Approved:** {true | false | inconclusive}
 **Kind:** {gating | final | exploratory}
 **Deploy:** {service} via Bender @ {HEAD_SHA short} ({deploy→ready time}, or "already deployed")
@@ -130,7 +140,7 @@ N = highest existing `06-qa-round-*` + 1. Same shape pr-lifecycle Step 6 expects
 
 `Approved: true` only if every executed check passed and the SHA held. Approval is for that SHA only: if the PR head moves afterwards, the round no longer covers it (pr-lifecycle Step 6 decides whether to re-run).
 
-Then update the `README` stage: fetch the latest, add or replace the row for this round (`| 06 — QA Round {N} | pr-qa | ✅/❌/⚠️ {passed}/{executed} auto ({service} @ {short SHA}); {n} human + {n} cluster not run |`) in the step table rather than appending it after the review-cycle footer, and POST it back. `human`/`cluster` checks that weren't run don't block approval but must be listed. Severity: CRITICAL for security/auth behaviour, MAJOR for a broken feature, MINOR otherwise.
+Then update the `README` stage: fetch the latest, add or replace the row for this round (`| 06 — QA Round {N} | pr-qa | ✅/❌/⚠️ {passed}/{executed} auto ({service} @ {short SHA}); {n} human + {n} cluster not run |`) in the step table rather than appending it after the review-cycle footer, and POST it back. If the table has trailing `Tokens` and `Est. cost` columns, fill them from the round's `**Usage:**` line (`—` for no-model work; cost `n/a` unless priced); otherwise leave them off. `human`/`cluster` checks that weren't run don't block approval but must be listed. Severity: CRITICAL for security/auth behaviour, MAJOR for a broken feature, MINOR otherwise.
 
 If Slack notifications are on, post one message: `QA round {N} for PR #{PR}: ✅/❌ {passed}/{executed} passed, {not run} not run — {artifacts_base_url}/{REPO}/{PR}`.
 
