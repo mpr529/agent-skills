@@ -267,14 +267,14 @@ This is the decision log for this PR's lifecycle, maintained by the
 pr-lifecycle skill. Each numbered stage represents one step; 05-review-round-N
 stages are written by /pr-prepare.
 
-| Step | Skill | Status |
-|------|-------|--------|
-| [00 — Dispatch]({artifacts_base_url}/{repo}/{pr}/00-dispatch) | — | ✅ |
+| Step | Skill | Status | Tokens | Est. cost |
+|------|-------|--------|--------|-----------|
+| [00 — Dispatch]({artifacts_base_url}/{repo}/{pr}/00-dispatch) | — | ✅ | — | — |
 ```
 
 The README also carries a `Total: ~{X} tokens, ~${Y} (est.) — [07 — Cost]({artifacts_base_url}/{repo}/{pr}/07-cost)` line below the table (tokens only when `model_prices` is not configured; `unknown` if nothing was reported), added at Finalization and refreshed whenever the README is rewritten.
 
-The table is 3-column from the start (rows link per "README links" above) so `/pr-prepare`'s own `| 05 — Code Review {N} | {SKILL_NAME} | {verdict} |` rows (Step 7) fit directly — no reformatting needed when it appends its own rows.
+The table has two trailing per-row columns, `Tokens` and `Est. cost`, filled at Finalization from the `07-cost` rows (one README row = the sum of its stages; `—` when a step used no model, `unknown` when not reported, `n/a` cost without `model_prices`). Per-row values must match `07-cost` and sum to the `Total:` line. The first three columns stay as below (rows link per "README links" above) so `/pr-prepare`'s own `| 05 — Code Review {N} | {SKILL_NAME} | {verdict} |` rows (Step 7) fit directly — no reformatting needed when it appends its own rows (GFM renders the missing trailing cells blank; Finalization fills them for the `05` rows from `05-review-round-N` usage lines).
 
 **Backfill a pre-bootstrap conflict-resolution boundary, if any:** the `00-dispatch` stage not existing yet doesn't mean no merge conflict has ever been resolved on this branch — Step 0 item 6 can resolve a conflict before this step ever runs, and it deliberately doesn't POST `00-last-conflict-resolution` itself (see item 6). Check for that now: `git log --oneline HEAD | grep -oE 'merge: resolve conflicts with .* \(attempt [0-9]+\) for PR #{N}'` — if any match, take the one closest to `HEAD` (the first line, since `git log` lists newest-first) and POST its commit SHA to the `00-last-conflict-resolution` stage. If no match, skip this stage — its absence is what tells item 6 there's no prior episode to anchor against. Without this backfill, the *next* conflict episode (the first one after bootstrap) would find no marker and wrongly inherit this pre-bootstrap episode's attempt count.
 
