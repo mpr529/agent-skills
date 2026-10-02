@@ -220,6 +220,42 @@ class ModelPrices(unittest.TestCase):
             self.assertIsNone(cost.Pricer(card, "standard").rates("m"))
 
 
+class UnknownReport(unittest.TestCase):
+    def run_cli(self, *args):
+        return subprocess.run([sys.executable, os.path.join(SKILL, "cost-report.py"), *args],
+                              capture_output=True, text=True)
+
+    def test_markdown_has_unknowns_and_reason(self):
+        out = cost.unknown_report("no Claude Code transcript", "QAF-1")
+        self.assertIn("# Cost — QAF-1", out)
+        self.assertIn("**Tokens:** unknown", out)
+        self.assertIn("**Cost:** unknown", out)
+        self.assertIn("**Reason:** no Claude Code transcript", out)
+        self.assertNotIn("$", out)
+
+    def test_blank_reason_is_never_empty(self):
+        self.assertIn("**Reason:** unspecified", cost.unknown_report("  \n ", ""))
+
+    def test_reason_whitespace_collapsed(self):
+        self.assertIn("**Reason:** script error: bad json", cost.unknown_report("script error:\nbad   json"))
+
+    def test_json_mode(self):
+        d = json.loads(cost.unknown_report("no rates", "", True))
+        self.assertTrue(d["unknown"])
+        self.assertEqual(d["reason"], "no rates")
+        self.assertIsNone(d["pr_total_cost"])
+        self.assertEqual(d["stages"], [])
+
+    def test_cli_needs_no_session_or_rates(self):
+        r = self.run_cli("--unknown-reason", "no rates", "--title", "QAF-2")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("**Reason:** no rates", r.stdout)
+        self.assertEqual(json.loads(self.run_cli("--unknown-reason", "x", "--json").stdout)["reason"], "x")
+
+    def test_normal_mode_still_requires_session(self):
+        self.assertNotEqual(self.run_cli().returncode, 0)
+
+
 class FetchPrices(unittest.TestCase):
     def test_slug(self):
         self.assertEqual(prices.slug("Claude Sonnet 5.5 (Amazon Bedrock Edition)"), "claude-sonnet-5-5")

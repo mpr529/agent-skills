@@ -4,13 +4,13 @@ description: Maintains a full numbered audit trail (via ai-sdlc-artifacts servic
 allowed-tools: Bash(git:*), Bash(gh:*), Bash(make:*), Bash(cat:~/.*), Bash(curl:*), Bash(source:~/.*), Bash(mktemp:*), Bash(printf:*), Bash(read:*), Bash(cp:*), Bash(jq:*), Bash(python3:*), Bash(ls:*), Bash(find:*), Bash(grep:*), Bash(date:*), Bash(cut:*), Bash(head:*), Bash(awk:*)
 metadata:
   owner: jeffrudnick-wk
-  version: 2.14.0
+  version: 2.15.0
 ---
 
 # Skill: pr-lifecycle
 
 **Portability.** Works in Claude Code, Cursor and other Agent-Skills tools.
-- Tool-specific bits are optional: `allowed-tools` in the frontmatter is a Claude Code permission hint (other tools may ignore it), sub-agent facilities, token-usage figures, and the interactive question/background-wait features. Each has a plain fallback below.
+- Tool-specific bits are optional: `allowed-tools` in the frontmatter is a Claude Code permission hint (other tools may ignore it), sub-agent facilities, per-artifact token-usage figures (cost tracking itself always runs; outside Claude Code it records `unknown` with a reason), and the interactive question/background-wait features. Each has a plain fallback below.
 - Sub-agent steps are written as **roles** (planner, plan reviewer, adversarial verifier, implementer). Map roles to models with the optional `agent_models:` key in `pr-lifecycle.yml` (empty = your tool's default model). If your tool has no sub-agent facility, run the step yourself sequentially in a fresh pass, re-reading only the named artifact, and keep the independence rule (a reviewer must never see the author's or implementer's reasoning).
 - Config lives under the skill's own install dir (`$SKILL_DIR`, resolved in Configuration), not a fixed `~/.claude` path. The audit-trail store (ai-sdlc-artifacts) is the same in every tool.
 
@@ -51,7 +51,7 @@ README                          ← cross-step status table (see Finalization)
 07-qa-plan                      ← deployed-QA check plan (written by /pr-qa)
 07-qa-round-N                   ← deployed-QA result written by /pr-qa: gating round (Step 7), `**Exploratory:** true` rounds (never the gate), `**Kind:** final` round after review (Step 8.5)
 08-review-round-N               ← written by /pr-prepare (AI code review)
-09-cost                         ← cost by group (core / quality gates / audit recording; skill development excluded) from cost-report.py; written by the pr-lifecycle-cost-tracking add-on (see Usage and cost)
+09-cost                         ← cost by group (core / quality gates / audit recording; skill development excluded) from cost-report.py; always written, with `unknown` and a reason when cost can't be computed (see Usage and cost)
 10-*                            ← reserved for human review; nothing writes it today
 ```
 
@@ -94,12 +94,12 @@ Every artifact this skill writes from model work (`03-dev-plan`, `03-plan-review
 - `03-dev-plan`: Model = the model that drafted it (the session model if documented from conversation, else the planner sub-agent's model). Role example: "Architect drafting from the ticket and code only. Focuses on approach, interfaces, and test plan; does not judge its own plan's risks."
 - `03-plan-review-N`: Model = the critic's model; add a `**Verifiers:** {model} ×{count}` line (or `none — LOWs only`). Role example: "Fresh adversarial critic with no session history. Looks for missing edge cases, underspecified interfaces, risky assumptions, and test gaps; does not redesign the plan."
 - Report the model actually used (the `agent_models` entry or tool default the sub-agent ran on, or the session model), never a guess; if unknown, write `unknown`.
-- `**Usage:**` is **optional**. If your tool reports sub-agent usage (in Claude Code: the completion usage `subagent_tokens`, `tool_uses`, `duration_ms`; format duration as `1m 42s`), use it, summing the agents for a verifier set. Never estimate. If no figure is available (no usage reporting, or the orchestrator session did the work itself, e.g. documenting a plan from conversation), write `**Usage:** unknown`. Never fail or block a step for lack of usage data. When the orchestrator session did the work itself and the Claude-only cost add-on's session transcript is available, take usage from it instead — see "Usage and cost".
+- `**Usage:**` is **optional**. If your tool reports sub-agent usage (in Claude Code: the completion usage `subagent_tokens`, `tool_uses`, `duration_ms`; format duration as `1m 42s`), use it, summing the agents for a verifier set. Never estimate. If no figure is available (no usage reporting, or the orchestrator session did the work itself, e.g. documenting a plan from conversation), write `**Usage:** unknown`. Never fail or block a step for lack of usage data. When the orchestrator session did the work itself and the Claude Code session transcript is available, take usage from it instead — see "Usage and cost".
 - Include the model in the README plan/review row link text where there's room, e.g. `[review 2 (<critic model>)](…)`.
 
 ## Usage and cost
 
-**Portability note: this add-on is Claude-only.** Cost tracking reads Claude Code session transcripts (`~/.claude/projects/...`) and sub-agent logs, which other tools (Cursor, etc.) don't write in this format. If no transcript is available, skip this whole section: don't write `09-cost`, leave the README `Tokens` / `Est. cost` cells as `—`, and keep per-artifact `**Usage:** unknown`. Never fail or block a step for lack of cost data. Everything else in pr-lifecycle works without it.
+**Cost tracking is built in and never skipped silently.** `09-cost` is written on every run and refreshed at every step. It can only be *computed* from Claude Code session transcripts (`~/.claude/projects/...`) and sub-agent logs, which other tools (Cursor, etc.) don't write in this format. When cost can't be computed (no transcript, no rate card or `model_prices`, or a `cost-report.py` error), write `09-cost` anyway via `cost-report.py --unknown-reason "<reason>"`: `Tokens` / `Cost` read `unknown` with an explicit `**Reason:**` line (`no Claude Code transcript` for other tools, `no rates`, or `script error: <short error>`), the README `Tokens` / `Est. cost` cells read `unknown`, the README `Total:` line reads `unknown ({reason})`, and per-artifact `**Usage:**` stays `unknown`. Never fail or block a step for lack of cost data, and never leave it unrecorded. Everything else in pr-lifecycle works the same.
 
 Record resource use so the audit shows what the lifecycle cost. Never invent figures. `09-cost` is generated by `$SKILL_DIR/cost-report.py` (stdlib only; its rules are documented at the top of the file); do not hand-assemble it.
 
@@ -134,6 +134,7 @@ printf '%s' "$CARD" > "$TMP/card.json"
 python3 "$SKILL_DIR/cost-report.py" --session "$SESSION" --rates "$TMP/card.json" [--model-prices "$TMP/model_prices.json"] \
   --title "{TICKET}" [--overrides "$TMP/overrides.json"] > "$TMP/09-cost.md"
 python3 "$SKILL_DIR/cost-report.py" ... --json   # per-group totals + per-row stages for the README
+python3 "$SKILL_DIR/cost-report.py" --unknown-reason "$reason" --title "{TICKET}" > "$TMP/09-cost.md"   # when cost can't be computed
 post_artifact 09-cost "$(<"$TMP/09-cost.md")"    # $TMP = any scratch dir
 ```
 
@@ -158,8 +159,8 @@ if [ -z "$CARD" ]; then
 fi
 ```
 
-- If today's card is missing, invalid, or the fetch fails, look back (up to 7 days of `_shared/0/{date}`) for the newest **valid** card and label rates with its `as_of`; if none, report tokens only. A price problem never blocks the lifecycle.
-- **Sanity check.** Before use, a card must pass `cost-report.py --check-rates <card.json>` (exit 0): it has at least one model, and every rate is a real number with `0 < rate <= 1000` (USD per 1M tokens). One bad value rejects the whole card, so a card edited to zero out or inflate costs is skipped rather than half-trusted. `cost-report.py` applies the same check to the card it is given and falls back to tokens only if it fails.
+- If today's card is missing, invalid, or the fetch fails, look back (up to 7 days of `_shared/0/{date}`) for the newest **valid** card and label rates with its `as_of`; if none and no `model_prices` is configured, `09-cost` is the `unknown` stage with reason `no rates`; with `model_prices`, report tokens for every model and costs only for the listed ones. A price problem never blocks the lifecycle.
+- **Sanity check.** Before use, a card must pass `cost-report.py --check-rates <card.json>` (exit 0): it has at least one model, and every rate is a real number with `0 < rate <= 1000` (USD per 1M tokens). One bad value rejects the whole card, so a card edited to zero out or inflate costs is skipped rather than half-trusted. `cost-report.py` applies the same check to the card it is given and falls back to tokens only if it fails (`refresh_cost` treats a card that fails the check, with no `model_prices`, as `no rates`).
 - `fetch-prices.py` reads the public AWS Price List (no credentials) and writes per-model `standard` and `global` tiers with `input`, `output`, `cache_read`, `cache_write_5m`, `cache_write_1h` (USD per 1M tokens). Look a full model id up by longest slug prefix (`claude-opus-5-5` for `claude-opus-5-5-…`). Only models with a complete rate set appear; others are unpriced.
 - Tier is `price_tier` (default `standard`, the higher regional rate, so estimates err high). Cache writes are priced per the transcript's `cache_creation` split (`ephemeral_5m` / `ephemeral_1h`); `--cache-write 5m` forces the 5m rate.
 - Two runs racing to post the same day's card is harmless (latest wins). The shared `_shared/0/{date}` slot is writable by anyone holding the artifacts API key, so a rate card is trusted input only as far as that key is: it affects dollar estimates, nothing else, and those are always labeled list price with the card's `as_of` date. `model_prices` in user config overrides it per model.
@@ -278,19 +279,27 @@ stage_exists() {
 
 # Regenerate 09-cost and the README Total line. Call as the LAST action of every step that
 # updates the README. Needs $CARD (daily rate card, see "Daily rate card"), $SESSION (newest
-# session .jsonl), $TICKET, $TMP (scratch dir). A price or report failure never blocks the step.
+# session .jsonl), $TICKET, $TMP (scratch dir). Never blocks the step, never silent: when cost
+# can't be computed it still posts 09-cost, as `unknown` with the reason.
 refresh_cost() {
-  [ -n "$SESSION" ] && [ -f "$SESSION" ] || return 0   # Claude-only add-on: no session transcript -> no cost tracking
+  local reason=""
   printf '%s' "$CARD" > "$TMP/card.json"
-  python3 "$SKILL_DIR/cost-report.py" --session "$SESSION" --rates "$TMP/card.json" \
-    --title "$TICKET" ${COST_OVERRIDES:+--overrides "$COST_OVERRIDES"} > "$TMP/09-cost.md" 2>/dev/null || return 0
+  if [ -z "$SESSION" ] || [ ! -f "$SESSION" ]; then reason="no Claude Code transcript"
+  elif [ -z "$MODEL_PRICES" ] && ! python3 "$SKILL_DIR/cost-report.py" --check-rates "$TMP/card.json" 2>/dev/null; then reason="no rates"
+  elif ! python3 "$SKILL_DIR/cost-report.py" --session "$SESSION" --rates "$TMP/card.json" \
+      ${MODEL_PRICES:+--model-prices "$MODEL_PRICES"} --title "$TICKET" ${COST_OVERRIDES:+--overrides "$COST_OVERRIDES"} \
+      > "$TMP/09-cost.md" 2>"$TMP/cost.err"; then reason="script error: $(head -c 200 "$TMP/cost.err" | tr '\n' ' ')"
+  fi
+  [ -z "$reason" ] || python3 "$SKILL_DIR/cost-report.py" --unknown-reason "$reason" --title "$TICKET" > "$TMP/09-cost.md"
+  COST_UNKNOWN_REASON=$reason   # empty = computed
   post_artifact 09-cost "$(<"$TMP/09-cost.md")" >/dev/null
   # Then: read "By group" totals (or --json), replace the README `Total:` line (append `interim`
-  # until Finalization), and fill the `Tokens` / `Est. cost` cells of every row written so far.
+  # until Finalization; `unknown ($reason)` when $reason is set), and fill the `Tokens` /
+  # `Est. cost` cells of every row written so far (`unknown` when $reason is set).
 }
 ```
 
-**Cost tracking state** (needed by `refresh_cost`): once per invocation, after the rate card is loaded, set `TICKET` (Jira key or PR title), `SESSION=$(ls -t ~/.claude/projects/<project>/*.jsonl 2>/dev/null | head -1)` (empty outside Claude Code, which disables cost tracking), `TMP=$(mktemp -d)`, and `SKILL_DIR`. Resumed invocations re-derive these; nothing is stored between runs except the posted `09-cost`.
+**Cost tracking state** (needed by `refresh_cost`): once per invocation, after the rate card is loaded, set `TICKET` (Jira key or PR title), `SESSION=$(ls -t ~/.claude/projects/<project>/*.jsonl 2>/dev/null | head -1)` (empty outside Claude Code, which makes `09-cost` `unknown` with reason `no Claude Code transcript`), `MODEL_PRICES` (path to the `model_prices` JSON from user config, empty if unset), `TMP=$(mktemp -d)`, and `SKILL_DIR`. Resumed invocations re-derive these; nothing is stored between runs except the posted `09-cost`.
 
 **Slack posting pattern** (used by every step below when `slack_notifications` is enabled): load the token with `source {slack_token_source}`, then post a top-level message (never a reply into `/pr-prepare`'s own thread) using the same shape `/pr-prepare` uses for its own start announcement:
 ```bash
@@ -374,9 +383,9 @@ stages are written by /pr-prepare.
 | 08 — Code Review | /pr-prepare | ⏳ pending | — | — |
 ```
 
-The README also carries a `Total: ~${Y} (est., PR total = core + quality gates + audit recording; audit overhead ~${A}, {P}%; skill development excluded) — [09 — Cost]({artifacts_base_url}/{repo}/{pr}/09-cost)` line below the table (tokens only when no price is available from `model_prices` or the daily rate card; `unknown` if nothing was reported), written the first time a step after bootstrap updates the README and refreshed by `refresh_cost` at every later step (marked `interim` until Finalization).
+The README also carries a `Total: ~${Y} (est., PR total = core + quality gates + audit recording; audit overhead ~${A}, {P}%; skill development excluded) — [09 — Cost]({artifacts_base_url}/{repo}/{pr}/09-cost)` line below the table (tokens only when some model has no price in `model_prices` or the daily rate card; `Total: unknown ({reason})` whenever `09-cost` is the `unknown` stage, e.g. `unknown (no Claude Code transcript)`; never omitted), written the first time a step after bootstrap updates the README and refreshed by `refresh_cost` at every later step (marked `interim` until Finalization).
 
-The table has two trailing per-row columns, `Tokens` and `Est. cost`, filled by `refresh_cost` as each row is written, from `cost-report.py --json` `stages` (one README row = its stage agents plus orchestrator turns in its window; a row that did model work always shows its real tokens and cost, built from `stages` overrides (never "see 09"); only a row that maps to no turns or agents gets a one-line pointer to `09-cost`; `—` when a step used no model, `unknown` when not reported, `n/a` cost when no price is available). Per-row values must match `09-cost`; they need not sum to the `Total:` line (turns outside any row window, such as audit recording, are only in `09-cost`). The first three columns stay as below (rows link per "README links" above) so `/pr-prepare`'s own `| 08 — Code Review {N} | {SKILL_NAME} | {verdict} |` rows (Step 8) fit directly — no reformatting needed when it appends its own rows (GFM renders the missing trailing cells blank; the next `refresh_cost` fills them for the `08` rows from `08-review-round-N` usage lines).
+The table has two trailing per-row columns, `Tokens` and `Est. cost`, filled by `refresh_cost` as each row is written, from `cost-report.py --json` `stages` (one README row = its stage agents plus orchestrator turns in its window; a row that did model work always shows its real tokens and cost, built from `stages` overrides (never "see 09"); only a row that maps to no turns or agents gets a one-line pointer to `09-cost`; `—` when a step used no model, `unknown` when not reported or when `09-cost` is the `unknown` stage, `n/a` cost when no price is available). Per-row values must match `09-cost`; they need not sum to the `Total:` line (turns outside any row window, such as audit recording, are only in `09-cost`). The first three columns stay as below (rows link per "README links" above) so `/pr-prepare`'s own `| 08 — Code Review {N} | {SKILL_NAME} | {verdict} |` rows (Step 8) fit directly — no reformatting needed when it appends its own rows (GFM renders the missing trailing cells blank; the next `refresh_cost` fills them for the `08` rows from `08-review-round-N` usage lines).
 
 
 ---
@@ -812,9 +821,11 @@ Runs after Step 8.4, if Step 7 applied to this PR (a QA runner is configured and
 
 ## Finalization
 
-Once Step 8 completes with a clean result and Step 8.5 shows final QA approved or not needed, fetch the `README` stage, rewrite its status table to show every step complete, in order (00 through 08 including the final QA row, with 08's row(s) pulled from what `/pr-prepare` already wrote — do not overwrite its rows' status text, just don't leave a gap in the numbering; likewise keep pr-qa's own `07 — QA Round {N}` row names, including for the final round), link every row to its stage(s) per "README links" (this is where `/pr-prepare`'s unlinked `08` rows get linked to `08-review-round-N`), drop the `interim` label from the `Total:` line, and POST it back. Run `refresh_cost` first (see "Usage and cost") so the total is real and final. End the README with the footer as separate paragraphs (blank line between): a `**Result:**` paragraph (e.g. `✅ Ready for external review`; 🔧 in a row means findings were fixed, not a failure) then a `**Cost:**` paragraph (the `Total:` line, with audit overhead as Audit recording only). The README lives only in the service.
+Once Step 8 completes with a clean result and Step 8.5 shows final QA approved or not needed, fetch the `README` stage, rewrite its status table to show every step complete, in order (00 through 08 including the final QA row, with 08's row(s) pulled from what `/pr-prepare` already wrote — do not overwrite its rows' status text, just don't leave a gap in the numbering; likewise keep pr-qa's own `07 — QA Round {N}` row names, including for the final round), link every row to its stage(s) per "README links" (this is where `/pr-prepare`'s unlinked `08` rows get linked to `08-review-round-N`), drop the `interim` label from the `Total:` line, and POST it back. Run `refresh_cost` first (see "Usage and cost") so the total is final (or `unknown (reason)`, never absent). End the README with the footer as separate paragraphs (blank line between): a `**Result:**` paragraph (e.g. `✅ Ready for external review`; 🔧 in a row means findings were fixed, not a failure) then a `**Cost:**` paragraph (the `Total:` line, with audit overhead as Audit recording only; `unknown ({reason})` when cost couldn't be computed). The README lives only in the service.
 
 If this step is re-invoked after the lifecycle is already fully complete, `post_artifact` overwrites idempotently — that's expected and harmless; there's nothing left to do.
+
+**Report cost in the final message:** state the README `Total:` line (final figure, or `Cost: unknown ({reason})`). Never omit it.
 
 If `06-ci` lists any `## Merge-gate checks (deferred)`, repeat them in the final report to the user — they still need human action before merge.
 
