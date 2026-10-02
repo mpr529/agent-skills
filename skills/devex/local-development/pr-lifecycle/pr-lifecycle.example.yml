@@ -30,3 +30,17 @@ slack_notifications: false
 # max_ci_fix_attempts: 2
 # max_merge_conflict_attempts: 2
 # max_qa_attempts: 2
+
+# Optional: enables dollar figures in the 07-cost stage. USD per million tokens,
+# keyed by model id. Look the numbers up yourself; the skill never hardcodes
+# prices. Optional: overrides the shared daily rate card (public AWS list prices,
+# fetched by fetch-prices.py) for specific models, e.g. negotiated rates.
+# model_prices:
+#   claude-opus-5-5:
+#     input: 0.00
+#     output: 0.00
+#     cache_read: 0.00
+#     cache_write: 0.00
+
+# price_tier: standard   # or global
+# price_region: us-east-1
