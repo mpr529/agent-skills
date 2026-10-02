@@ -21,6 +21,21 @@ Operates on the current branch's PR. Run from the repo working directory.
 
 ---
 
+## First-time setup
+
+`rounds.yml` must live in the same directory as this skill (alongside `rounds.example.yml`). Find that directory using your AI tool's skill path, then copy the example:
+
+```bash
+# Claude Code:
+SKILL_DIR=$(find ~/.claude/skills -name "rounds.example.yml" -path "*/pr-prepare/*" 2>/dev/null | head -1 | xargs dirname)
+# Cursor: check ~/.cursor/rules or your configured rules directory
+cp "$SKILL_DIR/rounds.example.yml" "$SKILL_DIR/rounds.yml"
+```
+
+Then open `$SKILL_DIR/rounds.yml` and replace the placeholder skill names with review skills available in your environment.
+
+---
+
 ## Artifact format
 
 Every review round uploads a `05-review-round-NN` stage (zero-padded, e.g. `05-review-round-01`). Keep it tight — a human reviewer should be able to scan the whole artifact in 15 seconds. The format is:
@@ -47,6 +62,8 @@ Every review round uploads a `05-review-round-NN` stage (zero-padded, e.g. `05-r
 
 Each Fixed/Deferred bullet is a single line, ~20 words total. Name the defect and the fix — skip the reasoning that led you there, the mechanism of why it's a bug, and hypothetical failure scenarios; that belongs in the underlying review skill's own output, not the committed artifact. Write the artifact yourself; don't paste or lightly trim raw finding text.
 
+**Severity tags** must be uppercase and exactly one of `[CRITICAL]`, `[MAJOR]`, `[MINOR]`, at the start of the bullet (`- [CRITICAL] ...`). The final-gate check greps for these literally, so the review skill's output must use them and the artifact must preserve them.
+
 `{file}:{line}` is the common case. If a finding isn't tied to a single line — a cross-file inconsistency, or something missing entirely — name the file or component and drop the line number.
 
 `**Usage:**` comes from the Agent/skill completion stats (`subagent_tokens`, `tool_uses`, `duration_ms`; format duration as `1m 42s`). Write `unknown` for any figure not reported — never estimate. For a round run inline in the orchestrator, write `(inline, see 07-cost orchestrator line)`.
@@ -66,15 +83,18 @@ Artifacts are stored in the ai-sdlc-artifacts service, not committed to git. Eac
 
 If there are no findings in a round, step 3 is skipped and `Fix commit: n/a — no fixes needed` is set in step 2.
 
-**Service helper** (available throughout — define these once at the start after loading config):
+**Service helper** (available throughout — define these once at the start after loading config). `post_artifact` returns non-zero on any failure; callers must check it and stop (or retry) rather than carrying on with an unrecorded round:
 ```bash
 post_artifact() {
   local stage="$1" content="$2"
-  curl -s -X POST "$BASE_URL/artifacts" \
+  local resp
+  resp=$(curl -fsS -X POST "$BASE_URL/artifacts" \
     -H "Authorization: Bearer $API_KEY" \
     -H "Content-Type: application/json" \
-    -d "{\"repo\":\"$REPO\",\"pr\":\"$PR_NUMBER\",\"stage\":\"$stage\",\"content\":$(jq -Rs . <<<"$content"),\"contentType\":\"text/markdown\"}" \
-    | jq -r 'if .ok then "ok" else "error: \(.error)" end'
+    -d "{\"repo\":\"$REPO\",\"pr\":\"$PR_NUMBER\",\"stage\":\"$stage\",\"content\":$(jq -Rs . <<<"$content"),\"contentType\":\"text/markdown\"}") \
+    || { echo "error: POST $stage failed" >&2; return 1; }
+  jq -e '.ok' <<<"$resp" >/dev/null \
+    || { echo "error: $(jq -r '.error // "unknown"' <<<"$resp")" >&2; return 1; }
 }
 
 get_artifact() {
@@ -98,15 +118,17 @@ list_stages() {
 
 Locate and read `rounds.yml` from the skill installation directory:
 ```bash
+# Claude Code:
 ROUNDS_YML=$(find ~/.claude/skills -name "rounds.yml" -path "*/pr-prepare/*" 2>/dev/null | head -1)
+# Cursor: look in ~/.cursor/rules or your configured rules directory
 cat "$ROUNDS_YML" 2>/dev/null
 ```
 
-If the file is missing, stop and tell the user to create it from `rounds.example.yml`.
+If the file is missing, stop and tell the user to create it from `rounds.example.yml` (see First-time setup) — there are no built-in defaults since review skill names vary by team.
 
 Validate before proceeding:
 - `rounds` list must be present and non-empty.
-- Each entry must have both `skill` (non-empty string) and `description` (non-empty string).
+- Each entry must have both `skill` (non-empty string) and `description` (non-empty string) — stop with a clear error identifying which entry is malformed rather than proceeding with broken config.
 - `background` is optional (defaults to `false`).
 - `sync_before` is optional (defaults to `false`): merge the PR's base branch before this round runs. See "Sync before round" under Rounds.
 
@@ -123,8 +145,9 @@ Load:
 After loading config, initialize service access:
 ```bash
 BASE_URL="$artifacts_base_url"
-API_KEY=$(grep '^API_KEY=' "$(eval echo $artifacts_api_key_source)" | cut -d= -f2)
-REPO=$(gh repo view --json name -q '.name')
+key_file="${artifacts_api_key_source/#\~/$HOME}"
+API_KEY=$(grep '^API_KEY=' "$key_file" | cut -d= -f2-)
+REPO=$(gh repo view --json name -q '.name')   # slug only (no owner): the service keys on repo name
 ```
 
 Also note whether the skill was invoked with the `extra` argument.
@@ -210,13 +233,13 @@ For each round N from 1 to the total number of rounds, using the skill name and 
 **Sync before round:** if this round has `sync_before: true` and its `05-review-round-NN` stub does not exist yet (a resumed round already ran), bring the branch up to date with its base first, so the round reviews the merged result. A branch can be green alone and still break once merged with master; a stronger, more expensive round should not spend its review on a stale tree.
 
 1. `git fetch origin {base}` (`{base}` is the PR's base branch, from `gh pr view --json baseRefName`). If `git merge-base --is-ancestor origin/{base} HEAD` succeeds, the branch is up to date: continue to the skill below.
-2. `git merge origin/{base} -m "merge: sync with {base} before review round {N} for PR #{PR}"`. If it conflicts, resolve each file by understanding what both sides intended (never blanket ours/theirs); if a conflict is ambiguous, stop and report the files rather than guessing.
+2. `PRE_MERGE_SHA=$(git rev-parse HEAD)`, then `git merge origin/{base} -m "merge: sync with {base} before review round {N} for PR #{PR}"`. If it conflicts, resolve each file by understanding what both sides intended (never blanket ours/theirs); if a conflict is ambiguous, stop and report the files rather than guessing.
 3. Run the repo's local test command (`make test` or its convention) on the merged tree before pushing. If tests fail, do not push (`git merge --abort`, or `git reset --hard {PRE_MERGE_SHA}` if it already auto-committed). Then decide where the failure lives: if this PR's code or tests are wrong against the new `{base}`, fix it and re-run; if `{base}` itself is red (confirm by running the same tests on a clean checkout of `origin/{base}`), stop and report that instead of fixing someone else's breakage in this PR.
 4. Push, and wait for CI on the merge commit (`gh pr checks --watch`) before starting the round. Record in the round's artifact summary that a sync happened and which commit it produced.
 
 Invoke the configured skill using your AI tool's skill runner, passing the PR number as the argument if applicable.
 
-If the skill runner reports that the skill is not found, stop immediately.
+If the skill runner reports that the skill is not found or not installed, stop immediately and tell the user to verify the skill name in `rounds.yml` matches an installed skill — do not write an artifact for an unrun round.
 
 If the skill has `background: true`, it runs asynchronously — wait for it to complete before continuing to Step B.
 
@@ -229,25 +252,25 @@ post_artifact "05-review-round-$(printf '%02d' $N)" "# Review Round $N
 
 **Model:** {model}
 **Reviewer role:** {role}
-**Usage:** {tokens} tokens, {N} tool calls, {duration}
+**Usage:** unknown
 **Skill:** {skill-name} — \"{description}\"
 **Approved:** TBD
-**Fix commit:** TBD"
+**Fix commit:** TBD" || exit 1
 ```
 
-This is the crash-safety checkpoint.
+This is the crash-safety checkpoint. If the POST fails, stop: without the stub, a crash is not recoverable.
 
 ### Step B — POST full artifact
 
 Now read and analyze the findings. Build the full artifact content:
-- Keep the `**Model:**`, `**Reviewer role:**`, and `**Usage:**` lines from the stub.
+- Keep the `**Model:**`, `**Reviewer role:**` lines from the stub, and replace `**Usage:** unknown` with the real figures from the skill's completion stats (per the artifact format; `unknown` for any not reported).
 - Fill in `**Approved:**`, `### Fixed`, `### Deferred`, and `### Summary`.
 - If fixes are needed, keep `Fix commit: TBD`; if no findings, set `Fix commit: n/a — no fixes needed`.
 - Rewrite each finding down to the artifact format's one-line budget.
 
 POST the full content to overwrite the stub:
 ```bash
-post_artifact "05-review-round-$(printf '%02d' $N)" "$FULL_CONTENT"
+post_artifact "05-review-round-$(printf '%02d' $N)" "$FULL_CONTENT" || exit 1
 ```
 
 Do NOT push any git changes yet — Step C handles that.
@@ -263,27 +286,32 @@ If any findings exist (CRITICAL, MAJOR, or MINOR):
 6. POST updated artifact replacing `Fix commit: TBD` with `$FIX_HASH`:
    ```bash
    UPDATED=$(get_artifact "05-review-round-$(printf '%02d' $N)" | sed "s/\*\*Fix commit:\*\* TBD/**Fix commit:** $FIX_HASH/")
-   post_artifact "05-review-round-$(printf '%02d' $N)" "$UPDATED"
+   # Never POST empty/error content over a good artifact
+   if [ -n "$UPDATED" ] && grep -q "^\*\*Fix commit:\*\* $FIX_HASH" <<<"$UPDATED"; then
+     post_artifact "05-review-round-$(printf '%02d' $N)" "$UPDATED" || exit 1
+   else
+     echo "could not read round artifact; not overwriting" >&2; exit 1
+   fi
    ```
 
 Fix all findings — CRITICAL, MAJOR, and MINOR — in a single commit. Only defer a finding if it is genuinely out of scope.
 
-If no findings: just push the code (no code changes means `git push` is a no-op — that's fine).
+If no findings: nothing to commit or push; Step B already set `Fix commit: n/a — no fixes needed`.
 
 ### Step D — Slack reply (optional) + README update
 
 If `slack_notifications` is enabled, thread under Step 3's message:
 ```
-Round {N} ({SKILL_NAME}): ✅ PASS / ❌ FAIL — {fixed} fixed, {deferred} deferred
+Round {N} ({SKILL_NAME}): ✅ PASS (no CRITICAL/MAJOR) / ❌ FAIL (CRITICAL/MAJOR found) — {fixed} fixed, {deferred} deferred
 ```
 
 Fetch the current README from the service, add a row for this round, and POST it back. The row is labelled `05 — Code Review {N}` so review rounds line up with the stage numbering:
 
 ```
-| 05 — Code Review {N} | {SKILL_NAME} | ✅ Approved / 🔧 Fixed N, deferred M | {tokens} | n/a |
+| 05 — Code Review {N} | {SKILL_NAME} | ✅ Approved (no CRITICAL/MAJOR) / 🔧 Fixed N, deferred M | {tokens} | n/a |
 ```
 
-🔧 means findings were fixed (not a failure). If the lifecycle README's table has trailing `Tokens` / `Est. cost` columns, fill them: tokens from the round's `**Usage:**` line, cost `n/a` unless the model is priced. If the table has only 3 columns, emit just the first three cells and leave the rest blank.
+🔧 means findings were fixed (not a failure); ✅ means no CRITICAL/MAJOR findings (MINOR-only fixes still show 🔧 with their count but pass the gate). If the lifecycle README's table has trailing `Tokens` / `Est. cost` columns, fill them: tokens from the round's `**Usage:**` line, cost `n/a` unless the model is priced. If the table has only 3 columns, emit just the first three cells and leave the rest blank.
 
 Place it after the last existing `| 05 — Code Review` row; if there is none, after the last `| 04` row (e.g. `04.5 — Simplify`); if neither exists, at the end of the table. Never put it below the table's footer lines (`**Cycle result:**` etc.). If a row for the same round already exists (re-run after a crash), replace it instead of adding a second.
 
@@ -291,15 +319,21 @@ Place it after the last existing `| 05 — Code Review` row; if there is none, a
 
 ## Final gate (last round only)
 
-After completing Step D for the last configured round, check the termination condition. Determine severity by reading the round's artifact from the service and checking `### Fixed` for CRITICAL/MAJOR:
+After completing Step D for the last configured round, check the termination condition. Determine severity by reading the round's artifact from the service and checking `### Fixed` for CRITICAL/MAJOR. Tags must be uppercase `- [CRITICAL]` / `- [MAJOR]` (see Artifact format); the review skill's output must use them. Only `### Fixed` counts: CRITICAL/MAJOR bullets in `### Deferred` are out of scope for this PR and do not trigger a re-run.
 
 ```bash
-get_artifact "05-review-round-$(printf '%02d' $N)" | \
-  sed -n '/^### Fixed$/,/^### /p' | grep -qE '^- \[CRITICAL\]|^- \[MAJOR\]'
+NEEDS_RERUN=0
+if get_artifact "05-review-round-$(printf '%02d' $N)" | tr -d '\r' | \
+   awk '/^### Fixed[[:space:]]*$/{f=1;next} /^### /{f=0} f' | \
+   grep -qE '^- \[(CRITICAL|MAJOR)\]'; then
+  NEEDS_RERUN=1
+fi
 ```
 
-**If `require_clean_gate: true`** and this round found any CRITICAL or MAJOR finding:
-- If already at `max_rounds`, stop and treat as "residual findings" — do not re-run.
+Use `$NEEDS_RERUN` for the checks below.
+
+**If `require_clean_gate: true`** and `NEEDS_RERUN=1`:
+- If already at `max_rounds`, stop and treat as "residual findings" — do not re-run. Record `**Max rounds ({max_rounds}) reached without clean gate pass.**` in the README finalization block.
 - Otherwise pick the next gate skill (randomly from `gate_pool` if configured, else last configured round's skill) and run it as round N+1.
 - Keep re-running until a round passes with zero CRITICAL or MAJOR findings, or `max_rounds` is reached. MINOR-only rounds end the loop.
 
@@ -312,9 +346,11 @@ for s in $(list_stages | grep '^05-review-round-'); do
 done
 ```
 
-Fetch the README, append the finalization block, and POST it:
+Fetch the README, append the finalization block, and POST it. The `**Cycle result:**` line is what resume and `extra` mode use to tell a finished cycle from a crashed one, so always write it, including the "Residual findings" result when `max_rounds` is hit:
 ```markdown
 **Cycle result:** Ready for external review / Residual findings — see round {N}.
+
+{if max_rounds hit:} **Max rounds ({max_rounds}) reached without clean gate pass.**
 
 **Rounds run:** {TOTAL} | **Fix commits:** {COUNT} ({hashes})
 ```
@@ -331,6 +367,7 @@ Fixed: {brief list of what changed}
 **If residual findings:**
 ```
 ⚠️ PR #{PR} cycle complete — residual findings remain in round {N}.
+{brief list of what still needs attention}
 {PR_URL}
 ```
 
@@ -343,5 +380,6 @@ Fixed: {brief list of what changed}
 - **Resuming**: if the cycle was partially run, start from the next missing round. Re-read `rounds.yml` on resume to pick up config changes.
 - **Artifact size**: keep artifacts scannable (under 1 minute to read). The service accepts up to 50 MB but brevity is the point.
 - **`require_clean_gate`**: when `true`, the final gate re-runs after each round that found a CRITICAL or MAJOR, until a round passes with zero CRITICAL/MAJOR findings. MINOR findings are always fixed but don't trigger another re-run alone. `max_rounds` is the hard cap across the full cycle.
+- **Clean tree**: no audit files are committed, so `git status` should show only your code changes; the audit trail lives in the service.
 - **Browser UI**: artifacts are browsable at `{artifacts_base_url}/{repo}/{pr}` (the older `/ui/{repo}/{pr}` form still works but now 302-redirects to this) — share this link with reviewers.
 - **`allowed-tools` glob semantics**: in Claude Code's tool permission system, `*` in an `allowed-tools` pattern crosses path separators. So `Bash(cat:~/.*)`  permits `cat` on any path starting with `~/.`, including deep paths like `~/.claude/skills/pr-prepare/rounds.yml`.
