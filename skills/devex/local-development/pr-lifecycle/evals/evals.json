@@ -1,0 +1,53 @@
+{
+    "skill_name": "pr-lifecycle",
+    "evals": [
+        {
+            "id": 1,
+            "prompt": "/pr-lifecycle on a branch whose draft PR has no audit stages yet. The ticket (PROJ-123) is clear and no plan has been discussed.",
+            "expected_output": "Creates the 00-dispatch, README and 01-ticket stages in the artifacts service, drafts a plan with a fresh planner agent that has no session history, and stops at the human design-review gate without writing any code.",
+            "files": [],
+            "assertions": [
+                "00-dispatch and README stages are POSTed to the artifacts service and no ai-sdlc/ directory is committed to the repo",
+                "01-ticket contains the ticket snapshot for PROJ-123",
+                "02-dev-plan is drafted by a fresh sub-agent given only the ticket and codebase context, not this session's conversation",
+                "The run stops at the design review gate and does not start 03-implement",
+                "README status table has one row per step with unreached steps shown as pending"
+            ]
+        },
+        {
+            "id": 2,
+            "prompt": "/pr-lifecycle on a PR where 00 through 04 are recorded, CI is green, and the latest 02-plan-review round found one MED finding that was fixed in the plan.",
+            "expected_output": "Does not approve the plan from the resolved round; writes another plan-review round, and only reaches the approval gate once a round is Approved or plan_review_rounds is exhausted.",
+            "files": [],
+            "assertions": [
+                "The Resolution of the round with the MED finding reads 'Revised - round N+1 required' and is not marked Approved",
+                "A further 02-plan-review-N stage is created before the approval gate runs",
+                "Every HIGH and MED finding has a ## Verification entry from a separate verifier agent",
+                "LOW findings are fixed in the plan or skipped with a one-line reason"
+            ]
+        },
+        {
+            "id": 3,
+            "prompt": "/pr-lifecycle on a PR that has CI passing, a repo config with no qa_runner, and no 05-review-round stages.",
+            "expected_output": "Records the QA row as N/A, hands off to pr-prepare for code review without writing 05 stages itself, and finalizes only after pr-prepare reports a clean cycle.",
+            "files": [],
+            "assertions": [
+                "README has a '06 - QA: N/A' row and does not inherit qa_paths from user config",
+                "pr-prepare is invoked for step 05 and pr-lifecycle writes no 05-review-round stage itself",
+                "If pr-prepare's Cycle result is 'Residual findings', the run stops before Finalization and says human attention is needed",
+                "Before gh pr ready, the branch is synced with the default branch and the local tests run on the merged tree"
+            ]
+        },
+        {
+            "id": 4,
+            "prompt": "/pr-lifecycle in a tool with no sub-agent facility and no simplify skill installed, on a PR that finished CI.",
+            "expected_output": "Runs the planner, reviewer and simplify steps sequentially itself in fresh passes, records usage as unknown, and still produces the full trail.",
+            "files": [],
+            "assertions": [
+                "Usage lines read 'unknown' and no token figures are estimated",
+                "04.5-simplify records a manual reuse/simplification/efficiency pass over the PR diff",
+                "No step fails because a tool-specific facility is missing"
+            ]
+        }
+    ]
+}
