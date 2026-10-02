@@ -1,5 +1,7 @@
 # pr-qa USER configuration — settings that follow you across repos.
-# Copy to pr-qa.yml in this directory.
+# Copy to pr-qa.yml in this directory (the pr-qa skill dir, wherever your tool
+# installed it: .claude/skills/pr-qa, .cursor/skills/pr-qa, .agents/skills/pr-qa,
+# or the same under $HOME).
 #
 # Deploy targets, suites, readiness, and base URL are repo-specific: put them in
 # the target repo's committed .claude/pr-qa.yml (see pr-qa.repo.example.yml).
@@ -33,3 +35,8 @@ cluster: wk-dev
 reserve_minutes: 60
 auto_tags: [auto]
 base_url_template: "https://h.wk-dev.wdesk.org/s/{service}"
+
+# Optional. Role -> model name for the analyst role (Phase 4 result analysis).
+# Empty or omitted = your tool's default model.
+agent_models: {}
+#  analyst: <model name>
