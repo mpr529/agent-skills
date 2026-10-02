@@ -4,7 +4,7 @@ description: Runs a structured multi-round pre-review cycle before sending a PR 
 allowed-tools: Bash(git:*), Bash(gh:*), Bash(make:*), Bash(cat:~/.*), Bash(curl:*), Bash(jq:*), Bash(grep:*)
 metadata:
   owner: jeffrudnick-wk
-  version: "2.3.0"
+  version: "2.3.1"
 ---
 
 # Skill: pr-prepare
@@ -240,7 +240,14 @@ For each round N from 1 to the total number of rounds, using the skill name and 
 3. Run the repo's local test command (`make test` or its convention) on the merged tree before pushing. If tests fail, do not push (`git merge --abort`, or `git reset --hard {PRE_MERGE_SHA}` if it already auto-committed). Then decide where the failure lives: if this PR's code or tests are wrong against the new `{base}`, fix it and re-run; if `{base}` itself is red (confirm by running the same tests on a clean checkout of `origin/{base}`), stop and report that instead of fixing someone else's breakage in this PR.
 4. Push, and wait for CI on the merge commit (`gh pr checks --watch`, or repeated `gh pr checks`) before starting the round. Record in the round's artifact summary that a sync happened and which commit it produced.
 
-Invoke the configured skill via your tool's skill mechanism (`/name` in Claude Code, `@name` or skill picker in Cursor, etc.), passing the PR number as the argument if applicable. If your tool cannot invoke the skill, or has no sub-agent facility, run the review yourself sequentially in a fresh pass following that skill's instructions, re-reading only the diff, and keep the independence rule (the reviewer must not see the implementer's reasoning).
+Invoke the configured skill via your tool's skill mechanism (`/name` in Claude Code, `@name` or skill picker in Cursor, etc.), passing the PR number as the argument if applicable.
+
+**If your tool cannot invoke the skill, or has no sub-agent facility,** run the review yourself, one round at a time, using exactly these steps. The point is that the reviewer sees the PR as an outside reader would, not through your memory of writing it, so each round re-reads its inputs instead of relying on earlier context:
+
+1. Fetch the diff fresh: `gh pr diff {PR}` (or `git diff origin/{base}...HEAD`). Do not reuse a diff or file contents you read earlier in the session.
+2. If this is not round 1, fetch the previous round's artifact with `get_artifact` and read its `### Fixed` and `### Deferred` sections. Do not rely on what you remember fixing.
+3. Open the configured review skill's `SKILL.md` and follow it against that diff, using only the diff, the previous artifact and files the diff touches. Do not use the implementer's reasoning, plan or earlier review output from this session (the independence rule).
+4. Write the findings out, then continue to the stub below.
 
 If the skill runner reports that the skill is not found or not installed, stop immediately and tell the user to verify the skill name in `rounds.yml` matches an installed skill — do not write an artifact for an unrun round.
 

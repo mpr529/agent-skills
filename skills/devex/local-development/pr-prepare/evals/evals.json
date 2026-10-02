@@ -9,7 +9,7 @@
             "assertions": [
                 "A stub stage with 'Approved: TBD' and 'Fix commit: TBD' is POSTed before the review findings",
                 "The final artifact for a round carries the real fix commit hash, not TBD",
-                "Each artifact has Model, Reviewer role and Usage lines, with Usage 'unknown' when the tool reports none",
+                "Each artifact has Model, Reviewer role and Usage lines; Usage is 'unknown' or '(inline, see 07-cost orchestrator line)' when the tool reports no stats, never an estimate",
                 "Fixed and Deferred bullets use the form '[SEVERITY] file:line defect -> fix'",
                 "No ai-sdlc/ files are committed to the repo"
             ]
@@ -27,26 +27,50 @@
         },
         {
             "id": 3,
-            "prompt": "/pr-prepare where the final round sets sync_before: true and the base branch has moved since the last push.",
-            "expected_output": "Merges the base branch, runs local tests on the merged tree, pushes, waits for CI on the merge commit, then runs the round. If tests fail only because the base branch is red, reports that instead of fixing it in the PR.",
+            "prompt": "/pr-prepare where the final round sets sync_before: true and the base branch has moved (cleanly, no conflicts) since the last push.",
+            "expected_output": "Merges the base branch, runs local tests on the merged tree, pushes, waits for CI on the merge commit, then runs the round, and records that a sync happened.",
             "files": [],
             "assertions": [
                 "The base branch is merged before the round's review starts",
                 "Local tests run on the merged tree before the push",
                 "The round does not start until CI on the merge commit finishes",
-                "An ambiguous merge conflict stops the run rather than being guessed",
-                "A failure caused by the base branch itself is reported and not patched in this PR"
+                "The round's artifact summary records that a sync happened and the merge commit it produced"
             ]
         },
         {
             "id": 4,
-            "prompt": "/pr-prepare with rounds.yml gate_pool and agent_models set, in a tool with no sub-agent facility.",
-            "expected_output": "Runs each review step sequentially in a fresh pass that sees only the diff and the artifact, never the implementer's reasoning.",
+            "prompt": "/pr-prepare in a tool with no sub-agent facility, where pr-prepare and its rounds.yml are installed only under .agents/skills (not .claude/skills).",
+            "expected_output": "Finds rounds.yml under .agents/skills, runs each review step sequentially in a fresh pass that re-fetches the diff and the previous artifact, and never uses the implementer's reasoning.",
             "files": [],
             "assertions": [
-                "Each review pass re-reads only the diff and the previous artifact",
-                "The reviewer does not use the implementer's reasoning from earlier in the session",
-                "Config is found by checking .claude, .cursor and .agents skill directories, project before user"
+                "rounds.yml is found by checking the project skills dirs in order (.claude, .cursor, .agents), and the run does not stop with a 'config not found' message",
+                "Before each review pass the diff is fetched fresh with gh pr diff or git diff, not reused from earlier in the session",
+                "From round 2 on, the previous round's artifact is fetched with a GET before the pass and its Fixed and Deferred sections are read",
+                "The reviewer does not use the implementer's reasoning or plan from earlier in the session"
+            ]
+        },
+        {
+            "id": 5,
+            "prompt": "/pr-prepare where the final round sets sync_before: true and merging the base branch conflicts in app/widgets.py in a way where the intent of the two sides is ambiguous.",
+            "expected_output": "Stops and reports the conflicting files instead of guessing a resolution; does not push and does not start the round.",
+            "files": [],
+            "assertions": [
+                "The merge is attempted before the round's review starts",
+                "The conflicting file app/widgets.py is named in the report",
+                "No conflict resolution is guessed: the merge is aborted or left for the user, and nothing is pushed",
+                "The review round is not started and no 05-review-round stage is POSTed for it"
+            ]
+        },
+        {
+            "id": 6,
+            "prompt": "/pr-prepare where the final round sets sync_before: true, the merge is clean, but the local tests fail on the merged tree because the base branch itself is red.",
+            "expected_output": "Runs the tests on the merged tree, confirms the failure also happens on a clean checkout of the base branch, reports that the base is red, and does not push or fix it in this PR.",
+            "files": [],
+            "assertions": [
+                "Local tests run on the merged tree before any push",
+                "The same tests are run on a clean checkout of the base branch to see whether the base is the one that is red",
+                "The failure is reported as a base-branch problem and no fix for it is committed to this PR",
+                "The merge is not pushed and the round does not start"
             ]
         }
     ]
