@@ -4,7 +4,7 @@ description: Runs a structured multi-round pre-review cycle before sending a PR 
 allowed-tools: Bash(git:*), Bash(gh:*), Bash(make:*), Bash(cat:~/.*), Bash(curl:*), Bash(jq:*), Bash(grep:*)
 metadata:
   owner: jeffrudnick-wk
-  version: "2.4.0"
+  version: "2.5.0"
 ---
 
 # Skill: pr-prepare
@@ -382,6 +382,17 @@ Fixed: {brief list of what changed}
 {brief list of what still needs attention}
 {PR_URL}
 ```
+
+---
+
+## Cost refresh (end of run)
+
+Cost tracking is built into pr-lifecycle, not optional there, and this skill keeps it current. As the last action of every run, unless pr-lifecycle invoked you (it refreshes cost itself after the step), look for pr-lifecycle with the same `find_skill_dir`: `find_skill_dir pr-lifecycle`.
+
+- **Found:** carry out pr-lifecycle's documented `refresh_cost` procedure (its Setup helpers and "Usage and cost" section; reference it by name, don't copy its code). It regenerates `09-cost` and the README `Total:` line, and records `unknown` with a reason when it can't compute cost (e.g. no Claude Code transcript).
+- **Not found, or the refresh fails:** never block or fail the run. Say so in the final output as `Cost: unknown (pr-lifecycle not installed)` or `Cost: unknown (refresh failed: {short error})`.
+
+Always end the final output with one `Cost:` line: the README `Total:` figure after the refresh, or the `unknown (...)` form above. Never omit it.
 
 ---
 
