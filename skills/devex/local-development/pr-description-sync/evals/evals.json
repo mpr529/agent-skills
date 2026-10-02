@@ -1,0 +1,39 @@
+{
+    "skill_name": "pr-description-sync",
+    "evals": [
+        {
+            "id": 1,
+            "prompt": "/pr-description-sync on a PR whose body lists three files, but a rebase dropped one and the description says 'stacked on #41', which has since merged.",
+            "expected_output": "A rewritten standalone description whose file table matches the current diff, with the dropped file and the merged-dependency note removed.",
+            "files": [],
+            "assertions": [
+                "The file table lists exactly the files in 'git diff origin/<base>...origin/<head> --stat'",
+                "The dropped file is not mentioned",
+                "The 'stacked on #41' note is deleted rather than reworded to past tense",
+                "No reference to review rounds or earlier versions of the PR remains"
+            ]
+        },
+        {
+            "id": 2,
+            "prompt": "/pr-description-sync on a PR whose body names a function get_foo(), which was renamed list_foo during review.",
+            "expected_output": "The description uses list_foo, confirmed by grep, and does not carry forward the stale name or a stale test count.",
+            "files": [],
+            "assertions": [
+                "Every named function in the new body is confirmed to exist in the current tree",
+                "get_foo does not appear in the new body",
+                "Any test count comes from a fresh run or the latest CI summary, not the old body"
+            ]
+        },
+        {
+            "id": 3,
+            "prompt": "/pr-description-sync on a PR that has artifacts in the ai-sdlc-artifacts service, then on a PR that has none.",
+            "expected_output": "The PR with artifacts ends with a '## Agentic Audit Trail' section holding the trail URL on its own line; the other has no such section.",
+            "files": [],
+            "assertions": [
+                "The artifact count is checked against the service before the section is added",
+                "The audit trail section is the last section of the body when present",
+                "No audit trail section or link is added when the count is 0"
+            ]
+        }
+    ]
+}
