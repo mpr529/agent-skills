@@ -1,0 +1,38 @@
+{
+    "skill_name": "pr-add-review",
+    "evals": [
+        {
+            "id": 1,
+            "prompt": "/pr-add-review 42 with pasted review feedback from a teammate, on a PR that already has 05-review-round-01 and 05-review-round-02.",
+            "expected_output": "Writes 05-review-round-03 with the findings verified against the current diff, adds its README row, and does not touch rounds 01 and 02.",
+            "files": [],
+            "assertions": [
+                "The new stage is 05-review-round-03 and the existing rounds are unchanged",
+                "Each finding is checked against the current diff and wrong or already-fixed findings are dropped and noted in Summary",
+                "A README row is added and links to the new stage",
+                "Usage is 'unknown' for the pasted review and is not estimated"
+            ]
+        },
+        {
+            "id": 2,
+            "prompt": "/pr-add-review on a PR that has no audit trail yet, with a human reviewer's notes.",
+            "expected_output": "Creates a minimal 00-dispatch and a README first, then records 05-review-round-01.",
+            "files": [],
+            "assertions": [
+                "00-dispatch and README are created before the review round",
+                "00-dispatch records that it was created by pr-add-review",
+                "The round is numbered 01"
+            ]
+        },
+        {
+            "id": 3,
+            "prompt": "/pr-add-review when pr-lifecycle is not installed in any skills directory.",
+            "expected_output": "Stops and tells the user pr-lifecycle is required rather than guessing the service config.",
+            "files": [],
+            "assertions": [
+                "No artifact is POSTed",
+                "The message names pr-lifecycle as the missing dependency"
+            ]
+        }
+    ]
+}
