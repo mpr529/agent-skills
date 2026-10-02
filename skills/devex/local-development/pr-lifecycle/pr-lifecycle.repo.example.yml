@@ -1,5 +1,5 @@
 # pr-lifecycle REPO configuration — commit as .claude/pr-lifecycle.yml at the
-# repo root so everyone running /pr-lifecycle here gets the same behavior.
+# repo root so everyone running pr-lifecycle here gets the same behavior.
 # Every key is optional; omitted keys fall back to the user config, then defaults.
 # artifacts_*, jira_*, and slack_* keys are ignored here (user config only).
 
