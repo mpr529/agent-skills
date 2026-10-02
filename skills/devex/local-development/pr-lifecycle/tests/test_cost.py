@@ -137,6 +137,14 @@ class Report(unittest.TestCase):
             self.assertTrue(skill_lines, "skill development footnote missing")
             self.assertNotIn("Skill development (excluded) |", md)  # not a table row
 
+    def test_unpriced_model_shows_na_not_misleading_share(self):
+        other = {"as_of": GOOD_CARD["as_of"], "models": {"claude-other-1": GOOD_CARD["models"][MODEL]}}
+        with tempfile.TemporaryDirectory() as d:
+            r = run_report(d, write_session(d, session_entries()), other)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn("n/a of the PR total", r.stdout)
+            self.assertNotIn("100%", r.stdout)
+
     def test_skilldev_excluded_from_total(self):
         with tempfile.TemporaryDirectory() as d:
             ents = session_entries()
@@ -191,6 +199,25 @@ def offer():
     for _, _, t in rows:
         ond.update(t)
     return {"publicationDate": "2026-10-01T00:00:00Z", "products": products, "terms": {"OnDemand": ond}}
+
+
+class ModelPrices(unittest.TestCase):
+    def test_overlay_prices_unlisted_model(self):
+        card = cost.apply_model_prices({"models": {}}, {"claude-opus-5-5": {
+            "input": 5, "output": 25, "cache_read": 0.5, "cache_write": 6}}, "standard")
+        self.assertEqual(cost.Pricer(card, "standard").rates("claude-opus-5-5")["output"], 25)
+
+    def test_overlay_overrides_card_and_keeps_others(self):
+        card = cost.apply_model_prices(GOOD_CARD, {MODEL: {
+            "input": 1, "output": 2, "cache_read": 0.1, "cache_write": 1}}, "standard")
+        self.assertEqual(cost.Pricer(card, "standard").rates(MODEL)["input"], 1)
+        self.assertEqual(GOOD_CARD["models"][MODEL]["standard"]["input"], 3.0)  # input not mutated
+
+    def test_bad_entries_skipped(self):
+        for bad in ({"input": 1}, {"input": 0, "output": 2, "cache_read": 1, "cache_write": 1},
+                    {"input": 1, "output": 5000, "cache_read": 1, "cache_write": 1}):
+            card = cost.apply_model_prices({"models": {}}, {"m": bad}, "standard")
+            self.assertIsNone(cost.Pricer(card, "standard").rates("m"))
 
 
 class FetchPrices(unittest.TestCase):

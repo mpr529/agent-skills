@@ -4,7 +4,7 @@ description: Maintains a full numbered audit trail (via ai-sdlc-artifacts servic
 allowed-tools: Bash(git:*), Bash(gh:*), Bash(make:*), Bash(cat:~/.*), Bash(curl:*), Bash(source:~/.*), Bash(mktemp:*), Bash(printf:*), Bash(read:*), Bash(cp:*), Bash(jq:*), Bash(python3:*), Bash(ls:*), Bash(find:*), Bash(grep:*), Bash(date:*), Bash(cut:*), Bash(head:*), Bash(awk:*)
 metadata:
   owner: jeffrudnick-wk
-  version: "2.13.0"
+  version: 2.14.0
 ---
 
 # Skill: pr-lifecycle
@@ -130,7 +130,8 @@ The generation commands (run by `refresh_cost`; POST overwrites):
 ```bash
 SESSION=$(ls -t ~/.claude/projects/<project>/*.jsonl | head -1)
 printf '%s' "$CARD" > "$TMP/card.json"
-python3 "$SKILL_DIR/cost-report.py" --session "$SESSION" --rates "$TMP/card.json" \
+# model_prices from user config, if set, is written to $TMP/model_prices.json (JSON of the same shape)
+python3 "$SKILL_DIR/cost-report.py" --session "$SESSION" --rates "$TMP/card.json" [--model-prices "$TMP/model_prices.json"] \
   --title "{TICKET}" [--overrides "$TMP/overrides.json"] > "$TMP/09-cost.md"
 python3 "$SKILL_DIR/cost-report.py" ... --json   # per-group totals + per-row stages for the README
 post_artifact 09-cost "$(<"$TMP/09-cost.md")"    # $TMP = any scratch dir
@@ -138,7 +139,7 @@ post_artifact 09-cost "$(<"$TMP/09-cost.md")"    # $TMP = any scratch dir
 
 The output has: By group (tokens, cost, share), the **Audit overhead (Audit recording only): $X, P% of the PR total** line, the orchestrator split (estimate), subagents, per README row, the attribution rules used, and the skill-development footnote. Check `--verbose` (per-response TSV on stderr) when a group looks wrong, and add an override rather than editing numbers by hand.
 
-- **Dollar cost:** tokens × price / 1e6. Prices come from, in order: (1) `model_prices` in user config (per model id: `input`, `output`, `cache_read`, `cache_write`), (2) the shared daily rate card (below). A model with no price in either gets tokens only and `n/a` cost; never use remembered prices. Label dollars `list price, {tier}, rates as of {as_of}`; they ignore enterprise discounts and provisioned throughput.
+- **Dollar cost:** tokens × price / 1e6. Prices come from, in order: (1) `model_prices` in user config, passed to `cost-report.py --model-prices` (per model id: `input`, `output`, `cache_read`, `cache_write`), (2) the shared daily rate card (below). A model with no price in either gets tokens only and `n/a` cost; never use remembered prices. Label dollars `list price, {tier}, rates as of {as_of}`; they ignore enterprise discounts and provisioned throughput.
 
 ### Daily rate card
 

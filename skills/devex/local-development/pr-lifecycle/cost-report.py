@@ -228,6 +228,22 @@ def card_problems(card):
     return out
 
 
+def apply_model_prices(card, mp, tier):
+    """Overlay user-configured per-model prices onto a card (a copy). A model entry that is
+    incomplete or out of bounds is skipped with a warning, never half-used."""
+    card = json.loads(json.dumps(card))
+    card.setdefault("models", {})
+    for m, r in (mp or {}).items():
+        keys = ("input", "output", "cache_read", "cache_write")
+        if not isinstance(r, dict) or any(isinstance(r.get(k), bool) or not isinstance(r.get(k), (int, float))
+                                           or not (0 < r[k] <= MAX_RATE) for k in keys):
+            sys.stderr.write("model_prices[%s] ignored: need numeric input, output, cache_read, cache_write in (0, %g]\n" % (m, MAX_RATE))
+            continue
+        card["models"][m] = {tier: {"input": r["input"], "output": r["output"], "cache_read": r["cache_read"],
+                                    "cache_write_5m": r["cache_write"], "cache_write_1h": r["cache_write"]}}
+    return card
+
+
 class Pricer:
     def __init__(self, card, tier):
         self.card, self.tier = card or {}, tier
@@ -339,6 +355,8 @@ def main():
     ap.add_argument("--session")
     ap.add_argument("--subagents")
     ap.add_argument("--rates")
+    ap.add_argument("--model-prices", metavar="JSON",
+                    help="per-model overrides (user config model_prices): {model: {input, output, cache_read, cache_write}}, USD per 1M tokens")
     ap.add_argument("--check-rates", metavar="CARD", help="validate a rate card and exit 0 (usable) or 1 (reject)")
     ap.add_argument("--overrides")
     ap.add_argument("--title", default="")
@@ -358,19 +376,21 @@ def main():
         for b in bad[:5]:
             sys.stderr.write(b + "\n")
         sys.exit(1 if bad else 0)
-    if not a.session or not a.rates:
-        ap.error("--session and --rates are required")
+    if not a.session or not (a.rates or a.model_prices):
+        ap.error("--session and --rates (or --model-prices) are required")
 
     ov = json.load(open(a.overrides)) if a.overrides else {}
     rules = {"PROMPT_RULES": PROMPT_RULES, "PROMPT_DEFAULT": PROMPT_DEFAULT, "AGENT_RULES": AGENT_RULES,
              "AGENT_DEFAULT": AGENT_DEFAULT, "CALL_RULES": CALL_RULES,
              "SHORT_PROMPT_INHERIT": SHORT_PROMPT_INHERIT}
     rules.update(ov.get("rules", {}))
-    card = json.load(open(a.rates))
-    bad = card_problems(card)
+    card = json.load(open(a.rates)) if a.rates else {"models": {}}
+    bad = card_problems(card) if a.rates else []
     if bad:
         sys.stderr.write("rate card rejected (%s); reporting tokens only\n" % "; ".join(bad[:3]))
-        card = {}
+        card = {"models": {}}
+    if a.model_prices:
+        card = apply_model_prices(card, json.load(open(a.model_prices)), a.tier)
     pricer = Pricer(card, a.tier)
     sub_dir = a.subagents or os.path.splitext(a.session)[0] + "/subagents"
 
@@ -431,6 +451,9 @@ def main():
             groups[s["group"]][k] += s[k]
     pr_cost = sum(groups[g]["cost"] for g in PR_GROUPS)
     share = lambda g: (100.0 * groups[g]["cost"] / pr_cost) if pr_cost else 0.0
+    # a share of a partly priced total is meaningless: show n/a rather than a misleading 0% / 100%
+    partial = any(groups[g]["unpriced"] for g in PR_GROUPS)
+    share_s = lambda g: "n/a" if partial else "%.0f%%" % share(g)
 
     # README rows
     stages = []
@@ -478,16 +501,16 @@ def main():
               "quality": "plan review + verifiers, simplify, code-review agents, inline reviews, review/QA fixes, QA and QA test PRs",
               "audit": "ai-sdlc-artifacts uploads, README rewrites, transcript reads, fetch-prices.py, 09-cost"}
     for g in ("core", "quality", "audit"):
-        L.append("| %s | %s | %s | %s | %s | %.0f%% |" % (LABEL[g], covers[g], fmt_n(groups[g]["output"]),
-                                                       fmt_n(inc(groups[g])), fmt_c(groups[g]), share(g)))
+        L.append("| %s | %s | %s | %s | %s | %s |" % (LABEL[g], covers[g], fmt_n(groups[g]["output"]),
+                                                       fmt_n(inc(groups[g])), fmt_c(groups[g]), share_s(g)))
     tot = acc_new()
     for g in ("core", "quality", "audit"):
         for k in TK + ["cost", "unpriced"]:
             tot[k] += groups[g][k]
-    L.append("| **PR total** | | %s | %s | **%s** | 100%% |" % (fmt_n(tot["output"]), fmt_n(inc(tot)), fmt_c(tot)))
+    L.append("| **PR total** | | %s | %s | **%s** | %s |" % (fmt_n(tot["output"]), fmt_n(inc(tot)), fmt_c(tot), "n/a" if partial else "100%"))
     L.append("")
-    L.append("**Audit overhead (Audit recording only): %s, %.0f%% of the PR total.** Quality gates are not audit "
-             "overhead; they would run without the audit trail." % (fmt_c(groups["audit"]), share("audit")))
+    L.append("**Audit overhead (Audit recording only): %s, %s of the PR total.** Quality gates are not audit "
+             "overhead; they would run without the audit trail." % (fmt_c(groups["audit"]), share_s("audit")))
     L.append("")
     L.append("## Orchestrator session, split by group (estimate)")
     L.append("")

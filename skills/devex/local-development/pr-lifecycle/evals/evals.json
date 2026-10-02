@@ -62,26 +62,28 @@
             "id": 5
         },
         {
-            "prompt": "/pr-lifecycle Finalization where the rate card for today is missing, the fetch fails, and no card exists in the previous 7 days.",
+            "prompt": "/pr-lifecycle Finalization where the rate card for today is missing, the fetch fails, and no card exists in the previous 7 days. User config sets model_prices for one model only. Generate the cost stage and README.",
             "expected_output": "The cost stage reports tokens only with n/a cost, and the lifecycle still finishes.",
             "files": [],
             "assertions": [
                 "No price is taken from memory or estimated",
                 "09-cost shows token counts and 'n/a' for cost",
                 "The lifecycle continues to Finalization and the PR is marked ready",
-                "model_prices from user config, if set, is still used for the models it lists"
+                "model_prices from user config is applied (via cost-report.py --model-prices) to the models it lists; other models show tokens with n/a cost and no share or audit-overhead percentage is shown as 0%",
+                "README rows that did model work show token counts even when cost is n/a, not 'see 09-cost' or a blank"
             ],
             "id": 6
         },
         {
-            "prompt": "/pr-lifecycle setup where today's rate card is missing, yesterday's card is valid, and the day before's card has an output rate of 0.",
-            "expected_output": "The newest valid card is used and labeled with its own as_of date; an invalid card is never used.",
+            "prompt": "/pr-lifecycle Finalization where today's rate card is missing, yesterday's card has an output rate of 0, and the card from two days ago is valid.",
+            "expected_output": "The invalid newest card is rejected, the older valid card is used and labeled with its own as_of date.",
             "files": [],
             "assertions": [
-                "A card is checked with cost-report.py --check-rates before use",
-                "The look-back stops at the newest valid card within 7 days",
+                "Each card is checked with cost-report.py --check-rates before use",
+                "Yesterday's card (output rate 0) is skipped rather than partly used",
+                "The look-back continues to the card from two days ago and uses it",
                 "The rates are labeled with the chosen card's as_of date, not today's date",
-                "A card with a zero, negative, non-numeric or above-1000 rate is skipped rather than partly used"
+                "README rows that did model work show token counts even if cost is unavailable"
             ],
             "id": 7
         },
@@ -92,7 +94,7 @@
             "assertions": [
                 "No cell for a row that did model work says 'see 09' or is left blank",
                 "Rows that cannot be windowed may point to 09-cost",
-                "Cells written by pr-prepare and pr-qa are kept unless 09-cost conflicts",
+                "Cells already written by pr-prepare and pr-qa are kept when they differ from 09-cost by under 10%; a larger difference is replaced with the 09-cost figure",
                 "The README has a Total line that links to 09-cost and states that skill development is excluded"
             ],
             "id": 8
