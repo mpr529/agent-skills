@@ -14,7 +14,7 @@ max_ci_fix_attempts: 2
 
 # CI checks that only gate the final merge, not the pre-review lifecycle — e.g.
 # gha-security's "security +1" requirement or GitHub code scanning. Failures are
-# recorded in 04-ci as deferred and don't consume max_ci_fix_attempts.
+# recorded in 06-ci as deferred and don't consume max_ci_fix_attempts.
 # merge_gate_checks:
 #   - gha-security
 #   - Semgrep OSS
