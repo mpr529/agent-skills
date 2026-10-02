@@ -2,7 +2,7 @@ diff --git a/app/routes/widgets.py b/app/routes/widgets.py
 new file mode 100644
 --- /dev/null
 +++ b/app/routes/widgets.py
-@@ -0,0 +1,30 @@
+@@ -0,0 +1,17 @@
 +@bp.get("/api/v1/widgets")
 +def list_widgets():
 +    ctx = require_bearer()          # 401 on missing/invalid token

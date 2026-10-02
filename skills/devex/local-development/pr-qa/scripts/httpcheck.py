@@ -4,8 +4,8 @@
 Usage:
     httpcheck.py <checks.json>... --base <url> [--only auto,cluster] [--json-out results.json]
 
-Files run in the order given and share captures. `make qa-deployed` passes
-qa/checks/*.json in sorted order; see qa/README.md for conventions.
+Files run in the order given and share captures. Repos typically pass their
+qa/checks/*.json in sorted order; see the repo's qa/README.md for conventions.
 
 Exit code: 0 if every executed check passed, 1 if any failed or none were
 executed, 2 for invalid arguments or check files.
@@ -38,6 +38,10 @@ listed as skipped even when `cluster` is selected.
 ${NAME} is substituted from captures first, then the environment. A capture
 stores the jq output (compact JSON) so later checks can compare against it,
 e.g.  "jq": ["([.servers[].tools[].name] | sort) == ${TOOL_NAMES}"].
+Captured values (and env values) are substituted verbatim, with no escaping,
+into jq expressions, headers, and paths. Capture only values you control or
+trust; a response that echoes attacker text can otherwise inject into a later
+check's jq expression or request.
 
 Secrets from the environment are never printed: request headers are not
 echoed, and response bodies are truncated in the report.
@@ -126,7 +130,7 @@ def run_check(check: dict, base: str, captures: dict) -> dict:
         "tag": check.get("tag", "auto"),
         "description": check.get("description", ""),
     }
-    raw_expect = check.get("expect", {})
+    raw_expect = check.get("expect") or {}
     try:
         req = _subst(check["request"], captures)
         expect = _subst(raw_expect, captures)
