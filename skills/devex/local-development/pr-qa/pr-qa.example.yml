@@ -9,11 +9,15 @@
 # user-only. Audit trail storage (same service as pr-prepare / pr-lifecycle).
 # artifacts_api_key_source is a file containing a line API_KEY=<key>.
 artifacts_base_url: "https://h.wk-dev.wdesk.org/s/ai-sdlc-artifacts"
-artifacts_api_key_source: ~/.env.myapp.local
+artifacts_api_key_source: ~/.env.artifacts.local
 
-# user-only. Env file sourced before running checks (machine tokens etc.).
+# user-only. Env file holding machine tokens for checks (KEY=VALUE lines). It is
+# parsed, not sourced, and MUST be a different file from artifacts_api_key_source.
 # Checks reference values as ${ENV_NAME}; they are never printed or uploaded.
-secrets_env_file: ~/.env.myapp.local
+secrets_env_file: ~/.env.myapp-qa.local
+
+# user-only. The only names from secrets_env_file that checks can see.
+check_env_vars: [MY_SERVICE_QA_TOKEN]
 
 # user-only. Local bender-mcp sidecar.
 bender_mcp_url: http://localhost:8938/mcp
@@ -22,7 +26,7 @@ bender_mcp_url: http://localhost:8938/mcp
 slack_notifications: false
 # slack_channel: D...
 # slack_token_env: MY_SLACK_BOT_TOKEN
-# slack_token_source: ~/.env.myapp.local
+# slack_token_source: ~/.env.slack.local
 
 # Personal defaults for repos that don't set them.
 cluster: wk-dev

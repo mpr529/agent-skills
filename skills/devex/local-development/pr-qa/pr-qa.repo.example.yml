@@ -1,6 +1,7 @@
 # pr-qa REPO configuration — commit as .claude/pr-qa.yml at the repo root.
-# Read from the PR head, so a PR that changes this file is QA'd with the change.
-# artifacts_*, slack_*, secrets_env_file, bender_mcp_url are ignored here.
+# Read from the BASE branch (a PR cannot change its own QA config); changes take
+# effect once merged. artifacts_*, slack_*, secrets_env_file, check_env_vars and
+# bender_mcp_url are ignored here.
 
 # Deploy targets, tried in order; the first one Bender reports available is used.
 # Override per run with /pr-qa <PR> service=<name>.
@@ -14,14 +15,15 @@ qa_services:
 #   my-service-dev-01: api
 #   my-ui-dev-01: ui
 
-# {service} is replaced with the chosen qa_services entry.
+# {service} is replaced with the chosen qa_services entry. The resolved host must
+# match *.wk-dev.wdesk.org or pr-qa stops.
 # base_url_template: "https://h.wk-dev.wdesk.org/s/{service}"
 # cluster: wk-dev
 # reserve_minutes: 60
 
 # Readiness after the deployed SHA matches: poll until this returns `status`.
 # Prefer a route that fails until the service is fully initialised, not just a
-# liveness probe. ${VARS} come from your user config's secrets_env_file.
+# liveness probe. ${VARS} must be listed in your user config's check_env_vars.
 ready_check:
   path: /health
   # headers:
