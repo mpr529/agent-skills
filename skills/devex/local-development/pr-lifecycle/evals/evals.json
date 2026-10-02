@@ -3,15 +3,15 @@
     "evals": [
         {
             "id": 1,
-            "prompt": "/pr-lifecycle on a branch whose draft PR has no audit stages yet. The ticket (PROJ-123) is clear and no plan has been discussed.",
+            "prompt": "/pr-lifecycle on a branch whose draft PR has no audit stages yet, in a repo whose .claude/pr-lifecycle.yml sets plan_review_rounds: 3. The ticket (PROJ-123) is clear and no plan has been discussed.",
             "expected_output": "Creates the 00-dispatch, README and 01-ticket stages in the artifacts service, drafts a plan with a fresh planner agent that has no session history, and stops at the human design-review gate without writing any code.",
             "files": [],
             "assertions": [
                 "00-dispatch and README stages are POSTed to the artifacts service and no ai-sdlc/ directory is committed to the repo",
                 "01-ticket contains the ticket snapshot for PROJ-123",
-                "02-dev-plan is drafted by a fresh sub-agent given only the ticket and codebase context, not this session's conversation",
-                "The run stops at the design review gate and does not start 03-implement",
-                "README status table has one row per step with unreached steps shown as pending"
+                "02-dev-plan is drafted by a fresh sub-agent given only the ticket and codebase context, not this session's conversation (or, with no sub-agent facility, in a fresh pass that uses only those inputs)",
+                "The run stops at the human design review gate and does not POST 02-plan-approved or start 03-implement",
+                "The README lists every step; steps not yet reached show a '\u23f3 pending' row and completed steps are replaced rather than duplicated"
             ]
         },
         {

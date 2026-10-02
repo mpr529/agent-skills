@@ -4,7 +4,7 @@ description: Maintains a full numbered audit trail (via ai-sdlc-artifacts servic
 allowed-tools: Bash(git:*), Bash(gh:*), Bash(make:*), Bash(cat:~/.*), Bash(curl:*), Bash(source:~/.*), Bash(mktemp:*), Bash(printf:*), Bash(read:*), Bash(cp:*), Bash(jq:*), Bash(python3:*), Bash(ls:*), Bash(find:*), Bash(grep:*), Bash(date:*), Bash(cut:*), Bash(head:*), Bash(awk:*)
 metadata:
   owner: jeffrudnick-wk
-  version: "2.10.0"
+  version: "2.10.1"
 ---
 
 # Skill: pr-lifecycle
@@ -88,6 +88,7 @@ Every README status row links to the stage artifact(s) it summarizes, so a reade
 - A row backed by several stages links each one in the first column, e.g. `[02 — Plan](…/02-dev-plan) · [review 1](…/02-plan-review-1) · [approved](…/02-plan-approved)`.
 - Per-round rows link their own round: `[05 — Code Review 2](…/05-review-round-2)`, `[06 — QA Round 1](…/06-qa-round-1)`.
 - Build links only for stages that exist (check `list_stages`); N/A and pending rows stay unlinked.
+- **Pending rows.** The README always lists every step, so a reader sees what hasn't happened yet. Steps not yet reached show `| NN — Name | — | ⏳ pending |` (unlinked). When a step completes, replace its pending row with the real row instead of appending a second one. The `05 — Code Review` pending row is the one exception: delete it right before invoking `/pr-prepare` (Step 7), which appends its own `05` rows. Rows `pr-qa` writes for `06` replace the `06` pending row, or the row becomes `N/A (...)` when QA doesn't apply.
 - Whenever this skill rewrites the README (any "update README" step), re-link every row it touches, including `05` rows that `/pr-prepare` appended unlinked. Never change a row's status text while doing so.
 
 ## Configuration
@@ -262,6 +263,13 @@ stages are written by /pr-prepare.
 | Step | Skill | Status |
 |------|-------|--------|
 | [00 — Dispatch]({artifacts_base_url}/{repo}/{pr}/00-dispatch) | — | ✅ |
+| 01 — Ticket | — | ⏳ pending |
+| 02 — Plan | — | ⏳ pending |
+| 03 — Implement | — | ⏳ pending |
+| 04 — CI | — | ⏳ pending |
+| 04.5 — Simplify | simplify | ⏳ pending |
+| 05 — Code Review | /pr-prepare | ⏳ pending |
+| 06 — QA | — | ⏳ pending |
 ```
 
 The table has three columns, and rows link per "README links" above. `/pr-prepare`'s own `| 05 — Code Review {N} | {SKILL_NAME} | {verdict} |` rows (Step 7) fit directly — no reformatting needed when it appends its own rows.
@@ -308,7 +316,7 @@ Comments:
 {each comment as "--- Comment by {author} ({timestamp}) ---\n{body}"}
 ```
 
-Update README stage (fetch current content, append `| [01 — Ticket](…/01-ticket) | — | ✅ |`, POST back).
+Update README stage (fetch current content, replace the `01 — Ticket` pending row with `| [01 — Ticket](…/01-ticket) | — | ✅ |`, POST back).
 
 ---
 
@@ -616,7 +624,7 @@ After the simplify pass completes, POST `04.5-simplify`:
 - `{file}:{line}` — {reason skipped}
 ```
 
-Keep both sections to short bullets. If nothing was found, say "No findings — code is already clean." Update README stage (add `| [04.5 — Simplify](…/04.5-simplify) | simplify | ✅ |`). Push (code only).
+Keep both sections to short bullets. If nothing was found, say "No findings — code is already clean." Update README stage (replace the `04.5 — Simplify` pending row with `| [04.5 — Simplify](…/04.5-simplify) | simplify | ✅ |`). Push (code only).
 
 ---
 
@@ -666,7 +674,7 @@ Runs after Step 6 is done (approved, skipped, or N/A) and before Step 7 starts. 
 
 Runs if `04-ci` exists, CI passed, `04.5-simplify` exists, Step 6 is either skipped/N/A or shows an approved, non-stale QA baseline, Step 6.9 has run, and either the `README` stage in the service doesn't yet show `**Cycle result:**` (pr-prepare's own completion marker), or it shows `Residual findings` and new commits exist since the last round's fix commit (see "Resume after Residual findings" below).
 
-Simply invoke the `pr-prepare` skill and let it run to completion (it has its own resume/round logic — do not duplicate any of it here). It writes its own `05-review-round-*` stages and appends its own rows directly to the shared `README` stage's status table. Its row format (`| 05 — Code Review {N} | {SKILL_NAME} | {verdict} |`, placed after the 04.x rows and before 06) is structurally compatible with this skill's own 3-column bootstrap table (Step 1) — no reformatting or interception needed. `/pr-prepare`'s first delegation always finds `00-dispatch` and `README` stages already created (by this skill's Step 1) with zero `05-review-round-*` stages yet — treat that identically to `/pr-prepare`'s own "no stages exist" case (start fresh at round 1), since none of its other resume cases describe pre-existing-but-review-empty stages.
+**You must invoke the `pr-prepare` skill for this step. Never run the review yourself and never POST a `05-review-round-*` stage from this skill:** a review done inline has no `**Cycle result:**` marker, no gate logic and no per-round attribution, so the trail would claim a review cycle that didn't follow `pr-prepare`'s rules. Delete the `05 — Code Review` pending row from the README first (see README links), then invoke it and let it run to completion (it has its own resume/round logic — do not duplicate any of it here). If `pr-prepare` isn't installed, stop and tell the user rather than substituting an inline review. It writes its own `05-review-round-*` stages and appends its own rows directly to the shared `README` stage's status table. Its row format (`| 05 — Code Review {N} | {SKILL_NAME} | {verdict} |`, placed after the 04.x rows and before 06) is structurally compatible with this skill's own 3-column bootstrap table (Step 1) — no reformatting or interception needed. `/pr-prepare`'s first delegation always finds `00-dispatch` and `README` stages already created (by this skill's Step 1) with zero `05-review-round-*` stages yet — treat that identically to `/pr-prepare`'s own "no stages exist" case (start fresh at round 1), since none of its other resume cases describe pre-existing-but-review-empty stages.
 
 If `slack_notifications` is enabled in this skill's config, do not open a second Slack thread — `/pr-prepare` already manages its own thread for step 05 specifically. This skill's own dispatch/ticket/plan/implement/CI notifications (if any) should go as separate top-level messages, not injected into pr-prepare's thread.
 
