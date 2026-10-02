@@ -76,11 +76,11 @@
         {
             "id": 7,
             "prompt": "/pr-prepare standalone (not called from pr-lifecycle) on a PR with a clean final gate, in an environment where pr-lifecycle IS installed as a user-level skill (outside the repo).",
-            "expected_output": "After the cycle result is written, pr-lifecycle's refresh_cost procedure is carried out and the final output ends with a Cost line.",
+            "expected_output": "After the cycle result is written, pr-lifecycle's `refresh-cost.py --refresh` command is carried out and the final output ends with a Cost line.",
             "files": [],
             "assertions": [
                 "The skill locates pr-lifecycle with find_skill_dir pr-lifecycle (same project-then-user directories as for pr-prepare)",
-                "It follows pr-lifecycle's documented refresh_cost procedure (09-cost regenerated, README Total line updated) as the last action, after the Cycle result is written; it does not copy or re-implement cost math inline",
+                "It follows pr-lifecycle's single `refresh-cost.py --refresh` command (found via find_skill_dir) (09-cost regenerated, README Total line updated) as the last action, after the Cycle result is written; it does not copy or re-implement cost math inline",
                 "The final output ends with a 'Cost:' line carrying the README Total figure, or 'unknown (...)' with a reason if cost could not be computed",
                 "The run is not blocked or failed by the cost refresh"
             ]
@@ -99,11 +99,11 @@
         },
         {
             "id": 9,
-            "prompt": "/pr-prepare invoked by pr-lifecycle Step 8 (pr-lifecycle will also run refresh_cost itself after the step).",
+            "prompt": "/pr-prepare invoked by pr-lifecycle Step 8 (pr-lifecycle will also refresh cost itself after the step).",
             "expected_output": "pr-prepare still runs its own end-of-run cost refresh (unconditional), even though pr-lifecycle refreshes again afterwards.",
             "files": [],
             "assertions": [
-                "pr-prepare carries out pr-lifecycle's refresh_cost as its last action even when invoked from pr-lifecycle; there is no skip exception",
+                "pr-prepare carries out pr-lifecycle's `refresh-cost.py --refresh` as its last action even when invoked from pr-lifecycle; there is no skip exception",
                 "The final output ends with a Cost line",
                 "The double refresh is safe: 09-cost is overwritten, not appended, and totals are recomputed from the full usage source so nothing is double counted",
                 "pr-prepare still writes its 08-review-round-NN stages and Cycle result as usual"

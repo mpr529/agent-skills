@@ -4,7 +4,7 @@ description: Runs a structured multi-round pre-review cycle before sending a PR 
 allowed-tools: Bash(git:*), Bash(gh:*), Bash(make:*), Bash(cat:~/.*), Bash(curl:*), Bash(jq:*), Bash(grep:*)
 metadata:
   owner: jeffrudnick-wk
-  version: "2.5.2"
+  version: "2.5.3"
 ---
 
 # Skill: pr-prepare
@@ -394,7 +394,7 @@ find_skill_dir() { for b in .claude/skills .cursor/skills .agents/skills "$HOME/
 PL_DIR=$(find_skill_dir pr-lifecycle)   # empty = not installed
 ```
 
-- **Found:** carry out pr-lifecycle's documented `refresh_cost` procedure (its Setup helpers and "Usage and cost" section; reference it by name, don't copy its code). It regenerates `09-cost` and the README `Total:` line, and records `unknown` with a reason when it can't compute cost (e.g. no usage source found). The refresh is idempotent: it recomputes totals from the full transcript/usage source and POSTs `09-cost` as an overwrite, so running it here and again from pr-lifecycle's own refresh never double counts.
+- **Found:** run the one command (literal values, no shell function needed; add `--ticket "{TICKET}"` if the Jira key is known): `python3 "$PL_DIR/refresh-cost.py" --refresh --repo {repo} --pr {pr}`. It regenerates `09-cost` and the README `Total:` line and cells, records `unknown` with a reason when it can't compute cost (e.g. no usage source found), never fails, and prints a final `Cost: ...` line. The refresh is idempotent: it recomputes totals from the full transcript/usage source and POSTs `09-cost` as an overwrite, so running it here and again from pr-lifecycle's own refresh never double counts.
 - **Not found, or the refresh fails:** never block or fail the run. Say so in the final output as `Cost: unknown (pr-lifecycle not installed)` or `Cost: unknown (refresh failed: {short error})`.
 
 Always end the final output with one `Cost:` line: the README `Total:` figure after the refresh, or the `unknown (...)` form above. Never omit it, and make it the very last line: write nothing after it.
