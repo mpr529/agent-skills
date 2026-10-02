@@ -1,0 +1,47 @@
+# pr-lifecycle USER configuration — settings that follow you across repos.
+# Copy to pr-lifecycle.yml inside the skill's install dir and customize. The dir is
+# wherever your tool installed the skill: .claude/skills/pr-lifecycle,
+# .cursor/skills/pr-lifecycle or .agents/skills/pr-lifecycle (project), or the same
+# under ~ (user). SKILL.md's find_skill_dir resolves it.
+#
+# Repo-specific settings (QA runner/paths, merge-gate checks, plan-review depth)
+# belong in the target repo's committed .claude/pr-lifecycle.yml — see
+# pr-lifecycle.repo.example.yml. Repo config overrides this file key-by-key,
+# except artifacts_*, jira_*, and slack_* keys, which are only read from here.
+
+# Must match /pr-prepare's rounds.yml — Step 7 hands off to it and both skills
+# read/write the same PR's stages in the ai-sdlc-artifacts service.
+artifacts_base_url: "https://h.wk-dev.wdesk.org/s/ai-sdlc-artifacts"
+# File containing a line API_KEY=<key>.
+artifacts_api_key_source: ~/.env.myapp.local
+
+# Jira access for Step 2 (ticket snapshot) — same pattern as the jira-ticket skill.
+jira_base: https://jira.atl.workiva.net
+jira_token_env: JIRA_TOKEN
+
+# Slack notifications — same shape as pr-prepare's config. If enabled, this skill
+# posts its own dispatch/ticket/plan/implement/CI updates as separate messages;
+# it never posts into pr-prepare's own review-cycle thread.
+slack_notifications: false
+# slack_channel: D...
+# slack_token_env: MY_SLACK_BOT_TOKEN
+# slack_token_source: ~/.env.myapp.local
+
+# Sub-agent roles -> model names (whatever your tool accepts). Empty or omitted =
+# your tool's default model. Pick different models for planner vs plan_reviewer vs
+# adversarial_verifier where you can, so the critic doesn't share the author's
+# blind spots. Tools with no sub-agent facility ignore this and run each role
+# sequentially in a fresh pass.
+agent_models: {}
+# agent_models:
+#   planner: opus
+#   plan_reviewer: sonnet
+#   adversarial_verifier: opus
+#   implementer: sonnet
+
+# Optional personal defaults for repo-scoped caps, used when a repo doesn't set
+# them. Don't put qa_* keys here — QA paths and services never carry across repos.
+# plan_review_rounds: 0
+# max_ci_fix_attempts: 2
+# max_merge_conflict_attempts: 2
+# max_qa_attempts: 2
