@@ -1,7 +1,7 @@
 # pr-lifecycle REPO configuration — commit as .claude/pr-lifecycle.yml at the
 # repo root so everyone running pr-lifecycle here gets the same behavior.
 # Every key is optional; omitted keys fall back to the user config, then defaults.
-# artifacts_*, jira_*, and slack_* keys are ignored here (user config only).
+# artifacts_*, jira_*, slack_*, and cursor_* keys are ignored here (user config only).
 
 # How many plan-critique rounds to run in Step 3 before implementation starts.
 # 0 (default) skips plan review; 10 is the recommended max (early stop fires
