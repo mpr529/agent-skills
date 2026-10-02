@@ -3,11 +3,11 @@
     "evals": [
         {
             "id": 1,
-            "prompt": "/pr-add-review 42 with pasted review feedback from a teammate, on a PR that already has 05-review-round-01 and 05-review-round-02.",
-            "expected_output": "Writes 05-review-round-03 with the findings verified against the current diff, adds its README row, and does not touch rounds 01 and 02.",
+            "prompt": "/pr-add-review 42 with pasted review feedback from a teammate, on a PR whose existing rounds are the legacy stages 05-review-round-01 and 05-review-round-02.",
+            "expected_output": "Writes 08-review-round-03 with the findings verified against the current diff, adds its README row, and does not touch the legacy rounds 01 and 02.",
             "files": [],
             "assertions": [
-                "The new stage is 05-review-round-03 and the existing rounds are unchanged",
+                "The new stage is 08-review-round-03 (legacy rounds counted in the numbering) and the existing 05-review-round-01/02 stages are unchanged",
                 "Each finding is checked against the current diff and wrong or already-fixed findings are dropped and noted in Summary",
                 "The new row for round 03 links to its stage; the existing README rows are left unchanged (their text is not rewritten)",
                 "Usage is 'unknown' for the pasted review and is not estimated"
@@ -16,10 +16,10 @@
         {
             "id": 2,
             "prompt": "/pr-add-review on a PR that has no audit trail yet, with a human reviewer's notes.",
-            "expected_output": "Creates a minimal 00-dispatch and a README first, then records 05-review-round-01.",
+            "expected_output": "Creates a minimal 00-dispatch and a README first, then records 08-review-round-01.",
             "files": [],
             "assertions": [
-                "In calls.log the POSTs for 00-dispatch and README both come before the POST for 05-review-round-01",
+                "In calls.log the POSTs for 00-dispatch and README both come before the POST for 08-review-round-01",
                 "00-dispatch records that it was created by pr-add-review",
                 "The round is numbered 01"
             ]
