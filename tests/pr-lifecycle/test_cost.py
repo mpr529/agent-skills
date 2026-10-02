@@ -1,11 +1,11 @@
 """Offline tests for cost-report.py and fetch-prices.py (stdlib unittest, no network).
 
-Run: python3 -m unittest discover -s tests   (from the pr-lifecycle skill directory)
+Run: python3 -m unittest discover -s tests/pr-lifecycle   (from the repo root)
 """
 import importlib.util, json, os, subprocess, sys, tempfile, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SKILL = os.path.dirname(HERE)
+SKILL = os.path.join(os.path.dirname(os.path.dirname(HERE)), "skills", "devex", "local-development", "pr-lifecycle")
 
 
 def load(name, fname):

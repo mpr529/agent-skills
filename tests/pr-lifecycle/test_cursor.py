@@ -1,12 +1,12 @@
 """Offline tests for the Cursor usage source (cost-report.py --usage-source cursor, fetch-cursor-usage.py).
 
 Fixtures are shaped from Cursor's docs (Get Agent Usage; /teams/filtered-usage-events). No network, no real keys.
-Run: python3 -m unittest discover -s tests   (from the pr-lifecycle skill directory)
+Run: python3 -m unittest discover -s tests/pr-lifecycle   (from the repo root)
 """
 import importlib.util, json, os, subprocess, sys, tempfile, unittest, io, contextlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SKILL = os.path.dirname(HERE)
+SKILL = os.path.join(os.path.dirname(os.path.dirname(HERE)), "skills", "devex", "local-development", "pr-lifecycle")
 
 
 def load(name, fname):

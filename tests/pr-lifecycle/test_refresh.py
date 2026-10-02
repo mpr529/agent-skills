@@ -2,12 +2,12 @@
 
 HTTP to the artifacts service is replaced by an in-memory fake (`rc.http`), and Cursor's API by
 `rc.fetch.http_json`, the same monkeypatch style as test_cursor.py.
-Run: python3 -m unittest discover -s tests   (from the pr-lifecycle skill directory)
+Run: python3 -m unittest discover -s tests/pr-lifecycle   (from the repo root)
 """
 import contextlib, datetime, importlib.util, io, json, os, re, sys, tempfile, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SKILL = os.path.dirname(HERE)
+SKILL = os.path.join(os.path.dirname(os.path.dirname(HERE)), "skills", "devex", "local-development", "pr-lifecycle")
 sys.path.insert(0, HERE)
 import test_cost as tc  # noqa: E402  (session/card fixtures)
 import test_cursor as tcur  # noqa: E402  (Cursor fixtures)
