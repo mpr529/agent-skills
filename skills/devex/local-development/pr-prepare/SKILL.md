@@ -13,22 +13,25 @@ Runs a structured multi-round pre-review cycle before sending a PR for external 
 
 ## Invocation
 
-Invoke as `pr-prepare` using your AI tool's skill runner (e.g. `/pr-prepare` in Claude Code, `@pr-prepare` in Cursor, or equivalent).
+Invoke via your tool's skill mechanism (`/pr-prepare` in Claude Code, `@pr-prepare` or the skill picker in Cursor, etc.).
 
 Optional argument: `extra` — runs additional gate rounds on top of a completed cycle to review new commits pushed after the cycle finished. Rounds append to the existing audit trail. `max_rounds` applies fresh per `extra` invocation (not cumulative with the prior cycle).
 
 Operates on the current branch's PR. Run from the repo working directory.
 
+## Portability
+
+This skill works in Claude Code, Cursor and other Agent-Skills tools. Tool-specific parts are limited to: the `allowed-tools` frontmatter line (Claude Code only; other tools ignore it), the skill-invocation syntax, and the optional usage stats in the artifact (`unknown` when your tool does not report them). Review rounds are run by the review skills named in `rounds.yml`; the optional `agent_models:` key there maps roles (`reviewer`) to model names (empty = tool default). If your tool has no sub-agent facility, run each review step yourself sequentially in a fresh pass, re-reading only the diff and the artifact, and keep the independence rule (the reviewer must not see the implementer's reasoning). Config (`rounds.yml`) lives in this skill's install directory (`$SKILL_DIR`, resolved below).
+
 ---
 
 ## First-time setup
 
-`rounds.yml` must live in the same directory as this skill (alongside `rounds.example.yml`). Find that directory using your AI tool's skill path, then copy the example:
+`rounds.yml` must live in the same directory as this skill (alongside `rounds.example.yml`). Resolve that directory (project install dirs first, then user dirs; `-d` follows symlinks), then copy the example:
 
 ```bash
-# Claude Code:
-SKILL_DIR=$(find ~/.claude/skills -name "rounds.example.yml" -path "*/pr-prepare/*" 2>/dev/null | head -1 | xargs dirname)
-# Cursor: check ~/.cursor/rules or your configured rules directory
+find_skill_dir() { for b in .claude/skills .cursor/skills .agents/skills "$HOME/.claude/skills" "$HOME/.cursor/skills" "$HOME/.agents/skills"; do [ -d "$b/$1" ] && { echo "$b/$1"; return; }; done; }
+SKILL_DIR=$(find_skill_dir pr-prepare)
 cp "$SKILL_DIR/rounds.example.yml" "$SKILL_DIR/rounds.yml"
 ```
 
@@ -45,7 +48,7 @@ Every review round uploads a `05-review-round-NN` stage (zero-padded, e.g. `05-r
 
 **Model:** {exact model id of the reviewing agent, or the session model if run inline; `unknown` if not reported}
 **Reviewer role:** {two sentences max: what this reviewer focuses on and what it deliberately ignores}
-**Usage:** {tokens} tokens, {N} tool calls, {duration}
+**Usage:** {tokens} tokens, {N} tool calls, {duration} (or `unknown`)
 **Skill:** {skill-name} — "{one-line description of what this skill does and its review methodology}"
 **Approved:** {true / false}
 **Fix commit:** {hash of the commit that applied fixes, or "n/a — no fixes needed"}
@@ -66,7 +69,7 @@ Each Fixed/Deferred bullet is a single line, ~20 words total. Name the defect an
 
 `{file}:{line}` is the common case. If a finding isn't tied to a single line — a cross-file inconsistency, or something missing entirely — name the file or component and drop the line number.
 
-`**Usage:**` comes from the Agent/skill completion stats (`subagent_tokens`, `tool_uses`, `duration_ms`; format duration as `1m 42s`). Write `unknown` for any figure not reported — never estimate. For a round run inline in the orchestrator, write `(inline, see 07-cost orchestrator line)`.
+`**Usage:**` is optional and comes from your tool's sub-agent/skill completion stats if it reports them (e.g. Claude Code's `subagent_tokens`, `tool_uses`, `duration_ms`; format duration as `1m 42s`). If unavailable, write `**Usage:** unknown` (or `unknown` for any single figure not reported) — never estimate, and never fail a step for lack of usage data. For a round run inline in the orchestrator, write `(inline, see 07-cost orchestrator line)`.
 
 The `description` in the **Skill:** line comes from `rounds.yml`. It's what lets a reviewer unfamiliar with the skill calibrate how thorough the review was.
 
@@ -116,11 +119,10 @@ list_stages() {
 
 ### Step 0 — load rounds config
 
-Locate and read `rounds.yml` from the skill installation directory:
+Locate and read `rounds.yml` from the skill installation directory (`find_skill_dir` is defined in First-time setup):
 ```bash
-# Claude Code:
-ROUNDS_YML=$(find ~/.claude/skills -name "rounds.yml" -path "*/pr-prepare/*" 2>/dev/null | head -1)
-# Cursor: look in ~/.cursor/rules or your configured rules directory
+SKILL_DIR=$(find_skill_dir pr-prepare)
+ROUNDS_YML="$SKILL_DIR/rounds.yml"
 cat "$ROUNDS_YML" 2>/dev/null
 ```
 
@@ -141,6 +143,7 @@ Load:
 - `require_clean_gate` (default: `false`)
 - `max_rounds` (default: `10`)
 - `gate_pool` (optional list)
+- `agent_models` (optional map of role -> model name, e.g. `reviewer`; empty or absent = tool default). Use it to pick the model for the reviewing step where your tool lets the invoker choose one; otherwise rely on the review skill's own configuration. Record the model actually used in `**Model:**`.
 
 After loading config, initialize service access:
 ```bash
@@ -235,13 +238,13 @@ For each round N from 1 to the total number of rounds, using the skill name and 
 1. `git fetch origin {base}` (`{base}` is the PR's base branch, from `gh pr view --json baseRefName`). If `git merge-base --is-ancestor origin/{base} HEAD` succeeds, the branch is up to date: continue to the skill below.
 2. `PRE_MERGE_SHA=$(git rev-parse HEAD)`, then `git merge origin/{base} -m "merge: sync with {base} before review round {N} for PR #{PR}"`. If it conflicts, resolve each file by understanding what both sides intended (never blanket ours/theirs); if a conflict is ambiguous, stop and report the files rather than guessing.
 3. Run the repo's local test command (`make test` or its convention) on the merged tree before pushing. If tests fail, do not push (`git merge --abort`, or `git reset --hard {PRE_MERGE_SHA}` if it already auto-committed). Then decide where the failure lives: if this PR's code or tests are wrong against the new `{base}`, fix it and re-run; if `{base}` itself is red (confirm by running the same tests on a clean checkout of `origin/{base}`), stop and report that instead of fixing someone else's breakage in this PR.
-4. Push, and wait for CI on the merge commit (`gh pr checks --watch`) before starting the round. Record in the round's artifact summary that a sync happened and which commit it produced.
+4. Push, and wait for CI on the merge commit (`gh pr checks --watch`, or repeated `gh pr checks`) before starting the round. Record in the round's artifact summary that a sync happened and which commit it produced.
 
-Invoke the configured skill using your AI tool's skill runner, passing the PR number as the argument if applicable.
+Invoke the configured skill via your tool's skill mechanism (`/name` in Claude Code, `@name` or skill picker in Cursor, etc.), passing the PR number as the argument if applicable. If your tool cannot invoke the skill, or has no sub-agent facility, run the review yourself sequentially in a fresh pass following that skill's instructions, re-reading only the diff, and keep the independence rule (the reviewer must not see the implementer's reasoning).
 
 If the skill runner reports that the skill is not found or not installed, stop immediately and tell the user to verify the skill name in `rounds.yml` matches an installed skill — do not write an artifact for an unrun round.
 
-If the skill has `background: true`, it runs asynchronously — wait for it to complete before continuing to Step B.
+If the skill has `background: true`, it runs asynchronously — wait for it to complete (task notification, or poll your tool's task status) before continuing to Step B. In a tool without background execution, treat it as a normal foreground run.
 
 **Repo context check (background skills only):** Verify the findings reference this PR and repo — not a different project. If the findings clearly describe a different codebase, POST an inconclusive stub (`**Approved:** n/a — wrong repo context`, `**Fix commit:** n/a — wrong repo context`) and re-run the round.
 
@@ -382,4 +385,5 @@ Fixed: {brief list of what changed}
 - **`require_clean_gate`**: when `true`, the final gate re-runs after each round that found a CRITICAL or MAJOR, until a round passes with zero CRITICAL/MAJOR findings. MINOR findings are always fixed but don't trigger another re-run alone. `max_rounds` is the hard cap across the full cycle.
 - **Clean tree**: no audit files are committed, so `git status` should show only your code changes; the audit trail lives in the service.
 - **Browser UI**: artifacts are browsable at `{artifacts_base_url}/{repo}/{pr}` (the older `/ui/{repo}/{pr}` form still works but now 302-redirects to this) — share this link with reviewers.
-- **`allowed-tools` glob semantics**: in Claude Code's tool permission system, `*` in an `allowed-tools` pattern crosses path separators. So `Bash(cat:~/.*)`  permits `cat` on any path starting with `~/.`, including deep paths like `~/.claude/skills/pr-prepare/rounds.yml`.
+- **`allowed-tools`**: Claude Code only; other tools may ignore it.
+- **`allowed-tools` glob semantics**: in Claude Code's tool permission system, `*` in an `allowed-tools` pattern crosses path separators. So `Bash(cat:~/.*)`  permits `cat` on any path starting with `~/.`, including deep paths like `~/.claude/skills/pr-prepare/rounds.yml` or `~/.cursor/skills/pr-prepare/rounds.yml`.
