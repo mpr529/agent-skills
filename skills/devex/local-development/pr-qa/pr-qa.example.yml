@@ -1,0 +1,42 @@
+# pr-qa USER configuration — settings that follow you across repos.
+# Copy to pr-qa.yml in this directory (the pr-qa skill dir, wherever your tool
+# installed it: .claude/skills/pr-qa, .cursor/skills/pr-qa, .agents/skills/pr-qa,
+# or the same under $HOME).
+#
+# Deploy targets, suites, readiness, and base URL are repo-specific: put them in
+# the target repo's committed .claude/pr-qa.yml (see pr-qa.repo.example.yml).
+# Repo config overrides this file key-by-key, except the keys below marked
+# user-only, which are ignored in a repo file.
+
+# user-only. Audit trail storage (same service as pr-prepare / pr-lifecycle).
+# artifacts_api_key_source is a file containing a line API_KEY=<key>.
+artifacts_base_url: "https://h.wk-dev.wdesk.org/s/ai-sdlc-artifacts"
+artifacts_api_key_source: ~/.env.artifacts.local
+
+# user-only. Env file holding machine tokens for checks (KEY=VALUE lines). It is
+# parsed, not sourced, and MUST be a different file from artifacts_api_key_source.
+# Checks reference values as ${ENV_NAME}; they are never printed or uploaded.
+secrets_env_file: ~/.env.myapp-qa.local
+
+# user-only. The only names from secrets_env_file that checks can see.
+check_env_vars: [MY_SERVICE_QA_TOKEN]
+
+# user-only. Local bender-mcp sidecar.
+bender_mcp_url: http://localhost:8938/mcp
+
+# user-only.
+slack_notifications: false
+# slack_channel: D...
+# slack_token_env: MY_SLACK_BOT_TOKEN
+# slack_token_source: ~/.env.slack.local
+
+# Personal defaults for repos that don't set them.
+cluster: wk-dev
+reserve_minutes: 60
+auto_tags: [auto]
+base_url_template: "https://h.wk-dev.wdesk.org/s/{service}"
+
+# Optional. Role -> model name for the analyst role (Phase 4 result analysis).
+# Empty or omitted = your tool's default model.
+agent_models: {}
+#  analyst: <model name>
