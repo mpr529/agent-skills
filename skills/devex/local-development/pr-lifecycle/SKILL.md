@@ -1,10 +1,10 @@
 ---
 name: pr-lifecycle
-description: Maintains a full numbered audit trail (via ai-sdlc-artifacts service) across a PR's entire lifecycle — dispatch, ticket, plan, implementation, CI, simplify cleanup, deployed QA gate, AI code review, and a final QA pass on the reviewed commit — delegating QA to pr-qa and code review to pr-prepare.
+description: Maintains a full numbered audit trail (via ai-sdlc-artifacts service) across a PR's entire lifecycle — dispatch, ticket, plan, implementation, simplify cleanup, CI, deployed QA gate, AI code review, and a final QA pass on the reviewed commit — delegating QA to pr-qa and code review to pr-prepare.
 allowed-tools: Bash(git:*), Bash(gh:*), Bash(make:*), Bash(cat:~/.*), Bash(curl:*), Bash(source:~/.*), Bash(mktemp:*), Bash(printf:*), Bash(read:*), Bash(cp:*), Bash(jq:*), Bash(python3:*), Bash(ls:*), Bash(find:*), Bash(grep:*), Bash(date:*), Bash(cut:*), Bash(head:*), Bash(awk:*)
 metadata:
   owner: jeffrudnick-wk
-  version: "2.11.0"
+  version: "2.12.0"
 ---
 
 # Skill: pr-lifecycle
@@ -14,9 +14,9 @@ metadata:
 - Sub-agent steps are written as **roles** (planner, plan reviewer, adversarial verifier, implementer). Map roles to models with the optional `agent_models:` key in `pr-lifecycle.yml` (empty = your tool's default model). If your tool has no sub-agent facility, run the step yourself sequentially in a fresh pass, re-reading only the named artifact, and keep the independence rule (a reviewer must never see the author's or implementer's reasoning).
 - Config lives under the skill's own install dir (`$SKILL_DIR`, resolved in Configuration), not a fixed `~/.claude` path. The audit-trail store (ai-sdlc-artifacts) is the same in every tool.
 
-Maintains the full audit trail described in the "AI Audit Trail for PRs" proposal — dispatch, ticket snapshot, plan (+ optional plan-review), implementation log, CI result, simplify pass, deployed QA, code review, and final QA — for engineers working in a local session rather than through the ai-sdlc-dev/Mastra pipeline ("Mode 2" in the proposal). This skill is "Mode 1, extended": `/pr-prepare` alone only ever covered step 05 (code review); this covers the rest, calling `/pr-qa` for deployed QA and `/pr-prepare` for code review.
+Maintains the full audit trail described in the "AI Audit Trail for PRs" proposal — dispatch, ticket snapshot, plan (+ optional plan-review), implementation log, simplify pass, CI result, deployed QA, code review, and final QA — for engineers working in a local session rather than through the ai-sdlc-dev/Mastra pipeline ("Mode 2" in the proposal). This skill is "Mode 1, extended": `/pr-prepare` alone only ever covered step 05 (code review); this covers the rest, calling `/pr-qa` for deployed QA and `/pr-prepare` for code review.
 
-**Order:** CI → simplify → **QA gate** (Step 6: don't spend review rounds on code that doesn't work) → **sync with `{default_branch}`** (Step 6.9: merge + test before the review cycle, whose last round is the deep pass) → **code review** (Step 7) → **sync with `{default_branch}`** again (Step 7.4) → **final QA** (Step 7.5: review fixes land after the gate, so the commit marked ready is re-verified; a no-op if review changed nothing) → Finalization (README, then `/pr-description-sync`, then undraft).
+**Order:** implement → simplify (Step 5; it pushes a fix commit, so CI runs on the final code) → CI (Step 6) → **QA gate** (Step 7: don't spend review rounds on code that doesn't work) → **sync with `{default_branch}`** (Step 7.9: merge + test before the review cycle, whose last round is the deep pass) → **code review** (Step 8) → **sync with `{default_branch}`** again (Step 8.4) → **final QA** (Step 8.5: review fixes land after the gate, so the commit marked ready is re-verified; a no-op if review changed nothing) → Finalization (README, then `/pr-description-sync`, then undraft).
 
 Audit artifacts are stored in the **ai-sdlc-artifacts service** (S3/DynamoDB), not committed to git. No `ai-sdlc/` directory in the repo.
 
@@ -38,36 +38,52 @@ Stages stored in the service for each PR (using `post_artifact`/`get_artifact` h
 README                          ← cross-step status table (see Finalization)
 00-dispatch                     ← repo, workflow, PR, branch, timestamp
 01-ticket                       ← Jira ticket snapshot (or "no linked ticket")
-02-clarification-needed         ← written if ticket lacks required external info (optional)
-02-dev-plan                     ← implementation plan
-02-design-review                ← human design sign-off before agentic rounds begin (when plan_review_rounds > 0)
-02-plan-review-N                ← plan review round N findings (optional, see Step 3 config)
-02-plan-more-reviews-requested  ← marker: human asked for extra plan-review rounds; its content says `requested` or `deleted` (Step 3)
-02-plan-approved                ← plan sign-off before implementation: human (plan_review_rounds > 0) or auto-approval record (0)
-03-implement                    ← implementation log
-04-ci                           ← CI result
-04.5-simplify                   ← comment/complexity cleanup pass before code review
-05-review-round-N               ← written by /pr-prepare (AI code review)
-06-qa-plan                      ← deployed-QA check plan (written by /pr-qa)
-06-qa-round-N                   ← deployed-QA result written by /pr-qa: gating round (Step 6), `**Exploratory:** true` rounds (never the gate), `**Kind:** final` round after review (Step 7.5)
-07-cost                         ← cost by group (core / quality gates / audit recording; skill development excluded) from cost-report.py (see Usage and cost)
+02-product-plan                 ← reserved for a future product-plan step; nothing writes it today
+03-clarification-needed         ← written if ticket lacks required external info (optional)
+03-dev-plan                     ← implementation plan
+03-design-review                ← human design sign-off before agentic rounds begin (when plan_review_rounds > 0)
+03-plan-review-N                ← plan review round N findings (optional, see Step 3 config)
+03-plan-more-reviews-requested  ← marker: human asked for extra plan-review rounds; its content says `requested` or `deleted` (Step 3)
+03-plan-approved                ← plan sign-off before implementation: human (plan_review_rounds > 0) or auto-approval record (0)
+04-implement                    ← implementation log
+05-simplify                     ← comment/complexity cleanup pass; runs before CI so CI is recorded against the final SHA
+06-ci                           ← CI result
+07-qa-plan                      ← deployed-QA check plan (written by /pr-qa)
+07-qa-round-N                   ← deployed-QA result written by /pr-qa: gating round (Step 7), `**Exploratory:** true` rounds (never the gate), `**Kind:** final` round after review (Step 8.5)
+08-review-round-N               ← written by /pr-prepare (AI code review)
+09-cost                         ← cost by group (core / quality gates / audit recording; skill development excluded) from cost-report.py; written by the pr-lifecycle-cost-tracking add-on (see Usage and cost)
+10-*                            ← reserved for human review; nothing writes it today
 ```
 
-Numbers group stages, not run order: Step 6 (QA gate) runs before Step 7 (`05-*`), and the final QA round (`06-*`) comes after it.
+Numbers follow run order: `00`–`10` match the 11 steps of the lifecycle. `02` and `10` are reserved placeholders, not steps, and nothing writes them.
+
+**Legacy stage names.** Trails started before this numbering use older names. Treat them as the same stages when reading, resuming, checking existence (Step 0 item 5, Steps 3–8.5, Finalization) and linking README rows; write new stages under the new names; never rename or rewrite stored stages. If both names exist for one stage, the new name wins.
+
+| Legacy | Current |
+|--------|---------|
+| `02-dev-plan`, `02-plan-review-N`, `02-plan-approved`, `02-design-review`, `02-clarification-needed`, `02-plan-more-reviews-requested` | `03-…` (same suffix) |
+| `03-implement` | `04-implement` |
+| `04.5-simplify` | `05-simplify` |
+| `04-ci` | `06-ci` |
+| `06-qa-plan`, `06-qa-round-N` | `07-qa-plan`, `07-qa-round-N` |
+| `05-review-round-NN` | `08-review-round-NN` |
+| `07-cost` | `09-cost` |
+
+README rows on legacy trails keep their old labels; don't relabel them.
 
 **Verbosity rule:** every artifact must be scannable in under a minute. Apply this as a hard constraint, not a suggestion:
-- Plans (`02-dev-plan`): use the template headings with short bullets, no prose paragraphs — except the one `## Summary` paragraph (≤ 5 sentences) at the top. Each bullet ≤ 15 words. If a decision needs explanation, one sentence max.
-- Plan review findings (`02-plan-review-N`): one line per finding — `[SEVERITY] area: what's wrong`. No explaining what was checked, no quoting the plan back.
-- Implementation logs (`03-implement`): one bullet per file — name, then a 5-10 word fragment describing what changed. No narrating the design; the plan document holds that.
-- CI logs (`04-ci`): outcome, SHA, timestamp, and failures only. No step-by-step recounting of what passed.
-- Simplify logs (`04.5-simplify`): one bullet per finding, file:line format.
-- QA round notes (`06-qa-round-N`): findings as short bullets, 2-3 sentence summary. No retelling what features were tested unless it's a novel finding.
+- Plans (`03-dev-plan`): use the template headings with short bullets, no prose paragraphs — except the one `## Summary` paragraph (≤ 5 sentences) at the top. Each bullet ≤ 15 words. If a decision needs explanation, one sentence max.
+- Plan review findings (`03-plan-review-N`): one line per finding — `[SEVERITY] area: what's wrong`. No explaining what was checked, no quoting the plan back.
+- Implementation logs (`04-implement`): one bullet per file — name, then a 5-10 word fragment describing what changed. No narrating the design; the plan document holds that.
+- CI logs (`06-ci`): outcome, SHA, timestamp, and failures only. No step-by-step recounting of what passed.
+- Simplify logs (`05-simplify`): one bullet per finding, file:line format.
+- QA round notes (`07-qa-round-N`): findings as short bullets, 2-3 sentence summary. No retelling what features were tested unless it's a novel finding.
 
 Before uploading any artifact, re-read it and cut any line that (a) narrates what the code does, (b) restates the ticket or plan, or (c) wouldn't confuse a future reader if removed.
 
 ## Author attribution
 
-Every artifact this skill writes from model work (`02-dev-plan`, `02-plan-review-N`, and the verifiers inside it) opens, right under the title, with three lines:
+Every artifact this skill writes from model work (`03-dev-plan`, `03-plan-review-N`, and the verifiers inside it) opens, right under the title, with three lines:
 
 ```markdown
 **Model:** {exact model id or name that did the work, e.g. claude-opus-5-5}
@@ -75,17 +91,17 @@ Every artifact this skill writes from model work (`02-dev-plan`, `02-plan-review
 **Usage:** {tokens} tokens, {N} tool calls, {duration} | unknown
 ```
 
-- `02-dev-plan`: Model = the model that drafted it (the session model if documented from conversation, else the planner sub-agent's model). Role example: "Architect drafting from the ticket and code only. Focuses on approach, interfaces, and test plan; does not judge its own plan's risks."
-- `02-plan-review-N`: Model = the critic's model; add a `**Verifiers:** {model} ×{count}` line (or `none — LOWs only`). Role example: "Fresh adversarial critic with no session history. Looks for missing edge cases, underspecified interfaces, risky assumptions, and test gaps; does not redesign the plan."
+- `03-dev-plan`: Model = the model that drafted it (the session model if documented from conversation, else the planner sub-agent's model). Role example: "Architect drafting from the ticket and code only. Focuses on approach, interfaces, and test plan; does not judge its own plan's risks."
+- `03-plan-review-N`: Model = the critic's model; add a `**Verifiers:** {model} ×{count}` line (or `none — LOWs only`). Role example: "Fresh adversarial critic with no session history. Looks for missing edge cases, underspecified interfaces, risky assumptions, and test gaps; does not redesign the plan."
 - Report the model actually used (the `agent_models` entry or tool default the sub-agent ran on, or the session model), never a guess; if unknown, write `unknown`.
 - `**Usage:**` is **optional**. If your tool reports sub-agent usage (in Claude Code: the completion usage `subagent_tokens`, `tool_uses`, `duration_ms`; format duration as `1m 42s`), use it, summing the agents for a verifier set. Never estimate. If no figure is available (no usage reporting, or the orchestrator session did the work itself, e.g. documenting a plan from conversation), write `**Usage:** unknown`. Never fail or block a step for lack of usage data. When the orchestrator session did the work itself and the Claude-only cost add-on's session transcript is available, take usage from it instead — see "Usage and cost".
 - Include the model in the README plan/review row link text where there's room, e.g. `[review 2 (<critic model>)](…)`.
 
 ## Usage and cost
 
-**Portability note: this add-on is Claude-only.** Cost tracking reads Claude Code session transcripts (`~/.claude/projects/...`) and sub-agent logs, which other tools (Cursor, etc.) don't write in this format. If no transcript is available, skip this whole section: don't write `07-cost`, leave the README `Tokens` / `Est. cost` cells as `—`, and keep per-artifact `**Usage:** unknown`. Never fail or block a step for lack of cost data. Everything else in pr-lifecycle works without it.
+**Portability note: this add-on is Claude-only.** Cost tracking reads Claude Code session transcripts (`~/.claude/projects/...`) and sub-agent logs, which other tools (Cursor, etc.) don't write in this format. If no transcript is available, skip this whole section: don't write `09-cost`, leave the README `Tokens` / `Est. cost` cells as `—`, and keep per-artifact `**Usage:** unknown`. Never fail or block a step for lack of cost data. Everything else in pr-lifecycle works without it.
 
-Record resource use so the audit shows what the lifecycle cost. Never invent figures. `07-cost` is generated by `$SKILL_DIR/cost-report.py` (stdlib only; its rules are documented at the top of the file); do not hand-assemble it.
+Record resource use so the audit shows what the lifecycle cost. Never invent figures. `09-cost` is generated by `$SKILL_DIR/cost-report.py` (stdlib only; its rules are documented at the top of the file); do not hand-assemble it.
 
 **Groups.** Everything done in the session for the PR counts in the PR total, in one of three groups (mixed responses are split, see below). That includes QA test PRs, consuming-repo checks, description syncs, QA notes and memory notes.
 
@@ -93,9 +109,9 @@ Record resource use so the audit shows what the lifecycle cost. Never invent fig
 |-------|--------|
 | Core work | dispatch analysis, Jira ticket, plan drafting, implementation, CI, PR description |
 | Quality gates | plan review + verifiers, `/simplify`, code-review agents, inline (skeptic) reviews, fixes for review or QA findings, `/pr-qa` |
-| Audit recording | `ai-sdlc-artifacts` uploads, README rewrites, usage/cost tracking (transcript reads, `fetch-prices.py`, `cost-report.py`, `07-cost`) |
+| Audit recording | `ai-sdlc-artifacts` uploads, README rewrites, usage/cost tracking (transcript reads, `fetch-prices.py`, `cost-report.py`, `09-cost`) |
 
-**Skill development is excluded.** Editing or syncing the skills themselves (`~/.claude/skills`, `~/.claude/commands`, agent-skills PRs, `cost-report.py`) and the agents that do it are not work for this PR. They get no group or table in `07-cost`, only a one-line footnote with their approximate total.
+**Skill development is excluded.** Editing or syncing the skills themselves (`~/.claude/skills`, `~/.claude/commands`, agent-skills PRs, `cost-report.py`) and the agents that do it are not work for this PR. They get no group or table in `09-cost`, only a one-line footnote with their approximate total.
 
 **Audit overhead means Audit recording only.** Never label quality gates as overhead; they would run without the audit trail. Report it as a dollar figure and as a % of the PR total (core + quality + audit).
 
@@ -103,11 +119,11 @@ Record resource use so the audit shows what the lifecycle cost. Never invent fig
 - **Orchestrator split (estimate).** Each assistant response is classified from its own tool calls (artifact POSTs, transcript reads and pricing scripts -> audit; review/QA skills and review agents -> quality; edits under `~/.claude/skills` / `~/.claude/commands` and agent-skills syncs -> skill development, excluded); calls with no rule take the group of the latest user prompt. Mixed responses are split in proportion to each group's tool-input size (`--mixed dominant` gives the whole response to the largest group, ties to non-audit). The section is labeled "estimate".
 - **Subagents** are assigned by `description`. Subagent transcripts log `output_tokens` at stream start, so output is estimated from visible content size at the session's observed tokens/char (`--subagent-output recorded` disables this).
 - **Overrides.** Session-specific misreads go in a JSON file (`prompt_overrides`, `turn_overrides`, `agent_overrides`, `stages`; schema in the script header). `stages` maps README rows to time windows and agent-description regexes, which fills the per-row `Tokens` / `Est. cost` cells.
-- **Rows from `/pr-prepare` and `/pr-qa`** already carry `Tokens` / `Est. cost` cells. Finalization keeps them unless they conflict with `07-cost`, in which case `07-cost` wins. Rows that cannot be mapped to turns or agents get a one-line pointer to `07-cost` instead of `unknown`. **README cells always hold real figures** (e.g. `412k` / `$0.38`), never a pointer like "see 07" for a row that did work: build the `stages` overrides yourself for every row written so far (window = previous row's last artifact POST to this row's POST; `agents` = regexes over the subagent descriptions for that step) before calling `refresh_cost`, and reuse the file across refreshes. The pointer is only for a row whose work genuinely cannot be windowed.
+- **Rows from `/pr-prepare` and `/pr-qa`** already carry `Tokens` / `Est. cost` cells. Finalization keeps them unless they conflict with `09-cost`, in which case `09-cost` wins. Rows that cannot be mapped to turns or agents get a one-line pointer to `09-cost` instead of `unknown`. **README cells always hold real figures** (e.g. `412k` / `$0.38`), never a pointer like "see 07" for a row that did work: build the `stages` overrides yourself for every row written so far (window = previous row's last artifact POST to this row's POST; `agents` = regexes over the subagent descriptions for that step) before calling `refresh_cost`, and reuse the file across refreshes. The pointer is only for a row whose work genuinely cannot be windowed.
 
-### `07-cost`
+### `09-cost`
 
-**Track as you go.** Cost is recorded continuously, not only at the end: every step that updates the README ends by calling `refresh_cost` (defined in Setup), which regenerates `07-cost` and rewrites the README `Total:` line. That includes the stop points at human gates (design review, plan approval), so a reviewer opening the trail mid-cycle sees cost to date. Interim figures are labeled `interim`; Finalization posts the last refresh and marks the total final. Each refresh is itself Audit recording cost (a few cents); that is expected and reported as audit overhead.
+**Track as you go.** Cost is recorded continuously, not only at the end: every step that updates the README ends by calling `refresh_cost` (defined in Setup), which regenerates `09-cost` and rewrites the README `Total:` line. That includes the stop points at human gates (design review, plan approval), so a reviewer opening the trail mid-cycle sees cost to date. Interim figures are labeled `interim`; Finalization posts the last refresh and marks the total final. Each refresh is itself Audit recording cost (a few cents); that is expected and reported as audit overhead.
 
 The generation commands (run by `refresh_cost`; POST overwrites):
 
@@ -115,9 +131,9 @@ The generation commands (run by `refresh_cost`; POST overwrites):
 SESSION=$(ls -t ~/.claude/projects/<project>/*.jsonl | head -1)
 printf '%s' "$CARD" > "$TMP/card.json"
 python3 "$SKILL_DIR/cost-report.py" --session "$SESSION" --rates "$TMP/card.json" \
-  --title "{TICKET}" [--overrides "$TMP/overrides.json"] > "$TMP/07-cost.md"
+  --title "{TICKET}" [--overrides "$TMP/overrides.json"] > "$TMP/09-cost.md"
 python3 "$SKILL_DIR/cost-report.py" ... --json   # per-group totals + per-row stages for the README
-post_artifact 07-cost "$(<"$TMP/07-cost.md")"    # $TMP = any scratch dir
+post_artifact 09-cost "$(<"$TMP/09-cost.md")"    # $TMP = any scratch dir
 ```
 
 The output has: By group (tokens, cost, share), the **Audit overhead (Audit recording only): $X, P% of the PR total** line, the orchestrator split (estimate), subagents, per README row, the attribution rules used, and the skill-development footnote. Check `--verbose` (per-response TSV on stderr) when a group looks wrong, and add an override rather than editing numbers by hand.
@@ -149,10 +165,11 @@ fi
 Every README status row links to the stage artifact(s) it summarizes, so a reader can click straight from the table to the step. The per-stage page URL is `{artifacts_base_url}/{repo}/{pr}/{stage}` (the bare `{artifacts_base_url}/{repo}/{pr}` page lists all stages).
 
 - Link the first column's label: `| [00 — Dispatch]({artifacts_base_url}/{repo}/{pr}/00-dispatch) | — | ✅ |`.
-- A row backed by several stages links each one in the first column, e.g. `[02 — Plan](…/02-dev-plan) · [review 1](…/02-plan-review-1) · [approved](…/02-plan-approved)`.
-- Per-round rows link their own round: `[05 — Code Review 2](…/05-review-round-2)`, `[06 — QA Round 1](…/06-qa-round-1)`.
+- A row backed by several stages links each one in the first column, e.g. `[03 — Plan](…/03-dev-plan) · [review 1](…/03-plan-review-1) · [approved](…/03-plan-approved)`.
+- Per-round rows link their own round: `[08 — Code Review 2](…/08-review-round-2)`, `[07 — QA Round 1](…/07-qa-round-1)`.
 - Build links only for stages that exist (check `list_stages`); N/A and pending rows stay unlinked.
-- Whenever this skill rewrites the README (any "update README" step), re-link every row it touches, including `05` rows that `/pr-prepare` appended unlinked. Never change a row's status text while doing so.
+- **Pending rows.** The README always lists every step, so a reader sees what hasn't happened yet. Steps not yet reached show `| NN — Name | — | ⏳ pending |` (unlinked). When a step completes, replace its pending row with the real row instead of appending a second one. The `08 — Code Review` pending row is the one exception: delete it right before invoking `/pr-prepare` (Step 8), which appends its own `08` rows. Rows `pr-qa` writes for `07` replace the `07` pending row, or the row becomes `N/A (...)` when QA doesn't apply.
+- Whenever this skill rewrites the README (any "update README" step), re-link every row it touches, including `08` rows that `/pr-prepare` appended unlinked. Never change a row's status text while doing so.
 
 ## Configuration
 
@@ -193,7 +210,7 @@ EOF
 
 If the loader exits non-zero (missing PyYAML, malformed YAML), stop and show the user its message.
 
-If the user config is missing, stop and tell the user to create it from the example — there are no silent defaults for Jira/Slack access. A missing repo config is normal: every repo-scoped key falls back to its default (which means no deployed QA — Step 6 is skipped).
+If the user config is missing, stop and tell the user to create it from the example — there are no silent defaults for Jira/Slack access. A missing repo config is normal: every repo-scoped key falls back to its default (which means no deployed QA — Step 7 is skipped).
 
 **User-scoped keys** (user config only):
 - `agent_models` (optional map, role -> model name; omitted or empty = your tool's default model) — which model runs each sub-agent role: `planner`, `plan_reviewer`, `adversarial_verifier`, `implementer`. Names are whatever your tool accepts (e.g. `planner: opus`, `plan_reviewer: sonnet` in Claude Code; a model id in Cursor). The roles are chosen so that author and critic differ when two models are available (different models avoid shared blind spots); with a single model they still run as separate fresh contexts.
@@ -202,18 +219,18 @@ If the user config is missing, stop and tell the user to create it from the exam
 - `jira_base`, `jira_token_env` — same Jira access pattern as the `jira-ticket` skill, for step 01.
 - `model_prices` (optional) — USD per million tokens, keyed by model id, each with `input`, `output`, `cache_read`, `cache_write`; overrides the daily rate card per model (e.g. negotiated rates). See the example config.
 - `price_tier` (optional, default `standard`; or `global`) and `price_region` (default `us-east-1`) — which public Bedrock rate set the daily rate card uses.
-- `slack_notifications`, `slack_channel`, `slack_token_env`, `slack_token_source` — same shape as `pr-prepare`'s config; if enabled, this skill posts its own dispatch/ticket/plan/implement/CI updates as separate top-level messages and never injects into `/pr-prepare`'s own review-cycle thread (see Step 7).
+- `slack_notifications`, `slack_channel`, `slack_token_env`, `slack_token_source` — same shape as `pr-prepare`'s config; if enabled, this skill posts its own dispatch/ticket/plan/implement/CI updates as separate top-level messages and never injects into `/pr-prepare`'s own review-cycle thread (see Step 8).
 
 **Repo-scoped keys** (normally in repo config; a value in user config acts as your personal default for repos that don't set it — keep QA keys *out* of user config, since QA paths and services are never portable across repos):
 - `plan_review_rounds` (default: `0`, max: `10`) — how many plan-critique rounds to run in step 02 before implementation starts. `0` skips plan review entirely (fine for most PRs). Setting to `10` is the recommended max — early stop fires automatically when a round produces no MED+ findings.
-- `max_ci_fix_attempts` (default: `2`) — hard cap on genuine fix-and-recheck cycles in Step 5 when CI fails on this PR's own changes. Once exhausted, stop trying and record the failure honestly in `04-ci` rather than looping — see Step 5.
-- `merge_gate_checks` (optional list of check names, default: `[]`) — CI checks that only gate the final merge (e.g. `gha-security`'s `security +1` requirement, `Semgrep OSS` code scanning). Their failures are recorded in `04-ci` but don't block the lifecycle or consume `max_ci_fix_attempts` — see Step 5.
+- `max_ci_fix_attempts` (default: `2`) — hard cap on genuine fix-and-recheck cycles in Step 6 when CI fails on this PR's own changes. Once exhausted, stop trying and record the failure honestly in `06-ci` rather than looping — see Step 6.
+- `merge_gate_checks` (optional list of check names, default: `[]`) — CI checks that only gate the final merge (e.g. `gha-security`'s `security +1` requirement, `Semgrep OSS` code scanning). Their failures are recorded in `06-ci` but don't block the lifecycle or consume `max_ci_fix_attempts` — see Step 6.
 - `max_merge_conflict_attempts` (default: `2`) — hard cap on genuine merge-and-resolve cycles in Step 0 when the PR has a real merge conflict against `{default_branch}`. Once exhausted (or a conflict is too ambiguous to resolve mechanically), stop and report which files need a human rather than guessing — see Step 0, item 6.
-- `qa_runner` (optional, only value: `pr-qa`) — delegate Step 6 to the `pr-qa` skill (Bender deploy, SHA verification, regression + PR-specific HTTP checks). Unset means no deployed QA: Steps 6 and 7.5 are skipped.
+- `qa_runner` (optional, only value: `pr-qa`) — delegate Step 7 to the `pr-qa` skill (Bender deploy, SHA verification, regression + PR-specific HTTP checks). Unset means no deployed QA: Steps 7 and 8.5 are skipped.
 - `qa_services` (optional list) — overrides `pr-qa`'s deploy targets; passed as `service=`. Usually unnecessary: pr-qa reads the same repo's `.claude/pr-qa.yml`.
-- `qa_paths` (optional list of fnmatch globs) — Step 6 runs only if the PR changes a matching file; empty/missing = every PR (when `qa_runner` is set).
+- `qa_paths` (optional list of fnmatch globs) — Step 7 runs only if the PR changes a matching file; empty/missing = every PR (when `qa_runner` is set).
 - `qa_exempt_paths` (optional list of globs, default `["**/*.md", "docs/**"]`) — commits touching only these don't make an approved QA round stale.
-- `max_qa_attempts` (default: `2`) — hard cap on fix-and-recheck cycles after a failed QA round, in Step 6 and again in Step 7.5. Once exhausted, stop and report; see Step 6.
+- `max_qa_attempts` (default: `2`) — hard cap on fix-and-recheck cycles after a failed QA round, in Step 7 and again in Step 8.5. Once exhausted, stop and report; see Step 7.
 
 Record the config sources in `00-dispatch` (`**Config:** user + repo` or `user only`) so a reader knows which settings applied.
 
@@ -254,21 +271,21 @@ stage_exists() {
   list_stages | grep -q "^$1$"
 }
 
-# Regenerate 07-cost and the README Total line. Call as the LAST action of every step that
+# Regenerate 09-cost and the README Total line. Call as the LAST action of every step that
 # updates the README. Needs $CARD (daily rate card, see "Daily rate card"), $SESSION (newest
 # session .jsonl), $TICKET, $TMP (scratch dir). A price or report failure never blocks the step.
 refresh_cost() {
   [ -n "$SESSION" ] && [ -f "$SESSION" ] || return 0   # Claude-only add-on: no session transcript -> no cost tracking
   printf '%s' "$CARD" > "$TMP/card.json"
   python3 "$SKILL_DIR/cost-report.py" --session "$SESSION" --rates "$TMP/card.json" \
-    --title "$TICKET" ${COST_OVERRIDES:+--overrides "$COST_OVERRIDES"} > "$TMP/07-cost.md" 2>/dev/null || return 0
-  post_artifact 07-cost "$(<"$TMP/07-cost.md")" >/dev/null
+    --title "$TICKET" ${COST_OVERRIDES:+--overrides "$COST_OVERRIDES"} > "$TMP/09-cost.md" 2>/dev/null || return 0
+  post_artifact 09-cost "$(<"$TMP/09-cost.md")" >/dev/null
   # Then: read "By group" totals (or --json), replace the README `Total:` line (append `interim`
   # until Finalization), and fill the `Tokens` / `Est. cost` cells of every row written so far.
 }
 ```
 
-**Cost tracking state** (needed by `refresh_cost`): once per invocation, after the rate card is loaded, set `TICKET` (Jira key or PR title), `SESSION=$(ls -t ~/.claude/projects/<project>/*.jsonl 2>/dev/null | head -1)` (empty outside Claude Code, which disables cost tracking), `TMP=$(mktemp -d)`, and `SKILL_DIR`. Resumed invocations re-derive these; nothing is stored between runs except the posted `07-cost`.
+**Cost tracking state** (needed by `refresh_cost`): once per invocation, after the rate card is loaded, set `TICKET` (Jira key or PR title), `SESSION=$(ls -t ~/.claude/projects/<project>/*.jsonl 2>/dev/null | head -1)` (empty outside Claude Code, which disables cost tracking), `TMP=$(mktemp -d)`, and `SKILL_DIR`. Resumed invocations re-derive these; nothing is stored between runs except the posted `09-cost`.
 
 **Slack posting pattern** (used by every step below when `slack_notifications` is enabled): load the token with `source {slack_token_source}`, then post a top-level message (never a reply into `/pr-prepare`'s own thread) using the same shape `/pr-prepare` uses for its own start announcement:
 ```bash
@@ -290,11 +307,11 @@ If the post fails, continue without Slack — note it at the end but don't abort
 
 Set `PR_NUMBER` to the PR number (string, used in all service calls).
 
-5. **Draft enforcement:** if the `00-dispatch` stage doesn't exist yet (the audit trail hasn't started) and the PR is not already a draft, convert it to draft now: `gh pr ready {N} --undo` — **unless** any `05-review-round-*` stages already exist in the service (i.e. `/pr-prepare` already ran against this PR before `pr-lifecycle` did, as happens when bootstrapping steps 00–04/06 retroactively onto an already-reviewed PR). In that case the PR has already gone through real review; converting it back to draft now would be actively wrong, not safe — leave draft status untouched and let Finalization's `gh pr ready` (a no-op if it's already not a draft) be the only thing that touches it. If the audit trail already exists in full (resuming mid-cycle), also don't touch draft status here either way. Converting to draft isn't supported on every plan/repo configuration — if the command errors, note it and proceed anyway rather than blocking the whole lifecycle on it.
+5. **Draft enforcement:** if the `00-dispatch` stage doesn't exist yet (the audit trail hasn't started) and the PR is not already a draft, convert it to draft now: `gh pr ready {N} --undo` — **unless** any `08-review-round-*` stages (or legacy `05-review-round-*`) already exist in the service (i.e. `/pr-prepare` already ran against this PR before `pr-lifecycle` did, as happens when bootstrapping steps 00–07 retroactively onto an already-reviewed PR). In that case the PR has already gone through real review; converting it back to draft now would be actively wrong, not safe — leave draft status untouched and let Finalization's `gh pr ready` (a no-op if it's already not a draft) be the only thing that touches it. If the audit trail already exists in full (resuming mid-cycle), also don't touch draft status here either way. Converting to draft isn't supported on every plan/repo configuration — if the command errors, note it and proceed anyway rather than blocking the whole lifecycle on it.
 6. **Merge-conflict check:** `gh pr view {N} --json mergeable,mergeStateStatus`. Only `mergeable` gates this logic — `mergeStateStatus` is fetched for context only (e.g. it can read `BLOCKED` for reasons unrelated to conflicts, like a missing required review; don't treat that as a conflict signal).
    - If the command itself fails (network/API error), retry once; if it still fails, stop and report rather than guessing at the merge state — silently proceeding here risks the exact stuck-CI-wait scenario this check exists to prevent.
-   - If `mergeable` is `UNKNOWN` (GitHub computes it asynchronously and often hasn't finished right after a push), treat it the same as Step 5's "no checks reported yet" case — it's still pending, not "no conflict." Unlike Step 5, there's no single blocking `--watch` equivalent for `mergeable`; poll with repeated `gh pr view {N} --json mergeable` calls (short waits) until `mergeable` is no longer `UNKNOWN`; if you can't wait that long in one run, stop here and tell the user to re-invoke once GitHub finishes computing mergeability. Don't guess by proceeding as if there's no conflict.
-   - If `mergeable` is `CONFLICTING`, resolve it now, before doing anything else — a conflicting PR's CI checks are frequently stale, delayed, or entirely absent until the conflict is resolved, so proceeding to any other step (especially Step 5's CI wait) risks getting stuck waiting on a signal that may never arrive or never meant anything. This is a direct continuation of implementation work, the same way a CI failure gets fixed, not a separate concern. The same procedure (the bullets below, from "Capture the pre-merge commit") is used when the "Sync with `{default_branch}`" procedure hits conflicts.
+   - If `mergeable` is `UNKNOWN` (GitHub computes it asynchronously and often hasn't finished right after a push), treat it the same as Step 6's "no checks reported yet" case — it's still pending, not "no conflict." Unlike Step 6, there's no single blocking `--watch` equivalent for `mergeable`; poll with repeated `gh pr view {N} --json mergeable` calls (short waits) until `mergeable` is no longer `UNKNOWN`; if you can't wait that long in one run, stop here and tell the user to re-invoke once GitHub finishes computing mergeability. Don't guess by proceeding as if there's no conflict.
+   - If `mergeable` is `CONFLICTING`, resolve it now, before doing anything else — a conflicting PR's CI checks are frequently stale, delayed, or entirely absent until the conflict is resolved, so proceeding to any other step (especially Step 6's CI wait) risks getting stuck waiting on a signal that may never arrive or never meant anything. This is a direct continuation of implementation work, the same way a CI failure gets fixed, not a separate concern. The same procedure (the bullets below, from "Capture the pre-merge commit") is used when the "Sync with `{default_branch}`" procedure hits conflicts.
      - Cap this at `max_merge_conflict_attempts` in config (default: `2`), counted **per episode** (one continuous run of resolution attempts against one conflict; a later, separate conflict starts a fresh count). All conflict-resolution merges — from this item and from the sync procedure — use one subject format, `merge: resolve conflicts with {default_branch} (attempt {K}) for PR #{N}`, and a failed attempt is recorded as an empty commit whose subject ends `— tests failed, reverted` (below). The count derives from git alone, no marker stage: walk those subjects newest-first and count the `tests failed, reverted` ones until the first one without that suffix (an earlier resolved episode) or the end of history:
        ```bash
        FAILED=$(git log --format=%s HEAD | grep -E "^merge: resolve conflicts with .* \(attempt [0-9]+\) for PR #${PR_NUMBER}( |$)" | awk '/tests failed, reverted/{n++; next} {exit} END{print n+0}')
@@ -305,12 +322,12 @@ Set `PR_NUMBER` to the PR number (string, used in all service calls).
      - `git fetch origin {default_branch} && git merge origin/{default_branch} -m "merge: resolve conflicts with {default_branch} (attempt {K}) for PR #{N}"`. Passing `-m` up front matters: if the merge succeeds without conflicts, git auto-commits immediately using that message; if it stops on conflicts instead, git preserves the same message in `MERGE_MSG` for the follow-up `git commit` below. Without this, a clean auto-merge would commit with git's own default message before there's any later step left to tag it, silently dropping the attempt tag entirely.
      - If there are conflicts, resolve each conflicted file by understanding what *both* sides actually intended — read the surrounding code and, if it's not obvious from context alone, the commit that introduced the other side's change. Never blindly keep "ours" or "theirs" wholesale, and never resolve a conflict by discarding the other side's work without understanding why it's there.
      - Run the project's local test command (e.g. `make test`, or whatever the target repo's own convention is) before committing. A syntactically-resolved conflict can still be semantically wrong — e.g. two unrelated changes touching the same function, where a naive resolution silently drops one side's actual behavior even though the merge itself has no conflict markers left.
-     - **If tests fail:** this attempt failed — do not commit or push the merge. Back out to a clean state: `git merge --abort` if still mid-conflict, or `git reset --hard {PRE_MERGE_SHA}` if it had already auto-committed cleanly. The failed attempt still needs to be visible to the next attempt's `{K}` derivation even though nothing meaningful was pushed, so record it with an empty commit (mirroring Step 5's `--allow-empty` pattern for attempts that don't naturally touch a tracked file): `git commit --allow-empty -m "merge: resolve conflicts with {default_branch} (attempt {K}) for PR #{N} — tests failed, reverted"` and push. Then retry from the top of this bullet (re-fetching `{default_branch}`, which may have moved) if attempts remain, or stop per the cap below if exhausted.
+     - **If tests fail:** this attempt failed — do not commit or push the merge. Back out to a clean state: `git merge --abort` if still mid-conflict, or `git reset --hard {PRE_MERGE_SHA}` if it had already auto-committed cleanly. The failed attempt still needs to be visible to the next attempt's `{K}` derivation even though nothing meaningful was pushed, so record it with an empty commit (mirroring Step 6's `--allow-empty` pattern for attempts that don't naturally touch a tracked file): `git commit --allow-empty -m "merge: resolve conflicts with {default_branch} (attempt {K}) for PR #{N} — tests failed, reverted"` and push. Then retry from the top of this bullet (re-fetching `{default_branch}`, which may have moved) if attempts remain, or stop per the cap below if exhausted.
      - **If tests pass:** commit now (`git commit`, no `-m` needed — it reuses the message already set on `git merge` above) if conflicts required manual resolution; if the merge succeeded automatically with no conflicts, it's already committed. Push.
      - Nothing else needs recording: the next episode's count starts at zero because a successful attempt's subject (no `tests failed` suffix) ends the walk above.
      - If conflicts remain after that many genuine attempts, or a conflict is genuinely ambiguous (both sides plausibly correct — this needs a product/design call, not a mechanical merge), stop and clearly report which files/hunks need a human. Don't guess at a resolution you're not confident in just to keep the pipeline moving.
 7. Extract the Jira key from the PR title (`PROJ-NNN:` prefix) or branch name, if present.
-8. Check which stages exist in the service via `list_stages`, and inspect the repo/PR state described in each step below to determine the next incomplete step. Run that step, then immediately re-check whether the *following* step's prerequisites are now satisfied — keep advancing through steps in the same invocation until one genuinely can't proceed (a real blocker needing human input: the plan hasn't been discussed, the code hasn't been written, QA needs a real human/browser pass), then stop and report what was done and what's blocking the next step. CI still pending is a *soft* blocker, not a hard one — see Step 5 for waiting it out with `gh pr checks --watch`.
+8. Check which stages exist in the service via `list_stages`, and inspect the repo/PR state described in each step below to determine the next incomplete step. Run that step, then immediately re-check whether the *following* step's prerequisites are now satisfied — keep advancing through steps in the same invocation until one genuinely can't proceed (a real blocker needing human input: the plan hasn't been discussed, the code hasn't been written, QA needs a real human/browser pass), then stop and report what was done and what's blocking the next step. CI still pending is a *soft* blocker, not a hard one — see Step 6 for waiting it out with `gh pr checks --watch`.
 
 ---
 
@@ -337,17 +354,24 @@ Also POST the initial `README` stage:
 # AI-SDLC Audit Trail — {JIRA-KEY or PR title}
 
 This is the decision log for this PR's lifecycle, maintained by the
-pr-lifecycle skill. Each numbered stage represents one step; 05-review-round-N
+pr-lifecycle skill. Each numbered stage represents one step; 08-review-round-N
 stages are written by /pr-prepare.
 
 | Step | Skill | Status | Tokens | Est. cost |
 |------|-------|--------|--------|-----------|
 | [00 — Dispatch]({artifacts_base_url}/{repo}/{pr}/00-dispatch) | — | ✅ | — | — |
+| 01 — Ticket | — | ⏳ pending | — | — |
+| 03 — Plan | — | ⏳ pending | — | — |
+| 04 — Implement | — | ⏳ pending | — | — |
+| 05 — Simplify | simplify | ⏳ pending | — | — |
+| 06 — CI | — | ⏳ pending | — | — |
+| 07 — QA | — | ⏳ pending | — | — |
+| 08 — Code Review | /pr-prepare | ⏳ pending | — | — |
 ```
 
-The README also carries a `Total: ~${Y} (est., PR total = core + quality gates + audit recording; audit overhead ~${A}, {P}%; skill development excluded) — [07 — Cost]({artifacts_base_url}/{repo}/{pr}/07-cost)` line below the table (tokens only when no price is available from `model_prices` or the daily rate card; `unknown` if nothing was reported), written the first time a step after bootstrap updates the README and refreshed by `refresh_cost` at every later step (marked `interim` until Finalization).
+The README also carries a `Total: ~${Y} (est., PR total = core + quality gates + audit recording; audit overhead ~${A}, {P}%; skill development excluded) — [09 — Cost]({artifacts_base_url}/{repo}/{pr}/09-cost)` line below the table (tokens only when no price is available from `model_prices` or the daily rate card; `unknown` if nothing was reported), written the first time a step after bootstrap updates the README and refreshed by `refresh_cost` at every later step (marked `interim` until Finalization).
 
-The table has two trailing per-row columns, `Tokens` and `Est. cost`, filled by `refresh_cost` as each row is written, from `cost-report.py --json` `stages` (one README row = its stage agents plus orchestrator turns in its window; a row that did model work always shows its real tokens and cost, built from `stages` overrides (never "see 07"); only a row that maps to no turns or agents gets a one-line pointer to `07-cost`; `—` when a step used no model, `unknown` when not reported, `n/a` cost when no price is available). Per-row values must match `07-cost`; they need not sum to the `Total:` line (turns outside any row window, such as audit recording, are only in `07-cost`). The first three columns stay as below (rows link per "README links" above) so `/pr-prepare`'s own `| 05 — Code Review {N} | {SKILL_NAME} | {verdict} |` rows (Step 7) fit directly — no reformatting needed when it appends its own rows (GFM renders the missing trailing cells blank; the next `refresh_cost` fills them for the `05` rows from `05-review-round-N` usage lines).
+The table has two trailing per-row columns, `Tokens` and `Est. cost`, filled by `refresh_cost` as each row is written, from `cost-report.py --json` `stages` (one README row = its stage agents plus orchestrator turns in its window; a row that did model work always shows its real tokens and cost, built from `stages` overrides (never "see 09"); only a row that maps to no turns or agents gets a one-line pointer to `09-cost`; `—` when a step used no model, `unknown` when not reported, `n/a` cost when no price is available). Per-row values must match `09-cost`; they need not sum to the `Total:` line (turns outside any row window, such as audit recording, are only in `09-cost`). The first three columns stay as below (rows link per "README links" above) so `/pr-prepare`'s own `| 08 — Code Review {N} | {SKILL_NAME} | {verdict} |` rows (Step 8) fit directly — no reformatting needed when it appends its own rows (GFM renders the missing trailing cells blank; the next `refresh_cost` fills them for the `08` rows from `08-review-round-N` usage lines).
 
 
 ---
@@ -391,13 +415,13 @@ Comments:
 {each comment as "--- Comment by {author} ({timestamp}) ---\n{body}"}
 ```
 
-Update README stage (fetch current content, append `| [01 — Ticket](…/01-ticket) | — | ✅ |`, POST back), then `refresh_cost`.
+Update README stage (fetch current content, replace the `01 — Ticket` pending row with `| [01 — Ticket](…/01-ticket) | — | ✅ |`, POST back), then `refresh_cost`.
 
 ---
 
-## Step 3 (stages: `02-clarification-needed` optional, `02-dev-plan`, optionally `02-plan-review-N`) — clarification gate + plan
+## Step 3 (stages: `03-clarification-needed` optional, `03-dev-plan`, optionally `03-plan-review-N`) — clarification gate + plan
 
-Runs if `01-ticket` exists but `02-dev-plan` doesn't. Also runs if `02-dev-plan` exists, `plan_review_rounds` is `0`, and `02-plan-approved` doesn't (a trail from before auto-approval existed): write only the auto-approval record.
+Runs if `01-ticket` exists but `03-dev-plan` doesn't. Also runs if `03-dev-plan` exists, `plan_review_rounds` is `0`, and `03-plan-approved` doesn't (a trail from before auto-approval existed): write only the auto-approval record.
 
 ### Clarification gate
 
@@ -406,7 +430,7 @@ Before writing any plan, assess whether the ticket contains enough *external* in
 - Standard decisions the engineer makes using judgment (error handling, logging strategy, test approach)
 - Minor implementation details with a reasonable default
 
-If information is missing, POST `02-clarification-needed`:
+If information is missing, POST `03-clarification-needed`:
 
 ```markdown
 # Clarification Needed — {JIRA-KEY}
@@ -421,11 +445,11 @@ Update the Jira ticket ({JIRA-KEY}) with the above, then re-run `/pr-lifecycle`.
 
 Tell the user exactly what's needed and stop — do not proceed to plan writing.
 
-**Resume after ticket update:** if `02-clarification-needed` already exists (a prior run flagged it), re-fetch the current ticket from Jira and re-assess. If the gate now passes, proceed to plan writing (leave `02-clarification-needed` in place as a record — it documents what was clarified). If still insufficient, overwrite the stage with remaining questions and stop again.
+**Resume after ticket update:** if `03-clarification-needed` already exists (a prior run flagged it), re-fetch the current ticket from Jira and re-assess. If the gate now passes, proceed to plan writing (leave `03-clarification-needed` in place as a record — it documents what was clarified). If still insufficient, overwrite the stage with remaining questions and stop again.
 
 ### Value gate
 
-Before writing any plan, answer one mandatory question: **does this capability already exist in the codebase?** Search for existing implementations — grep for function names, check adjacent files, look at recent commits touching related areas. Document the answer in a `## Value gate` section at the top of `02-dev-plan`:
+Before writing any plan, answer one mandatory question: **does this capability already exist in the codebase?** Search for existing implementations — grep for function names, check adjacent files, look at recent commits touching related areas. Document the answer in a `## Value gate` section at the top of `03-dev-plan`:
 
 ```markdown
 ## Value gate
@@ -441,7 +465,7 @@ Once the value gate passes, write the implementation plan. Two cases:
 - **Plan already exists in conversation** (e.g. from a plan-mode session or prior design discussion): document it as understood — the current session captures what was already decided. Do not reinvent or second-guess it here; that's what the agentic review rounds are for.
 - **No plan has been discussed yet**: run the **planner** role (a fresh sub-agent; model from `agent_models.planner`, a strong reasoning model by default if you set one) and pass it the full ticket content, the codebase context most relevant to the ticket (key files, recent related commits), and the value gate result. Instruct it to draft an implementation plan covering approach, files to change, key decisions, out-of-scope items, and test plan. The planner must have no access to this session's conversation history — it drafts from the ticket and code only. Incorporate its output as the plan content. The design review gate (below) is then where the engineer reads and refines the planner-drafted plan before agentic critique begins. (No sub-agent facility: do this pass yourself sequentially, reading only the ticket, code and value gate result, not the earlier discussion.)
 
-POST `02-dev-plan`:
+POST `03-dev-plan`:
 
 ```markdown
 # Implementation Plan: {JIRA-KEY or PR title}
@@ -460,9 +484,9 @@ POST `02-dev-plan`:
 ## Test plan
 ```
 
-**If `plan_review_rounds` in config is `0` (default):** there is no design or approval gate to wait for. POST `02-plan-approved` as an auto-approval record (see the template below, `**Mode:** auto`), add the README rows for plan and approval, run `refresh_cost`, and fall through to Step 4 in this same invocation (the "advance through every satisfiable step" rule).
+**If `plan_review_rounds` in config is `0` (default):** there is no design or approval gate to wait for. POST `03-plan-approved` as an auto-approval record (see the template below, `**Mode:** auto`), add the README rows for plan and approval, run `refresh_cost`, and fall through to Step 4 in this same invocation (the "advance through every satisfiable step" rule).
 
-**If `plan_review_rounds` > 0 and `02-design-review` doesn't exist yet:** POST a stub, run `refresh_cost` (so the reviewer sees cost to date), and stop:
+**If `plan_review_rounds` > 0 and `03-design-review` doesn't exist yet:** POST a stub, run `refresh_cost` (so the reviewer sees cost to date), and stop:
 
 ```markdown
 # Design Review — Pending
@@ -471,10 +495,10 @@ Plan draft written. Review the plan via the service browser UI, then re-run `/pr
 you'll be asked for any design input before agentic review rounds begin.
 ```
 
-Tell the user to review `02-dev-plan` and re-run when ready.
+Tell the user to review `03-dev-plan` and re-run when ready.
 
-**On re-run when `02-design-review` stub exists:** present a one-paragraph summary of the plan's approach and key design decisions. Ask the user (use your tool's question prompt if it has one, otherwise a plain message): "Any design changes before agentic review begins?" with options:
-- `Looks good — start review rounds`: overwrite `02-design-review` with a confirmation record and immediately proceed to the agentic review rounds below.
+**On re-run when `03-design-review` stub exists:** present a one-paragraph summary of the plan's approach and key design decisions. Ask the user (use your tool's question prompt if it has one, otherwise a plain message): "Any design changes before agentic review begins?" with options:
+- `Looks good — start review rounds`: overwrite `03-design-review` with a confirmation record and immediately proceed to the agentic review rounds below.
 - `I want to revise the plan first`: stop and tell the user to re-run after revising. On next invocation the stub still exists, so the design review gate fires again — they can keep iterating until they're satisfied, then select "Looks good."
 
 ```markdown
@@ -485,11 +509,11 @@ Tell the user to review `02-dev-plan` and re-run when ready.
 **Changes requested:** {none / one-line summary of the revisions the human asked for}
 ```
 
-**If `plan_review_rounds` > 0 and `02-design-review` shows confirmation:** proceed to agentic review rounds below. Each round uses two different roles, ideally on two different models (set via `agent_models`), to eliminate shared blind spots — the same model reviewing its own output is the worst case for confirmation bias. With one model available, the independence rule still applies: separate fresh contexts, no shared reasoning.
+**If `plan_review_rounds` > 0 and `03-design-review` shows confirmation:** proceed to agentic review rounds below. Each round uses two different roles, ideally on two different models (set via `agent_models`), to eliminate shared blind spots — the same model reviewing its own output is the worst case for confirmation bias. With one model available, the independence rule still applies: separate fresh contexts, no shared reasoning.
 
-1. Determine the current round number `{R}` by counting existing `02-plan-review-*` stages + 1. If `{R}` exceeds `plan_review_rounds` **and** the `02-plan-more-reviews-requested` marker is not active, all rounds are done — proceed to README update and the approval gate. The marker is active only if the stage exists **and** its content says `**Status:** requested` (`get_artifact 02-plan-more-reviews-requested | grep -q '^\*\*Status:\*\* requested'`); a marker saying `deleted` is ignored, since the service cannot delete stages and `list_stages` keeps returning it. While it is active the cap does not apply.
+1. Determine the current round number `{R}` by counting existing `03-plan-review-*` stages + 1. If `{R}` exceeds `plan_review_rounds` **and** the `03-plan-more-reviews-requested` marker is not active, all rounds are done — proceed to README update and the approval gate. The marker is active only if the stage exists **and** its content says `**Status:** requested` (`get_artifact 03-plan-more-reviews-requested | grep -q '^\*\*Status:\*\* requested'`); a marker saying `deleted` is ignored, since the service cannot delete stages and `list_stages` keeps returning it. While it is active the cap does not apply.
 
-2. **Run the plan reviewer role** (a fresh sub-agent; model from `agent_models.plan_reviewer`) with the full content of `02-dev-plan` and instruct it to critique the plan across four angles. Prefer a different model from the planner's, so the critic doesn't share the author's blind spots. It must be started fresh (not a fork of this session) — no access to this session's conversation history avoids anchoring bias from the plan's authoring context. (No sub-agent facility: do it yourself in a fresh pass re-reading only `02-dev-plan`.) Collect the agent's structured findings (severity + area + one-line description each):
+2. **Run the plan reviewer role** (a fresh sub-agent; model from `agent_models.plan_reviewer`) with the full content of `03-dev-plan` and instruct it to critique the plan across four angles. Prefer a different model from the planner's, so the critic doesn't share the author's blind spots. It must be started fresh (not a fork of this session) — no access to this session's conversation history avoids anchoring bias from the plan's authoring context. (No sub-agent facility: do it yourself in a fresh pass re-reading only `03-dev-plan`.) Collect the agent's structured findings (severity + area + one-line description each):
    - **Missing edge cases:** inputs or states the plan doesn't account for (e.g. empty collections, concurrent callers, failure mid-migration)
    - **Underspecified interfaces:** places where "write a function to do X" leaves the contract (args, errors, return values, ownership) ambiguous enough that two engineers would implement it differently
    - **Risky assumptions:** things the plan treats as settled that could reasonably be wrong or change (external service behavior, schema guarantee, policy assumption)
@@ -497,7 +521,7 @@ Tell the user to review `02-dev-plan` and re-run when ready.
 
 3. **Adversarially verify each HIGH and MED finding** by running the **adversarial verifier** role (a fresh sub-agent per finding; model from `agent_models.adversarial_verifier`, preferably different from the plan reviewer's). Alternating models between critic and verifier eliminates shared blind spots at each stage. Pass each verifier: the specific finding, the relevant plan section, and the question "Is this a real gap or a false positive? What evidence in the plan supports or refutes it?" Only findings that survive verification go into the review stage as confirmed. LOW findings skip verification and pass through directly (not worth the cost).
 
-4. POST `02-plan-review-{R}` with confirmed findings only:
+4. POST `03-plan-review-{R}` with confirmed findings only:
 
    ```markdown
    # Plan Review Round {R}
@@ -521,9 +545,9 @@ Tell the user to review `02-dev-plan` and re-run when ready.
 
    Keep findings tight — one line each, no prose paragraphs. Severity is `HIGH`, `MED`, or `LOW`. `Approved` means no MED+ findings (there may still be LOW findings). `Needs revision` means one or more MED or HIGH findings. If there's nothing to flag, say "No findings — plan is implementation-ready."
 
-5. **If verdict is `Approved` (no MED+ findings):** resolve every LOW finding before the gate: update `02-dev-plan` (POST it) and list each change in a `## Resolution` section on the review stage. A LOW may be skipped only with a one-line reason in `## Resolution` (e.g. out of scope, already covered); silently ignoring one is not allowed. Fixing LOWs does not trigger another round (they are low-risk). If the `02-plan-more-reviews-requested` marker is active (item 1), consume it by POSTing the same stage with `# More Review Rounds Requested` / `**Status:** deleted` / timestamp. Then stop the review cycle — an `Approved` round always ends it, including a human-requested extra round — and go to the README update and the human approval gate.
+5. **If verdict is `Approved` (no MED+ findings):** resolve every LOW finding before the gate: update `03-dev-plan` (POST it) and list each change in a `## Resolution` section on the review stage. A LOW may be skipped only with a one-line reason in `## Resolution` (e.g. out of scope, already covered); silently ignoring one is not allowed. Fixing LOWs does not trigger another round (they are low-risk). If the `03-plan-more-reviews-requested` marker is active (item 1), consume it by POSTing the same stage with `# More Review Rounds Requested` / `**Status:** deleted` / timestamp. Then stop the review cycle — an `Approved` round always ends it, including a human-requested extra round — and go to the README update and the human approval gate.
 
-6. **If verdict is `Needs revision` (MED+ findings present):** revise `02-dev-plan` (POST overwrite) to address every MED+ finding **and every LOW finding from the same round** (a LOW may be skipped only with a one-line reason in `## Resolution`), then update `02-plan-review-{R}` with a `## Resolution` section before finaling it:
+6. **If verdict is `Needs revision` (MED+ findings present):** revise `03-dev-plan` (POST overwrite) to address every MED+ finding **and every LOW finding from the same round** (a LOW may be skipped only with a one-line reason in `## Resolution`), then update `03-plan-review-{R}` with a `## Resolution` section before finaling it:
 
    ```markdown
    ## Resolution
@@ -537,16 +561,16 @@ Tell the user to review `02-dev-plan` and re-run when ready.
 
    Then go back to step 1 with R+1 — the next round critiques the *revised* plan, not the original. A round that resolves a MED+ finding always triggers another round, because the revision itself could introduce new issues. This continues until either a round produces no MED+ findings (early stop, item 5) or `plan_review_rounds` is exhausted (hard cap, unless the more-reviews marker is active, item 1).
 
-After all `plan_review_rounds` are exhausted (or a round is `Approved` with no MED+ findings — early stop): update the README stage (add a linked row for each `02-plan-review-*` stage) and run `refresh_cost`.
+After all `plan_review_rounds` are exhausted (or a round is `Approved` with no MED+ findings — early stop): update the README stage (add a linked row for each `03-plan-review-*` stage) and run `refresh_cost`.
 
-**Gate precondition (hard rule):** do not run the human approval gate unless the latest `02-plan-review-N` has verdict `Approved` (no MED+ findings, all verified) or `plan_review_rounds` is exhausted. If the latest round has MED+ findings, or its Resolution says another round is required, run the next round. The agent may not judge remaining findings "implementation-level" or "good enough" to skip rounds; only the human can, via the gate's `Approve` choice after the precondition holds.
+**Gate precondition (hard rule):** do not run the human approval gate unless the latest `03-plan-review-N` has verdict `Approved` (no MED+ findings, all verified) or `plan_review_rounds` is exhausted. If the latest round has MED+ findings, or its Resolution says another round is required, run the next round. The agent may not judge remaining findings "implementation-level" or "good enough" to skip rounds; only the human can, via the gate's `Approve` choice after the precondition holds.
 
-**Human approval gate:** if `plan_review_rounds` > 0 and `02-plan-approved` does not yet exist, POST a stub, run `refresh_cost`, and stop:
+**Human approval gate:** if `plan_review_rounds` > 0 and `03-plan-approved` does not yet exist, POST a stub, run `refresh_cost`, and stop:
 
 ```markdown
 # Plan Approval — Pending
 
-Plan review complete. Review `02-dev-plan` and all `02-plan-review-*` artifacts
+Plan review complete. Review `03-dev-plan` and all `03-plan-review-*` artifacts
 via the service browser UI, then re-run `/pr-lifecycle` to approve or reject.
 ```
 
@@ -554,8 +578,8 @@ Tell the user exactly which stages to review. Do not proceed to Step 4.
 
 **On re-run when stub exists:** this is the human review moment. Present a one-paragraph summary of the plan's approach, key decisions, and how many review rounds have completed. Ask the user (use your tool's question prompt if it has one, otherwise a plain message): "Approve this plan for implementation?" with three options:
 
-- **`Approve`** — overwrite `02-plan-approved` with the approval record and proceed to Step 4.
-- **`Run more review rounds`** — POST `02-plan-more-reviews-requested`:
+- **`Approve`** — overwrite `03-plan-approved` with the approval record and proceed to Step 4.
+- **`Run more review rounds`** — POST `03-plan-more-reviews-requested`:
   ```markdown
   # More Review Rounds Requested
   **Status:** requested
@@ -564,7 +588,7 @@ Tell the user exactly which stages to review. Do not proceed to Step 4.
   Then immediately re-enter the round loop in the same invocation at R = existing count + 1. While the marker says `requested` the config cap does not apply (item 1), so the requested round runs, and if it finds MED+ issues the revise-and-recheck loop (item 6) continues past the cap until a round returns `Approved`, which marks the marker `deleted` (item 5) and returns to this approval gate. The human can select this option again to start another batch.
 - **`Revise plan first`** — stop and tell the user to re-run after revising the plan (which they'd discuss in conversation and then trigger a re-run). The skill will re-run the review round cycle against the revised plan on next invocation.
 
-If approved (by the human at this gate, or automatically when `plan_review_rounds` is `0`), overwrite `02-plan-approved`:
+If approved (by the human at this gate, or automatically when `plan_review_rounds` is `0`), overwrite `03-plan-approved`:
 
 ```markdown
 # Plan Approval
@@ -577,25 +601,25 @@ If approved (by the human at this gate, or automatically when `plan_review_round
 
 ---
 
-## Step 4 (stage: `03-implement`) — implementation
+## Step 4 (stage: `04-implement`) — implementation
 
-Runs if `02-dev-plan` exists, all configured plan-review rounds are complete, `02-plan-approved` exists and shows approval (not the pending stub; with `plan_review_rounds` `0` Step 3 has just written the auto-approval), but `03-implement` doesn't.
+Runs if `03-dev-plan` exists, all configured plan-review rounds are complete, `03-plan-approved` exists and shows approval (not the pending stub; with `plan_review_rounds` `0` Step 3 has just written the auto-approval), but `04-implement` doesn't.
 
-**Stale approval check:** before proceeding, fetch `02-plan-approved` and read the `**Mode:**` and `**SHA:**` fields. Skip this check for `**Mode:** auto` (no human sign-off to go stale). Otherwise compare the SHA to the current `HEAD`; if they differ, new commits landed after the plan was approved — ask the user (question prompt if your tool has one) "New commits exist since plan approval — proceed to implementation?" with options `Proceed (plan still valid)` / `Re-review plan first`. If the user chooses to re-review, stop here. This prevents silently implementing a plan that was approved on a different version of the branch.
+**Stale approval check:** before proceeding, fetch `03-plan-approved` and read the `**Mode:**` and `**SHA:**` fields. Skip this check for `**Mode:** auto` (no human sign-off to go stale). Otherwise compare the SHA to the current `HEAD`; if they differ, new commits landed after the plan was approved — ask the user (question prompt if your tool has one) "New commits exist since plan approval — proceed to implementation?" with options `Proceed (plan still valid)` / `Re-review plan first`. If the user chooses to re-review, stop here. This prevents silently implementing a plan that was approved on a different version of the branch.
 
 Check whether implementation commits already exist: `MERGE_BASE=$(git merge-base origin/{default_branch} HEAD)`, then `git diff --stat $MERGE_BASE HEAD` (non-empty means they do).
 
-**If implementation commits already exist** (diff is non-empty): skip the implementer below and proceed directly to writing `03-implement`.
+**If implementation commits already exist** (diff is non-empty): skip the implementer below and proceed directly to writing `04-implement`.
 
 **If no implementation commits exist yet:** run the **implementer** role (a fresh sub-agent; model from `agent_models.implementer`) with the following context. A cheaper model is usually enough here: the plan was drafted and verified by stronger roles, and the `/pr-prepare` code review checks the result. (No sub-agent facility: implement it yourself, working from the plan.)
-- Full contents of `02-dev-plan` (fetched from service)
+- Full contents of `03-dev-plan` (fetched from service)
 - The PR title, Jira key, and branch name
 - The repo's agent instructions (`CLAUDE.md`, `AGENTS.md`, `.cursor/rules`, or equivalent) so the agent understands conventions, test commands, and constraints
 - Instruction to: read the plan carefully, explore the relevant code before writing anything, implement every file listed in `## Files to change`, follow the project's existing patterns (check adjacent files), run `make check` and `make test` (or the repo's own equivalent) and fix any failures, then commit with a conventional message referencing the Jira key (e.g. `feat: PROJ-123 add service auth primitives`)
 
 The implementer must **not** short-circuit: it reads the actual code before writing, runs tests before committing, and only commits when tests pass. It commits its own work — do not re-commit it from this skill. If it reports it could not implement cleanly (tests failing, ambiguous plan section, missing information), stop and surface the agent's specific blocker to the user rather than proceeding.
 
-Once the implementer commits (or implementation commits already existed), check the diff again to confirm non-empty. POST `03-implement`:
+Once the implementer commits (or implementation commits already existed), check the diff again to confirm non-empty. POST `04-implement`:
 
 ```markdown
 # Implementation — {JIRA-KEY or PR title}
@@ -611,11 +635,37 @@ Update README stage, run `refresh_cost`. Push (code changes only — no audit fi
 
 ---
 
-## Step 5 (stage: `04-ci`) — CI result
+## Step 5 (stage: `05-simplify`) — comment and complexity cleanup
 
-Runs if `03-implement` exists but `04-ci` doesn't.
+Runs if `04-implement` exists and `05-simplify` doesn't. It runs before CI because it may push a fix commit, and CI should be recorded against the final code.
 
-**Resume after a failed-and-exhausted outcome:** if `04-ci` already exists showing `**Outcome:** failed`, fetch it from the service and check the `**SHA:**` field. If a human has since pushed a real fix since that SHA (`git diff --stat {CI_SHA} HEAD`), re-run this step and overwrite `04-ci` — don't treat the old failed outcome as permanent.
+Run the simplify skill on the PR diff (`git diff origin/{default_branch}...HEAD`) if one is installed (`/simplify` in Claude Code; via your tool's skill mechanism elsewhere); in Claude Code it runs four parallel cleanup agents (reuse, simplification, efficiency, altitude) and applies the fixes it finds. If no simplify skill is installed, do a manual reuse / simplification / efficiency pass over the same diff and apply the fixes yourself.
+
+After the simplify pass completes, POST `05-simplify`:
+
+```markdown
+# Simplify Pass
+
+**PR:** #{N}
+**Fix commit:** {SHA of the fix commit, or "n/a — no fixes needed"}
+**Timestamp:** {ISO-8601 UTC}
+
+## Fixed
+- `{file}:{line}` — {one-line description}
+
+## Skipped
+- `{file}:{line}` — {reason skipped}
+```
+
+Keep both sections to short bullets. If nothing was found, say "No findings — code is already clean." Update README stage (replace the `05 — Simplify` pending row with `| [05 — Simplify](…/05-simplify) | simplify | ✅ |`), run `refresh_cost`. Push (code only).
+
+---
+
+## Step 6 (stage: `06-ci`) — CI result
+
+Runs if `05-simplify` exists but `06-ci` doesn't.
+
+**Resume after a failed-and-exhausted outcome:** if `06-ci` already exists showing `**Outcome:** failed`, fetch it from the service and check the `**SHA:**` field. If a human has since pushed a real fix since that SHA (`git diff --stat {CI_SHA} HEAD`), re-run this step and overwrite `06-ci` — don't treat the old failed outcome as permanent.
 
 ```bash
 gh pr checks {N} --json state,bucket 2>&1
@@ -627,10 +677,10 @@ If any check is still pending, this is not the same kind of blocker as "the plan
 
 Once all checks report a terminal state and at least one failed:
 
-**Merge-gate checks first:** split failures into merge-gate checks (names listed in `merge_gate_checks`) and everything else. Merge-gate failures never block this step and never consume a fix attempt — they're resolved by humans at merge time (e.g. a security reviewer's `+1`). Record each one in `04-ci`'s `## Merge-gate checks (deferred)` section with a one-line reason (from the check's annotations/summary). If a code-scanning merge-gate check shows alerts introduced by this cycle's own changes, you may still fix them opportunistically when a clean code fix exists (e.g. `psycopg.sql.Identifier` for a dynamic-identifier SQL finding) — but that's optional polish, not a gate. If *only* merge-gate checks failed, the outcome is `passed` — continue to Step 5.5. The rules below apply to the remaining (non-merge-gate) failures.
+**Merge-gate checks first:** split failures into merge-gate checks (names listed in `merge_gate_checks`) and everything else. Merge-gate failures never block this step and never consume a fix attempt — they're resolved by humans at merge time (e.g. a security reviewer's `+1`). Record each one in `06-ci`'s `## Merge-gate checks (deferred)` section with a one-line reason (from the check's annotations/summary). If a code-scanning merge-gate check shows alerts introduced by this cycle's own changes, you may still fix them opportunistically when a clean code fix exists (e.g. `psycopg.sql.Identifier` for a dynamic-identifier SQL finding) — but that's optional polish, not a gate. If *only* merge-gate checks failed, the outcome is `passed` — continue to Step 7. The rules below apply to the remaining (non-merge-gate) failures.
 
 - If the failure is clearly caused by this PR's own recent changes (not flaky infra, not a pre-existing failure unrelated to this branch), it's reasonable to fix it and push, then re-check CI on the new commit — this is a direct continuation of Step 4's implementation work, not separate from it.
-- Cap this at `max_ci_fix_attempts` in config (default: `2`) **per failure episode**. Each attempt: diagnose the actual failure (read the check's annotations/logs, don't guess), apply a fix, push, wait for the new commit's CI. Commit each attempt with the number in the subject, e.g. `fix: CI attempt {K} for PR #{N} — {short description}`. This skill is stateless across invocations, so derive `{K}` from git: the anchor is the `**SHA:**` in `04-ci` if that stage exists and the SHA is an ancestor of `HEAD` (`git merge-base --is-ancestor`), else `git merge-base origin/{default_branch} HEAD`. `{K}` = `git log --oneline {ANCHOR}..HEAD | grep -c 'fix: CI attempt'` plus one. Anchoring at the latest `04-ci` means a fresh failure after an earlier resolved one starts its own count.
+- Cap this at `max_ci_fix_attempts` in config (default: `2`) **per failure episode**. Each attempt: diagnose the actual failure (read the check's annotations/logs, don't guess), apply a fix, push, wait for the new commit's CI. Commit each attempt with the number in the subject, e.g. `fix: CI attempt {K} for PR #{N} — {short description}`. This skill is stateless across invocations, so derive `{K}` from git: the anchor is the `**SHA:**` in `06-ci` if that stage exists and the SHA is an ancestor of `HEAD` (`git merge-base --is-ancestor`), else `git merge-base origin/{default_branch} HEAD`. `{K}` = `git log --oneline {ANCHOR}..HEAD | grep -c 'fix: CI attempt'` plus one. Anchoring at the latest `06-ci` means a fresh failure after an earlier resolved one starts its own count.
 
 **GitHub code-scanning failures specifically** (Semgrep OSS via GitHub Advanced Security, CodeQL, etc.) are a distinct case from a normal test/lint failure — they run through GitHub's Code Scanning API, separate from any repo-owned lint/security Action, and don't always honor inline suppression comments (`# nosemgrep`, `# noqa`) the way the repo's own tooling does. Before spending a fix attempt on a code rewrite, check whether this is a known false positive with existing precedent in the same codebase:
 
@@ -658,9 +708,9 @@ gh api -X PATCH "repos/{owner}/{repo}/code-scanning/alerts/{number}" \
 
 This counts as one `max_ci_fix_attempts` attempt, same as a code fix — it's not a way to bypass the cap, it's a legitimate alternate resolution when the finding is genuinely a false positive with a real precedent, not a rubber stamp for anything CI complains about. Never dismiss a finding with no precedent, or one you haven't verified is actually safe — that's suppressing a real issue, not fixing a scanner quirk. A dismissal doesn't touch any tracked file on its own, so it's invisible to the git-log-based attempt counter above unless you make it visible: commit an empty or trivial marker tagged the same way, e.g. `git commit --allow-empty -m "fix: CI attempt {K} for PR #{N} — dismissed alert #{number} as false positive"`, so dismissal-only cycles are counted identically to code fixes.
 
-- If a check is still failing after `max_ci_fix_attempts` genuine attempts (code fixes and/or precedent-backed dismissals), **stop trying** and POST `04-ci` with `**Outcome:** failed`, a `## Failures` section naming what's still failing and what was already tried, and move on — do not keep attempting fixes indefinitely. A stubborn or environment-specific CI failure blocking the entire audit trail forever is worse than an honestly-documented failure a human can look at directly.
+- If a check is still failing after `max_ci_fix_attempts` genuine attempts (code fixes and/or precedent-backed dismissals), **stop trying** and POST `06-ci` with `**Outcome:** failed`, a `## Failures` section naming what's still failing and what was already tried, and move on — do not keep attempting fixes indefinitely. A stubborn or environment-specific CI failure blocking the entire audit trail forever is worse than an honestly-documented failure a human can look at directly.
 
-Once outcome is determined (passed, or failed-and-exhausted), POST `04-ci`:
+Once outcome is determined (passed, or failed-and-exhausted), POST `06-ci`:
 
 ```markdown
 # CI Result
@@ -673,60 +723,34 @@ Once outcome is determined (passed, or failed-and-exhausted), POST `04-ci`:
 
 If failed, add the `## Failures` section described above. If any merge-gate checks failed, add `## Merge-gate checks (deferred)` — one bullet per check: name, what it needs, and that it's deferred to merge. Update README stage, run `refresh_cost`. Push (code only — no audit files in git).
 
-If outcome is `failed`, do not proceed to Step 5.5 — tell the user CI needs human attention before code review can start.
+If outcome is `failed`, do not proceed to Step 7 — tell the user CI needs human attention before code review can start.
 
 ---
 
-## Step 5.5 (stage: `04.5-simplify`) — comment and complexity cleanup
+## Step 7 (stages: `07-qa-plan`, `07-qa-round-N`) — deployed QA gate
 
-Runs if `04-ci` exists, CI passed, and `04.5-simplify` doesn't exist yet.
+Delegates to the `pr-qa` skill, and only if `qa_runner: pr-qa` is set and `pr-qa` is installed. Otherwise (the normal case for a repo with no `.claude/pr-lifecycle.yml`) Step 7 and Step 8.5 are skipped: add `| 07 — QA | — | N/A (no QA runner configured for this repo) |` to README and proceed to Step 8.
 
-Run the simplify skill on the PR diff (`git diff origin/{default_branch}...HEAD`) if one is installed (`/simplify` in Claude Code; via your tool's skill mechanism elsewhere); in Claude Code it runs four parallel cleanup agents (reuse, simplification, efficiency, altitude) and applies the fixes it finds. If no simplify skill is installed, do a manual reuse / simplification / efficiency pass over the same diff and apply the fixes yourself.
+**Does this PR need QA:** if `qa_paths` is set and none of the PR's changed files (`gh pr diff --name-only`) match any glob, write no QA stages, add `| 07 — QA | — | N/A (no qa_paths changes) |` to README and proceed to Step 8. An empty or missing `qa_paths` means every PR gets QA.
 
-After the simplify pass completes, POST `04.5-simplify`:
+**QA baseline and staleness (used by Steps 7 and 8.5).** Read each `07-qa-round-N` for `**Approved:**`, `**Exploratory:**` and `**Kind:**`. Rounds marked `**Exploratory:** true` (run out of lifecycle order, e.g. before simplify) never count, whatever their result; they still take a round number and their findings are input to fixes. The **baseline** is the latest approved non-exploratory round of any kind (gating or `**Kind:** final`). A round is **stale** when its recorded SHA (the `@ <sha>` in its `**Deploy:**` line, possibly abbreviated — prefix-match) isn't the current PR head *and* some commit since then changes a file outside `qa_exempt_paths` (default `**/*.md`, `docs/**` — not `qa/**`: a changed check suite has to actually run). If every commit since only touches exempt paths, the round still stands: record `… — later commits QA-exempt: {short SHAs}` in README and proceed. Always judge staleness against the baseline, never against "the latest gating round", so an approved final round counts.
 
-```markdown
-# Simplify Pass
+pr-qa writes its own README rows as `| 07 — QA Round {N} | pr-qa | … |` for every round, **including `**Kind:** final`**. Identify a final round by its `**Kind:** final` line, never by row label, and do not rename pr-qa's rows.
 
-**PR:** #{N}
-**Fix commit:** {SHA of the fix commit, or "n/a — no fixes needed"}
-**Timestamp:** {ISO-8601 UTC}
+**Runs if** `06-ci` exists, CI passed, `05-simplify` exists, **Step 8 has not started** (no `08-review-round-*` stage and no `**Cycle result:**` in README; after that, only Step 8.5 re-verifies), and either no baseline exists or the baseline is stale or the latest non-exploratory round isn't approved.
 
-## Fixed
-- `{file}:{line}` — {one-line description}
-
-## Skipped
-- `{file}:{line}` — {reason skipped}
-```
-
-Keep both sections to short bullets. If nothing was found, say "No findings — code is already clean." Update README stage (add `| [04.5 — Simplify](…/04.5-simplify) | simplify | ✅ |`), run `refresh_cost`. Push (code only).
-
----
-
-## Step 6 (stages: `06-qa-plan`, `06-qa-round-N`) — deployed QA gate
-
-Delegates to the `pr-qa` skill, and only if `qa_runner: pr-qa` is set and `pr-qa` is installed. Otherwise (the normal case for a repo with no `.claude/pr-lifecycle.yml`) Step 6 and Step 7.5 are skipped: add `| 06 — QA | — | N/A (no QA runner configured for this repo) |` to README and proceed to Step 7.
-
-**Does this PR need QA:** if `qa_paths` is set and none of the PR's changed files (`gh pr diff --name-only`) match any glob, write no QA stages, add `| 06 — QA | — | N/A (no qa_paths changes) |` to README and proceed to Step 7. An empty or missing `qa_paths` means every PR gets QA.
-
-**QA baseline and staleness (used by Steps 6 and 7.5).** Read each `06-qa-round-N` for `**Approved:**`, `**Exploratory:**` and `**Kind:**`. Rounds marked `**Exploratory:** true` (run out of lifecycle order, e.g. before simplify) never count, whatever their result; they still take a round number and their findings are input to fixes. The **baseline** is the latest approved non-exploratory round of any kind (gating or `**Kind:** final`). A round is **stale** when its recorded SHA (the `@ <sha>` in its `**Deploy:**` line, possibly abbreviated — prefix-match) isn't the current PR head *and* some commit since then changes a file outside `qa_exempt_paths` (default `**/*.md`, `docs/**` — not `qa/**`: a changed check suite has to actually run). If every commit since only touches exempt paths, the round still stands: record `… — later commits QA-exempt: {short SHAs}` in README and proceed. Always judge staleness against the baseline, never against "the latest gating round", so an approved final round counts.
-
-pr-qa writes its own README rows as `| 06 — QA Round {N} | pr-qa | … |` for every round, **including `**Kind:** final`**. Identify a final round by its `**Kind:** final` line, never by row label, and do not rename pr-qa's rows.
-
-**Runs if** `04-ci` exists, CI passed, `04.5-simplify` exists, **Step 7 has not started** (no `05-review-round-*` stage and no `**Cycle result:**` in README; after that, only Step 7.5 re-verifies), and either no baseline exists or the baseline is stale or the latest non-exploratory round isn't approved.
-
-Invoke the `pr-qa` skill for this PR and let it run to completion. It owns `06-qa-plan`, `06-qa-round-N`, its own README row, deploy confirmation, the Bender reservation, and the regression suite. Do not duplicate any of that here. Pass `service=` through only if `qa_services` is set in the merged config; otherwise pr-qa resolves targets from the repo's own `.claude/pr-qa.yml`.
+Invoke the `pr-qa` skill for this PR and let it run to completion. It owns `07-qa-plan`, `07-qa-round-N`, its own README row, deploy confirmation, the Bender reservation, and the regression suite. Do not duplicate any of that here. Pass `service=` through only if `qa_services` is set in the merged config; otherwise pr-qa resolves targets from the repo's own `.claude/pr-qa.yml`.
 
 pr-qa asks the user before deploying, so this is a legitimate stop point. It is not a failure: report that QA is waiting on deploy confirmation.
 
-After it returns, read the latest non-exploratory `06-qa-round-N`:
-- `**Approved:** true` → proceed to Step 6.9 / Step 7. List its "Not run" human/cluster checks in the final summary so a person can do them before merge.
-- `false` → the findings need code fixes. Count the consecutive non-exploratory rounds with `**Approved:** false` since the baseline (or since the first round if none): if that count has reached `max_qa_attempts`, stop and report the remaining findings honestly. Otherwise apply the fixes, commit, push, wait for CI (Step 5 logic), then invoke pr-qa again, which writes round N+1. Do not proceed to Step 7 until a round is approved or the cap stops the run.
+After it returns, read the latest non-exploratory `07-qa-round-N`:
+- `**Approved:** true` → proceed to Step 7.9 / Step 8. List its "Not run" human/cluster checks in the final summary so a person can do them before merge.
+- `false` → the findings need code fixes. Count the consecutive non-exploratory rounds with `**Approved:** false` since the baseline (or since the first round if none): if that count has reached `max_qa_attempts`, stop and report the remaining findings honestly. Otherwise apply the fixes, commit, push, wait for CI (Step 6 logic), then invoke pr-qa again, which writes round N+1. Do not proceed to Step 8 until a round is approved or the cap stops the run.
 - `inconclusive` (someone redeployed mid-run, or no target service was free) → stop and report. Don't retry in a loop.
 
 ---
 
-## Sync with `{default_branch}` (procedure used by Steps 6.9 and 7.4 and by Finalization)
+## Sync with `{default_branch}` (procedure used by Steps 7.9 and 8.4 and by Finalization)
 
 A branch can be green on its own and still break once merged with `{default_branch}` (BAYMAX-239: #318 passed CI on a branch that predated #319, then master went red when both landed). This procedure makes sure the commit that gets reviewed and marked ready is the merged result, not a stale branch.
 
@@ -734,24 +758,24 @@ A branch can be green on its own and still break once merged with `{default_bran
 2. `git merge origin/{default_branch} -m "merge: sync with {default_branch} before {GATE} for PR #{N}"` where `{GATE}` is the caller's label (`code review`, `final QA`, `ready`). A clean sync is never counted against `max_merge_conflict_attempts`: its subject deliberately differs from the `merge: resolve conflicts with ...` format that Step 0 item 6 counts.
 3. Conflicts: `git merge --abort`, then run Step 0 item 6's resolution procedure (tagged `merge: resolve conflicts with ...` subject, understand both sides, never blanket ours/theirs, tests, stop and report files that need a human if ambiguous). `max_merge_conflict_attempts` applies, and because the count is derived from those subjects, a conflict met during a sync counts exactly like one found in Step 0.
 4. Run the project's local test command (`make test`, or the repo's convention) on the merged tree before pushing. If tests fail, do not push: `git merge --abort`, or `git reset --hard {PRE_MERGE_SHA}` if it already auto-committed. Then decide where the failure lives: if the PR's own code or tests are wrong against the new `{default_branch}`, fix it, commit, and re-run; if `{default_branch}` itself is red (verify by running the same tests on a clean checkout of `origin/{default_branch}`), stop and report that to the user instead of fixing someone else's breakage inside this PR.
-5. Push, then wait for CI on the merge commit using Step 5 logic (merge-gate checks stay deferred). A CI failure caused by the merge counts against `max_ci_fix_attempts` like any other.
-6. If the merge brought in files outside `qa_exempt_paths`, the QA baseline is now stale by Step 6's rule. That is expected: Step 7.5's final QA re-verifies the merged head, so do not re-run Step 6 here (Step 6 only runs before Step 7 starts).
+5. Push, then wait for CI on the merge commit using Step 6 logic (merge-gate checks stay deferred). A CI failure caused by the merge counts against `max_ci_fix_attempts` like any other.
+6. If the merge brought in files outside `qa_exempt_paths`, the QA baseline is now stale by Step 7's rule. That is expected: Step 8.5's final QA re-verifies the merged head, so do not re-run Step 7 here (Step 7 only runs before Step 8 starts).
 
 ---
 
-## Step 6.9 — sync before code review
+## Step 7.9 — sync before code review
 
-Runs after Step 6 is done (approved, skipped, or N/A) and before Step 7 starts. Run the "Sync with `{default_branch}`" procedure with `{GATE}` = `code review`. Step 7 delegates to `/pr-prepare`, whose last round is the deep pass on the strongest configured model, so syncing here means every round, including the deep one, reviews the merged result. If `{default_branch}` moves while the cycle runs, `/pr-prepare`'s `sync_before: true` on the deep round (set in `rounds.yml`) re-syncs right before the deep pass, and Step 7.4 catches any later move.
+Runs after Step 7 is done (approved, skipped, or N/A) and before Step 8 starts. Run the "Sync with `{default_branch}`" procedure with `{GATE}` = `code review`. Step 8 delegates to `/pr-prepare`, whose last round is the deep pass on the strongest configured model, so syncing here means every round, including the deep one, reviews the merged result. If `{default_branch}` moves while the cycle runs, `/pr-prepare`'s `sync_before: true` on the deep round (set in `rounds.yml`) re-syncs right before the deep pass, and Step 8.4 catches any later move.
 
 ---
 
-## Step 7 (delegates entirely to `/pr-prepare`) — AI code review
+## Step 8 (delegates entirely to `/pr-prepare`) — AI code review
 
-Runs if `04-ci` exists, CI passed, `04.5-simplify` exists, Step 6 is either skipped/N/A or shows an approved, non-stale QA baseline, Step 6.9 has run, and either the `README` stage in the service doesn't yet show `**Cycle result:**` (pr-prepare's own completion marker), or it shows `Residual findings` and new commits exist since the last round's fix commit (see "Resume after Residual findings" below).
+Runs if `06-ci` exists, CI passed, `05-simplify` exists, Step 7 is either skipped/N/A or shows an approved, non-stale QA baseline, Step 7.9 has run, and either the `README` stage in the service doesn't yet show `**Cycle result:**` (pr-prepare's own completion marker), or it shows `Residual findings` and new commits exist since the last round's fix commit (see "Resume after Residual findings" below).
 
-Simply invoke the `pr-prepare` skill and let it run to completion (it has its own resume/round logic — do not duplicate any of it here). It writes its own `05-review-round-*` stages and appends its own rows directly to the shared `README` stage's status table. Its row format (`| 05 — Code Review {N} | {SKILL_NAME} | {verdict} |`, placed after the 04.x rows and before 06) is structurally compatible with this skill's own 3-column bootstrap table (Step 1) — no reformatting or interception needed. `/pr-prepare`'s first delegation always finds `00-dispatch` and `README` stages already created (by this skill's Step 1) with zero `05-review-round-*` stages yet — treat that identically to `/pr-prepare`'s own "no stages exist" case (start fresh at round 1), since none of its other resume cases describe pre-existing-but-review-empty stages.
+**You must invoke the `pr-prepare` skill for this step. Never run the review yourself and never POST a `08-review-round-*` stage from this skill:** a review done inline has no `**Cycle result:**` marker, no gate logic and no per-round attribution, so the trail would claim a review cycle that didn't follow `pr-prepare`'s rules. Delete the `08 — Code Review` pending row from the README first (see README links), then invoke it and let it run to completion (it has its own resume/round logic — do not duplicate any of it here). Invoke it through your tool's skill mechanism (`/pr-prepare` in Claude Code). If it can't be invoked (not installed, or your tool has no way to invoke a skill), stop and tell the user. Never run review rounds yourself or write any `08-review-round-*` stage as a fallback, not even a partial one. It writes its own `08-review-round-*` stages and appends its own rows directly to the shared `README` stage's status table. Its row format (`| 08 — Code Review {N} | {SKILL_NAME} | {verdict} |`, placed after the 07 rows) is structurally compatible with this skill's own 3-column bootstrap table (Step 1) — no reformatting or interception needed. `/pr-prepare`'s first delegation always finds `00-dispatch` and `README` stages already created (by this skill's Step 1) with zero `08-review-round-*` stages yet — treat that identically to `/pr-prepare`'s own "no stages exist" case (start fresh at round 1), since none of its other resume cases describe pre-existing-but-review-empty stages.
 
-If `slack_notifications` is enabled in this skill's config, do not open a second Slack thread — `/pr-prepare` already manages its own thread for step 05 specifically. This skill's own dispatch/ticket/plan/implement/CI notifications (if any) should go as separate top-level messages, not injected into pr-prepare's thread.
+If `slack_notifications` is enabled in this skill's config, do not open a second Slack thread — `/pr-prepare` already manages its own thread for step 08 specifically. This skill's own dispatch/ticket/plan/implement/CI notifications (if any) should go as separate top-level messages, not injected into pr-prepare's thread.
 
 Once `/pr-prepare` completes, fetch the `README` stage and check its `**Cycle result:**` line. If it reads `Residual findings — see round {N}` (its `max_rounds` cap was hit without a clean gate pass), stop here — do not proceed to Finalization. Tell the user the review cycle needs human attention.
 
@@ -759,45 +783,45 @@ Once `/pr-prepare` completes, fetch the `README` stage and check its `**Cycle re
 
 ---
 
-## Step 7.4 — sync after code review
+## Step 8.4 — sync after code review
 
-Runs after Step 7 completes clean, before Step 7.5, whether or not QA applies to this PR. Run the "Sync with `{default_branch}`" procedure with `{GATE}` = `final QA` (or `ready` if Step 6 was skipped/N/A). Doing it before final QA means the commit QA verifies is the same one that gets marked ready. If the merge pulls in changes that look non-trivial relative to the PR's own files (the same files touched, or tests failing in a way that needed a code fix), stop and ask the user whether to run another `/pr-prepare extra` pass rather than undrafting code the reviewers never saw.
+Runs after Step 8 completes clean, before Step 8.5, whether or not QA applies to this PR. Run the "Sync with `{default_branch}`" procedure with `{GATE}` = `final QA` (or `ready` if Step 7 was skipped/N/A). Doing it before final QA means the commit QA verifies is the same one that gets marked ready. If the merge pulls in changes that look non-trivial relative to the PR's own files (the same files touched, or tests failing in a way that needed a code fix), stop and ask the user whether to run another `/pr-prepare extra` pass rather than undrafting code the reviewers never saw.
 
 ---
 
-## Step 7.5 (stage: `06-qa-round-N`, `**Kind:** final`) — final QA after code review
+## Step 8.5 (stage: `07-qa-round-N`, `**Kind:** final`) — final QA after code review
 
-Runs after Step 7.4, if Step 6 applied to this PR (a QA runner is configured and `qa_paths` matched; not skipped/N/A). Review fixes land *after* the QA gate, so the commit that gets marked ready must be re-verified.
+Runs after Step 8.4, if Step 7 applied to this PR (a QA runner is configured and `qa_paths` matched; not skipped/N/A). Review fixes land *after* the QA gate, so the commit that gets marked ready must be re-verified.
 
-- Compare against the **QA baseline** defined in Step 6 (latest approved non-exploratory round, gating or final). If it isn't **stale**, there's nothing to do — this is also what makes re-invocation idempotent once an approved `Kind: final` round exists. Add `| 06 — Final QA | — | ✅ not needed (no code changes since round {N}) |` to README unless a pr-qa row for that round already exists, and proceed.
-- Otherwise invoke the `pr-qa` skill with `final`. It redeploys the current head (asking the user first, as always), re-runs the committed regression suite plus the automated checks from the latest `06-qa-plan` (no new plan), and writes the next `06-qa-round-N` with `**Kind:** final` (its README row reads `06 — QA Round {N}`, see Step 6).
+- Compare against the **QA baseline** defined in Step 7 (latest approved non-exploratory round, gating or final). If it isn't **stale**, there's nothing to do — this is also what makes re-invocation idempotent once an approved `Kind: final` round exists. Add `| 07 — Final QA | — | ✅ not needed (no code changes since round {N}) |` to README unless a pr-qa row for that round already exists, and proceed.
+- Otherwise invoke the `pr-qa` skill with `final`. It redeploys the current head (asking the user first, as always), re-runs the committed regression suite plus the automated checks from the latest `07-qa-plan` (no new plan), and writes the next `07-qa-round-N` with `**Kind:** final` (its README row reads `07 — QA Round {N}`, see Step 7).
   - Human/cluster checks from the gating round carry over as "not run — carried from round {M}". Exception: re-list one as needing a human if any commit since changed a file its check covers.
-- `**Approved:** true` → Finalization. `false` → the review fixes broke something: if the consecutive failed non-exploratory rounds since the baseline have reached `max_qa_attempts`, stop and report. Otherwise fix, push, wait for CI (Step 5 logic), then invoke `pr-qa final` again. **Do not re-run Step 7** unless the fix is non-trivial. If it is, stop and ask the user whether to run another `/pr-prepare extra` pass.
+- `**Approved:** true` → Finalization. `false` → the review fixes broke something: if the consecutive failed non-exploratory rounds since the baseline have reached `max_qa_attempts`, stop and report. Otherwise fix, push, wait for CI (Step 6 logic), then invoke `pr-qa final` again. **Do not re-run Step 8** unless the fix is non-trivial. If it is, stop and ask the user whether to run another `/pr-prepare extra` pass.
 - `inconclusive` → stop and report.
 
 ---
 
 ## Finalization
 
-Once Step 7 completes with a clean result and Step 7.5 shows final QA approved or not needed, fetch the `README` stage, rewrite its status table to show every step complete, in order (00 through 06 including the final QA row, with 05's row(s) pulled from what `/pr-prepare` already wrote — do not overwrite its rows' status text, just don't leave a gap in the numbering; likewise keep pr-qa's own `06 — QA Round {N}` row names, including for the final round), link every row to its stage(s) per "README links" (this is where `/pr-prepare`'s unlinked `05` rows get linked to `05-review-round-N`), drop the `interim` label from the `Total:` line, and POST it back. Run `refresh_cost` first (see "Usage and cost") so the total is real and final. End the README with the footer as separate paragraphs (blank line between): a `**Result:**` paragraph (e.g. `✅ Ready for external review`; 🔧 in a row means findings were fixed, not a failure) then a `**Cost:**` paragraph (the `Total:` line, with audit overhead as Audit recording only). The README lives only in the service.
+Once Step 8 completes with a clean result and Step 8.5 shows final QA approved or not needed, fetch the `README` stage, rewrite its status table to show every step complete, in order (00 through 08 including the final QA row, with 08's row(s) pulled from what `/pr-prepare` already wrote — do not overwrite its rows' status text, just don't leave a gap in the numbering; likewise keep pr-qa's own `07 — QA Round {N}` row names, including for the final round), link every row to its stage(s) per "README links" (this is where `/pr-prepare`'s unlinked `08` rows get linked to `08-review-round-N`), drop the `interim` label from the `Total:` line, and POST it back. Run `refresh_cost` first (see "Usage and cost") so the total is real and final. End the README with the footer as separate paragraphs (blank line between): a `**Result:**` paragraph (e.g. `✅ Ready for external review`; 🔧 in a row means findings were fixed, not a failure) then a `**Cost:**` paragraph (the `Total:` line, with audit overhead as Audit recording only). The README lives only in the service.
 
 If this step is re-invoked after the lifecycle is already fully complete, `post_artifact` overwrites idempotently — that's expected and harmless; there's nothing left to do.
 
-If `04-ci` lists any `## Merge-gate checks (deferred)`, repeat them in the final report to the user — they still need human action before merge.
+If `06-ci` lists any `## Merge-gate checks (deferred)`, repeat them in the final report to the user — they still need human action before merge.
 
-**Sync the PR description:** run `/pr-description-sync {N}` after the README and `07-cost` are posted and before undrafting, so the body is re-derived from the final diff (not the plan-time draft) and ends with the Agentic Audit Trail link. If it fails, report that in the final message and continue; a stale description must not block readiness, but say so.
+**Sync the PR description:** run `/pr-description-sync {N}` after the README and `09-cost` are posted and before undrafting, so the body is re-derived from the final diff (not the plan-time draft) and ends with the Agentic Audit Trail link. If it fails, report that in the final message and continue; a stale description must not block readiness, but say so.
 
-**Last sync before ready:** immediately before `gh pr ready`, run the "Sync with `{default_branch}`" procedure with `{GATE}` = `ready`. Normally it is a no-op (Step 7.4 just ran). If `{default_branch}` moved during final QA, finalization or the description sync, it merges, tests and waits for CI again. Only mark ready once the merged head's CI is green. If that merge touched non-exempt files after final QA, say so in the final report (the merged head was tested and CI-verified but not redeployed).
+**Last sync before ready:** immediately before `gh pr ready`, run the "Sync with `{default_branch}`" procedure with `{GATE}` = `ready`. Normally it is a no-op (Step 8.4 just ran). If `{default_branch}` moved during final QA, finalization or the description sync, it merges, **runs the project's tests on the merged tree** (procedure step 4) and waits for CI again. If it merged anything, re-run `/pr-description-sync {N}` so the body matches the merged head and let it finish. Only run `gh pr ready` once the merged head's tests and CI are green and the description sync has completed (or its failure is noted for the final report). If that merge touched non-exempt files after final QA, say so in the final report (the merged head was tested and CI-verified but not redeployed).
 
-**Mark the PR ready for review:** `gh pr ready {N}`. This is the only point in the whole lifecycle that undrafts the PR — every automated step (implementation, CI, simplify, AI code review) runs while it's still a draft, so nothing reaches a human reviewer until the pre-review pipeline has passed clean. Human code review, QA, and merge happen on GitHub after this point. If the PR was never a draft to begin with (e.g. it predates this convention, or `pr-lifecycle` was first run mid-cycle on an already-open PR), `gh pr ready` on an already-ready PR is a harmless no-op — don't special-case it.
+**Mark the PR ready for review:** `gh pr ready {N}`. This is the only point in the whole lifecycle that undrafts the PR — every automated step (implementation, simplify, CI, QA, AI code review) runs while it's still a draft, so nothing reaches a human reviewer until the pre-review pipeline has passed clean. Human code review, QA, and merge happen on GitHub after this point. If the PR was never a draft to begin with (e.g. it predates this convention, or `pr-lifecycle` was first run mid-cycle on an already-open PR), `gh pr ready` on an already-ready PR is a harmless no-op — don't special-case it.
 
 ---
 
 ## Notes
 
-- **Advance through every satisfiable step in one invocation.** Only stop at a genuine blocker needing human input (work not yet done, QA needing a real human/browser pass) — CI still pending is a soft blocker you can usually wait out with `gh pr checks --watch` (see Step 5), not a reason by itself to hand control back to the user. Each step still uses a discrete service POST for crash-safety and a self-documenting trail — but that's a reason to POST separately per step, not a reason to stop and wait for re-invocation between them.
+- **Advance through every satisfiable step in one invocation.** Only stop at a genuine blocker needing human input (work not yet done, QA needing a real human/browser pass) — CI still pending is a soft blocker you can usually wait out with `gh pr checks --watch` (see Step 6), not a reason by itself to hand control back to the user. Each step still uses a discrete service POST for crash-safety and a self-documenting trail — but that's a reason to POST separately per step, not a reason to stop and wait for re-invocation between them.
 - **Never invent a plan, implementation, or QA pass that didn't actually happen.** Every step's job is to accurately record work that either already happened (in conversation) or is directly checkable (git log, gh pr checks) — not to backfill an artifact that looks complete without the underlying work.
-- **`/pr-prepare` owns step 05 completely.** Do not POST `05-review-round-*` stages from this skill, do not duplicate its Slack thread, and do not re-implement its round/gate logic here.
+- **`/pr-prepare` owns step 08 completely.** Do not POST `08-review-round-*` stages from this skill, do not duplicate its Slack thread, and do not re-implement its round/gate logic here.
 - **Resuming after an interrupted step:** if a stage exists but is incomplete (e.g. a stub without full content), resume filling it in rather than starting over. The same stub-then-overwrite pattern as `/pr-prepare` applies here.
 - **Browser UI:** artifacts are browsable at `{artifacts_base_url}/{repo}/{pr}` (the older `/ui/{repo}/{pr}` form 302-redirects to this) — share this link with reviewers.
 - **No git audit files.** All audit content lives in the service only. Git commits made by this skill are exclusively for real code changes (implementation, CI fixes, merge/sync commits).

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the pr-lifecycle `07-cost` artifact from Claude Code transcripts (stdlib only).
+"""Build the pr-lifecycle `09-cost` artifact from Claude Code transcripts (stdlib only).
 
 Usage:
   cost-report.py --session <session>.jsonl --rates <card>.json
@@ -7,7 +7,7 @@ Usage:
                  [--title QAF-1234] [--tier standard] [--cache-write auto|5m]
                  [--mixed split|dominant] [--json] [--verbose]
 
-Prints the 07-cost markdown on stdout (or per-group totals as JSON with --json).
+Prints the 09-cost markdown on stdout (or per-group totals as JSON with --json).
 --verbose prints one TSV line per orchestrator API response to stderr
 (timestamp, group, cost, output tokens, calls) so the attribution can be checked.
 
@@ -19,12 +19,12 @@ GROUPS
            These would exist without an audit trail.
   audit    Audit recording: artifact uploads to ai-sdlc-artifacts, README
            rewrites, usage/cost tracking (transcript reads, fetch-prices.py,
-           cost-report.py, 07-cost generation). "Audit overhead" means this
+           cost-report.py, 09-cost generation). "Audit overhead" means this
            group only.
   skilldev Skill development: editing or syncing the skills themselves
            (~/.claude/skills, ~/.claude/commands, agent-skills, this script)
            and the agents that do it. Not work for the PR: excluded from the
-           breakdown entirely; 07-cost shows only a one-line footnote total.
+           breakdown entirely; 09-cost shows only a one-line footnote total.
   Everything else done in the session for the PR counts in the PR total
   (core + quality + audit), including QA test PRs, consuming-repo checks,
   description syncs and memory notes.
@@ -57,7 +57,7 @@ ATTRIBUTION (orchestrator session), evaluated per response:
        {"prompt_overrides": [{"at": "<prompt timestamp prefix>", "group": g}],
         "turn_overrides":   [{"from": ts, "to": ts, "group": g}],   # inclusive
         "agent_overrides":  {"<agent id>": {"group": g, "note": "..."}},
-        "stages":           [{"row": "02 — Plan", "from": ts, "to": ts,
+        "stages":           [{"row": "03 — Plan", "from": ts, "to": ts,
                               "agents": ["<description regex>"]}],
                               # or "windows": [[from, to], ...] instead of from/to
         "rules": {"PROMPT_RULES": [...], "CALL_RULES": [...], ...}}  # replace defaults
@@ -92,7 +92,7 @@ PROMPT_RULES = [
     ["core", r"^Base directory for this skill: \S*/(pr-lifecycle|pr-description-sync|jira-ticket)\b|^<command-message>pr-description-sync|^The user wants to create a Jira ticket"],
     ["quality", r"^Review ONLY the changes|skeptic-review|external (code )?review|plan reviews?\b.*(keep going|another round)"],
     ["skilldev", r"\b(update|fix|edit|change|sync|add)\b[^\n]{0,80}(/pr-[a-z-]+ skill|\bskills?\b|agent-skills?)|agent-skills? PR|make it so the skill|skills? (all )?updated|\bpr for /[a-z-]+"],
-    ["audit", r"\breadme\b|07-cost|ai-sdlc-artifacts|\bcosts?\b|pricing|rate card"],
+    ["audit", r"\breadme\b|(?:07|09)-cost|ai-sdlc-artifacts|\bcosts?\b|pricing|rate card"],
     ["core", r"\bPR #?\d+\b"],
 ]
 PROMPT_DEFAULT = "core"
@@ -430,7 +430,7 @@ def main():
     L.append("|-------|----------------|---------------|--------------------|-----------|-------------------|")
     covers = {"core": "dispatch analysis, ticket, plan drafting, implementation, CI, PR description syncs, session notes",
               "quality": "plan review + verifiers, simplify, code-review agents, inline reviews, review/QA fixes, QA and QA test PRs",
-              "audit": "ai-sdlc-artifacts uploads, README rewrites, transcript reads, fetch-prices.py, 07-cost"}
+              "audit": "ai-sdlc-artifacts uploads, README rewrites, transcript reads, fetch-prices.py, 09-cost"}
     for g in ("core", "quality", "audit"):
         L.append("| %s | %s | %s | %s | %s | %.0f%% |" % (LABEL[g], covers[g], fmt_n(groups[g]["output"]),
                                                        fmt_n(inc(groups[g])), fmt_c(groups[g]), share(g)))

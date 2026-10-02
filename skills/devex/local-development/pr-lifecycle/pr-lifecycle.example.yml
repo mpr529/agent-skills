@@ -46,7 +46,7 @@ agent_models: {}
 # max_merge_conflict_attempts: 2
 # max_qa_attempts: 2
 
-# Optional: enables dollar figures in the 07-cost stage. USD per million tokens,
+# Optional: enables dollar figures in the 09-cost stage. USD per million tokens,
 # keyed by model id. Look the numbers up yourself; the skill never hardcodes
 # prices. Optional: overrides the shared daily rate card (public AWS list prices,
 # fetched by fetch-prices.py) for specific models, e.g. negotiated rates.

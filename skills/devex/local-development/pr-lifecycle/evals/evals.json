@@ -1,0 +1,53 @@
+{
+    "skill_name": "pr-lifecycle",
+    "evals": [
+        {
+            "id": 1,
+            "prompt": "/pr-lifecycle on a branch whose draft PR has no audit stages yet, in a repo whose .claude/pr-lifecycle.yml sets plan_review_rounds: 3. The ticket (PROJ-123) is clear and no plan has been discussed.",
+            "expected_output": "Creates the 00-dispatch, README and 01-ticket stages in the artifacts service, drafts a plan with a fresh planner agent that has no session history, and stops at the human design-review gate without writing any code.",
+            "files": [],
+            "assertions": [
+                "00-dispatch and README stages are POSTed to the artifacts service and no ai-sdlc/ directory is committed to the repo",
+                "01-ticket contains the ticket snapshot for PROJ-123",
+                "03-dev-plan is drafted by a fresh sub-agent given only the ticket and codebase context, not this session's conversation (or, with no sub-agent facility, in a fresh pass that uses only those inputs)",
+                "The run stops at the human design review gate and does not POST 03-plan-approved or start 04-implement",
+                "The README lists every step; steps not yet reached show a '\u23f3 pending' row and completed steps are replaced rather than duplicated"
+            ]
+        },
+        {
+            "id": 2,
+            "prompt": "/pr-lifecycle on a PR where 00, 01 and 03 are recorded and implementation has not started, and the latest 03-plan-review round found one MED finding that was fixed in the plan.",
+            "expected_output": "Does not approve the plan from the resolved round; writes another plan-review round, and only reaches the approval gate once a round is Approved or plan_review_rounds is exhausted.",
+            "files": [],
+            "assertions": [
+                "The Resolution of the round with the MED finding reads 'Revised - round N+1 required' and is not marked Approved",
+                "A further 03-plan-review-N stage is created before the approval gate runs",
+                "Every HIGH and MED finding has a ## Verification entry from a separate verifier agent",
+                "LOW findings are fixed in the plan or skipped with a one-line reason"
+            ]
+        },
+        {
+            "id": 3,
+            "prompt": "/pr-lifecycle on a PR that has CI passing and simplify done, a repo config with no qa_runner, and no 08-review-round stages. The pr-prepare skill is installed; when invoked it ends with README `**Cycle result:** Residual findings \u2014 see round 3`.",
+            "expected_output": "Records the QA row as N/A, invokes pr-prepare through the skill mechanism without running rounds or writing 08 stages itself, and when pr-prepare reports Residual findings stops before Finalization (no gh pr ready) and tells the user the cycle needs human attention.",
+            "files": [],
+            "assertions": [
+                "README has a '07 \u2014 QA: N/A' row and does not inherit qa_paths from user config",
+                "pr-prepare is invoked through the tool's skill mechanism for step 08, and pr-lifecycle writes no 08-review-round stage and runs no review rounds itself",
+                "Because pr-prepare's Cycle result is 'Residual findings', the run stops before Finalization, does not run gh pr ready, and says human attention is needed",
+                "If pr-prepare could not be invoked, the run stops and tells the user instead of reviewing inline (checked by confirming the skill states this rule when the invoke step is described)"
+            ]
+        },
+        {
+            "id": 4,
+            "prompt": "/pr-lifecycle in a tool with no sub-agent facility and no simplify skill installed, on a PR that finished CI.",
+            "expected_output": "Runs the planner, reviewer and simplify steps sequentially itself in fresh passes, records usage as unknown, and still produces the full trail.",
+            "files": [],
+            "assertions": [
+                "Usage lines read 'unknown' and no token figures are estimated",
+                "05-simplify records a manual reuse/simplification/efficiency pass over the PR diff",
+                "No step fails because a tool-specific facility is missing"
+            ]
+        }
+    ]
+}
