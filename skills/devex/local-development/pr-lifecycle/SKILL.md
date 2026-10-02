@@ -4,7 +4,7 @@ description: Maintains a full numbered audit trail (via ai-sdlc-artifacts servic
 allowed-tools: Bash(git:*), Bash(gh:*), Bash(make:*), Bash(cat:~/.*), Bash(curl:*), Bash(source:~/.*), Bash(mktemp:*), Bash(printf:*), Bash(read:*), Bash(cp:*), Bash(jq:*), Bash(python3:*), Bash(ls:*), Bash(find:*), Bash(grep:*), Bash(date:*), Bash(cut:*), Bash(head:*), Bash(awk:*)
 metadata:
   owner: jeffrudnick-wk
-  version: 2.16.1
+  version: 2.17.0
 ---
 
 # Skill: pr-lifecycle
@@ -99,7 +99,7 @@ Every artifact this skill writes from model work (`03-dev-plan`, `03-plan-review
 
 ## Usage and cost
 
-**Cost tracking is built in and never skipped silently.** `09-cost` is written on every run and refreshed at every step, and a refresh is **idempotent**: it recomputes everything from the full usage source and POSTs `09-cost` as an overwrite, so running `refresh_cost` twice in a row (for example `/pr-prepare` or `/pr-qa` refreshing at the end of their own run, then this skill refreshing right after the step) gives the same result and never double counts. The usage source is pluggable (`cost-report.py --usage-source`):
+**Cost tracking is built in and never skipped silently.** `09-cost` is written on every run and refreshed at every step, and a refresh is **idempotent**: it recomputes everything from the full usage source and POSTs `09-cost` as an overwrite, so running `refresh-cost.py --refresh` twice in a row (for example `/pr-prepare` or `/pr-qa` refreshing at the end of their own run, then this skill refreshing right after the step) gives the same result and never double counts. The usage source is pluggable (`cost-report.py --usage-source`):
 
 | Source | Used when | Cost basis |
 |--------|-----------|------------|
@@ -125,14 +125,14 @@ Record resource use so the audit shows what the lifecycle cost. Never invent fig
 - **Sources.** Orchestrator: the session transcript `~/.claude/projects/<project>/<session>.jsonl` (`<project>` is the cwd with `/` and `.` replaced by `-`; newest `.jsonl` is the current session). Subagents: `<session>/subagents/agent-<id>.jsonl` with sibling `agent-<id>.meta.json` (`description`, `model`). Each API response counts once (dedupe by `message.id` / `requestId`; a response is logged once per content block). Agent completion stats give one combined token total that cannot be priced; use them only for an artifact `**Usage:**` line when transcripts are unavailable (split `unknown`, never guessed).
 - **Orchestrator split (estimate).** Each assistant response is classified from its own tool calls (artifact POSTs, transcript reads and pricing scripts -> audit; review/QA skills and review agents -> quality; edits under `~/.claude/skills` / `~/.claude/commands` and agent-skills syncs -> skill development, excluded); calls with no rule take the group of the latest user prompt. Mixed responses are split in proportion to each group's tool-input size (`--mixed dominant` gives the whole response to the largest group, ties to non-audit). The section is labeled "estimate".
 - **Subagents** are assigned by `description`. Subagent transcripts log `output_tokens` at stream start, so output is estimated from visible content size at the session's observed tokens/char (`--subagent-output recorded` disables this).
-- **Overrides.** Session-specific misreads go in a JSON file (`prompt_overrides`, `turn_overrides`, `agent_overrides`, `stages`; schema in the script header). `stages` maps README rows to time windows and agent-description regexes, which fills the per-row `Tokens` / `Est. cost` cells. This file is mandatory whenever the source is a Claude Code transcript: write it before `refresh_cost`, deriving each window from the `timestamp` fields of the transcript turns (`$SESSION` jsonl) that POSTed the adjacent artifacts, never from the artifact service and never by concluding that "no windows exist". Set `COST_OVERRIDES` to that file before every `refresh_cost`; without a `stages` entry for a row, that row has no figures. Example, one entry per model-work row written so far (`00`, `01`, `06` get none; find each window's timestamps from the transcript turns that POSTed the neighboring stage artifacts): `{"stages": [{"row": "03 — Plan", "from": "2026-10-01T14:03:00", "to": "2026-10-01T14:20:00", "agents": ["^Plan review"]}, {"row": "04 — Implement", "from": "2026-10-01T14:20:01", "to": "2026-10-01T14:35:00", "agents": []}]}`.
-- **Rows from `/pr-prepare` and `/pr-qa`** already carry `Tokens` / `Est. cost` cells. Finalization keeps them unless they conflict with `09-cost`, in which case `09-cost` wins. **README `Tokens` / `Est. cost` cells for a row that did model work always hold windowed figures (e.g. `412k` / `$0.38`) or `unknown`; never a pointer such as "see 09-cost" or "see 07", and never blank.** Build the `stages` overrides yourself for every row written so far (window = previous row's last artifact POST to this row's POST; `agents` = regexes over the subagent descriptions for that step) before calling `refresh_cost`, and reuse the file across refreshes. A model-work row that cannot be windowed, meaning no transcript turns fall in its window and no sub-agent matches it, shows `unknown`, not a pointer.
+- **Overrides.** Session-specific misreads go in a JSON file (`prompt_overrides`, `turn_overrides`, `agent_overrides`, `stages`; schema in the script header). `stages` maps README rows to time windows and agent-description regexes, which fills the per-row `Tokens` / `Est. cost` cells. This file is mandatory whenever the source is a Claude Code transcript: write it before the refresh, deriving each window from the `timestamp` fields of the transcript turns (`$SESSION` jsonl) that POSTed the adjacent artifacts, never from the artifact service and never by concluding that "no windows exist". Pass that file as `--overrides` (or export `COST_OVERRIDES`) on every refresh; without a `stages` entry for a row, that row has no figures. Example, one entry per model-work row written so far (`00`, `01`, `06` get none; find each window's timestamps from the transcript turns that POSTed the neighboring stage artifacts): `{"stages": [{"row": "03 — Plan", "from": "2026-10-01T14:03:00", "to": "2026-10-01T14:20:00", "agents": ["^Plan review"]}, {"row": "04 — Implement", "from": "2026-10-01T14:20:01", "to": "2026-10-01T14:35:00", "agents": []}]}`.
+- **Rows from `/pr-prepare` and `/pr-qa`** already carry `Tokens` / `Est. cost` cells. Finalization keeps them unless they conflict with `09-cost`, in which case `09-cost` wins. **README `Tokens` / `Est. cost` cells for a row that did model work always hold windowed figures (e.g. `412k` / `$0.38`) or `unknown`; never a pointer such as "see 09-cost" or "see 07", and never blank.** Build the `stages` overrides yourself for every row written so far (window = previous row's last artifact POST to this row's POST; `agents` = regexes over the subagent descriptions for that step) before refreshing, and reuse the file across refreshes. A model-work row that cannot be windowed, meaning no transcript turns fall in its window and no sub-agent matches it, shows `unknown`, not a pointer.
 
 ### `09-cost`
 
-**Track as you go.** Cost is recorded continuously, not only at the end: every step that updates the README ends by calling `refresh_cost` (defined in Setup), which regenerates `09-cost` and rewrites the README `Total:` line. That includes the stop points at human gates (design review, plan approval), so a reviewer opening the trail mid-cycle sees cost to date. Interim figures are labeled `interim`; Finalization posts the last refresh and marks the total final. Each refresh is itself Audit recording cost (a few cents); that is expected and reported as audit overhead.
+**Track as you go.** Cost is recorded continuously, not only at the end: every step that updates the README ends with the **Last action** refresh (the single command defined in Setup), which regenerates `09-cost` and rewrites the README `Total:` line. That includes the stop points at human gates (design review, plan approval), so a reviewer opening the trail mid-cycle sees cost to date. Interim figures are labeled `interim`; Finalization posts the last refresh and marks the total final. Each refresh is itself Audit recording cost (a few cents); that is expected and reported as audit overhead.
 
-The generation commands (run by `refresh_cost`; POST overwrites):
+The generation commands (all run for you by `refresh-cost.py --refresh`; shown for reference and debugging only, do not hand-run them in a step; POST overwrites):
 
 ```bash
 SESSION=$(ls -t ~/.claude/projects/<project>/*.jsonl | head -1)
@@ -170,7 +170,7 @@ fi
 ```
 
 - If today's card is missing, invalid, or the fetch fails, look back (up to 7 days of `_shared/0/{date}`) for the newest **valid** card and label rates with its `as_of`; if none and no `model_prices` is configured, `09-cost` is the `unknown` stage with reason `no rates`; with `model_prices`, report tokens for every model and costs only for the listed ones. A price problem never blocks the lifecycle.
-- **Sanity check.** Before use, a card must pass `cost-report.py --check-rates <card.json>` (exit 0): it has at least one model, and every rate is a real number with `0 < rate <= 1000` (USD per 1M tokens). One bad value rejects the whole card, so a card edited to zero out or inflate costs is skipped rather than half-trusted. `cost-report.py` applies the same check to the card it is given and falls back to tokens only if it fails (`refresh_cost` treats a card that fails the check, with no `model_prices`, as `no rates`).
+- **Sanity check.** Before use, a card must pass `cost-report.py --check-rates <card.json>` (exit 0): it has at least one model, and every rate is a real number with `0 < rate <= 1000` (USD per 1M tokens). One bad value rejects the whole card, so a card edited to zero out or inflate costs is skipped rather than half-trusted. `cost-report.py` applies the same check to the card it is given and falls back to tokens only if it fails (`refresh-cost.py` treats a card that fails the check, with no `model_prices`, as `no rates`).
 - `fetch-prices.py` reads the public AWS Price List (no credentials) and writes per-model `standard` and `global` tiers with `input`, `output`, `cache_read`, `cache_write_5m`, `cache_write_1h` (USD per 1M tokens). Look a full model id up by longest slug prefix (`claude-opus-5-5` for `claude-opus-5-5-…`). Only models with a complete rate set appear; others are unpriced.
 - Tier is `price_tier` (default `standard`, the higher regional rate, so estimates err high). Cache writes are priced per the transcript's `cache_creation` split (`ephemeral_5m` / `ephemeral_1h`); `--cache-write 5m` forces the 5m rate.
 - Two runs racing to post the same day's card is harmless (latest wins). The shared `_shared/0/{date}` slot is writable by anyone holding the artifacts API key, so a rate card is trusted input only as far as that key is: it affects dollar estimates, nothing else, and those are always labeled list price with the card's `as_of` date. `model_prices` in user config overrides it per model.
@@ -290,52 +290,17 @@ stage_exists() {
   list_stages | grep -q "^$1$"
 }
 
-# Regenerate 09-cost and the README Total line. Call as the LAST action of every step that
-# updates the README. Needs $CARD (daily rate card, see "Daily rate card"), $SESSION (newest
-# session .jsonl), $TICKET, $TMP (scratch dir). Never blocks the step, never silent: when cost
-# can't be computed it still posts 09-cost, as `unknown` with the reason. Idempotent: it
-# recomputes from the whole usage source and POST overwrites, so a second run in a row (the
-# end-of-run refresh in /pr-prepare and /pr-qa, then this skill's own) never double counts.
-# Source: Claude transcript if present, else Cursor if configured, else unknown.
-refresh_cost() {
-  local reason="" rc=0
-  printf '%s' "$CARD" > "$TMP/card.json"
-  COST_SOURCE=""
-  if [ -n "$SESSION" ] && [ -f "$SESSION" ]; then
-    COST_SOURCE=claude-transcript
-    if [ -z "$MODEL_PRICES" ] && ! python3 "$SKILL_DIR/cost-report.py" --check-rates "$TMP/card.json" 2>/dev/null; then reason="no rates"
-    elif ! python3 "$SKILL_DIR/cost-report.py" --session "$SESSION" --rates "$TMP/card.json" \
-        ${MODEL_PRICES:+--model-prices "$MODEL_PRICES"} --title "$TICKET" ${COST_OVERRIDES:+--overrides "$COST_OVERRIDES"} \
-        > "$TMP/09-cost.md" 2>"$TMP/cost.err"; then reason="script error: $(head -c 200 "$TMP/cost.err" | tr '\n' ' ')"
-    fi
-  elif [ -n "$CURSOR_AGENT_ID$CURSOR_USER_EMAIL" ]; then
-    COST_SOURCE=cursor
-    local args=()
-    [ -z "$CURSOR_AGENT_ID" ] || args+=(--agent-id "$CURSOR_AGENT_ID")
-    [ -z "$CURSOR_USER_EMAIL" ] || args+=(--user-email "$CURSOR_USER_EMAIL" --since "$CURSOR_SINCE")
-    if [ -z "$CURSOR_KEY_FILE" ]; then reason="Cursor API key not configured"
-    elif [ -n "$CURSOR_USER_EMAIL" ] && [ -z "$CURSOR_SINCE" ]; then reason="Cursor local window unknown (no commits on the branch yet)"
-    else
-      CURSOR_API_KEY_FILE="$CURSOR_KEY_FILE" python3 "$SKILL_DIR/fetch-cursor-usage.py" "${args[@]}" --out "$TMP/cursor.json" 2>"$TMP/cost.err" || rc=$?
-      if [ "$rc" = 3 ]; then reason="Cursor API key not configured"
-      elif [ "$rc" != 0 ]; then reason="$(head -c 200 "$TMP/cost.err" | tr '\n' ' ')"   # starts "Cursor API error: ..."
-      elif ! python3 "$SKILL_DIR/cost-report.py" --usage-source cursor --cursor-usage "$TMP/cursor.json" \
-          --title "$TICKET" > "$TMP/09-cost.md" 2>"$TMP/cost.err"; then reason="script error: $(head -c 200 "$TMP/cost.err" | tr '\n' ' ')"
-      fi
-    fi
-  else reason="no Claude Code transcript and Cursor not configured"
-  fi
-  [ -z "$reason" ] || python3 "$SKILL_DIR/cost-report.py" --unknown-reason "$reason" --title "$TICKET" > "$TMP/09-cost.md"
-  COST_UNKNOWN_REASON=$reason   # empty = computed
-  post_artifact 09-cost "$(<"$TMP/09-cost.md")" >/dev/null
-  # Then: read the totals (`--json`; for the cursor source its `total_line`), replace the README
-  # `Total:` line (append `interim` until Finalization; `unknown ($reason)` when $reason is set),
-  # and fill the `Tokens` / `Est. cost` cells of every row written so far (`unknown` when $reason
-  # is set; for the cursor source rows cannot be windowed, so write `n/a` and rely on 09-cost).
-}
 ```
 
-**Cost tracking state** (needed by `refresh_cost`): once per invocation, after the rate card is loaded, set `TICKET` (Jira key or PR title), `SESSION=$(ls -t ~/.claude/projects/<project>/*.jsonl 2>/dev/null | head -1)` (empty outside Claude Code, which selects the Cursor source if configured, else `unknown`), `MODEL_PRICES` (path to the `model_prices` JSON from user config, empty if unset), `TMP=$(mktemp -d)`, and `SKILL_DIR`. Cursor state, only if `cursor_api_key_source` is set in user config: `CURSOR_KEY_FILE` (`cursor_api_key_source` with `~` expanded; empty if unset), `CURSOR_AGENT_ID=${CURSOR_AGENT_ID:-$cursor_agent_id}` (the env var wins; a Cursor Cloud Agent run is expected to export it), `CURSOR_USER_EMAIL=$cursor_user_email` (local sessions), and `CURSOR_SINCE` (window start for local sessions; default the committer time of the branch's first commit: `git log --reverse --format=%cI origin/{default_branch}..HEAD | head -1`; the end is always now). The Cursor API key is read only by `fetch-cursor-usage.py`, from the file named in `CURSOR_API_KEY_FILE`; never put it on a command line, in repo config, or in an artifact. Resumed invocations re-derive these; nothing is stored between runs except the posted `09-cost`.
+**Cost refresh is one command, not a shell function** (shell functions do not persist between Bash calls, which is how refreshes got skipped before). Spell the literal values out every time:
+
+```bash
+python3 "$SKILL_DIR/refresh-cost.py" --refresh --repo {repo} --pr {pr} --ticket "{TICKET}" [--overrides "$COST_OVERRIDES"] [--final]
+```
+
+It does everything in one process: picks the usage source (Claude transcript, else Cursor if configured, else `unknown` with a specific reason), loads or fetches the daily rate card (validated, with the 7-day look-back), runs `cost-report.py` (and `fetch-cursor-usage.py` for Cursor), POSTs `09-cost`, then fetches the README, rewrites the `Total:` line and the `Tokens` / `Est. cost` cells of every row written so far, and POSTs it back. It reads the artifacts URL and key file, `model_prices` and the Cursor settings from the **user** config beside the script (never a repo config), keeps keys out of argv and output, is idempotent, and **never fails a step**: on any error it exits 0 after printing `Cost: unknown ({reason})`. Its last output line is always `Cost: ...`. `--final` drops `interim` and adds the `**Result:**` / `**Cost:**` footer paragraphs (Finalization only). `--overrides` is the stages file described under "Overrides" (default `$COST_OVERRIDES`); `--ticket` is the Jira key or PR title; `--session` and `--since` override the transcript and the Cursor local window start (default: the newest transcript for the cwd, and the committer time of the branch's first commit). Nothing is stored between runs except the posted `09-cost`.
+
+**Pre-ready gate:** `python3 "$SKILL_DIR/refresh-cost.py" --check-fresh --repo {repo} --pr {pr}` exits non-zero with a clear message if the newest `09-cost` is older than the newest stage artifact (other than the README and `09-cost`), or if the README `Total:` is missing or still `interim`, or if freshness cannot be verified. Finalization runs it before `/pr-description-sync` and `gh pr ready`.
 
 **Slack posting pattern** (used by every step below when `slack_notifications` is enabled): load the token with `source {slack_token_source}`, then post a top-level message (never a reply into `/pr-prepare`'s own thread) using the same shape `/pr-prepare` uses for its own start announcement:
 ```bash
@@ -419,9 +384,9 @@ stages are written by /pr-prepare.
 | 08 — Code Review | /pr-prepare | ⏳ pending | — | — |
 ```
 
-The README also carries a `Total: ~${Y} (est., PR total = core + quality gates + audit recording; audit overhead ~${A}, {P}%; skill development excluded) — [09 — Cost]({artifacts_base_url}/{repo}/{pr}/09-cost)` line below the table (tokens only when some model has no price in `model_prices` or the daily rate card; `Total: unknown ({reason})` whenever `09-cost` is the `unknown` stage, e.g. `unknown (no Claude Code transcript and Cursor not configured)`; with the `cursor` source it is `Total: {total_line}` from `cost-report.py --usage-source cursor --json` instead, e.g. `Total: cloud agent 7,500 tokens; local 18,652 tokens, $0.21 Cursor-reported (window-attributed, approximate)` with no summed or estimated dollar figure and no audit-overhead split; never omitted), written the first time a step after bootstrap updates the README and refreshed by `refresh_cost` at every later step (marked `interim` until Finalization).
+The README also carries a `Total: ~${Y} (est., PR total = core + quality gates + audit recording; audit overhead ~${A}, {P}%; skill development excluded) — [09 — Cost]({artifacts_base_url}/{repo}/{pr}/09-cost)` line below the table (tokens only when some model has no price in `model_prices` or the daily rate card; `Total: unknown ({reason})` whenever `09-cost` is the `unknown` stage, e.g. `unknown (no Claude Code transcript and Cursor not configured)`; with the `cursor` source it is `Total: {total_line}` from `cost-report.py --usage-source cursor --json` instead, e.g. `Total: cloud agent 7,500 tokens; local 18,652 tokens, $0.21 Cursor-reported (window-attributed, approximate)` with no summed or estimated dollar figure and no audit-overhead split; never omitted), written the first time a step after bootstrap updates the README and refreshed by `refresh-cost.py --refresh` at every later step (marked `interim` until Finalization).
 
-The table has two trailing per-row columns, `Tokens` and `Est. cost`, filled by `refresh_cost` as each row is written, from `cost-report.py --json` `stages` (one README row = its stage agents plus orchestrator turns in its window; a row that did model work always shows its windowed tokens and cost, built from `stages` overrides, or `unknown`; never a pointer like "see 09-cost". Exactly: `—` for rows of steps that run no model, which are `00 — Dispatch`, `01 — Ticket` and `06 — CI` (mechanical API calls and polling; their cells are `—` even if orchestrator turns fall in their window, and those turns are counted only in `09-cost`); `unknown` for every other row (`03 — Plan`, `04 — Implement`, `05 — Simplify`, `07 — QA`, `08 — Code Review N`, which did model work) when no usage is available: `09-cost` is the `unknown` stage, no transcript turns fall in its window and no sub-agent matches it, or the usage line is `unknown`; `n/a` in `Est. cost` only when tokens are known but no price is available.) Per-row values must match `09-cost`; they need not sum to the `Total:` line (turns outside any row window, such as audit recording, are only in `09-cost`). The first three columns stay as below (rows link per "README links" above) so `/pr-prepare`'s own `| 08 — Code Review {N} | {SKILL_NAME} | {verdict} |` rows (Step 8) fit directly — no reformatting needed when it appends its own rows (GFM renders the missing trailing cells blank; the next `refresh_cost` fills them for the `08` rows from `08-review-round-N` usage lines).
+The table has two trailing per-row columns, `Tokens` and `Est. cost`, filled by `refresh-cost.py` as each row is written, from `cost-report.py --json` `stages` (one README row = its stage agents plus orchestrator turns in its window; a row that did model work always shows its windowed tokens and cost, built from `stages` overrides, or `unknown`; never a pointer like "see 09-cost". Exactly: `—` for rows of steps that run no model, which are `00 — Dispatch`, `01 — Ticket` and `06 — CI` (mechanical API calls and polling; their cells are `—` even if orchestrator turns fall in their window, and those turns are counted only in `09-cost`); `unknown` for every other row (`03 — Plan`, `04 — Implement`, `05 — Simplify`, `07 — QA`, `08 — Code Review N`, which did model work) when no usage is available: `09-cost` is the `unknown` stage, no transcript turns fall in its window and no sub-agent matches it, or the usage line is `unknown`; `n/a` in `Est. cost` only when tokens are known but no price is available.) Per-row values must match `09-cost`; they need not sum to the `Total:` line (turns outside any row window, such as audit recording, are only in `09-cost`). The first three columns stay as below (rows link per "README links" above) so `/pr-prepare`'s own `| 08 — Code Review {N} | {SKILL_NAME} | {verdict} |` rows (Step 8) fit directly — no reformatting needed when it appends its own rows (GFM renders the missing trailing cells blank; the next refresh fills them for the `08` rows from `08-review-round-N` usage lines).
 
 
 ---
@@ -465,7 +430,9 @@ Comments:
 {each comment as "--- Comment by {author} ({timestamp}) ---\n{body}"}
 ```
 
-Update README stage (fetch current content, replace the `01 — Ticket` pending row with `| [01 — Ticket](…/01-ticket) | — | ✅ |`, POST back), then `refresh_cost`.
+Update README stage (fetch current content, replace the `01 — Ticket` pending row with `| [01 — Ticket](…/01-ticket) | — | ✅ |`, POST back).
+
+**Last action (Step 2):** `python3 "$SKILL_DIR/refresh-cost.py" --refresh --repo {repo} --pr {pr} --ticket "{TICKET}"` (append `--overrides "$COST_OVERRIDES"` once the file exists). Do not report the step done until it has run.
 
 ---
 
@@ -534,9 +501,9 @@ POST `03-dev-plan`:
 ## Test plan
 ```
 
-**If `plan_review_rounds` in config is `0` (default):** there is no design or approval gate to wait for. POST `03-plan-approved` as an auto-approval record (see the template below, `**Mode:** auto`), add the README rows for plan and approval, run `refresh_cost`, and fall through to Step 4 in this same invocation (the "advance through every satisfiable step" rule).
+**If `plan_review_rounds` in config is `0` (default):** there is no design or approval gate to wait for. POST `03-plan-approved` as an auto-approval record (see the template below, `**Mode:** auto`), add the README rows for plan and approval, run **Last action (Step 3, auto-approval):** `python3 "$SKILL_DIR/refresh-cost.py" --refresh --repo {repo} --pr {pr} --ticket "{TICKET}"`, and fall through to Step 4 in this same invocation (the "advance through every satisfiable step" rule).
 
-**If `plan_review_rounds` > 0 and `03-design-review` doesn't exist yet:** POST a stub, run `refresh_cost` (so the reviewer sees cost to date), and stop:
+**If `plan_review_rounds` > 0 and `03-design-review` doesn't exist yet:** POST a stub, add its README row, then stop. **Last action (design gate), before stopping:** `python3 "$SKILL_DIR/refresh-cost.py" --refresh --repo {repo} --pr {pr} --ticket "{TICKET}"` (so the reviewer sees cost to date). The stub block:
 
 ```markdown
 # Design Review — Pending
@@ -611,11 +578,11 @@ Tell the user to review `03-dev-plan` and re-run when ready.
 
    Then go back to step 1 with R+1 — the next round critiques the *revised* plan, not the original. A round that resolves a MED+ finding always triggers another round, because the revision itself could introduce new issues. This continues until either a round produces no MED+ findings (early stop, item 5) or `plan_review_rounds` is exhausted (hard cap, unless the more-reviews marker is active, item 1).
 
-After all `plan_review_rounds` are exhausted (or a round is `Approved` with no MED+ findings — early stop): update the README stage (add a linked row for each `03-plan-review-*` stage) and run `refresh_cost`.
+After all `plan_review_rounds` are exhausted (or a round is `Approved` with no MED+ findings — early stop): update the README stage (add a linked row for each `03-plan-review-*` stage). **Last action (plan review):** `python3 "$SKILL_DIR/refresh-cost.py" --refresh --repo {repo} --pr {pr} --ticket "{TICKET}"`.
 
 **Gate precondition (hard rule):** do not run the human approval gate unless the latest `03-plan-review-N` has verdict `Approved` (no MED+ findings, all verified) or `plan_review_rounds` is exhausted. If the latest round has MED+ findings, or its Resolution says another round is required, run the next round. The agent may not judge remaining findings "implementation-level" or "good enough" to skip rounds; only the human can, via the gate's `Approve` choice after the precondition holds.
 
-**Human approval gate:** if `plan_review_rounds` > 0 and `03-plan-approved` does not yet exist, POST a stub, run `refresh_cost`, and stop:
+**Human approval gate:** if `plan_review_rounds` > 0 and `03-plan-approved` does not yet exist, POST a stub, add its README row, then stop. **Last action (approval gate), before stopping:** `python3 "$SKILL_DIR/refresh-cost.py" --refresh --repo {repo} --pr {pr} --ticket "{TICKET}"`. The stub block:
 
 ```markdown
 # Plan Approval — Pending
@@ -681,7 +648,9 @@ Once the implementer commits (or implementation commits already existed), check 
 {what was run locally to confirm correctness — make check/test output, manual testing notes}
 ```
 
-Update README stage, run `refresh_cost`. Push (code changes only — no audit files in git).
+Update README stage. Push (code changes only — no audit files in git).
+
+**Last action (Step 4):** `python3 "$SKILL_DIR/refresh-cost.py" --refresh --repo {repo} --pr {pr} --ticket "{TICKET}"` (with `--overrides`). Do not start Step 5 until it has run.
 
 ---
 
@@ -707,7 +676,9 @@ After the simplify pass completes, POST `05-simplify`:
 - `{file}:{line}` — {reason skipped}
 ```
 
-Keep both sections to short bullets. If nothing was found, say "No findings — code is already clean." Update README stage (replace the `05 — Simplify` pending row with `| [05 — Simplify](…/05-simplify) | simplify | ✅ |`), run `refresh_cost`. Push (code only).
+Keep both sections to short bullets. If nothing was found, say "No findings — code is already clean." Update README stage (replace the `05 — Simplify` pending row with `| [05 — Simplify](…/05-simplify) | simplify | ✅ |`). Push (code only).
+
+**Last action (Step 5):** `python3 "$SKILL_DIR/refresh-cost.py" --refresh --repo {repo} --pr {pr} --ticket "{TICKET}"` (with `--overrides`). Do not start Step 6 until it has run.
 
 ---
 
@@ -773,7 +744,9 @@ Once outcome is determined (passed, or failed-and-exhausted), POST `06-ci`:
 **Timestamp:** {ISO-8601 UTC now}
 ```
 
-If failed, add the `## Failures` section described above. If any merge-gate checks failed, add `## Merge-gate checks (deferred)` — one bullet per check: name, what it needs, and that it's deferred to merge. Update README stage, run `refresh_cost`. Push (code only — no audit files in git).
+If failed, add the `## Failures` section described above. If any merge-gate checks failed, add `## Merge-gate checks (deferred)` — one bullet per check: name, what it needs, and that it's deferred to merge. Update README stage. Push (code only — no audit files in git).
+
+**Last action (Step 6):** `python3 "$SKILL_DIR/refresh-cost.py" --refresh --repo {repo} --pr {pr} --ticket "{TICKET}"` (with `--overrides`). Do not start Step 7 until it has run.
 
 If outcome is `failed`, do not proceed to Step 7 — tell the user CI needs human attention before code review can start.
 
@@ -781,9 +754,9 @@ If outcome is `failed`, do not proceed to Step 7 — tell the user CI needs huma
 
 ## Step 7 (stages: `07-qa-plan`, `07-qa-round-N`) — deployed QA gate
 
-Delegates to the `pr-qa` skill, and only if `qa_runner: pr-qa` is set and `pr-qa` is installed. Otherwise (the normal case for a repo with no `.claude/pr-lifecycle.yml`) Step 7 and Step 8.5 are skipped: add `| 07 — QA | — | N/A (no QA runner configured for this repo) |` to README and proceed to Step 8.
+Delegates to the `pr-qa` skill, and only if `qa_runner: pr-qa` is set and `pr-qa` is installed. Otherwise (the normal case for a repo with no `.claude/pr-lifecycle.yml`) Step 7 and Step 8.5 are skipped: add `| 07 — QA | — | N/A (no QA runner configured for this repo) |` to README, run the Step 7 **Last action** below, and proceed to Step 8.
 
-**Does this PR need QA:** if `qa_paths` is set and none of the PR's changed files (`gh pr diff --name-only`) match any glob, write no QA stages, add `| 07 — QA | — | N/A (no qa_paths changes) |` to README and proceed to Step 8. An empty or missing `qa_paths` means every PR gets QA.
+**Does this PR need QA:** if `qa_paths` is set and none of the PR's changed files (`gh pr diff --name-only`) match any glob, write no QA stages, add `| 07 — QA | — | N/A (no qa_paths changes) |` to README, run the Step 7 **Last action** below, and proceed to Step 8. An empty or missing `qa_paths` means every PR gets QA.
 
 **QA baseline and staleness (used by Steps 7 and 8.5).** Read each `07-qa-round-N` for `**Approved:**`, `**Exploratory:**` and `**Kind:**`. Rounds marked `**Exploratory:** true` (run out of lifecycle order, e.g. before simplify) never count, whatever their result; they still take a round number and their findings are input to fixes. The **baseline** is the latest approved non-exploratory round of any kind (gating or `**Kind:** final`). A round is **stale** when its recorded SHA (the `@ <sha>` in its `**Deploy:**` line, possibly abbreviated — prefix-match) isn't the current PR head *and* some commit since then changes a file outside `qa_exempt_paths` (default `**/*.md`, `docs/**` — not `qa/**`: a changed check suite has to actually run). If every commit since only touches exempt paths, the round still stands: record `… — later commits QA-exempt: {short SHAs}` in README and proceed. Always judge staleness against the baseline, never against "the latest gating round", so an approved final round counts.
 
@@ -799,6 +772,8 @@ After it returns, read the latest non-exploratory `07-qa-round-N`:
 - `**Approved:** true` → proceed to Step 7.9 / Step 8. List its "Not run" human/cluster checks in the final summary so a person can do them before merge.
 - `false` → the findings need code fixes. Count the consecutive non-exploratory rounds with `**Approved:** false` since the baseline (or since the first round if none): if that count has reached `max_qa_attempts`, stop and report the remaining findings honestly. Otherwise apply the fixes, commit, push, wait for CI (Step 6 logic), then invoke pr-qa again, which writes round N+1. Do not proceed to Step 8 until a round is approved or the cap stops the run.
 - `inconclusive` (someone redeployed mid-run, or no target service was free) → stop and report. Don't retry in a loop.
+
+**Last action (Step 7):** after every Step 7 outcome (QA approved, N/A, skipped, waiting on deploy confirmation, failed, inconclusive), run `python3 "$SKILL_DIR/refresh-cost.py" --refresh --repo {repo} --pr {pr} --ticket "{TICKET}"` (with `--overrides`). pr-qa also refreshes at the end of its own run; a second refresh is idempotent and cheap. Do not start Step 7.9 until it has run.
 
 ---
 
@@ -835,6 +810,8 @@ Once `/pr-prepare` completes, fetch the `README` stage and check its `**Cycle re
 
 **Resume after Residual findings:** if `Residual findings` is present and new commits exist since the last round's fix commit, invoke `/pr-prepare extra` to give it another pass rather than stopping again with the same stale message.
 
+**Last action (Step 8):** as soon as `/pr-prepare` returns, whatever its result (including `Residual findings`), run `python3 "$SKILL_DIR/refresh-cost.py" --refresh --repo {repo} --pr {pr} --ticket "{TICKET}"` (with `--overrides`; `/pr-prepare` also refreshes at the end of its own run, a second refresh is idempotent). Add `--overrides` rows for the `08 — Code Review N` rows pr-prepare wrote.
+
 ---
 
 ## Step 8.4 — sync after code review
@@ -853,15 +830,26 @@ Runs after Step 8.4, if Step 7 applied to this PR (a QA runner is configured and
 - `**Approved:** true` → Finalization. `false` → the review fixes broke something: if the consecutive failed non-exploratory rounds since the baseline have reached `max_qa_attempts`, stop and report. Otherwise fix, push, wait for CI (Step 6 logic), then invoke `pr-qa final` again. **Do not re-run Step 8** unless the fix is non-trivial. If it is, stop and ask the user whether to run another `/pr-prepare extra` pass.
 - `inconclusive` → stop and report.
 
+**Last action (Step 8.5):** after every Step 8.5 outcome (approved, not needed, failed, inconclusive), run `python3 "$SKILL_DIR/refresh-cost.py" --refresh --repo {repo} --pr {pr} --ticket "{TICKET}"` (with `--overrides`) before moving on or stopping.
+
 ---
 
 ## Finalization
 
-Once Step 8 completes with a clean result and Step 8.5 shows final QA approved or not needed, fetch the `README` stage, rewrite its status table to show every step complete, in order (00 through 08 including the final QA row, with 08's row(s) pulled from what `/pr-prepare` already wrote — do not overwrite its rows' status text, just don't leave a gap in the numbering; likewise keep pr-qa's own `07 — QA Round {N}` row names, including for the final round), link every row to its stage(s) per "README links" (this is where `/pr-prepare`'s unlinked `08` rows get linked to `08-review-round-N`), drop the `interim` label from the `Total:` line, and POST it back. Run `refresh_cost` first (see "Usage and cost") so the total is final (or `unknown (reason)`, never absent). End the README with the footer as separate paragraphs (blank line between): a `**Result:**` paragraph (e.g. `✅ Ready for external review`; 🔧 in a row means findings were fixed, not a failure) then a `**Cost:**` paragraph (the `Total:` line, with audit overhead as Audit recording only; `unknown ({reason})` when cost couldn't be computed). The README lives only in the service.
+Once Step 8 completes with a clean result and Step 8.5 shows final QA approved or not needed, fetch the `README` stage, rewrite its status table to show every step complete, in order (00 through 08 including the final QA row, with 08's row(s) pulled from what `/pr-prepare` already wrote — do not overwrite its rows' status text, just don't leave a gap in the numbering; likewise keep pr-qa's own `07 — QA Round {N}` row names, including for the final round), link every row to its stage(s) per "README links" (this is where `/pr-prepare`'s unlinked `08` rows get linked to `08-review-round-N`), drop the `interim` label from the `Total:` line, and POST it back. End the README with the footer as separate paragraphs (blank line between): a `**Result:**` paragraph (e.g. `✅ Ready for external review`; 🔧 in a row means findings were fixed, not a failure) then a `**Cost:**` paragraph (the `Total:` line, with audit overhead as Audit recording only; `unknown ({reason})` when cost couldn't be computed). The `--final` refresh below writes the `Total:` line and both footer paragraphs for you; do the README status-table rewrite first, then the final refresh. The README lives only in the service.
 
 If this step is re-invoked after the lifecycle is already fully complete, `post_artifact` overwrites idempotently — that's expected and harmless; there's nothing left to do.
 
-**Report cost in the final message:** state the README `Total:` line (final figure, or `Cost: unknown ({reason})`). Never omit it.
+**Last action (Finalization), final cost refresh and gate, in this order, before `/pr-description-sync` and `gh pr ready`:**
+
+1. `python3 "$SKILL_DIR/refresh-cost.py" --refresh --final --repo {repo} --pr {pr} --ticket "{TICKET}"` (with `--overrides`).
+2. `python3 "$SKILL_DIR/refresh-cost.py" --check-fresh --repo {repo} --pr {pr}`.
+
+If the check exits non-zero, re-run step 1 once and check again. If it still fails, **stop: do not run `/pr-description-sync` or `gh pr ready`**, and report the check's message to the user. Never skip the gate because the README "looks" final.
+
+**Cost checklist (every one of these must have ended with the refresh; the gate catches a miss):** Step 2 (01-ticket), Step 3 (plan, plan-review, both human gates, auto-approval), Step 4 (04-implement), Step 5 (05-simplify), Step 6 (06-ci), Step 7 (QA, including N/A), Step 7.9/8.4 syncs add no stage so need none, Step 8 (code review), Step 8.5 (final QA), Finalization (`--final`). If you notice one was missed, the `--final` refresh recomputes everything from the full usage source, so it is never lost, but row cells for earlier rows still need their `--overrides` windows.
+
+**Report cost in the final message:** state the README `Total:` line (final figure, or `Cost: unknown ({reason})`) and that `--check-fresh` passed. Never omit either.
 
 If `06-ci` lists any `## Merge-gate checks (deferred)`, repeat them in the final report to the user — they still need human action before merge.
 

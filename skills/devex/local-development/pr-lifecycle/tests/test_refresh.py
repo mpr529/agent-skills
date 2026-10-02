@@ -1,0 +1,559 @@
+"""Offline tests for refresh-cost.py: --refresh and --check-fresh (stdlib unittest, no network, no real keys).
+
+HTTP to the artifacts service is replaced by an in-memory fake (`rc.http`), and Cursor's API by
+`rc.fetch.http_json`, the same monkeypatch style as test_cursor.py.
+Run: python3 -m unittest discover -s tests   (from the pr-lifecycle skill directory)
+"""
+import contextlib, datetime, importlib.util, io, json, os, re, sys, tempfile, unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SKILL = os.path.dirname(HERE)
+sys.path.insert(0, HERE)
+import test_cost as tc  # noqa: E402  (session/card fixtures)
+import test_cursor as tcur  # noqa: E402  (Cursor fixtures)
+
+spec = importlib.util.spec_from_file_location("refresh_cost", os.path.join(SKILL, "refresh-cost.py"))
+rc = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(rc)
+
+KEY = "sekrit-artifacts-key-0001"
+CURSOR_KEY = "sekrit-cursor-key-0002"
+BASE = "http://artifacts.fake.local/s/ai-sdlc-artifacts"
+T0 = datetime.datetime(2026, 10, 2, 12, 0, 0, tzinfo=datetime.timezone.utc)
+
+README = """# AI-SDLC Audit Trail — QAF-1
+
+| Step | Skill | Status |
+|------|-------|--------|
+| [00 — Dispatch](%(b)s/r/7/00-dispatch) | — | ✅ |
+| [01 — Ticket](%(b)s/r/7/01-ticket) | — | ✅ |
+| [03 — Plan](%(b)s/r/7/03-dev-plan) | — | ✅ |
+| [04 — Implement](%(b)s/r/7/04-implement) | — | ✅ |
+| 05 — Simplify | simplify | ✅ |
+| 06 — CI | — | ✅ |
+| 07 — QA | — | ⏳ pending |
+""" % {"b": BASE}
+
+OVERRIDES = {"stages": [{"row": "04 — Implement", "from": "2026-10-01T10:00:00", "to": "2026-10-01T10:00:03", "agents": []},
+                        {"row": "05 — Simplify", "from": "2026-10-01T10:00:03", "to": "2026-10-01T10:00:05", "agents": []}]}
+
+
+def wr(path, text):
+    with open(path, "w") as f:
+        f.write(text)
+
+
+class FakeService:
+    """In-memory ai-sdlc-artifacts: stages keep history with a createdAt that increases per POST."""
+
+    def __init__(self):
+        self.store, self.history, self.calls, self.n = {}, [], [], 0
+        self.fail_post = None
+        self.down = False
+
+    def put(self, repo, pr, stage, content, age_s=None):
+        self.n += 1
+        t = T0 + datetime.timedelta(seconds=self.n if age_s is None else age_s)
+        self.store[(repo, str(pr), stage)] = content
+        self.history.append({"repo": repo, "pr": str(pr), "stage": stage, "createdAt": t.strftime("%Y-%m-%dT%H:%M:%S.000Z")})
+
+    def http(self, method, url, key, body=None):
+        self.calls.append((method, url, key, body))
+        if self.down:
+            raise rc.ServiceError("URLError calling the artifacts service")
+        path = url[len(BASE):].split("?")[0].strip("/").split("/")
+        if method == "POST":
+            if self.fail_post == body["stage"]:
+                return 500, ""
+            self.put(body["repo"], body["pr"], body["stage"], body["content"])
+            return 200, json.dumps({"ok": True})
+        if len(path) == 3:   # artifacts/repo/pr
+            repo, pr = path[1], path[2]
+            return 200, json.dumps({"artifacts": [{k: h[k] for k in ("stage", "createdAt")} for h in self.history if (h["repo"], h["pr"]) == (repo, pr)]})
+        repo, pr, stage = path[1], path[2], path[3]
+        c = self.store.get((repo, pr, stage))
+        return (200, c) if c is not None else (404, "")
+
+    def stage(self, name, repo="r", pr="7"):
+        return self.store.get((repo, pr, name))
+
+    def posts(self, stage):
+        return [c for c in self.calls if c[0] == "POST" and c[3]["stage"] == stage]
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.d = tempfile.TemporaryDirectory()
+        self.addCleanup(self.d.cleanup)
+        self.svc = FakeService()
+        self._http, rc.http = rc.http, self.svc.http
+        self._fp, rc.fetch_prices_card = rc.fetch_prices_card, lambda region: None
+        self._ch, rc.fetch.http_json = rc.fetch.http_json, self.cursor_http
+        self._fc, rc.first_commit_time = rc.first_commit_time, lambda b=None: "2026-10-02T09:00:00Z"
+        self.cursor_calls, self.cursor_error = [], None
+        self.addCleanup(self.restore)
+        self.keyfile = self.path("api.env")
+        wr(self.keyfile, "API_KEY=%s\n" % KEY)
+        self.cursor_key = self.path("cursor.env")
+        wr(self.cursor_key, "CURSOR_API_KEY=%s\n" % CURSOR_KEY)
+        self.cfg_lines = ['artifacts_base_url: "%s"' % BASE, "artifacts_api_key_source: %s" % self.keyfile]
+        self.overrides = self.path("overrides.json")
+        wr(self.overrides, json.dumps(OVERRIDES))
+        self.session = tc.write_session(self.d.name, tc.session_entries())
+        self.put_card(0)
+        self.svc.put("r", 7, "README", README)
+        self._env = dict(os.environ)
+        os.environ.pop("CURSOR_AGENT_ID", None)
+        os.environ.pop("COST_OVERRIDES", None)
+        os.environ.pop("CURSOR_SINCE", None)
+        self.addCleanup(self.restore_env)
+
+    def restore(self):
+        rc.http, rc.fetch_prices_card, rc.fetch.http_json, rc.first_commit_time = self._http, self._fp, self._ch, self._fc
+
+    def restore_env(self):
+        os.environ.clear()
+        os.environ.update(self._env)
+
+    def path(self, name):
+        return os.path.join(self.d.name, name)
+
+    def put_card(self, days_ago, card=None, as_of=None):
+        day = (rc.utc_today() - datetime.timedelta(days=days_ago)).isoformat()
+        c = dict(card or tc.GOOD_CARD, as_of=as_of or (day + "T00:00:00Z"))
+        self.svc.put("_shared", 0, day, json.dumps(c))
+        return day
+
+    def cursor_http(self, method, url, key, body=None):
+        self.cursor_calls.append((method, url, key, body))
+        if self.cursor_error:
+            raise rc.fetch.FetchError(self.cursor_error)
+        if method == "GET":
+            return dict(tcur.CLOUD)
+        return {"usageEvents": [tcur.ev(ts=str(rc.utc_now_ms() - 3600000), cents=41.5)], "pagination": {"hasNextPage": False}}
+
+    def config(self, *extra):
+        p = self.path("pr-lifecycle.yml")
+        wr(p, "\n".join(self.cfg_lines + list(extra)) + "\n")
+        return p
+
+    def run_main(self, *argv, session=True, overrides=True, config=None):
+        args = list(argv)
+        args += ["--config", config or self.config(), "--projects-dir", self.path("no-projects")]
+        if "--check-fresh" not in args:
+            if session:
+                args += ["--session", self.session]
+            if overrides:
+                args += ["--overrides", self.overrides]
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = rc.main(args)
+        return code, out.getvalue(), err.getvalue()
+
+    def refresh(self, *extra, **kw):
+        return self.run_main("--refresh", "--repo", "r", "--pr", "7", "--ticket", "QAF-1", *extra, **kw)
+
+    def check(self, **kw):
+        return self.run_main("--check-fresh", "--repo", "r", "--pr", "7", **kw)
+
+    def rows(self):
+        return {rc.strip_link(split[0]): split for split in (rc.split_row(l) for l in self.svc.stage("README").splitlines() if l.startswith("|") and "---" not in l and "Step" not in l)}
+
+    def total(self):
+        return [l for l in self.svc.stage("README").splitlines() if l.startswith("Total:")]
+
+    def assertNoSecrets(self, *texts):
+        blob = "\n".join(texts) + "\n".join(str(c[3]) for c in self.svc.calls if c[0] == "POST")
+        for s in (KEY, CURSOR_KEY):
+            self.assertNotIn(s, blob)
+
+
+class RefreshTranscript(Base):
+    def test_transcript_source_posts_cost_and_rewrites_readme(self):
+        code, out, err = self.refresh()
+        self.assertEqual(code, 0, err)
+        md = self.svc.stage("09-cost")
+        self.assertIn("list price", md.lower())
+        self.assertIn("## By group", md)
+        (t,) = self.total()
+        self.assertRegex(t, r"^Total: ~\$\d+\.\d\d \(est\., PR total = core \+ quality gates \+ audit recording; audit overhead ~\$\d+\.\d\d, \d+%; skill development excluded\)")
+        self.assertIn("[09 — Cost](%s/r/7/09-cost)" % BASE, t)
+        self.assertTrue(t.endswith("— interim"))
+        self.assertEqual(out.strip().splitlines()[-1], "Cost: " + t[len("Total: "):-len(" — [09 — Cost](%s/r/7/09-cost) — interim" % BASE)] + " (interim)")
+        self.assertNoSecrets(out, err)
+
+    def test_row_cells_follow_the_rules(self):
+        self.refresh()
+        rows = self.rows()
+        for r in ("00 — Dispatch", "01 — Ticket", "06 — CI"):
+            self.assertEqual(rows[r][3:5], ["—", "—"], r)
+        self.assertRegex(rows["04 — Implement"][3], r"^\d+(k|M)?$")
+        self.assertRegex(rows["04 — Implement"][4], r"^\$\d+\.\d\d")
+        self.assertNotIn("09", rows["04 — Implement"][3] + rows["04 — Implement"][4])
+        self.assertEqual(rows["03 — Plan"][3:5], ["unknown", "unknown"])   # model work, no window override
+        self.assertEqual(rows["07 — QA"][3:5], ["—", "—"])                   # still pending: left alone
+        hdr = [l for l in self.svc.stage("README").splitlines() if l.startswith("| Step")][0]
+        self.assertIn("Tokens", hdr)
+        self.assertIn("Est. cost", hdr)
+
+    def test_total_is_tokens_only_when_a_model_has_no_price(self):
+        self.svc.store.clear(); self.svc.history.clear(); self.svc.put("r", 7, "README", README)
+        card = json.loads(json.dumps(tc.GOOD_CARD)); card["models"] = {"claude-other-1": tc.GOOD_CARD["models"]["claude-sonnet-5-5"]}
+        self.put_card(0, card)
+        self.refresh()
+        self.assertRegex(self.total()[0], r"^Total: [\d,]+ tokens \(est\., tokens only")
+
+    def test_model_prices_without_a_card(self):
+        self.svc.store.clear(); self.svc.history.clear(); self.svc.put("r", 7, "README", README)
+        code, out, _ = self.refresh(config=self.config("model_prices:", "  claude-sonnet-5-5:", "    input: 3.0", "    output: 15.0",
+                                                       "    cache_read: 0.3", "    cache_write: 3.75"))
+        self.assertNotIn("unknown", out)
+        self.assertIn("~$", self.total()[0])
+
+    def test_rate_card_lookback_skips_invalid_and_labels_as_of(self):
+        self.svc.store.clear(); self.svc.history.clear(); self.svc.put("r", 7, "README", README)
+        bad = json.loads(json.dumps(tc.GOOD_CARD)); bad["models"]["claude-sonnet-5-5"]["standard"]["output"] = 0
+        self.put_card(1, bad)
+        d2 = self.put_card(2, as_of="2026-09-30T00:00:00Z")
+        self.refresh()
+        self.assertIn("rates as of 2026-09-30", self.svc.stage("09-cost"))
+        self.assertIn(d2, d2)
+
+    def test_missing_card_is_fetched_and_posted_to_the_shared_slot(self):
+        self.svc.store.clear(); self.svc.history.clear(); self.svc.put("r", 7, "README", README)
+        rc.fetch_prices_card = lambda region: json.dumps(dict(tc.GOOD_CARD, as_of="2026-10-02T00:00:00Z"))
+        self.refresh()
+        shared = [c for c in self.svc.calls if c[0] == "POST" and c[3]["repo"] == "_shared"]
+        self.assertEqual(len(shared), 1)
+        self.assertEqual(shared[0][3]["stage"], rc.utc_today().isoformat())
+
+    def test_no_rates_is_unknown_with_reason(self):
+        self.svc.store.clear(); self.svc.history.clear(); self.svc.put("r", 7, "README", README)
+        code, out, _ = self.refresh()
+        self.assertEqual(code, 0)
+        self.assertIn("**Reason:** no rates", self.svc.stage("09-cost"))
+        self.assertEqual(out.strip().splitlines()[-1], "Cost: unknown (no rates) (interim)")
+
+    def test_script_error_is_unknown_with_reason(self):
+        code, out, _ = self.refresh(config=None, overrides=False, session=True, *["--overrides", self.path("missing.json")])
+        self.assertEqual(code, 0)
+        self.assertIn("**Reason:** script error", self.svc.stage("09-cost"))
+        self.assertRegex(self.total()[0], r"^Total: unknown \(script error: ")
+        self.assertEqual(self.rows()["04 — Implement"][3:5], ["unknown", "unknown"])
+
+
+class RefreshCursor(Base):
+    def test_cloud_agent_source(self):
+        os.environ["CURSOR_AGENT_ID"] = "bc-0001"
+        code, out, err = self.refresh("--final", config=self.config("cursor_api_key_source: " + self.cursor_key), session=False)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.cursor_calls[0][1], "https://api.cursor.com/v1/agents/bc-0001/usage")
+        self.assertEqual(self.cursor_calls[0][2], CURSOR_KEY)         # read from the key file, not argv
+        self.assertIn("Cursor Cloud Agent bc-0001", self.svc.stage("09-cost"))
+        self.assertNotIn("Reason:", self.svc.stage("09-cost"))
+        self.assertIn("Total: cloud agent 7,500 tokens", self.total()[0])
+        self.assertNotIn("$", self.total()[0])
+        self.assertEqual(self.rows()["04 — Implement"][3:5], ["n/a", "n/a"])
+        self.assertEqual(self.rows()["06 — CI"][3:5], ["—", "—"])
+        self.assertNoSecrets(out, err)
+
+    def test_local_session_uses_first_commit_window_and_labels_basis(self):
+        code, out, _ = self.refresh(config=self.config("cursor_api_key_source: " + self.cursor_key, "cursor_user_email: dev@example.invalid"), session=False)
+        self.assertEqual(code, 0)
+        post = [c for c in self.cursor_calls if c[0] == "POST"][0]
+        self.assertEqual(post[3]["email"], "dev@example.invalid")
+        self.assertEqual(post[3]["startDate"], rc.fetch.to_ms("2026-10-02T09:00:00Z"))
+        md = self.svc.stage("09-cost")
+        self.assertIn("window-attributed, approximate", md)
+        self.assertIn("$0.41 Cursor-reported", self.total()[0])
+        self.assertNotIn("dev@example.invalid", md + self.svc.stage("README"))
+
+    def test_key_not_configured_reason(self):
+        os.environ["CURSOR_AGENT_ID"] = "bc-1"
+        code, out, _ = self.refresh(session=False)
+        self.assertEqual(self.cursor_calls, [])
+        self.assertIn("**Reason:** Cursor API key not configured", self.svc.stage("09-cost"))
+        self.assertEqual(self.total()[0].split(" — ")[0], "Total: unknown (Cursor API key not configured)")
+
+    def test_api_error_reason_and_no_key_leak(self):
+        os.environ["CURSOR_AGENT_ID"] = "bc-1"
+        self.cursor_error = "HTTP 401 from /v1/agents/bc-1/usage"
+        code, out, err = self.refresh(config=self.config("cursor_api_key_source: " + self.cursor_key), session=False)
+        self.assertEqual(code, 0)
+        self.assertIn("**Reason:** Cursor API error: HTTP 401 from /v1/agents/bc-1/usage", self.svc.stage("09-cost"))
+        self.assertNoSecrets(out, err, self.svc.stage("09-cost"), self.svc.stage("README"))
+
+    def test_local_window_unknown(self):
+        rc.first_commit_time = lambda b=None: None
+        code, out, _ = self.refresh(config=self.config("cursor_api_key_source: " + self.cursor_key, "cursor_user_email: a@b.c"), session=False)
+        self.assertIn("Cursor local window unknown", self.svc.stage("09-cost"))
+
+    def test_later_success_replaces_unknown(self):
+        os.environ["CURSOR_AGENT_ID"] = "bc-1"
+        cfg = self.config("cursor_api_key_source: " + self.cursor_key)
+        self.cursor_error = "HTTP 401 from /v1/agents/bc-1/usage"
+        self.refresh(config=cfg, session=False)
+        self.assertIn("Reason:", self.svc.stage("09-cost"))
+        self.cursor_error = None
+        self.refresh(config=cfg, session=False)
+        self.assertNotIn("Reason:", self.svc.stage("09-cost"))
+        self.assertEqual(len(self.total()), 1)
+        self.assertIn("cloud agent 7,500 tokens", self.total()[0])
+
+
+class RefreshUnknown(Base):
+    def test_no_source_is_unknown_with_reason_everywhere(self):
+        code, out, _ = self.refresh(session=False)
+        self.assertEqual(code, 0)
+        md = self.svc.stage("09-cost")
+        self.assertIn("**Tokens:** unknown", md)
+        self.assertIn("**Reason:** no Claude Code transcript and Cursor not configured", md)
+        self.assertEqual(self.total()[0].split(" — ")[0], "Total: unknown (no Claude Code transcript and Cursor not configured)")
+        rows = self.rows()
+        for r in ("03 — Plan", "04 — Implement", "05 — Simplify"):
+            self.assertEqual(rows[r][3:5], ["unknown", "unknown"], r)
+        for r in ("00 — Dispatch", "01 — Ticket", "06 — CI"):
+            self.assertEqual(rows[r][3:5], ["—", "—"], r)
+        self.assertEqual(out.strip().splitlines()[-1], "Cost: unknown (no Claude Code transcript and Cursor not configured) (interim)")
+
+
+class ReadmeRules(Base):
+    def seeded(self, tok, cost_cell, row="04 — Implement"):
+        self.svc.put("r", 7, "README", README.replace("| Step | Skill | Status |", "| Step | Skill | Status | Tokens | Est. cost |").replace("|------|-------|--------|", "|------|-------|--------|--------|-----------|")
+                     .replace("| [04 — Implement](%s/r/7/04-implement) | — | ✅ |" % BASE, "| [04 — Implement](%s/r/7/04-implement) | — | ✅ | %s | %s |" % (BASE, tok, cost_cell)))
+
+    def computed(self):
+        self.refresh()
+        return self.rows()["04 — Implement"][3:5]
+
+    def test_figures_within_ten_percent_are_kept_and_larger_gaps_replaced(self):
+        self.refresh()
+        tok, c = self.rows()["04 — Implement"][3:5]
+        n = rc.parse_tokens(tok)
+        self.assertIsNotNone(n)
+        # keep when within 10% (a slightly different rendering of the same figures survives)
+        self.seeded("%d" % int(n * 1.05), c)
+        self.refresh()
+        self.assertEqual(self.rows()["04 — Implement"][3], "%d" % int(n * 1.05))
+        # replace when off by more than 10%
+        self.seeded("%d" % int(n * 3), "$99.99")
+        self.refresh()
+        self.assertEqual(self.rows()["04 — Implement"][3:5], [tok, c])
+
+    def test_pointer_or_blank_cells_become_figures_or_unknown(self):
+        self.seeded("see 09-cost", "see 09-cost")
+        self.refresh()
+        self.assertNotIn("see", " ".join(self.rows()["04 — Implement"][3:5]))
+        self.seeded("see 07", "")
+        self.refresh(overrides=False)   # no window overrides: cannot be windowed
+        self.assertEqual(self.rows()["04 — Implement"][3:5], ["unknown", "unknown"])
+
+    def test_unwindowed_row_keeps_real_figures_from_pr_prepare(self):
+        self.seeded("95k", "$0.20")
+        self.refresh(overrides=False)
+        self.assertEqual(self.rows()["04 — Implement"][3:5], ["95k", "$0.20"])
+
+    def test_total_line_is_unique_and_inserted_after_the_table(self):
+        self.svc.put("r", 7, "README", README + "\nTotal: old (a)\n\nnotes\n\nTotal: old (b)\n")
+        self.refresh()
+        self.assertEqual(len(self.total()), 1)
+        self.svc.put("r", 7, "README", README + "\nnotes below\n")
+        self.refresh()
+        lines = self.svc.stage("README").splitlines()
+        i = [k for k, l in enumerate(lines) if l.startswith("Total:")][0]
+        self.assertTrue(lines[i - 1] == "" and lines[i - 2].startswith("|"))
+        self.assertIn("notes below", lines)
+
+    def test_no_readme_still_posts_cost(self):
+        del self.svc.store[("r", "7", "README")]
+        code, out, _ = self.refresh()
+        self.assertEqual(code, 0)
+        self.assertIsNotNone(self.svc.stage("09-cost"))
+        self.assertIn("no README", out)
+
+
+class RefreshFinalAndIdempotence(Base):
+    def test_final_drops_interim_and_adds_footer(self):
+        self.refresh("--final")
+        r = self.svc.stage("README")
+        self.assertNotIn("interim", self.total()[0])
+        self.assertTrue(r.rstrip().endswith(re.search(r"\*\*Cost:\*\*.*", r).group(0)))
+        self.assertRegex(r, r"\n\n\*\*Result:\*\* ✅ Ready for external review\n\n\*\*Cost:\*\* ~\$\d")
+        self.assertEqual(r.count("**Result:**"), 1)
+        self.assertEqual(r.count("**Cost:**"), 1)
+
+    def test_final_keeps_an_existing_result_and_accepts_an_override(self):
+        self.svc.put("r", 7, "README", README + "\n**Result:** 🔧 findings fixed, ready\n")
+        self.refresh("--final")
+        self.assertIn("**Result:** 🔧 findings fixed, ready", self.svc.stage("README"))
+        self.refresh("--final", "--result", "✅ Ready")
+        self.assertIn("**Result:** ✅ Ready\n", self.svc.stage("README"))
+        self.assertEqual(self.svc.stage("README").count("**Result:**"), 1)
+
+    def test_interim_adds_no_footer(self):
+        self.refresh()
+        self.assertNotIn("**Result:**", self.svc.stage("README"))
+        self.assertNotIn("**Cost:**", self.svc.stage("README"))
+
+    def test_double_run_is_identical(self):
+        for extra in ((), ("--final",)):
+            self.refresh(*extra)
+            first = (self.svc.stage("09-cost"), self.svc.stage("README"))
+            self.refresh(*extra)
+            self.assertEqual(first, (self.svc.stage("09-cost"), self.svc.stage("README")))
+            self.assertEqual(len(self.total()), 1)
+
+    def test_cursor_double_run_is_identical(self):
+        os.environ["CURSOR_AGENT_ID"] = "bc-1"
+        cfg = self.config("cursor_api_key_source: " + self.cursor_key)
+        self.refresh(config=cfg, session=False)
+        first = (self.svc.stage("09-cost"), self.svc.stage("README"))
+        self.refresh(config=cfg, session=False)
+        self.assertEqual(first, (self.svc.stage("09-cost"), self.svc.stage("README")))
+
+
+class NeverFails(Base):
+    def last(self, out):
+        return out.strip().splitlines()[-1]
+
+    def test_service_down(self):
+        self.svc.down = True
+        code, out, _ = self.refresh()
+        self.assertEqual(code, 0)
+        self.assertTrue(self.last(out).startswith("Cost: unknown ("))
+
+    def test_missing_config(self):
+        code, out, _ = self.run_main("--refresh", "--repo", "r", "--pr", "7", config=self.path("nope.yml"))
+        self.assertEqual(code, 0)
+        self.assertIn("Cost: unknown (artifacts service not configured", out)
+
+    def test_missing_api_key(self):
+        wr(self.keyfile, "nothing here\n")
+        code, out, _ = self.refresh()
+        self.assertEqual(code, 0)
+        self.assertIn("Cost: unknown (artifacts API key not found", out)
+
+    def test_bad_arguments(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = rc.main(["--refresh"])
+        self.assertEqual(code, 0)
+        self.assertTrue(self.last(out.getvalue()).startswith("Cost: unknown (script error"))
+
+    def test_unexpected_exception_still_posts_unknown(self):
+        orig = rc.get_card
+        rc.get_card = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom"))
+        self.addCleanup(setattr, rc, "get_card", orig)
+        code, out, _ = self.refresh()
+        self.assertEqual(code, 0)
+        self.assertIn("**Reason:** script error: boom", self.svc.stage("09-cost"))
+
+    def test_post_failure_does_not_raise(self):
+        self.svc.fail_post = "09-cost"
+        code, out, _ = self.refresh()
+        self.assertEqual(code, 0)
+        self.assertTrue(self.last(out).startswith("Cost: unknown ("))
+
+    def test_key_never_printed_even_on_error(self):
+        self.svc.down = True
+        code, out, err = self.refresh()
+        self.assertNoSecrets(out, err)
+
+
+class CheckFresh(Base):
+    def seed_trail(self, cost_after=True, total="Total: ~$1.00 (est.) — [09 — Cost](x)"):
+        self.svc.store.clear(); self.svc.history.clear()
+        self.svc.put("r", 7, "00-dispatch", "d"); self.svc.put("r", 7, "04-implement", "i"); self.svc.put("r", 7, "06-ci", "c")
+        if cost_after:
+            self.svc.put("r", 7, "09-cost", "# Cost")
+        self.svc.put("r", 7, "README", README + ("\n%s\n" % total if total else ""))
+
+    def test_fresh_ok(self):
+        self.seed_trail()
+        code, out, err = self.check()
+        self.assertEqual(code, 0, err)
+        self.assertIn("cost fresh", out)
+
+    def test_readme_newer_than_cost_is_fine(self):
+        self.seed_trail()
+        self.svc.put("r", 7, "README", README + "\nTotal: ~$1 — x\n")
+        self.assertEqual(self.check()[0], 0)
+
+    def test_stale_09_cost_fails_and_names_the_stage(self):
+        self.seed_trail()
+        self.svc.put("r", 7, "06-ci", "newer CI result")
+        code, out, err = self.check()
+        self.assertEqual(code, 1)
+        self.assertIn("09-cost", err)
+        self.assertIn("older than 06-ci", err)
+
+    def test_missing_09_cost_fails(self):
+        self.seed_trail(cost_after=False)
+        code, _, err = self.check()
+        self.assertEqual(code, 1)
+        self.assertIn("no 09-cost artifact", err)
+
+    def test_interim_total_fails(self):
+        self.seed_trail(total="Total: ~$1.00 (est.) — [09 — Cost](x) — interim")
+        code, _, err = self.check()
+        self.assertEqual(code, 1)
+        self.assertIn("interim", err)
+
+    def test_missing_total_fails(self):
+        self.seed_trail(total=None)
+        code, _, err = self.check()
+        self.assertEqual(code, 1)
+        self.assertIn("no `Total:` line", err)
+
+    def test_unknown_total_that_is_final_passes(self):
+        self.seed_trail(total="Total: unknown (no rates) — [09 — Cost](x)")
+        self.assertEqual(self.check()[0], 0)
+
+    def test_service_down_fails_closed(self):
+        self.seed_trail()
+        self.svc.down = True
+        code, _, err = self.check()
+        self.assertEqual(code, 1)
+        self.assertIn("cannot verify", err)
+
+    def test_refresh_final_then_check_then_stale_then_refresh_again(self):
+        self.svc.put("r", 7, "04-implement", "i")
+        self.refresh("--final")
+        self.assertEqual(self.check()[0], 0)
+        self.svc.put("r", 7, "05-simplify", "s")
+        self.assertEqual(self.check()[0], 1)
+        self.refresh("--final")
+        self.assertEqual(self.check()[0], 0)
+
+    def test_interim_refresh_does_not_pass_the_gate(self):
+        self.refresh()
+        self.assertEqual(self.check()[0], 1)
+
+
+class Helpers(unittest.TestCase):
+    def test_simple_yaml_fallback(self):
+        cfg = rc.simple_yaml('# c\nartifacts_base_url: "http://x/s/a"  # note\nartifacts_api_key_source: ~/.env.x\n'
+                             'price_tier: standard\nmodel_prices:\n  claude-a-1:\n    input: 3.0\n    output: 15\nslack_notifications: false\nagent_models: {}\n')
+        self.assertEqual(cfg["artifacts_base_url"], "http://x/s/a")
+        self.assertEqual(cfg["model_prices"], {"claude-a-1": {"input": 3.0, "output": 15}})
+        self.assertIs(cfg["slack_notifications"], False)
+        self.assertEqual(cfg["agent_models"], {})
+
+    def test_token_formats_roundtrip(self):
+        self.assertEqual(rc.fmt_tok(412000), "412k")
+        self.assertEqual(rc.fmt_tok(950), "950")
+        self.assertEqual(rc.fmt_tok(1500000), "1.5M")
+        self.assertEqual(rc.parse_tokens("412k"), 412000)
+        self.assertEqual(rc.parse_tokens("1,234"), 1234)
+        self.assertIsNone(rc.parse_tokens("see 09-cost"))
+
+    def test_only_the_user_config_beside_the_script_is_default(self):
+        args = rc.build_parser().parse_args(["--refresh", "--repo", "r", "--pr", "1"])
+        self.assertEqual(args.config, "")   # default resolves to <script dir>/pr-lifecycle.yml, never a repo file
+        for flag in ("--api-key", "--cursor-key", "--secret"):
+            with self.assertRaises(ValueError):
+                rc.build_parser().parse_args(["--refresh", "--repo", "r", "--pr", "1", flag, "x"])
+
+
+if __name__ == "__main__":
+    unittest.main()
