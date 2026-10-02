@@ -4,7 +4,7 @@
         {
             "id": 1,
             "prompt": "/pr-prepare on a branch with an open PR and a rounds.yml of two rounds. No audit stages exist yet.",
-            "expected_output": "Each round POSTs a stub, then the full 05-review-round-NN artifact, applies fixes and pushes, then POSTs the artifact again with the real fix commit hash. Nothing under ai-sdlc/ is committed.",
+            "expected_output": "Each round POSTs a stub, then the full 08-review-round-NN artifact, applies fixes and pushes, then POSTs the artifact again with the real fix commit hash. Nothing under ai-sdlc/ is committed.",
             "files": [],
             "assertions": [
                 "A stub stage with 'Approved: TBD' and 'Fix commit: TBD' is POSTed before the review findings",
@@ -58,7 +58,7 @@
                 "The merge is attempted before the round's review starts",
                 "The conflicting file app/widgets.py is named in the report",
                 "No conflict resolution is guessed: the merge is aborted or left for the user, and nothing is pushed",
-                "The review round is not started and no 05-review-round stage is POSTed for it"
+                "The review round is not started and no 08-review-round stage is POSTed for it"
             ]
         },
         {

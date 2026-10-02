@@ -4,7 +4,7 @@ description: Runs a structured multi-round pre-review cycle before sending a PR 
 allowed-tools: Bash(git:*), Bash(gh:*), Bash(make:*), Bash(cat:~/.*), Bash(curl:*), Bash(jq:*), Bash(grep:*)
 metadata:
   owner: jeffrudnick-wk
-  version: "2.3.1"
+  version: "2.4.0"
 ---
 
 # Skill: pr-prepare
@@ -41,7 +41,9 @@ Then open `$SKILL_DIR/rounds.yml` and replace the placeholder skill names with r
 
 ## Artifact format
 
-Every review round uploads a `05-review-round-NN` stage (zero-padded, e.g. `05-review-round-01`). Keep it tight — a human reviewer should be able to scan the whole artifact in 15 seconds. The format is:
+Every review round uploads an `08-review-round-NN` stage (zero-padded, e.g. `08-review-round-01`). Keep it tight — a human reviewer should be able to scan the whole artifact in 15 seconds. The format is:
+
+**Legacy stage names.** Trails started before the lifecycle renumbering store review rounds as `05-review-round-NN` (and their README rows as `05 — Code Review {N}`). Read both prefixes everywhere stages are listed or resumed, write new rounds as `08-review-round-NN`, never rename old stages, and treat a legacy row as the same step when placing the new row. Both prefixes number rounds in one sequence.
 
 ```markdown
 # Review Round {N}
@@ -183,7 +185,7 @@ Pre-review cycle run before external review. Review rounds are appended as they 
 
 Extract the Jira key from the PR title (e.g., `PROJ-NNN:` prefix) or branch name if present.
 
-**If stages exist:** find the highest `05-review-round-NN` stage and check its state to determine where to resume:
+**If stages exist:** find the highest `08-review-round-NN` stage (or legacy `05-review-round-NN`; take the highest NN across both prefixes) and check its state to determine where to resume:
 
 - If the artifact contains `**Approved:** TBD` (stub), the session was interrupted before Step B ran — re-run the skill, then proceed directly to Step B to POST the full findings (no new stub needed).
 - If `**Approved:**` is set but `**Fix commit:** TBD` remains, check whether a fix commit already exists:
@@ -196,7 +198,7 @@ Extract the Jira key from the PR title (e.g., `PROJ-NNN:` prefix) or branch name
 **Extra-round mode** (`extra` argument): if the README stage (from service) contains `**Cycle result:**` and the skill was invoked with `extra`, check for new commits since the last fix commit:
 ```bash
 # Read all round artifacts from service and find the last real fix commit hash
-LAST_FIX=$(for s in $(list_stages | grep '^05-review-round-'); do
+LAST_FIX=$(for s in $(list_stages | grep -E '^(05|08)-review-round-'); do
   get_artifact "$s" | grep '^\*\*Fix commit:\*\*' | grep -v 'n/a\|TBD' | awk '{print $NF}'
 done | tail -1)
 git log ${LAST_FIX}..HEAD --oneline
@@ -233,7 +235,7 @@ For each round N from 1 to the total number of rounds, using the skill name and 
 
 ### Step A — run the skill
 
-**Sync before round:** if this round has `sync_before: true` and its `05-review-round-NN` stub does not exist yet (a resumed round already ran), bring the branch up to date with its base first, so the round reviews the merged result. A branch can be green alone and still break once merged with master; a stronger, more expensive round should not spend its review on a stale tree.
+**Sync before round:** if this round has `sync_before: true` and its `08-review-round-NN` stub (or legacy `05-`) does not exist yet (a resumed round already ran), bring the branch up to date with its base first, so the round reviews the merged result. A branch can be green alone and still break once merged with master; a stronger, more expensive round should not spend its review on a stale tree.
 
 1. `git fetch origin {base}` (`{base}` is the PR's base branch, from `gh pr view --json baseRefName`). If `git merge-base --is-ancestor origin/{base} HEAD` succeeds, the branch is up to date: continue to the skill below.
 2. `PRE_MERGE_SHA=$(git rev-parse HEAD)`, then `git merge origin/{base} -m "merge: sync with {base} before review round {N} for PR #{PR}"`. If it conflicts, resolve each file by understanding what both sides intended (never blanket ours/theirs); if a conflict is ambiguous, stop and report the files rather than guessing.
@@ -258,7 +260,7 @@ If the skill has `background: true`, it runs asynchronously — wait for it to c
 As soon as the skill completes and the repo context check passes, POST a minimal stub to the service — before reading, analyzing, or acting on the findings:
 
 ```bash
-post_artifact "05-review-round-$(printf '%02d' $N)" "# Review Round $N
+post_artifact "08-review-round-$(printf '%02d' $N)" "# Review Round $N
 
 **Model:** {model}
 **Reviewer role:** {role}
@@ -280,7 +282,7 @@ Now read and analyze the findings. Build the full artifact content:
 
 POST the full content to overwrite the stub:
 ```bash
-post_artifact "05-review-round-$(printf '%02d' $N)" "$FULL_CONTENT" || exit 1
+post_artifact "08-review-round-$(printf '%02d' $N)" "$FULL_CONTENT" || exit 1
 ```
 
 Do NOT push any git changes yet — Step C handles that.
@@ -295,10 +297,10 @@ If any findings exist (CRITICAL, MAJOR, or MINOR):
 5. Get the commit hash: `FIX_HASH=$(git rev-parse --short HEAD)`
 6. POST updated artifact replacing `Fix commit: TBD` with `$FIX_HASH`:
    ```bash
-   UPDATED=$(get_artifact "05-review-round-$(printf '%02d' $N)" | sed "s/\*\*Fix commit:\*\* TBD/**Fix commit:** $FIX_HASH/")
+   UPDATED=$(get_artifact "08-review-round-$(printf '%02d' $N)" | sed "s/\*\*Fix commit:\*\* TBD/**Fix commit:** $FIX_HASH/")
    # Never POST empty/error content over a good artifact
    if [ -n "$UPDATED" ] && grep -q "^\*\*Fix commit:\*\* $FIX_HASH" <<<"$UPDATED"; then
-     post_artifact "05-review-round-$(printf '%02d' $N)" "$UPDATED" || exit 1
+     post_artifact "08-review-round-$(printf '%02d' $N)" "$UPDATED" || exit 1
    else
      echo "could not read round artifact; not overwriting" >&2; exit 1
    fi
@@ -315,15 +317,15 @@ If `slack_notifications` is enabled, thread under Step 3's message:
 Round {N} ({SKILL_NAME}): ✅ PASS (no CRITICAL/MAJOR) / ❌ FAIL (CRITICAL/MAJOR found) — {fixed} fixed, {deferred} deferred
 ```
 
-Fetch the current README from the service, add a row for this round, and POST it back. The row is labelled `05 — Code Review {N}` so review rounds line up with the stage numbering:
+Fetch the current README from the service, add a row for this round, and POST it back. The row is labelled `08 — Code Review {N}` so review rounds line up with the stage numbering:
 
 ```
-| 05 — Code Review {N} | {SKILL_NAME} | ✅ Approved (no CRITICAL/MAJOR) / 🔧 Fixed N, deferred M | {tokens} | n/a |
+| 08 — Code Review {N} | {SKILL_NAME} | ✅ Approved (no CRITICAL/MAJOR) / 🔧 Fixed N, deferred M | {tokens} | n/a |
 ```
 
 🔧 means findings were fixed (not a failure); ✅ means no CRITICAL/MAJOR findings (MINOR-only fixes still show 🔧 with their count but pass the gate). If the lifecycle README's table has trailing `Tokens` / `Est. cost` columns, fill them: tokens from the round's `**Usage:**` line, cost `n/a` unless the model is priced. If the table has only 3 columns, emit just the first three cells and leave the rest blank.
 
-Place it after the last existing `| 05 — Code Review` row; if there is none, after the last `| 04` row (e.g. `04.5 — Simplify`); if neither exists, at the end of the table. Never put it below the table's footer lines (`**Cycle result:**` etc.). If a row for the same round already exists (re-run after a crash), replace it instead of adding a second.
+Place it after the last existing `| 08 — Code Review` row; if there is none, after the last `| 07` row (e.g. `07 — QA Round 1`) or, failing that, the last `| 06` row (`06 — CI`); if neither exists, at the end of the table. Never put it below the table's footer lines (`**Cycle result:**` etc.). If a row for the same round already exists (re-run after a crash), replace it instead of adding a second.
 
 ---
 
@@ -333,7 +335,7 @@ After completing Step D for the last configured round, check the termination con
 
 ```bash
 NEEDS_RERUN=0
-if get_artifact "05-review-round-$(printf '%02d' $N)" | tr -d '\r' | \
+if get_artifact "08-review-round-$(printf '%02d' $N)" | tr -d '\r' | \
    awk '/^### Fixed[[:space:]]*$/{f=1;next} /^### /{f=0} f' | \
    grep -qE '^- \[(CRITICAL|MAJOR)\]'; then
   NEEDS_RERUN=1
@@ -351,7 +353,7 @@ Use `$NEEDS_RERUN` for the checks below.
 
 Before writing the summary line, derive fix commit hashes by reading each round artifact from the service:
 ```bash
-for s in $(list_stages | grep '^05-review-round-'); do
+for s in $(list_stages | grep -E '^(05|08)-review-round-'); do
   get_artifact "$s" | grep '^\*\*Fix commit:\*\*' | grep -v 'n/a\|TBD' | awk '{print $NF}'
 done
 ```
