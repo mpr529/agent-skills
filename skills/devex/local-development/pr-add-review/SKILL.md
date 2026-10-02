@@ -4,7 +4,7 @@ description: Record an extra code review (another Claude session, a human, or pa
 allowed-tools: Bash(git:*), Bash(gh:*), Bash(curl:*), Bash(jq:*), Bash(grep:*), Bash(cut:*), Bash(head:*), Bash(python3:*), Bash(cat:~/.*), Read
 metadata:
   owner: jeffrudnick-wk
-  version: "1.0.0"
+  version: "1.0.1"
 ---
 
 # Skill: pr-add-review
@@ -49,7 +49,7 @@ Invoke via your tool's skill mechanism (`/pr-add-review` in Claude Code, `@pr-ad
    ```
 
    Write content to a temp file first (never inline `$(cat)` into JSON). If a call fails, report it and stop; do not assume the stage is absent.
-2. **Ensure a trail exists.** `list_stages`:
+2. **Ensure a trail exists, before writing any review round.** The round and its README row hang off the dispatch and README stages, so create those first and only then continue to step 3. `list_stages`:
    - No stages: POST a minimal `00-dispatch` (repo, PR, branch, timestamp, `**Config:** created by pr-add-review`; field layout per `/pr-lifecycle` `00-dispatch`) and a `README` with the table in the `pr-lifecycle` README format (`| Step | Skill | Status |`, plus `| Tokens | Est. cost |` only when the cost add-on is installed, see step 5). Add `01`–`04` rows only if those stages exist; never invent them.
    - README missing but stages exist: rebuild it from the existing stages, linking each row to its stage.
 3. **Next round number.** `N` = highest existing `05-review-round-NN` + 1, zero-padded. Never overwrite an existing round.
@@ -85,6 +85,7 @@ Invoke via your tool's skill mechanism (`/pr-add-review` in Claude Code, `@pr-ad
 7. **README row.** Fetch README and add a row linked to the stage per the `pr-lifecycle` "README links" convention. Match the README's existing header columns: with Tokens/Est. cost columns (cost add-on) use `| 05 — Code Review {N} | external review | {status} | {tokens or —} | {cost or —} |` (tokens/cost from step 5, e.g. `245k` / `$0.25`; `—` when usage is unknown); without them use `| 05 — Code Review {N} | external review | {status} |`. Never add cost columns to a README that lacks them.
    - Status: `Approved: true` with no fixed or deferred findings: `✅ Approved`. `Approved: true` otherwise: `✅ Approved (fixed N, deferred M)`. `Approved: false`: `🔧 Fixed N, deferred M` (use `⚠️ Residual findings` if a CRITICAL/MAJOR remains). Nothing recorded (all findings dropped as wrong/already fixed): `✅ Approved — no findings`. Rejected review (reviewer rejected the PR): `❌ Rejected`.
    - Placement: after the last `05 —` row; else after the last `04` row; else at the end of the table.
+   - Links: link the new row to its stage. If the existing rows are unlinked (a README written by `/pr-prepare` or an older run), leave their text alone and link only the row you add; don't rewrite rows you didn't touch.
    - If the row already exists, replace it.
    - Keep footer paragraphs below the table. If the README's `**Result:**` says ready but this round is unresolved, change it to `Residual findings — see round {N}`.
 8. **Cost.** Only relevant with the cost add-on. If a `07-cost` stage exists, do not edit it; tell the user it doesn't include this round and `/pr-lifecycle` Finalization will refresh it.
