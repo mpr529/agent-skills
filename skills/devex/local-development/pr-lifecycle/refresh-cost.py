@@ -1,0 +1,640 @@
+#!/usr/bin/env python3
+"""One-command cost refresh for pr-lifecycle (stdlib only), replacing the old `refresh_cost` shell function.
+
+Usage:
+  refresh-cost.py --refresh --repo REPO --pr N [--ticket QAF-1234] [--final] [--result TEXT]
+                  [--overrides stages.json] [--session <session>.jsonl] [--since ISO]
+  refresh-cost.py --check-fresh --repo REPO --pr N
+
+--refresh does everything in one process, so nothing has to survive between Bash calls:
+  1. reads the artifacts base URL and key file from the USER config ($SKILL_DIR/pr-lifecycle.yml, the
+     directory this script lives in; a repo config is never read, so it cannot redirect the key),
+  2. picks the usage source: the newest Claude Code transcript for the cwd, else Cursor when
+     cursor_agent_id / CURSOR_AGENT_ID or cursor_user_email is configured, else `unknown` with a reason,
+  3. loads today's rate card from the artifacts service (validated with cost-report.py's card check, fetched
+     with fetch-prices.py when missing, then a 7-day look-back), applying model_prices from the user config,
+  4. runs cost-report.py (and fetch-cursor-usage.py for Cursor) and POSTs the `09-cost` stage,
+  5. fetches the README, rewrites the `Total:` line and the per-row Tokens / Est. cost cells, and POSTs it.
+--final drops the `interim` marker and ends the README with the `**Result:**` and `**Cost:**` paragraphs.
+It is idempotent (everything is recomputed from the full usage source; 09-cost and README are overwrites) and
+it never fails a step: on any error it exits 0 after printing `Cost: unknown (reason)`. The LAST line printed
+is always the `Cost:` line. The API keys are read from files and sent only in request headers; they are never
+placed on a command line or printed.
+
+--check-fresh is the pre-ready gate: exit 1 with a message when the newest `09-cost` is older than the newest
+stage artifact other than README / 09-cost, or when the README `Total:` line is missing or still `interim`.
+It fails closed (exit 1) when the service cannot be reached, because freshness could not be verified.
+
+Row cells (the same rules the skill documents): `—` for steps that run no model (00, 01, 06); `unknown` when
+09-cost is the unknown stage or a model-work row cannot be windowed; windowed figures from the `stages`
+overrides (`--overrides` / COST_OVERRIDES, rows named exactly like the README rows) for transcript sources;
+`n/a` for Cursor sources, which cannot be windowed. Figures already written by /pr-prepare or /pr-qa are kept
+when within 10% of the computed ones, otherwise replaced. Rows still `pending` are left alone.
+"""
+import argparse, datetime, glob, importlib.util, json, os, re, subprocess, sys, tempfile, urllib.error, urllib.request
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+TIMEOUT = 30
+NO_MODEL_ROWS = ("00", "01", "06")
+SKIP_STAGES = ("README", "09-cost")
+
+
+def _load(name, fname):
+    spec = importlib.util.spec_from_file_location(name, os.path.join(HERE, fname))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+cost = _load("cost_report", "cost-report.py")
+fetch = _load("fetch_cursor_usage", "fetch-cursor-usage.py")
+
+
+class ServiceError(Exception):
+    pass
+
+
+# ------------------------------------------------------------------ HTTP (monkeypatch `http` in tests)
+def http(method, url, key, body=None):
+    """One request to the artifacts service -> (status, text). Raises ServiceError on transport errors."""
+    headers = {"Authorization": "Bearer " + key}
+    data = None
+    if body is not None:
+        data = json.dumps(body).encode()
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, data=data, method=method, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
+            return r.status, r.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as e:
+        return e.code, ""
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        raise ServiceError("%s calling the artifacts service" % type(e).__name__)
+
+
+class Service:
+    def __init__(self, base, key, repo, pr):
+        self.base, self.key, self.repo, self.pr = base.rstrip("/"), key, str(repo), str(pr)
+
+    def get(self, stage, repo=None, pr=None):
+        """Raw stage body, or None when the stage does not exist."""
+        st, text = http("GET", "%s/artifacts/%s/%s/%s" % (self.base, repo or self.repo, pr or self.pr, stage), self.key)
+        if st == 404:
+            return None
+        if st != 200:
+            raise ServiceError("GET %s returned HTTP %s" % (stage, st))
+        return text
+
+    def post(self, stage, content, repo=None, pr=None, content_type="text/markdown"):
+        body = {"repo": repo or self.repo, "pr": str(pr or self.pr), "stage": stage, "content": content, "contentType": content_type}
+        st, text = http("POST", self.base + "/artifacts", self.key, body)
+        try:
+            ok = st == 200 and json.loads(text).get("ok") is True
+        except ValueError:
+            ok = False
+        if not ok:
+            raise ServiceError("POST %s failed (HTTP %s)" % (stage, st))
+
+    def list(self):
+        st, text = http("GET", "%s/artifacts/%s/%s" % (self.base, self.repo, self.pr), self.key)
+        if st != 200:
+            raise ServiceError("listing stages returned HTTP %s" % st)
+        try:
+            return json.loads(text).get("artifacts") or []
+        except (ValueError, AttributeError):
+            raise ServiceError("listing stages returned unreadable JSON")
+
+
+# ------------------------------------------------------------------ config (user config only)
+def _scalar(v):
+    v = v.strip()
+    if len(v) >= 2 and v[0] == v[-1] and v[0] in "'\"":
+        return v[1:-1]
+    if v == "{}":
+        return {}
+    if v.lower() in ("true", "false"):
+        return v.lower() == "true"
+    try:
+        return int(v)
+    except ValueError:
+        pass
+    try:
+        return float(v)
+    except ValueError:
+        return v
+
+
+def simple_yaml(text):
+    """Tiny YAML subset (nested maps, scalars, comments) used only when PyYAML is not installed."""
+    root, stack = {}, [(-1, None)]
+    stack[0] = (-1, root)
+    for raw in text.splitlines():
+        line = re.sub(r"(^|\s)#.*$", "", raw).rstrip()
+        if not line.strip():
+            continue
+        m = re.match(r"(\s*)([^:\s][^:]*?):(?:\s+(.*))?$", line)
+        if not m:
+            continue
+        indent, k, v = len(m.group(1)), m.group(2).strip().strip("'\""), m.group(3)
+        while stack[-1][0] >= indent:
+            stack.pop()
+        parent = stack[-1][1]
+        if v is None or v == "":
+            d = {}
+            parent[k] = d
+            stack.append((indent, d))
+        else:
+            parent[k] = _scalar(v)
+    return root
+
+
+def load_config(path):
+    try:
+        with open(path) as f:
+            text = f.read()
+    except OSError:
+        return {}
+    try:
+        import yaml  # optional; not in the standard library
+        return yaml.safe_load(text) or {}
+    except ImportError:
+        return simple_yaml(text)
+    except Exception:
+        return simple_yaml(text)
+
+
+def expand(p):
+    return os.path.expanduser(p) if p else ""
+
+
+def read_api_key(path):
+    try:
+        with open(expand(path)) as f:
+            for ln in f:
+                m = re.match(r"\s*(?:export\s+)?API_KEY=(.*)$", ln)
+                if m and m.group(1).strip().strip("'\""):
+                    return m.group(1).strip().strip("'\"")
+    except OSError:
+        pass
+    return ""
+
+
+# ------------------------------------------------------------------ helpers
+def short(msg, key=""):
+    s = " ".join(str(msg).split())
+    if key:
+        s = s.replace(key, "***")
+    return s[:200]
+
+
+def utc_today():
+    return datetime.datetime.now(datetime.timezone.utc).date()
+
+
+def utc_now_ms():
+    return int(datetime.datetime.now(datetime.timezone.utc).timestamp() * 1000)
+
+
+def fetch_prices_card(region):
+    """Public AWS Price List via fetch-prices.py -> card JSON text, or None."""
+    try:
+        r = subprocess.run([sys.executable, os.path.join(HERE, "fetch-prices.py"), region or "us-east-1"],
+                           capture_output=True, text=True, timeout=90)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return r.stdout if r.returncode == 0 and r.stdout.strip() else None
+
+
+def valid_card(text):
+    try:
+        card = json.loads(text)
+        return card if isinstance(card, dict) and not cost.card_problems(card) else None
+    except (TypeError, ValueError):
+        return None
+
+
+def get_card(svc, region):
+    """Today's card, else a fresh fetch (posted to the shared slot), else the newest valid card of the last 7 days."""
+    today = utc_today()
+    try:
+        card = valid_card(svc.get(today.isoformat(), "_shared", "0"))
+    except ServiceError:
+        card = None
+    if card:
+        return card
+    text = fetch_prices_card(region)
+    card = valid_card(text) if text else None
+    if card:
+        try:
+            svc.post(today.isoformat(), text, "_shared", "0", "application/json")
+        except ServiceError:
+            pass
+        return card
+    for n in range(1, 8):
+        try:
+            card = valid_card(svc.get((today - datetime.timedelta(days=n)).isoformat(), "_shared", "0"))
+        except ServiceError:
+            card = None
+        if card:
+            return card
+    return None
+
+
+def find_session(explicit, projects_dir=None):
+    if explicit:
+        return explicit if os.path.isfile(explicit) else None
+    root = projects_dir or os.path.expanduser("~/.claude/projects")
+    d = os.path.abspath(os.getcwd())
+    while True:
+        files = glob.glob(os.path.join(root, re.sub(r"[/.]", "-", d), "*.jsonl"))
+        if files:
+            return max(files, key=os.path.getmtime)
+        parent = os.path.dirname(d)
+        if parent == d:
+            return None
+        d = parent
+
+
+def first_commit_time(default_branch=None):
+    """Committer time of the branch's first commit (window start for local Cursor sessions)."""
+    bases = ["origin/" + default_branch] if default_branch else []
+    if not bases:
+        try:
+            r = subprocess.run(["git", "symbolic-ref", "--short", "refs/remotes/origin/HEAD"], capture_output=True, text=True, timeout=15)
+            if r.returncode == 0 and r.stdout.strip():
+                bases.append(r.stdout.strip())
+        except (OSError, subprocess.SubprocessError):
+            pass
+        bases += ["origin/main", "origin/master"]
+    for b in bases:
+        try:
+            r = subprocess.run(["git", "log", "--reverse", "--format=%cI", "%s..HEAD" % b], capture_output=True, text=True, timeout=15)
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if r.returncode == 0 and r.stdout.strip():
+            return r.stdout.split()[0]
+    return None
+
+
+def run_cost_report(args):
+    r = subprocess.run([sys.executable, os.path.join(HERE, "cost-report.py")] + args, capture_output=True, text=True)
+    return r.returncode, r.stdout, r.stderr
+
+
+# ------------------------------------------------------------------ outcome of a refresh
+def unknown_outcome(reason, title):
+    reason = short(reason) or "unspecified"
+    return {"kind": "unknown", "reason": reason, "md": cost.unknown_report(reason, title), "stages": {},
+            "body": "unknown (%s)" % reason}
+
+
+def transcript_body(j):
+    groups = j.get("groups") or {}
+    pr_groups = [groups.get(g) or {} for g in cost.PR_GROUPS]
+    tokens = sum(g.get("tokens") or 0 for g in pr_groups)
+    if any(g.get("unpriced") for g in pr_groups):
+        return "%s tokens (est., tokens only: some models have no price; skill development excluded)" % cost.fmt_n(tokens)
+    audit = (groups.get("audit") or {}).get("cost") or 0
+    return ("~$%.2f (est., PR total = core + quality gates + audit recording; audit overhead ~$%.2f, %.0f%%; "
+            "skill development excluded)" % (j.get("pr_total_cost") or 0, audit, j.get("audit_share_pct") or 0))
+
+
+def compute(args, cfg, svc):
+    title = args.ticket or ""
+    session = find_session(args.session, args.projects_dir)
+    agent_id = os.environ.get("CURSOR_AGENT_ID") or cfg.get("cursor_agent_id") or ""
+    email = cfg.get("cursor_user_email") or ""
+    tmp = tempfile.mkdtemp(prefix="refresh-cost-")
+    if session:
+        model_prices = cfg.get("model_prices") if isinstance(cfg.get("model_prices"), dict) and cfg.get("model_prices") else None
+        card = get_card(svc, cfg.get("price_region") or "us-east-1")
+        if not card and not model_prices:
+            return unknown_outcome("no rates", title)
+        argv = ["--session", session, "--title", title, "--tier", str(cfg.get("price_tier") or "standard")]
+        if card:
+            p = os.path.join(tmp, "card.json")
+            json.dump(card, open(p, "w"))
+            argv += ["--rates", p]
+        if model_prices:
+            p = os.path.join(tmp, "model_prices.json")
+            json.dump(model_prices, open(p, "w"))
+            argv += ["--model-prices", p]
+        ov = args.overrides or os.environ.get("COST_OVERRIDES") or ""
+        if ov:
+            argv += ["--overrides", ov]
+        rc, md, err = run_cost_report(argv)
+        rcj, js, _ = run_cost_report(argv + ["--json"])
+        if rc != 0 or rcj != 0:
+            return unknown_outcome("script error: " + short(err), title)
+        j = json.loads(js)
+        stages = {}
+        for st in j.get("stages") or []:
+            stages[norm_label(st.get("row", ""))] = st
+        return {"kind": "transcript", "reason": "", "md": md.rstrip("\n"), "stages": stages, "body": transcript_body(j)}
+    if agent_id or email:
+        key_file = expand(cfg.get("cursor_api_key_source"))
+        if not key_file:
+            return unknown_outcome("Cursor API key not configured", title)
+        since = args.since or os.environ.get("CURSOR_SINCE") or ""
+        if email and not since:
+            since = first_commit_time(args.default_branch) or ""
+        if email and not since:
+            return unknown_outcome("Cursor local window unknown (no commits on the branch yet)", title)
+        try:
+            ckey = fetch.read_key({"CURSOR_API_KEY_FILE": key_file})
+        except FileNotFoundError:
+            return unknown_outcome("Cursor API key not configured", title)
+        data = {"source": "cursor", "fetched_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+        try:
+            if agent_id:
+                data["cloud"] = fetch.fetch_cloud(agent_id, ckey)
+            if email:
+                s_ms, u_ms = fetch.to_ms(since), utc_now_ms()
+                data["events"] = fetch.fetch_events(email, s_ms, u_ms, ckey)
+                data["window"] = {"since": s_ms, "until": u_ms}
+        except (fetch.FetchError, ValueError) as e:
+            return unknown_outcome("Cursor API error: " + short(e, ckey), title)
+        p = os.path.join(tmp, "cursor.json")
+        json.dump(data, open(p, "w"))
+        argv = ["--usage-source", "cursor", "--cursor-usage", p, "--title", title]
+        rc, md, err = run_cost_report(argv)
+        rcj, js, _ = run_cost_report(argv + ["--json"])
+        if rc != 0 or rcj != 0:
+            return unknown_outcome("script error: " + short(err, ckey), title)
+        line = json.loads(js).get("total_line")
+        if not line:
+            return unknown_outcome("no Cursor usage found in the file", title)
+        return {"kind": "cursor", "reason": "", "md": md.rstrip("\n"), "stages": {}, "body": line}
+    return unknown_outcome("no Claude Code transcript and Cursor not configured", title)
+
+
+# ------------------------------------------------------------------ README rewrite (pure functions)
+def norm_label(s):
+    s = re.sub(r"[\u2013\u2014-]+", "-", s or "")
+    return " ".join(s.lower().split())
+
+
+def strip_link(cell):
+    m = re.match(r"\[([^\]]*)\]\([^)]*\)\s*$", cell.strip())
+    return m.group(1) if m else cell.strip()
+
+
+def parse_tokens(s):
+    m = re.fullmatch(r"\s*([\d,]*\.?\d+)\s*([kKmM]?)\s*(?:tokens?)?\s*", s or "")
+    if not m:
+        return None
+    return float(m.group(1).replace(",", "")) * {"": 1, "k": 1e3, "m": 1e6}[m.group(2).lower()]
+
+
+def parse_cost(s):
+    m = re.fullmatch(r"\s*~?\$([\d,]*\.?\d+).*", s or "")
+    return float(m.group(1).replace(",", "")) if m else None
+
+
+def fmt_tok(n):
+    n = int(round(n))
+    if n >= 1000000:
+        return "%.1fM" % (n / 1e6)
+    return "%dk" % int(round(n / 1000.0)) if n >= 1000 else str(n)
+
+
+def close(a, b):
+    return abs(a - b) <= 0.1 * max(abs(b), 1e-9)
+
+
+def row_cells(label, status, existing, out):
+    """(Tokens, Est. cost) for one README row."""
+    num = re.match(r"\s*(\d+)", label)
+    if "pending" in status.lower():
+        return existing if any(existing) else ("—", "—")
+    if num and num.group(1).zfill(2) in NO_MODEL_ROWS:
+        return ("—", "—")
+    if out["kind"] == "unknown":
+        return ("unknown", "unknown")
+    old_t, old_c = parse_tokens(existing[0]), parse_cost(existing[1])
+    have_old = old_t is not None
+    if out["kind"] == "cursor":
+        return existing if have_old else ("n/a", "n/a")
+    st = out["stages"].get(norm_label(label))
+    if st is None or not st.get("tokens"):
+        return existing if have_old else ("unknown", "unknown")
+    new_t = st["tokens"]
+    new_c = cost.fmt_c(st)
+    new_cv = parse_cost(new_c)
+    tok = existing[0] if have_old and close(old_t, new_t) else fmt_tok(new_t)
+    if old_c is not None and new_cv is not None and close(old_c, new_cv):
+        c = existing[1]
+    else:
+        c = new_c
+    return (tok, c)
+
+
+def split_row(line):
+    return [c.strip() for c in line.strip().strip("|").split("|")]
+
+
+def join_row(cells):
+    return "| " + " | ".join(cells) + " |"
+
+
+def is_sep(line):
+    return bool(re.fullmatch(r"\s*\|?[\s:\-|]+\|?\s*", line)) and "-" in line
+
+
+def rewrite_table(lines, out):
+    """Return (lines, index_after_table or None). Adds Tokens / Est. cost columns if the header lacks them."""
+    i = 0
+    while i < len(lines):
+        if lines[i].lstrip().startswith("|") and i + 1 < len(lines) and is_sep(lines[i + 1]):
+            hdr = split_row(lines[i])
+            if len(hdr) >= 3 and "status" in hdr[2].lower():
+                break
+        i += 1
+    else:
+        return lines, None
+    hdr = split_row(lines[i])
+    add = len(hdr) < 5
+    if add:
+        hdr = hdr[:3] + ["Tokens", "Est. cost"]
+        lines[i] = join_row(hdr)
+        lines[i + 1] = join_row(["------"] * 3 + ["--------", "-----------"])
+    j = i + 2
+    while j < len(lines) and lines[j].lstrip().startswith("|"):
+        c = split_row(lines[j])
+        c += [""] * (5 - len(c)) if len(c) < 5 else []
+        label = strip_link(c[0])
+        c[3], c[4] = row_cells(label, c[2], (c[3], c[4]), out)
+        lines[j] = join_row(c[:5] + c[5:])
+        j += 1
+    return lines, j
+
+
+def paragraphs_without(text, prefixes):
+    """Drop paragraphs (blank-line separated) that start with one of the prefixes; return (text, removed list)."""
+    kept, removed = [], []
+    for p in re.split(r"\n\s*\n", text.rstrip("\n")):
+        (removed if p.lstrip().startswith(prefixes) else kept).append(p)
+    return "\n\n".join(kept), removed
+
+
+def rewrite_readme(text, out, total_line, final, result=None):
+    lines = text.rstrip("\n").split("\n")
+    lines, after = rewrite_table(lines, out)
+    # exactly one Total line: replace the first, drop any others
+    idx = [k for k, ln in enumerate(lines) if ln.startswith("Total:")]
+    if idx:
+        lines[idx[0]] = total_line
+        for k in reversed(idx[1:]):
+            del lines[k]
+    else:
+        pos = len(lines) if after is None else min(after, len(lines))
+        block = [total_line]
+        if pos > 0 and lines[pos - 1].strip():
+            block.insert(0, "")
+        if pos < len(lines) and lines[pos].strip():
+            block.append("")
+        lines[pos:pos] = block
+    body = "\n".join(lines)
+    cost_par = "**Cost:** " + out["body"]
+    if final:
+        body, removed = paragraphs_without(body, ("**Result:**", "**Cost:**"))
+        old = next((p for p in removed if p.lstrip().startswith("**Result:**")), None)
+        res = "**Result:** " + result if result else (old.strip() if old else "**Result:** ✅ Ready for external review")
+        return body.rstrip("\n") + "\n\n" + res + "\n\n" + cost_par + "\n"
+    if re.search(r"(?m)^\*\*Cost:\*\*", body):
+        body = re.sub(r"(?m)^\*\*Cost:\*\*.*$", lambda m: cost_par, body)
+    return body.rstrip("\n") + "\n"
+
+
+def total_line_for(out, base, repo, pr, final):
+    line = "Total: %s — [09 — Cost](%s/%s/%s/09-cost)" % (out["body"], base.rstrip("/"), repo, pr)
+    return line if final else line + " — interim"
+
+
+# ------------------------------------------------------------------ modes
+def setup(args):
+    cfg_path = args.config or os.path.join(HERE, "pr-lifecycle.yml")
+    cfg = load_config(cfg_path)
+    base = args.base_url or cfg.get("artifacts_base_url") or ""
+    key_file = args.key_file or cfg.get("artifacts_api_key_source") or ""
+    if not base:
+        raise ServiceError("artifacts service not configured (no artifacts_base_url in the user config)")
+    key = read_api_key(key_file)
+    if not key:
+        raise ServiceError("artifacts API key not found (artifacts_api_key_source in the user config)")
+    return cfg, Service(base, key, args.repo, args.pr)
+
+
+def do_refresh(args):
+    cfg, svc = setup(args)
+    try:
+        out = compute(args, cfg, svc)
+    except Exception as e:
+        out = unknown_outcome("script error: " + short(e, svc.key), args.ticket or "")
+    svc.post("09-cost", out["md"])
+    readme = svc.get("README")
+    if readme is None:
+        note = " (no README stage to update)"
+    else:
+        svc.post("README", rewrite_readme(readme, out, total_line_for(out, svc.base, svc.repo, svc.pr, args.final), args.final, args.result))
+        note = ""
+    return "Cost: %s%s%s" % (out["body"], "" if args.final else " (interim)", note)
+
+
+def parse_ts(v):
+    if isinstance(v, (int, float)):
+        return datetime.datetime.fromtimestamp(v / 1000.0 if v > 1e11 else v, datetime.timezone.utc)
+    d = datetime.datetime.fromisoformat(str(v).strip().replace("Z", "+00:00"))
+    return d if d.tzinfo else d.replace(tzinfo=datetime.timezone.utc)
+
+
+def do_check_fresh(args):
+    """-> list of problems (empty = fresh)."""
+    _, svc = setup(args)
+    latest = {}
+    for a in svc.list():
+        if not isinstance(a, dict) or not a.get("stage"):
+            continue
+        try:
+            t = parse_ts(a.get("createdAt"))
+        except (ValueError, TypeError):
+            raise ServiceError("stage %s has no readable createdAt" % a["stage"])
+        if a["stage"] not in latest or t > latest[a["stage"]]:
+            latest[a["stage"]] = t
+    problems = []
+    if "09-cost" not in latest:
+        problems.append("no 09-cost artifact exists")
+    else:
+        newer = sorted((t, s) for s, t in latest.items() if s not in SKIP_STAGES and t > latest["09-cost"])
+        if newer:
+            problems.append("09-cost (%s) is older than %s (%s)" % (
+                latest["09-cost"].strftime("%Y-%m-%dT%H:%M:%SZ"), ", ".join(s for _, s in newer), newer[-1][0].strftime("%Y-%m-%dT%H:%M:%SZ")))
+    readme = svc.get("README")
+    line = next((ln for ln in (readme or "").splitlines() if ln.startswith("Total:")), None)
+    if readme is None:
+        problems.append("README stage does not exist")
+    elif line is None:
+        problems.append("README has no `Total:` line")
+    elif re.search(r"\binterim\b", line):
+        problems.append("README `Total:` line is still marked interim")
+    return problems
+
+
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        raise ValueError(message)
+
+
+def build_parser():
+    ap = Parser(description=__doc__.split("\n")[0])
+    g = ap.add_mutually_exclusive_group(required=True)
+    g.add_argument("--refresh", action="store_true", help="regenerate 09-cost and the README cost cells")
+    g.add_argument("--check-fresh", action="store_true", help="pre-ready gate: 09-cost newer than the steps, README Total final")
+    ap.add_argument("--repo", required=True)
+    ap.add_argument("--pr", required=True)
+    ap.add_argument("--ticket", default="", help="Jira key or PR title for the 09-cost heading")
+    ap.add_argument("--final", action="store_true", help="drop `interim`; add the Result / Cost footer paragraphs")
+    ap.add_argument("--result", default="", help="text of the **Result:** paragraph with --final (default: keep, else 'Ready for external review')")
+    ap.add_argument("--overrides", default="", help="stages overrides JSON (default: $COST_OVERRIDES)")
+    ap.add_argument("--session", default="", help="Claude Code session .jsonl (default: newest for the cwd)")
+    ap.add_argument("--projects-dir", default="", help=argparse.SUPPRESS)
+    ap.add_argument("--since", default="", help="Cursor local window start (default: $CURSOR_SINCE, else the branch's first commit)")
+    ap.add_argument("--default-branch", default="")
+    ap.add_argument("--config", default="", help=argparse.SUPPRESS)
+    ap.add_argument("--base-url", default="", help=argparse.SUPPRESS)
+    ap.add_argument("--key-file", default="", help=argparse.SUPPRESS)
+    return ap
+
+
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    checking = "--check-fresh" in argv
+    try:
+        args = build_parser().parse_args(argv)
+    except ValueError as e:
+        if checking:
+            print("cost check failed: %s" % e, file=sys.stderr)
+            return 2
+        print("Cost: unknown (script error: %s)" % short(e))
+        return 0
+    if checking:
+        try:
+            problems = do_check_fresh(args)
+        except Exception as e:
+            print("cost NOT fresh: cannot verify (%s)" % short(e), file=sys.stderr)
+            return 1
+        if problems:
+            for p in problems:
+                print("cost NOT fresh: %s. Run `refresh-cost.py --refresh --final` and check again." % p, file=sys.stderr)
+            return 1
+        print("cost fresh: 09-cost is current and the README Total is final")
+        return 0
+    try:
+        print(do_refresh(args))
+    except Exception as e:
+        print("Cost: unknown (%s)" % short(e if isinstance(e, ServiceError) else "script error: %s" % e))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
