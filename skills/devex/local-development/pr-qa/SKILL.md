@@ -1,10 +1,10 @@
 ---
 name: pr-qa
-description: Deploys a PR to a free dev service via Bender, confirms the PR's exact head commit is live, runs a PR-specific HTTP check plan against it, and uploads the plan and results to the ai-sdlc-artifacts service (06-qa-plan, 06-qa-round-N). Checks it can't automate are handed back as a human checklist. Use standalone or from pr-lifecycle Step 6.
+description: Deploys a PR to a free dev service via Bender, confirms the PR's exact head commit is live, runs a PR-specific HTTP check plan against it, and uploads the plan and results to the ai-sdlc-artifacts service (07-qa-plan, 07-qa-round-N). Checks it can't automate are handed back as a human checklist. Use standalone or from pr-lifecycle Step 7.
 allowed-tools: Bash(git:*), Bash(gh:*), Bash(curl:*), Bash(jq:*), Bash(python3:*), Bash(find:*), Bash(mktemp:*), Bash(ls:*), Bash(grep:*), Bash(cut:*), Bash(date:*), Bash(sleep:*)
 metadata:
   owner: jeffrudnick-wk
-  version: "1.1.1"
+  version: "1.2.0"
 ---
 
 # Skill: pr-qa
@@ -15,7 +15,7 @@ metadata:
 
 - `plan-only` — write and upload the check plan, stop.
 - `no-deploy` — skip Phase 2; run checks against whatever the chosen service already runs, but only if its deployed SHA already equals the PR head (Phase 2 step 5 still applies).
-- `final` — post-code-review re-verification (pr-lifecycle Step 7.5). Skip Phase 1: reuse the checks from the latest `06-qa-plan` whatever its `**PR head:**`, then deploy the current head and run as normal. The round gets `**Kind:** final`, and its "Not run" list carries over the gating round's human/cluster checks as `carried from round {M}`.
+- `final` — post-code-review re-verification (pr-lifecycle Step 8.5). Skip Phase 1: reuse the checks from the latest `07-qa-plan` (or legacy `06-qa-plan`) whatever its `**PR head:**`, then deploy the current head and run as normal. The round gets `**Kind:** final`, and its "Not run" list carries over the gating round's human/cluster checks as `carried from round {M}`.
 - `service=` — deploy targets for this run, tried in order, replacing `qa_services` from the merged config. Use it when the PR changes a different service from the repo default (e.g. an admin UI rather than the bot).
 
 Helpers in `scripts/` (run with `python3 $SKILL_DIR/scripts/<file>`; `SKILL_DIR` is set in Setup, wherever your tool installed the skill):
@@ -61,9 +61,13 @@ Helpers in `scripts/` (run with `python3 $SKILL_DIR/scripts/<file>`; `SKILL_DIR`
 7. `export BENDER_MCP_URL=<bender_mcp_url from config>` so `bender.py` talks to the configured sidecar.
 8. Resolve `SUITE_DIR` for the target (see Regression suite). With several targets, resolve per target; they must share a suite or be run as separate invocations.
 
-## Phase 1 — plan (stage `06-qa-plan`)
+## Legacy stage names
 
-If `06-qa-plan` exists and its `**PR head:**` line equals the current `HEAD_SHA` (full 40 chars) and its `**Targets:**` line matches this run's targets, reuse it and extract its fenced `json` block as `$QA_DIR/checks.json`. Otherwise:
+Trails started before the lifecycle renumbering store QA as `06-qa-plan` / `06-qa-round-N` (README rows `06 — QA Round {N}`), CI as `04-ci` and simplify as `04.5-simplify`. Read the legacy names as the same stages (latest plan, round numbering, the exploratory-round CI/simplify check, staleness), write new stages as `07-qa-plan` / `07-qa-round-N`, and never rename old ones. Rounds from both prefixes share one numbering sequence.
+
+## Phase 1 — plan (stage `07-qa-plan`)
+
+If `07-qa-plan` (or legacy `06-qa-plan`) exists and its `**PR head:**` line equals the current `HEAD_SHA` (full 40 chars) and its `**Targets:**` line matches this run's targets, reuse it and extract its fenced `json` block as `$QA_DIR/checks.json`. Otherwise:
 
 1. Read the PR diff (`gh pr diff`) and description, focusing on its Test plan section. Read `$SUITE_DIR/*.json` if present: those are the regression checks, don't duplicate them.
 2. Write `$QA_DIR/checks.json` in httpcheck format with only the PR-specific checks (ids must not collide with the suite's committed ones). If the PR itself edits `$SUITE_DIR`, those edits are not run until merged (base-branch rule) unless the user approves PR-head QA files; list them in the plan. Cover every externally observable behaviour the PR adds or changes. Tag each:
@@ -71,7 +75,7 @@ If `06-qa-plan` exists and its `**PR head:**` line equals the current `HEAD_SHA`
    - `cluster` — needs kubectl or pod logs (e.g. DB outage, restart timing).
    - `human` — needs a person or an inbox: reading a Slack DM, judging alert content, anything that needs a user session we can't obtain.
    Order checks so captures come before their uses. Put rate-limit checks last: they leave the caller's IP limited for the window.
-3. Upload `06-qa-plan`:
+3. Upload `07-qa-plan`:
 
    ```markdown
    # QA Plan
@@ -124,11 +128,11 @@ How Bender reports the SHA (verified against bender-service source, 2026-09-26):
 3. Re-read `python3 $SKILL_DIR/scripts/bender.py deployed-sha <svc> <cluster>` after the run. If it no longer equals `HEAD_SHA`, someone redeployed mid-run: mark the round inconclusive, not passed.
 4. Check in the reservation if this skill made it (`bender_checkin`), and remove the `$QA_DIR/base` and `$QA_DIR/src` worktrees.
 
-## Phase 4 — report (stage `06-qa-round-N`)
+## Phase 4 — report (stage `07-qa-round-N`)
 
-N = highest existing `06-qa-round-*` + 1. Same shape pr-lifecycle Step 6 expects.
+N = highest existing `07-qa-round-*` (or legacy `06-qa-round-*`) + 1. Same shape pr-lifecycle Step 7 expects.
 
-**Exploratory rounds:** if the PR's `04-ci` doesn't show a pass or `04.5-simplify` doesn't exist (the lifecycle hasn't reached QA), title the round `# QA Round {N} (exploratory)` and add `**Exploratory:** true` under the title, plus the same marker on `06-qa-plan` and in the README row. pr-lifecycle never counts an exploratory round as its QA gate. Say so to the user before running.
+**Exploratory rounds:** if the PR's `06-ci` (or legacy `04-ci`) doesn't show a pass or `05-simplify` (or legacy `04.5-simplify`) doesn't exist (the lifecycle hasn't reached QA), title the round `# QA Round {N} (exploratory)` and add `**Exploratory:** true` under the title, plus the same marker on `07-qa-plan` and in the README row. pr-lifecycle never counts an exploratory round as its QA gate. Say so to the user before running.
 
 ```markdown
 # QA Round {N}
@@ -155,9 +159,9 @@ N = highest existing `06-qa-round-*` + 1. Same shape pr-lifecycle Step 6 expects
 {2–3 sentences: pass/fail counts and anything needing attention.}
 ```
 
-`Approved: true` only if every executed check passed and the SHA held. Approval is for that SHA only: if the PR head moves afterwards, the round no longer covers it (pr-lifecycle Step 6 decides whether to re-run).
+`Approved: true` only if every executed check passed and the SHA held. Approval is for that SHA only: if the PR head moves afterwards, the round no longer covers it (pr-lifecycle Step 7 decides whether to re-run).
 
-Then update the `README` stage: fetch the latest, add or replace the row for this round (`| 06 — QA Round {N} | pr-qa | ✅/❌/⚠️ {passed}/{executed} auto ({service} @ {short SHA}); {n} human + {n} cluster not run |`) in the step table rather than appending it after the review-cycle footer, and POST it back. If the table has trailing `Tokens` and `Est. cost` columns, fill them from the round's `**Usage:**` line (`—` for no-model work; cost `n/a` unless priced); otherwise leave them off. `human`/`cluster` checks that weren't run don't block approval but must be listed. Severity: CRITICAL for security/auth behaviour, MAJOR for a broken feature, MINOR otherwise.
+Then update the `README` stage: fetch the latest, add or replace the row for this round (`| 07 — QA Round {N} | pr-qa | ✅/❌/⚠️ {passed}/{executed} auto ({service} @ {short SHA}); {n} human + {n} cluster not run |`) in the step table rather than appending it after the review-cycle footer, and POST it back. If the table has trailing `Tokens` and `Est. cost` columns, fill them from the round's `**Usage:**` line (`—` for no-model work; cost `n/a` unless priced); otherwise leave them off. `human`/`cluster` checks that weren't run don't block approval but must be listed. Severity: CRITICAL for security/auth behaviour, MAJOR for a broken feature, MINOR otherwise.
 
 If Slack notifications are on, post one message: `QA round {N} for PR #{PR}: ✅/❌ {passed}/{executed} passed, {not run} not run — {artifacts_base_url}/{REPO}/{PR}`.
 
