@@ -160,13 +160,19 @@ def responses(entries):
             rec = seen.get(key)
             if rec is None:
                 rec = seen[key] = {"id": key, "ts": d.get("timestamp", ""), "model": m.get("model", ""),
-                                   "usage": u, "calls": [], "call_ids": set(), "final": False, "chars": 0}
+                                   "usage": u, "calls": [], "call_ids": set(), "block_keys": set(), "final": False, "chars": 0}
                 events.append(("resp", rec))
             elif (u.get("output_tokens") or 0) > (rec["usage"].get("output_tokens") or 0):
                 rec["usage"] = u
             rec["final"] = rec["final"] or m.get("stop_reason") is not None
             for b in m.get("content") or []:
                 if isinstance(b, dict):
+                    # a replayed/duplicated line must not count its content twice
+                    bk = ("id", b.get("id")) if b.get("type") == "tool_use" else (
+                        b.get("type"), b.get("text") or b.get("thinking") or "")
+                    if bk in rec["block_keys"]:
+                        continue
+                    rec["block_keys"].add(bk)
                     rec["chars"] += len(b.get("text") or b.get("thinking") or "") + (
                         len(json.dumps(b.get("input"), ensure_ascii=False)) if b.get("type") == "tool_use" else 0)
                 if isinstance(b, dict) and b.get("type") == "tool_use" and b.get("id") not in rec["call_ids"]:
@@ -195,6 +201,31 @@ def tokens(rec, cache_mode, estimate_output=True):
 
 
 TK = ["input", "output", "cache_read", "cache_write_5m", "cache_write_1h"]
+MAX_RATE = 1000.0  # USD per 1M tokens; anything above (or <= 0, or non-numeric) is not a plausible list price
+
+
+def card_problems(card):
+    """Return a list of problems with a rate card; empty means usable.
+
+    The shared `_shared/0/{date}` slot is writable by anyone with the artifacts API key, so a
+    card is checked before use: every rate must be a number with 0 < rate <= MAX_RATE.
+    One bad value rejects the whole card (callers then try the next newest card, else tokens only).
+    """
+    if not isinstance(card, dict) or not isinstance(card.get("models"), dict) or not card["models"]:
+        return ["no models"]
+    out = []
+    for m, tiers in card["models"].items():
+        if not isinstance(tiers, dict) or not tiers:
+            out.append("%s: no tiers" % m)
+            continue
+        for tier, rates in tiers.items():
+            if not isinstance(rates, dict):
+                out.append("%s/%s: not an object" % (m, tier))
+                continue
+            for k, v in rates.items():
+                if isinstance(v, bool) or not isinstance(v, (int, float)) or not (0 < v <= MAX_RATE):
+                    out.append("%s/%s/%s: implausible rate %r" % (m, tier, k, v))
+    return out
 
 
 class Pricer:
@@ -305,9 +336,10 @@ def inc(a):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--session", required=True)
+    ap.add_argument("--session")
     ap.add_argument("--subagents")
-    ap.add_argument("--rates", required=True)
+    ap.add_argument("--rates")
+    ap.add_argument("--check-rates", metavar="CARD", help="validate a rate card and exit 0 (usable) or 1 (reject)")
     ap.add_argument("--overrides")
     ap.add_argument("--title", default="")
     ap.add_argument("--tier", default="standard")
@@ -318,6 +350,16 @@ def main():
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--verbose", action="store_true")
     a = ap.parse_args()
+    if a.check_rates:
+        try:
+            bad = card_problems(json.load(open(a.check_rates)))
+        except (OSError, ValueError) as e:
+            bad = [str(e)]
+        for b in bad[:5]:
+            sys.stderr.write(b + "\n")
+        sys.exit(1 if bad else 0)
+    if not a.session or not a.rates:
+        ap.error("--session and --rates are required")
 
     ov = json.load(open(a.overrides)) if a.overrides else {}
     rules = {"PROMPT_RULES": PROMPT_RULES, "PROMPT_DEFAULT": PROMPT_DEFAULT, "AGENT_RULES": AGENT_RULES,
@@ -325,6 +367,10 @@ def main():
              "SHORT_PROMPT_INHERIT": SHORT_PROMPT_INHERIT}
     rules.update(ov.get("rules", {}))
     card = json.load(open(a.rates))
+    bad = card_problems(card)
+    if bad:
+        sys.stderr.write("rate card rejected (%s); reporting tokens only\n" % "; ".join(bad[:3]))
+        card = {}
     pricer = Pricer(card, a.tier)
     sub_dir = a.subagents or os.path.splitext(a.session)[0] + "/subagents"
 

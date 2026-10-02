@@ -4,7 +4,7 @@ description: Maintains a full numbered audit trail (via ai-sdlc-artifacts servic
 allowed-tools: Bash(git:*), Bash(gh:*), Bash(make:*), Bash(cat:~/.*), Bash(curl:*), Bash(source:~/.*), Bash(mktemp:*), Bash(printf:*), Bash(read:*), Bash(cp:*), Bash(jq:*), Bash(python3:*), Bash(ls:*), Bash(find:*), Bash(grep:*), Bash(date:*), Bash(cut:*), Bash(head:*), Bash(awk:*)
 metadata:
   owner: jeffrudnick-wk
-  version: "2.12.0"
+  version: "2.13.0"
 ---
 
 # Skill: pr-lifecycle
@@ -146,7 +146,10 @@ A shared artifact holds public AWS Bedrock list rates so every lifecycle run in 
 
 ```bash
 TODAY=$(date -u +%F)
+# A card is usable only if every rate is a number in (0, 1000] USD per 1M tokens (see below).
+valid_card() { local f rc; f=$(mktemp); cat >"$f"; python3 "$SKILL_DIR/cost-report.py" --check-rates "$f" 2>/dev/null; rc=$?; rm -f "$f"; return $rc; }
 CARD=$(curl -sf "$BASE_URL/artifacts/_shared/0/$TODAY" -H "Authorization: Bearer $API_KEY") || CARD=""
+[ -n "$CARD" ] && ! valid_card <<<"$CARD" && CARD=""
 if [ -z "$CARD" ]; then
   CARD=$(python3 "$SKILL_DIR/fetch-prices.py" "${price_region:-us-east-1}" 2>/dev/null) && \
     jq -Rs --arg s "$TODAY" '{repo:"_shared",pr:"0",stage:$s,content:.,contentType:"application/json"}' <<<"$CARD" \
@@ -154,10 +157,11 @@ if [ -z "$CARD" ]; then
 fi
 ```
 
-- If today's card is missing and the fetch fails, look back (up to 7 days of `_shared/0/{date}`) for the newest card and label rates with its `as_of`; if none, report tokens only. A price problem never blocks the lifecycle.
+- If today's card is missing, invalid, or the fetch fails, look back (up to 7 days of `_shared/0/{date}`) for the newest **valid** card and label rates with its `as_of`; if none, report tokens only. A price problem never blocks the lifecycle.
+- **Sanity check.** Before use, a card must pass `cost-report.py --check-rates <card.json>` (exit 0): it has at least one model, and every rate is a real number with `0 < rate <= 1000` (USD per 1M tokens). One bad value rejects the whole card, so a card edited to zero out or inflate costs is skipped rather than half-trusted. `cost-report.py` applies the same check to the card it is given and falls back to tokens only if it fails.
 - `fetch-prices.py` reads the public AWS Price List (no credentials) and writes per-model `standard` and `global` tiers with `input`, `output`, `cache_read`, `cache_write_5m`, `cache_write_1h` (USD per 1M tokens). Look a full model id up by longest slug prefix (`claude-opus-5-5` for `claude-opus-5-5-…`). Only models with a complete rate set appear; others are unpriced.
 - Tier is `price_tier` (default `standard`, the higher regional rate, so estimates err high). Cache writes are priced per the transcript's `cache_creation` split (`ephemeral_5m` / `ephemeral_1h`); `--cache-write 5m` forces the 5m rate.
-- Two runs racing to post the same day's card is harmless (latest wins). The shared `_shared/0/{date}` slot is writable by anyone holding the artifacts API key, so a rate card is trusted input only as far as that key is: it affects dollar estimates, nothing else. `model_prices` in user config overrides it per model.
+- Two runs racing to post the same day's card is harmless (latest wins). The shared `_shared/0/{date}` slot is writable by anyone holding the artifacts API key, so a rate card is trusted input only as far as that key is: it affects dollar estimates, nothing else, and those are always labeled list price with the card's `as_of` date. `model_prices` in user config overrides it per model.
 - The group split is an estimate; `cost-report.py` says so and lists its rules. Fix commits made in response to review or QA findings count as Quality gates, not core.
 
 ## README links

@@ -24,10 +24,8 @@ def slug(service):
     name = re.sub(r"\s*\(Amazon Bedrock Edition\)", "", service).strip().lower()
     return re.sub(r"[^a-z0-9]+", "-", name).strip("-")
 
-def main():
-    region = sys.argv[1] if len(sys.argv) > 1 else "us-east-1"
-    with urllib.request.urlopen(URL, timeout=60) as r:
-        offer = json.load(r)
+def build_card(offer, region="us-east-1"):
+    """Turn an AWS Price List offer document into the rate card dict (raises SystemExit if no Claude rates)."""
     usd = {}
     for sku, terms in offer["terms"]["OnDemand"].items():
         for t in terms.values():
@@ -54,12 +52,18 @@ def main():
         models.setdefault(slug(svc), {}).setdefault(tier, {})[key] = float(usd[sku])
     if not models:
         sys.exit("no Claude rates found in price list")
-    json.dump({
+    return {
         "as_of": offer.get("publicationDate"),
         "fetched_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "region": region, "provider": "bedrock", "source": URL,
         "unit": "USD per 1M tokens", "models": models,
-    }, sys.stdout, indent=1, sort_keys=True)
+    }
+
+def main():
+    region = sys.argv[1] if len(sys.argv) > 1 else "us-east-1"
+    with urllib.request.urlopen(URL, timeout=60) as r:
+        offer = json.load(r)
+    json.dump(build_card(offer, region), sys.stdout, indent=1, sort_keys=True)
 
 if __name__ == "__main__":
     main()
