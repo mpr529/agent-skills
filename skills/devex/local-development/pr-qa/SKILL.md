@@ -4,7 +4,7 @@ description: Deploys a PR to a free dev service via Bender, confirms the PR's ex
 allowed-tools: Bash(git:*), Bash(gh:*), Bash(curl:*), Bash(jq:*), Bash(python3:*), Bash(find:*), Bash(mktemp:*), Bash(ls:*), Bash(grep:*), Bash(cut:*), Bash(date:*), Bash(sleep:*)
 metadata:
   owner: jeffrudnick-wk
-  version: "1.1.0"
+  version: "1.1.1"
 ---
 
 # Skill: pr-qa
@@ -161,7 +161,15 @@ Then update the `README` stage: fetch the latest, add or replace the row for thi
 
 If Slack notifications are on, post one message: `QA round {N} for PR #{PR}: ✅/❌ {passed}/{executed} passed, {not run} not run — {artifacts_base_url}/{REPO}/{PR}`.
 
-Then give the user the human checklist, and propose which passing PR-specific checks to promote into `qa/checks/<suite>/` (commit them to the PR only when the user agrees). If findings need code fixes, fix them only when asked (or when called from pr-lifecycle, which drives fix → rerun convergence).
+Then give the user the human checklist, so the person doing the check knows exactly what to do and what counts as a pass. Print one numbered item per `human` and `cluster` check from `### Not run`, each with the steps and the expected result:
+
+```
+1. [human] {check id} — {what this verifies}
+   Steps: {the concrete actions, e.g. "stop the db container on {service}, then call GET /widgets"}
+   Expected: {the observable result that means pass, e.g. "alert appears in #widgets-alerts within 2 min"}
+```
+
+A one-line pointer to the artifact is not a checklist. Then propose which passing PR-specific checks to promote into `qa/checks/<suite>/` (commit them to the PR only when the user agrees). If findings need code fixes, fix them only when asked (or when called from pr-lifecycle, which drives fix → rerun convergence).
 
 ## Writing good checks
 
