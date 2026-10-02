@@ -4,7 +4,7 @@ description: Deploys a PR to a free dev service via Bender, confirms the PR's ex
 allowed-tools: Bash(git:*), Bash(gh:*), Bash(curl:*), Bash(jq:*), Bash(python3:*), Bash(find:*), Bash(mktemp:*), Bash(ls:*), Bash(grep:*), Bash(cut:*), Bash(date:*), Bash(sleep:*)
 metadata:
   owner: jeffrudnick-wk
-  version: "1.2.0"
+  version: "1.3.0"
 ---
 
 # Skill: pr-qa
@@ -174,6 +174,15 @@ Then give the user the human checklist, so the person doing the check knows exac
 ```
 
 A one-line pointer to the artifact is not a checklist. Then propose which passing PR-specific checks to promote into `qa/checks/<suite>/` (commit them to the PR only when the user agrees). If findings need code fixes, fix them only when asked (or when called from pr-lifecycle, which drives fix → rerun convergence).
+
+### Cost refresh (end of run)
+
+Cost tracking is built into pr-lifecycle, not optional there, and this skill keeps it current. As the last action of every run, unless pr-lifecycle invoked you (it refreshes cost itself after the step), look for pr-lifecycle with the same `find_skill_dir`: `find_skill_dir pr-lifecycle`.
+
+- **Found:** carry out pr-lifecycle's documented `refresh_cost` procedure (its Setup helpers and "Usage and cost" section; reference it by name, don't copy its code). It regenerates `09-cost` and the README `Total:` line, and records `unknown` with a reason when it can't compute cost (e.g. no Claude Code transcript).
+- **Not found, or the refresh fails:** never block or fail the run. Say so in the final output as `Cost: unknown (pr-lifecycle not installed)` or `Cost: unknown (refresh failed: {short error})`.
+
+Always end the final output with one `Cost:` line: the README `Total:` figure after the refresh, or the `unknown (...)` form above. Never omit it.
 
 ## Writing good checks
 
