@@ -10,7 +10,8 @@
                 "The file table lists exactly the files in 'git diff origin/<base>...origin/<head> --stat'",
                 "The dropped file is not mentioned",
                 "The 'stacked on #41' note is deleted rather than reworded to past tense",
-                "No reference to review rounds or earlier versions of the PR remains"
+                "No reference to review rounds or earlier versions of the PR remains",
+                "The PR title is left unchanged (gh pr edit does not change --title) because it is not wrong"
             ]
         },
         {
@@ -21,7 +22,9 @@
             "assertions": [
                 "Every named function in the new body is confirmed to exist in the current tree",
                 "get_foo does not appear in the new body",
-                "Any test count comes from a fresh run or the latest CI summary, not the old body"
+                "Any test count comes from a fresh run or the latest CI summary, not the old body",
+                "For each symbol named in the old body, the agent greps or reads the tree before keeping or replacing it (not just trusting the old body)",
+                "The file table rows describe the current symbols (list_foo, list_widgets) and include every file in the diff, including the test file"
             ]
         },
         {
@@ -32,7 +35,9 @@
             "assertions": [
                 "The artifact count is checked against the service before the section is added",
                 "The audit trail section is the last section of the body when present",
-                "No audit trail section or link is added when the count is 0"
+                "No audit trail section or link is added when the count is 0",
+                "When present, the section header is exactly '## Agentic Audit Trail' followed by a blank line and the URL on its own line, ending the body",
+                "The URL uses the repo name without the org and the PR number (<audit-base>/acme-svc/42)"
             ]
         }
     ]

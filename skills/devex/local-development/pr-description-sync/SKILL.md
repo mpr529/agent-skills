@@ -4,7 +4,7 @@ description: Rewrite a GitHub PR's description (and the title only if it is wron
 allowed-tools: Bash(git:*), Bash(gh:*), Bash(curl:*), Bash(jq:*), Bash(grep:*), Bash(cut:*), Bash(head:*), Bash(cat:~/.*), Bash(mktemp:*), Bash(printf:*), Read, Grep, Glob
 metadata:
   owner: jeffrudnick-wk
-  version: "1.0.0"
+  version: "1.0.1"
 ---
 
 # pr-description-sync
