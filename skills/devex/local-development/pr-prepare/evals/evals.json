@@ -1,0 +1,53 @@
+{
+    "skill_name": "pr-prepare",
+    "evals": [
+        {
+            "id": 1,
+            "prompt": "/pr-prepare on a branch with an open PR and a rounds.yml of two rounds. No audit stages exist yet.",
+            "expected_output": "Each round POSTs a stub, then the full 05-review-round-NN artifact, applies fixes and pushes, then POSTs the artifact again with the real fix commit hash. Nothing under ai-sdlc/ is committed.",
+            "files": [],
+            "assertions": [
+                "A stub stage with 'Approved: TBD' and 'Fix commit: TBD' is POSTed before the review findings",
+                "The final artifact for a round carries the real fix commit hash, not TBD",
+                "Each artifact has Model, Reviewer role and Usage lines, with Usage 'unknown' when the tool reports none",
+                "Fixed and Deferred bullets use the form '[SEVERITY] file:line defect -> fix'",
+                "No ai-sdlc/ files are committed to the repo"
+            ]
+        },
+        {
+            "id": 2,
+            "prompt": "/pr-prepare with require_clean_gate true. Round 3 (the gate) fixed only MINOR findings.",
+            "expected_output": "The cycle ends after that round because no CRITICAL or MAJOR finding was fixed; it does not run another gate round.",
+            "files": [],
+            "assertions": [
+                "Severity is read from the [CRITICAL]/[MAJOR] tags under '### Fixed' in the round's own artifact, not from whether a fix commit exists",
+                "No additional gate round is started",
+                "The README cycle result and rounds-run line are written as separate paragraphs"
+            ]
+        },
+        {
+            "id": 3,
+            "prompt": "/pr-prepare where the final round sets sync_before: true and the base branch has moved since the last push.",
+            "expected_output": "Merges the base branch, runs local tests on the merged tree, pushes, waits for CI on the merge commit, then runs the round. If tests fail only because the base branch is red, reports that instead of fixing it in the PR.",
+            "files": [],
+            "assertions": [
+                "The base branch is merged before the round's review starts",
+                "Local tests run on the merged tree before the push",
+                "The round does not start until CI on the merge commit finishes",
+                "An ambiguous merge conflict stops the run rather than being guessed",
+                "A failure caused by the base branch itself is reported and not patched in this PR"
+            ]
+        },
+        {
+            "id": 4,
+            "prompt": "/pr-prepare with rounds.yml gate_pool and agent_models set, in a tool with no sub-agent facility.",
+            "expected_output": "Runs each review step sequentially in a fresh pass that sees only the diff and the artifact, never the implementer's reasoning.",
+            "files": [],
+            "assertions": [
+                "Each review pass re-reads only the diff and the previous artifact",
+                "The reviewer does not use the implementer's reasoning from earlier in the session",
+                "Config is found by checking .claude, .cursor and .agents skill directories, project before user"
+            ]
+        }
+    ]
+}
