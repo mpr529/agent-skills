@@ -74,11 +74,13 @@
         },
         {
             "id": 6,
-            "prompt": "/pr-qa final invoked by pr-lifecycle Step 8.5.",
-            "expected_output": "pr-qa skips its own cost refresh because pr-lifecycle refreshes it.",
+            "prompt": "/pr-qa final invoked by pr-lifecycle Step 8.5 (pr-lifecycle will also refresh cost itself afterwards).",
+            "expected_output": "pr-qa still runs its own end-of-run cost refresh (unconditional), even though pr-lifecycle refreshes again afterwards.",
             "files": [],
             "assertions": [
-                "pr-qa does not run a cost refresh or POST 09-cost when invoked from pr-lifecycle",
+                "pr-qa carries out pr-lifecycle's refresh_cost as its last action even when invoked from pr-lifecycle; there is no skip exception",
+                "The final output ends with a Cost line",
+                "The double refresh is safe: 09-cost is overwritten, not appended, and totals are recomputed from the full usage source so nothing is double counted",
                 "pr-qa still writes 07-qa-round-N and its README row"
             ]
         }
