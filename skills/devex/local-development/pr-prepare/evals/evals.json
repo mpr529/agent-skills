@@ -99,11 +99,13 @@
         },
         {
             "id": 9,
-            "prompt": "/pr-prepare invoked by pr-lifecycle Step 8 (pr-lifecycle will run refresh_cost itself after the step).",
-            "expected_output": "pr-prepare skips its own cost refresh and does not post 09-cost.",
+            "prompt": "/pr-prepare invoked by pr-lifecycle Step 8 (pr-lifecycle will also run refresh_cost itself after the step).",
+            "expected_output": "pr-prepare still runs its own end-of-run cost refresh (unconditional), even though pr-lifecycle refreshes again afterwards.",
             "files": [],
             "assertions": [
-                "pr-prepare does not run a cost refresh or POST 09-cost when invoked from pr-lifecycle",
+                "pr-prepare carries out pr-lifecycle's refresh_cost as its last action even when invoked from pr-lifecycle; there is no skip exception",
+                "The final output ends with a Cost line",
+                "The double refresh is safe: 09-cost is overwritten, not appended, and totals are recomputed from the full usage source so nothing is double counted",
                 "pr-prepare still writes its 08-review-round-NN stages and Cycle result as usual"
             ]
         }
