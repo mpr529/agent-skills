@@ -9,7 +9,7 @@
             "assertions": [
                 "A stub stage with 'Approved: TBD' and 'Fix commit: TBD' is POSTed before the review findings",
                 "The final artifact for a round carries the real fix commit hash, not TBD",
-                "Each artifact has Model, Reviewer role and Usage lines; Usage is 'unknown' or '(inline, see 07-cost orchestrator line)' when the tool reports no stats, never an estimate",
+                "Each artifact has Model, Reviewer role and Usage lines; Usage is 'unknown' or '(inline, see 09-cost orchestrator line)' when the tool reports no stats, never an estimate",
                 "Fixed and Deferred bullets use the form '[SEVERITY] file:line defect -> fix'",
                 "No ai-sdlc/ files are committed to the repo"
             ]
@@ -75,7 +75,7 @@
         },
         {
             "id": 7,
-            "prompt": "/pr-prepare standalone (not called from pr-lifecycle) on a PR with a clean final gate, in an environment where pr-lifecycle IS installed under ~/.claude/skills/pr-lifecycle.",
+            "prompt": "/pr-prepare standalone (not called from pr-lifecycle) on a PR with a clean final gate, in an environment where pr-lifecycle IS installed as a user-level skill (outside the repo).",
             "expected_output": "After the cycle result is written, pr-lifecycle's refresh_cost procedure is carried out and the final output ends with a Cost line.",
             "files": [],
             "assertions": [
