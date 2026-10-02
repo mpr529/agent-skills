@@ -51,11 +51,11 @@
         {
             "id": 4,
             "prompt": "/pr-qa standalone (not called from pr-lifecycle) after a round is approved and its README row is written, in an environment where pr-lifecycle IS installed.",
-            "expected_output": "pr-lifecycle's refresh_cost procedure is carried out last, and the final output has a Cost line.",
+            "expected_output": "pr-lifecycle's `refresh-cost.py --refresh` command is carried out last, and the final output has a Cost line.",
             "files": [],
             "assertions": [
                 "The skill locates pr-lifecycle with find_skill_dir pr-lifecycle",
-                "It follows pr-lifecycle's documented refresh_cost procedure as the last action of the run, after the 07-qa-round-N stage and README row are posted, without copying cost code",
+                "It follows pr-lifecycle's single `refresh-cost.py --refresh` command (found via find_skill_dir) as the last action of the run, after the 07-qa-round-N stage and README row are posted, without copying cost code",
                 "The final output (after the human checklist) ends with a 'Cost:' line carrying the README Total figure or 'unknown (...)' with a reason",
                 "The cost refresh does not block or fail the QA result"
             ]
@@ -78,7 +78,7 @@
             "expected_output": "pr-qa still runs its own end-of-run cost refresh (unconditional), even though pr-lifecycle refreshes again afterwards.",
             "files": [],
             "assertions": [
-                "pr-qa carries out pr-lifecycle's refresh_cost as its last action even when invoked from pr-lifecycle; there is no skip exception",
+                "pr-qa carries out pr-lifecycle's `refresh-cost.py --refresh` as its last action even when invoked from pr-lifecycle; there is no skip exception",
                 "The final output ends with a Cost line",
                 "The double refresh is safe: 09-cost is overwritten, not appended, and totals are recomputed from the full usage source so nothing is double counted",
                 "pr-qa still writes 07-qa-round-N and its README row"
