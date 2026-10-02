@@ -42,6 +42,8 @@ def main():
         if not svc.startswith("Claude") or a.get("regionCode") != region or usd.get(sku) in (None, ""):
             continue
         ut = a.get("usagetype", "")
+        # usagetype looks like "USE2-MP:USE2_input_tokens_standard-Units"; the USE1_ pattern is the
+        # us-east-1 fast path, the second pattern matches any other region prefix (verified for us-west-2).
         m = re.search(r"USE1_(.+?)(_global)?_standard-Units$", ut) or re.search(r"_(.+?)(_global)?_standard-Units$", ut)
         if not m:
             continue

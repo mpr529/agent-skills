@@ -8,8 +8,8 @@
 
 # Must match /pr-prepare's rounds.yml — Step 7 hands off to it and both skills
 # read/write the same PR's stages in the ai-sdlc-artifacts service.
-# artifacts_api_key_source is a file containing a line API_KEY=<key>.
 artifacts_base_url: "https://h.wk-dev.wdesk.org/s/ai-sdlc-artifacts"
+# File containing a line API_KEY=<key>.
 artifacts_api_key_source: ~/.env.myapp.local
 
 # Jira access for Step 2 (ticket snapshot) — same pattern as the jira-ticket skill.
@@ -29,6 +29,7 @@ slack_notifications: false
 # plan_review_rounds: 0
 # max_ci_fix_attempts: 2
 # max_merge_conflict_attempts: 2
+# max_qa_attempts: 2
 
 # Optional: enables dollar figures in the 07-cost stage. USD per million tokens,
 # keyed by model id. Look the numbers up yourself; the skill never hardcodes

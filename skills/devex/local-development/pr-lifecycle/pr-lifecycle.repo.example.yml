@@ -23,8 +23,9 @@ max_ci_fix_attempts: 2
 max_merge_conflict_attempts: 2
 
 # Step 6 — deployed QA. `qa_runner: pr-qa` delegates to the pr-qa skill, which
-# reads its deploy targets from this repo's .claude/pr-qa.yml. Leave unset (and
-# qa_deploy_cmd unset) to skip Step 6.
+# reads its deploy targets from this repo's .claude/pr-qa.yml. Leave unset to skip
+# Step 6 and the final QA in Step 7.5. (qa_deploy_cmd / qa_smoke_tests were removed:
+# a committed file must not carry shell commands.)
 # qa_runner: pr-qa
 # qa_services: [my-service-dev-01]   # rarely needed; overrides pr-qa's targets
 
@@ -37,6 +38,5 @@ max_merge_conflict_attempts: 2
 # Commits touching only these don't make an approved QA round stale.
 # qa_exempt_paths: ["**/*.md", "docs/**"]
 
-# Legacy alternative to qa_runner: a deploy command run verbatim, then smoke tests.
-# qa_deploy_cmd: "wk build --push && wk deploy"
-# qa_smoke_tests: ["python scripts/smoke_test.py"]
+# Hard cap on fix-and-recheck cycles after a failed QA round (Steps 6 and 7.5).
+max_qa_attempts: 2
