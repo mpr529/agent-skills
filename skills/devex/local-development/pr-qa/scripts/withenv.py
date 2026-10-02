@@ -6,13 +6,14 @@ Usage:
 
 Reads KEY=VALUE lines from <env-file> (optional `export ` prefix, optional
 surrounding quotes; the value is everything after the first `=`), keeps only
-the names in the allowlist, and execs the command with just PATH/HOME/LANG
+the names in the allowlist, and runs the command with just PATH/HOME/LANG
 plus those names and a fresh QA_RUN_ID. The file is parsed, never sourced, so
 nothing else in it (and nothing else in the caller's environment, e.g. cloud
 credentials) reaches the check runner.
 """
 
 import os
+import subprocess
 import sys
 import time
 
@@ -49,7 +50,13 @@ def main() -> int:
     env.update(secrets)
     env["QA_RUN_ID"] = os.environ.get("QA_RUN_ID") or str(int(time.time()))
     cmd = sys.argv[4:]
-    os.execvpe(cmd[0], cmd, env)
+    try:
+        # List argv, no shell; the child gets only the minimal env built above.
+        rc = subprocess.run(cmd, env=env, check=False).returncode
+    except OSError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 127
+    return rc if rc >= 0 else 128 - rc
 
 
 if __name__ == "__main__":

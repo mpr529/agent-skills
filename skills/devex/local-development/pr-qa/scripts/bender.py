@@ -23,6 +23,9 @@ import sys
 import urllib.request
 
 URL = os.environ.get("BENDER_MCP_URL", "http://localhost:8938/mcp")
+# urllib also speaks file:// and ftp://; only ever talk HTTP(S) to the sidecar.
+if not URL.startswith(("http://", "https://")):
+    raise SystemExit(f"error: BENDER_MCP_URL must be http(s), got {URL!r}")
 
 _BRANCH_TAG_RE = re.compile(r"(?:\(PR #(\d+)\))?\s*@\s*([0-9a-f]{40})\s*$")
 
@@ -42,11 +45,13 @@ def call(tool: str, args: dict) -> dict:
     body = json.dumps(
         {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool, "arguments": args}}
     ).encode()
+    # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected  (scheme pinned to http(s) above)
     req = urllib.request.Request(
         URL,
         data=body,
         headers={"Content-Type": "application/json", "Accept": "application/json, text/event-stream"},
     )
+    # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected  (scheme pinned to http(s) above)
     with urllib.request.urlopen(req, timeout=_timeout(tool)) as resp:
         raw = resp.read().decode()
     # Streamable HTTP may answer as SSE ("data: {...}") or plain JSON.

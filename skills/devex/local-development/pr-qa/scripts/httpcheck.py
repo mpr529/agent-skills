@@ -114,10 +114,14 @@ def _send(base: str, req: dict) -> tuple[int, str]:
         headers.setdefault(
             "Content-Type", req.get("content_type", "application/octet-stream")
         )
+    if not base.startswith(("http://", "https://")):
+        raise ValueError(f"--base must be http(s), got {base!r}")
+    # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected  (scheme checked above)
     r = urllib.request.Request(
         base.rstrip("/") + req["path"], data=data, method=method, headers=headers
     )
     try:
+        # nosemgrep: python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected  (scheme checked above)
         with urllib.request.urlopen(r, timeout=60) as resp:
             return resp.status, resp.read().decode(errors="replace")
     except urllib.error.HTTPError as e:
