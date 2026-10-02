@@ -665,6 +665,8 @@ Keep both sections to short bullets. If nothing was found, say "No findings — 
 
 Runs if `05-simplify` exists but `06-ci` doesn't.
 
+**Simplify after CI (legacy order):** if `06-ci` shows `passed` but `05-simplify` records a real `**Fix commit:**` that isn't an ancestor of the `06-ci` `**SHA:**` (older trails ran simplify after CI), the recorded CI doesn't cover the final code: re-check CI on `HEAD` and overwrite `06-ci`.
+
 **Resume after a failed-and-exhausted outcome:** if `06-ci` already exists showing `**Outcome:** failed`, fetch it from the service and check the `**SHA:**` field. If a human has since pushed a real fix since that SHA (`git diff --stat {CI_SHA} HEAD`), re-run this step and overwrite `06-ci` — don't treat the old failed outcome as permanent.
 
 ```bash
@@ -770,6 +772,8 @@ Runs after Step 7 is done (approved, skipped, or N/A) and before Step 8 starts. 
 ---
 
 ## Step 8 (delegates entirely to `/pr-prepare`) — AI code review
+
+> **Hard stop.** If you have no way to invoke the `pr-prepare` skill (no skill tool, no slash command), your entire output for this step is: tell the user `pr-prepare` can't be invoked from here and ask them to run `/pr-prepare` themselves, then stop. Do not read its SKILL.md and carry out its rounds, do not POST any `08-review-round-*` stage, do not write the `**Cycle result:**` line, and do not continue to Finalization.
 
 Runs if `06-ci` exists, CI passed, `05-simplify` exists, Step 7 is either skipped/N/A or shows an approved, non-stale QA baseline, Step 7.9 has run, and either the `README` stage in the service doesn't yet show `**Cycle result:**` (pr-prepare's own completion marker), or it shows `Residual findings` and new commits exist since the last round's fix commit (see "Resume after Residual findings" below).
 
