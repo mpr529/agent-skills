@@ -3,6 +3,17 @@
 # effect once merged. artifacts_*, slack_*, secrets_env_file, check_env_vars and
 # bender_mcp_url are ignored here.
 
+# How the PR is exercised. `bender-http` (default) deploys via Bender and runs
+# HTTP checks; the keys below it (qa_services ... auto_tags) apply only to it.
+# `script` is for repos with no deployable service (e.g. a GitHub Action): a
+# repo-owned script, read from the BASE branch, does the exercising. Contract
+# (QA_MODE=list|run, QA_OUT/plan.json and results.json) is in pr-qa's SKILL.md.
+# qa_driver: bender-http
+# qa_driver: script
+# qa_script: qa/run.sh
+# qa_script_timeout_minutes: 20     # default 20, max 60
+# qa_script_env: [MY_QA_TOKEN]      # must also be in your user config's check_env_vars
+
 # Deploy targets, tried in order; the first one Bender reports available is used.
 # Override per run with /pr-qa <PR> service=<name>.
 qa_services:

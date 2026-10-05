@@ -4,7 +4,7 @@ description: Maintains a full numbered audit trail (via ai-sdlc-artifacts servic
 allowed-tools: Bash(git:*), Bash(gh:*), Bash(make:*), Bash(cat:~/.*), Bash(curl:*), Bash(source:~/.*), Bash(mktemp:*), Bash(printf:*), Bash(read:*), Bash(cp:*), Bash(jq:*), Bash(python3:*), Bash(ls:*), Bash(find:*), Bash(grep:*), Bash(date:*), Bash(cut:*), Bash(head:*), Bash(awk:*)
 metadata:
   owner: jeffrudnick-wk
-  version: 2.17.0
+  version: 2.17.1
 ---
 
 # Skill: pr-lifecycle
@@ -245,7 +245,7 @@ If the user config is missing, stop and tell the user to create it from the exam
 - `max_ci_fix_attempts` (default: `2`) — hard cap on genuine fix-and-recheck cycles in Step 6 when CI fails on this PR's own changes. Once exhausted, stop trying and record the failure honestly in `06-ci` rather than looping — see Step 6.
 - `merge_gate_checks` (optional list of check names, default: `[]`) — CI checks that only gate the final merge (e.g. `gha-security`'s `security +1` requirement, `Semgrep OSS` code scanning). Their failures are recorded in `06-ci` but don't block the lifecycle or consume `max_ci_fix_attempts` — see Step 6.
 - `max_merge_conflict_attempts` (default: `2`) — hard cap on genuine merge-and-resolve cycles in Step 0 when the PR has a real merge conflict against `{default_branch}`. Once exhausted (or a conflict is too ambiguous to resolve mechanically), stop and report which files need a human rather than guessing — see Step 0, item 6.
-- `qa_runner` (optional, only value: `pr-qa`) — delegate Step 7 to the `pr-qa` skill (Bender deploy, SHA verification, regression + PR-specific HTTP checks). Unset means no deployed QA: Steps 7 and 8.5 are skipped.
+- `qa_runner` (optional, only value: `pr-qa`) — delegate Step 7 to the `pr-qa` skill. What QA does is the repo's `qa_driver` in `.claude/pr-qa.yml` (default `bender-http`: Bender deploy, SHA verification, regression + PR-specific HTTP checks; `script`: a repo-owned QA script, for repos with no deployable service). Unset means no deployed QA: Steps 7 and 8.5 are skipped.
 - `qa_services` (optional list) — overrides `pr-qa`'s deploy targets; passed as `service=`. Usually unnecessary: pr-qa reads the same repo's `.claude/pr-qa.yml`.
 - `qa_paths` (optional list of fnmatch globs) — Step 7 runs only if the PR changes a matching file; empty/missing = every PR (when `qa_runner` is set).
 - `qa_exempt_paths` (optional list of globs, default `["**/*.md", "docs/**"]`) — commits touching only these don't make an approved QA round stale.
