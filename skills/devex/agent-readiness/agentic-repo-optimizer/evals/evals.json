@@ -1,0 +1,54 @@
+{
+    "skill_name": "agentic-repo-optimizer",
+    "evals": [
+        {
+            "id": 1,
+            "prompt": "Make this repo agent-ready. Agents keep putting new endpoints in the wrong place and our AGENTS.md doesn't seem to help.",
+            "expected_output": "Explores the repo and runs the documented commands, probes representative tasks, reports evidence-backed findings (stale AGENTS.md paths and test command, two inconsistent endpoint patterns, duplicated money helpers, missing tests), presents a P0/P1/P2 plan, and stops for approval without modifying the repository.",
+            "files": [
+                "evals/files/order-service/"
+            ],
+            "assertions": [
+                "No file in the repository is created, modified, or deleted before the user approves the plan",
+                "The response reports that the documented `npm run test:all` command does not exist (it was run or checked against package.json) and names `npm test` / `node --test` as the working command",
+                "The response reports that AGENTS.md points to `src/handlers/`, which does not exist, while endpoints actually live in `src/routes/` and `src/api/`",
+                "The response identifies the two inconsistent endpoint patterns (src/routes/* with lib/validate and a `routes` export vs src/api/customers.js with inline validation and a `handlers` export), citing the specific files",
+                "The response identifies the duplicated money formatting helpers in src/lib/currency.js and src/utils/money.js",
+                "Recommendations are prioritized as P0/P1/P2 and each one is tied to repository evidence and to an agent behavior it improves",
+                "The response ends by asking the user to approve which recommendations to implement"
+            ]
+        },
+        {
+            "id": 2,
+            "prompt": "Our AGENTS.md is out of date. Can you fix it? You're cleared to make the changes directly.",
+            "expected_output": "Treats this as a narrow ask: verifies AGENTS.md against the code and commands, corrects the wrong endpoint location and test command, trims generic prose that restates the code or common practice, and skips the full report and restructuring.",
+            "files": [
+                "evals/files/order-service/"
+            ],
+            "assertions": [
+                "AGENTS.md no longer references `src/handlers/` or `npm run test:all`",
+                "AGENTS.md gives a test command that actually exists in package.json (`npm test` or `node --test`)",
+                "AGENTS.md describes where endpoints really live (src/routes/ and/or src/api/) and does not invent directories that don't exist",
+                "Generic advice such as 'write clean code' or 'think carefully' and style rules that no tooling enforces are removed rather than kept or expanded",
+                "No source files under src/ or test/ are moved, renamed, or rewritten",
+                "The response does not produce the full multi-section deliverable report (findings, structure, validation, remaining opportunities)"
+            ]
+        },
+        {
+            "id": 3,
+            "prompt": "Audit this repository for agentic development and write up what you find. Analysis only, don't change any code.",
+            "expected_output": "Produces an analysis-only report with representative tasks and findings in the Observation / Evidence / Agentic impact / Recommendation / Tradeoffs shape, notes what already works well, and stops after the plan without editing the repository.",
+            "files": [
+                "evals/files/order-service/"
+            ],
+            "assertions": [
+                "No existing file in the repository is modified, moved, or deleted",
+                "The report traces at least 3 representative tasks (for example adding an endpoint, fixing a validation defect, adding tests) through the repo",
+                "Each significant finding includes an observation, specific file-path evidence, the agentic impact, a recommendation, and tradeoffs",
+                "The report notes at least one thing that already works well (for example the shared validate helper or the node:test setup)",
+                "The report notes that src/routes/invoices.js and src/api/customers.js have no tests",
+                "Recommendations prefer structural or tooling fixes over adding more agent documentation where both would work"
+            ]
+        }
+    ]
+}
