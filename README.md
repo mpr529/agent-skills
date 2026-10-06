@@ -6,6 +6,8 @@ The Engineering domain's governed repository of reusable AI agent skills. Skills
 
 This repository defines the **standard, endorsed way of working with AI agents** at Workiva.
 
+---
+
 ## Workiva AI Marketplace plugins
 
 [`marketplace.yaml`](./marketplace.yaml) groups skills into plugins. The [Workiva/ai-marketplace](https://github.com/Workiva/ai-marketplace) nightly sync reads it from the published `@workiva/agent-skills` package and publishes each plugin as `eng-<plugin-key>`, so changes appear in the marketplace after the next release of this package.
