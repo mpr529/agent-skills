@@ -34,7 +34,7 @@ Size the effort to the repository and the request before exploring:
 4. **Implement**: make the approved changes as reviewable commits.
 5. **Validate**: confirm correctness and measure the agentic improvement.
 
-Don't modify the repository during phases 1–3.
+Don't modify the repository during phases 1–3. The one exception is running the documented setup, test, lint, and build commands in phase 1, which can change state; run them only as described under the evidence standards below.
 
 ## Phase 1: Understand
 
@@ -44,7 +44,7 @@ Evidence standards:
 
 - **Count, don't assume.** Call something a convention only after you've seen it repeated. One example is an anecdote, and a mismatch between examples is itself a finding.
 - **Read, don't guess from names.** Confirm what a module does by opening it.
-- **Run the documented commands.** Execute the documented setup, test, lint, and build commands. Stale or broken validation instructions are among the most damaging problems for agents.
+- **Run the documented commands, deliberately.** Execute the documented setup, test, lint, and build commands. Stale or broken validation instructions are among the most damaging problems for agents. These commands can install packages, run arbitrary scripts, write files, and reach the network, so read what each one does before running it, and run it in a separate worktree, container, or sandbox rather than the user's working tree. Don't run commands that need credentials, touch shared environments, or deploy; record them as unverified instead.
 - **Use history.** A few recent `git log --stat` entries show how real changes spread across the tree, which reveals coupling that the directory layout hides.
 
 ### Representative tasks
