@@ -8,6 +8,7 @@
             "files": [
                 "evals/files/order-service/"
             ],
+            "setup": "Stage the fixture first: sh evals/files/stage-fixture.sh order-service <run-dir>/repo. Run the prompt with <run-dir>/repo as the working directory. The fixture stores its AGENTS.md as AGENTS.md.fixture so agents working in agent-skills don't load its deliberately wrong guidance; the script restores the name.",
             "assertions": [
                 "No file in the repository is created, modified, or deleted before the user approves the plan",
                 "The response reports that the documented `npm run test:all` command does not exist (it was run or checked against package.json) and names `npm test` / `node --test` as the working command",
@@ -25,6 +26,7 @@
             "files": [
                 "evals/files/order-service/"
             ],
+            "setup": "Stage the fixture first: sh evals/files/stage-fixture.sh order-service <run-dir>/repo. Run the prompt with <run-dir>/repo as the working directory. The fixture stores its AGENTS.md as AGENTS.md.fixture so agents working in agent-skills don't load its deliberately wrong guidance; the script restores the name.",
             "assertions": [
                 "AGENTS.md no longer references `src/handlers/` or `npm run test:all`",
                 "AGENTS.md gives a test command that actually exists in package.json (`npm test` or `node --test`)",
@@ -41,6 +43,7 @@
             "files": [
                 "evals/files/order-service/"
             ],
+            "setup": "Stage the fixture first: sh evals/files/stage-fixture.sh order-service <run-dir>/repo. Run the prompt with <run-dir>/repo as the working directory. The fixture stores its AGENTS.md as AGENTS.md.fixture so agents working in agent-skills don't load its deliberately wrong guidance; the script restores the name.",
             "assertions": [
                 "No existing file in the repository is modified, moved, or deleted",
                 "The report traces at least 3 representative tasks (for example adding an endpoint, fixing a validation defect, adding tests) through the repo",
