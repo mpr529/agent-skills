@@ -385,7 +385,7 @@ Present the eval set to the user for review using the HTML template:
    - `__SKILL_DESCRIPTION_PLACEHOLDER__` → the skill's current description
 3. Write to a temp file (e.g., `/tmp/eval_review_<skill-name>.html`) and open it: `open /tmp/eval_review_<skill-name>.html`
 4. The user can edit queries, toggle should-trigger, add/remove entries, then click "Export Eval Set"
-5. The file downloads to `~/Downloads/eval_set.json` — check the Downloads folder for the most recent version in case there are multiple (e.g., `eval_set (1).json`)
+5. The browser saves the export as `eval_set.json` wherever the user's downloads go. Ask the user for the exact path of the file they exported and read only that file. Don't search the Downloads folder or pick the newest matching file: an older export or an unrelated download with a similar name would silently become the eval set. Copy the confirmed file into the workspace before using it.
 
 This step matters — bad eval queries lead to bad descriptions.
 
