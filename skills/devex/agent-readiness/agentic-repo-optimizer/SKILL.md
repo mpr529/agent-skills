@@ -50,7 +50,7 @@ Evidence standards:
 
 - **Count, don't assume.** Call something a convention only after you've seen it repeated. One example is an anecdote, and a mismatch between examples is itself a finding.
 - **Read, don't guess from names.** Confirm what a module does by opening it.
-- **Run the documented commands, deliberately.** Execute the documented setup, test, lint, and build commands. Stale or broken validation instructions are among the most damaging problems for agents. These commands can install packages, run arbitrary scripts, write files, and reach the network, so read what each one does before running it, and run it in a separate worktree, container, or sandbox rather than the user's working tree. Don't run commands that need credentials, touch shared environments, or deploy; record them as unverified instead.
+- **Run the documented commands, deliberately.** Execute the documented setup, test, lint, and build commands. Stale or broken validation instructions are among the most damaging problems for agents. These commands can install packages, run arbitrary scripts, write files, and reach the network, so read what each one does before running it. Run it in a container or sandbox that has no access to the user's credentials, environment variables, or package caches. A separate git worktree keeps the user's checkout clean but isn't credential-isolated: it shares all of those. Use one only as a last resort, for commands you've read and judged safe, and say in your report that you did. Don't run commands that need credentials, touch shared environments, or deploy; record them as unverified instead.
 - **Use history.** A few recent `git log --stat` entries show how real changes spread across the tree, which reveals coupling that the directory layout hides.
 
 ### Representative tasks
@@ -118,7 +118,7 @@ First, confirm correctness: run the repository's tests, lint, type checks, and b
 
 Then measure the agentic improvement using the representative tasks. Where practical, run a controlled comparison rather than relying on judgment:
 
-- Give each task to a fresh subagent with no prior context, once against the original commit (in a separate worktree) and once against the result.
+- Give each task to a fresh subagent with no prior context, once against the original commit and once against the result, each in its own container or sandbox (a separate worktree only as a last resort, as above).
 - Compare concrete signals: files read or searched before the right location was found, whether the change landed in the right place and followed the right pattern, whether it found and ran the right tests, and whether it touched unrelated files.
 
 If a controlled run isn't practical, walk each task by hand and state that the comparison is qualitative. Only claim improvements you can connect to an observable change in structure, tooling, or agent behavior.
