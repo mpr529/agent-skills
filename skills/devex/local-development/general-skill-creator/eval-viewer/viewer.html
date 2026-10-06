@@ -663,7 +663,8 @@
         || Object.keys(EMBEDDED_DATA.previous_outputs || {}).length > 0;
       if (!hasPrevious) {
         try {
-          const resp = await fetch("/api/feedback");
+          const resp = await fetch("/api/feedback", { headers: apiHeaders() });
+          if (!resp.ok) throw new Error("HTTP " + resp.status);
           const data = await resp.json();
           if (data.reviews) {
             for (const r of data.reviews) feedbackMap[r.run_id] = r.feedback;
@@ -1009,11 +1010,7 @@
         }
       }
 
-      fetch("/api/feedback", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ reviews, status: "in_progress" }),
-      }).then(() => {
+      postFeedback(JSON.stringify({ reviews, status: "in_progress" })).then(() => {
         document.getElementById("feedback-status").textContent = "Saved";
       }).catch(() => {
         // Static mode or server unavailable — no-op on auto-save,
@@ -1041,11 +1038,7 @@
         reviews.push({ run_id: r.id, feedback: feedbackMap[r.id] || "", timestamp: ts });
       }
       const payload = JSON.stringify({ reviews, status: "complete" }, null, 2);
-      fetch("/api/feedback", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: payload,
-      }).then(() => {
+      postFeedback(payload).then(() => {
         document.getElementById("done-overlay").classList.add("visible");
       }).catch(() => {
         // Server not available (static mode) — download as file
@@ -1089,6 +1082,23 @@
     });
 
     // ---- Util ----
+    function apiHeaders(extra) {
+      const headers = Object.assign({}, extra || {});
+      if (EMBEDDED_DATA.api_token) headers["X-Review-Token"] = EMBEDDED_DATA.api_token;
+      return headers;
+    }
+
+    async function postFeedback(body) {
+      if (!EMBEDDED_DATA.api_token) throw new Error("static mode");
+      const resp = await fetch("/api/feedback", {
+        method: "POST",
+        headers: apiHeaders({ "Content-Type": "application/json" }),
+        body,
+      });
+      if (!resp.ok) throw new Error("HTTP " + resp.status);
+      return resp;
+    }
+
     function getDownloadUri(file) {
       if (file.data_uri) return file.data_uri;
       if (file.data_b64) return "data:application/octet-stream;base64," + file.data_b64;

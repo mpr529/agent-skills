@@ -5,6 +5,12 @@ Reads the workspace directory, discovers runs (directories with outputs/),
 embeds all output data into a self-contained HTML page, and serves it via
 a tiny HTTP server. Feedback auto-saves to feedback.json in the workspace.
 
+The server listens on 127.0.0.1 only. The feedback API requires a random
+per-session token (embedded in the served page and sent as the
+X-Review-Token header), a Host header naming this server, and a matching
+Origin when the browser sends one, so other websites cannot read or
+overwrite feedback.json.
+
 Usage:
     python generate_review.py <workspace-path> [--port PORT] [--skill-name NAME]
     python generate_review.py <workspace-path> --previous-feedback /path/to/old/feedback.json
@@ -18,6 +24,7 @@ import json
 import mimetypes
 import os
 import re
+import secrets
 import signal
 import subprocess
 import sys
@@ -36,6 +43,9 @@ TEXT_EXTENSIONS = {
     ".yaml", ".yml", ".xml", ".html", ".css", ".sh", ".rb", ".go", ".rs",
     ".java", ".c", ".cpp", ".h", ".hpp", ".sql", ".r", ".toml",
 }
+
+TOKEN_HEADER = "X-Review-Token"
+MAX_FEEDBACK_BYTES = 5 * 1024 * 1024
 
 # Extensions we render as inline images
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp"}
@@ -252,6 +262,7 @@ def generate_html(
     skill_name: str,
     previous: dict[str, dict] | None = None,
     benchmark: dict | None = None,
+    api_token: str | None = None,
 ) -> str:
     """Generate the complete standalone HTML page with embedded data."""
     template_path = Path(__file__).parent / "viewer.html"
@@ -275,6 +286,8 @@ def generate_html(
     }
     if benchmark:
         embedded["benchmark"] = benchmark
+    if api_token:
+        embedded["api_token"] = api_token
 
     data_json = json.dumps(embedded)
 
@@ -319,6 +332,7 @@ class ReviewHandler(BaseHTTPRequestHandler):
         feedback_path: Path,
         previous: dict[str, dict],
         benchmark_path: Path | None,
+        api_token: str,
         *args,
         **kwargs,
     ):
@@ -327,9 +341,46 @@ class ReviewHandler(BaseHTTPRequestHandler):
         self.feedback_path = feedback_path
         self.previous = previous
         self.benchmark_path = benchmark_path
+        self.api_token = api_token
         super().__init__(*args, **kwargs)
 
+    def _allowed_hosts(self) -> set[str]:
+        port = self.server.server_address[1]
+        return {f"127.0.0.1:{port}", f"localhost:{port}"}
+
+    def _host_ok(self) -> bool:
+        # Rejecting foreign Host headers blocks DNS-rebinding attacks.
+        return self.headers.get("Host", "") in self._allowed_hosts()
+
+    def _api_request_ok(self) -> bool:
+        if not self._host_ok():
+            return False
+        origin = self.headers.get("Origin")
+        if origin is not None and origin not in {f"http://{h}" for h in self._allowed_hosts()}:
+            return False
+        token = self.headers.get(TOKEN_HEADER, "")
+        return secrets.compare_digest(token, self.api_token)
+
+    def _send_json(self, status: int, body: bytes) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _forbidden(self) -> None:
+        self._send_json(403, b'{"error":"forbidden"}')
+
     def do_GET(self) -> None:
+        if self.path in ("/", "/index.html") and not self._host_ok():
+            self._forbidden()
+            return
+        if self.path == "/api/feedback" and not self._api_request_ok():
+            self._forbidden()
+            return
+
         if self.path == "/" or self.path == "/index.html":
             # Regenerate HTML on each request (re-scans workspace for new outputs)
             runs = find_runs(self.workspace)
@@ -339,45 +390,56 @@ class ReviewHandler(BaseHTTPRequestHandler):
                     benchmark = json.loads(self.benchmark_path.read_text())
                 except (json.JSONDecodeError, OSError):
                     pass
-            html = generate_html(runs, self.skill_name, self.previous, benchmark)
+            html = generate_html(runs, self.skill_name, self.previous, benchmark, self.api_token)
             content = html.encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(content)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("X-Frame-Options", "DENY")
             self.end_headers()
             self.wfile.write(content)
         elif self.path == "/api/feedback":
             data = b"{}"
             if self.feedback_path.exists():
                 data = self.feedback_path.read_bytes()
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(data)))
-            self.end_headers()
-            self.wfile.write(data)
+            self._send_json(200, data)
         else:
             self.send_error(404)
 
     def do_POST(self) -> None:
-        if self.path == "/api/feedback":
-            length = int(self.headers.get("Content-Length", 0))
-            body = self.rfile.read(length)
-            try:
-                data = json.loads(body)
-                if not isinstance(data, dict) or "reviews" not in data:
-                    raise ValueError("Expected JSON object with 'reviews' key")
-                self.feedback_path.write_text(json.dumps(data, indent=2) + "\n")
-                resp = b'{"ok":true}'
-                self.send_response(200)
-            except (json.JSONDecodeError, OSError, ValueError) as e:
-                resp = json.dumps({"error": str(e)}).encode()
-                self.send_response(500)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(resp)))
-            self.end_headers()
-            self.wfile.write(resp)
-        else:
+        if self.path != "/api/feedback":
             self.send_error(404)
+            return
+        if not self._api_request_ok():
+            self._forbidden()
+            return
+        content_type = self.headers.get("Content-Type", "").split(";")[0].strip().lower()
+        if content_type != "application/json":
+            self._send_json(415, b'{"error":"expected application/json"}')
+            return
+        try:
+            length = int(self.headers.get("Content-Length", 0))
+        except ValueError:
+            length = -1
+        if length < 0 or length > MAX_FEEDBACK_BYTES:
+            self._send_json(413, b'{"error":"invalid or oversized body"}')
+            return
+
+        body = self.rfile.read(length)
+        try:
+            data = json.loads(body)
+            if not isinstance(data, dict) or "reviews" not in data:
+                raise ValueError("Expected JSON object with 'reviews' key")
+            self.feedback_path.write_text(json.dumps(data, indent=2) + "\n")
+        except (json.JSONDecodeError, ValueError) as e:
+            self._send_json(400, json.dumps({"error": str(e)}).encode())
+            return
+        except OSError as e:
+            self._send_json(500, json.dumps({"error": str(e)}).encode())
+            return
+        self._send_json(200, b'{"ok":true}')
 
     def log_message(self, format: str, *args: object) -> None:
         # Suppress request logging to keep terminal clean
@@ -438,7 +500,8 @@ def main() -> None:
     # Kill any existing process on the target port
     port = args.port
     _kill_port(port)
-    handler = partial(ReviewHandler, workspace, skill_name, feedback_path, previous, benchmark_path)
+    api_token = secrets.token_urlsafe(32)
+    handler = partial(ReviewHandler, workspace, skill_name, feedback_path, previous, benchmark_path, api_token)
     try:
         server = HTTPServer(("127.0.0.1", port), handler)
     except OSError:
@@ -446,7 +509,7 @@ def main() -> None:
         server = HTTPServer(("127.0.0.1", 0), handler)
         port = server.server_address[1]
 
-    url = f"http://localhost:{port}"
+    url = f"http://127.0.0.1:{port}"
     print(f"\n  Eval Viewer")
     print(f"  ─────────────────────────────────")
     print(f"  URL:       {url}")
