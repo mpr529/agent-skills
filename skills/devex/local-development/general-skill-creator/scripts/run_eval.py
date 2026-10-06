@@ -3,13 +3,15 @@
 
 The default backend targets Claude Code, but the command invocation and
 trigger-detection strategy can be configured for other assistant environments.
+
+Commands run without a shell: templates are split into arguments and the
+placeholders are filled in per argument (see scripts.utils.render_command).
 """
 
 import argparse
 import json
 import os
 import select
-import shlex
 import subprocess
 import sys
 import time
@@ -17,15 +19,22 @@ import uuid
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 
-from scripts.utils import parse_skill_md
+from scripts.utils import parse_skill_md, render_command
 
 DEFAULT_CLAUDE_COMMAND = (
-    "claude -p {query_quoted} --output-format stream-json "
+    "claude -p {query} --output-format stream-json "
     "--verbose --include-partial-messages {model_arg}"
 )
+# {trust_arg} expands to --trust only with --trust-workspace. Headless
+# cursor-agent refuses to run in a workspace that has not been trusted yet.
 DEFAULT_CURSOR_COMMAND = (
     "cursor-agent -p --output-format stream-json --stream-partial-output "
-    "--trust --workspace {project_root_quoted} {model_arg} {query_quoted}"
+    "{trust_arg} --workspace {project_root} {model_arg} {query}"
+)
+TRUST_WORKSPACE_HELP = (
+    "Pass --trust to cursor-agent so headless runs work in a workspace you have not "
+    "trusted in Cursor yet. Only use it for a workspace whose contents you trust: "
+    "headless cursor-agent has full tool access, including shell and file writes."
 )
 
 
@@ -58,6 +67,7 @@ def resolve_backend_config(
     trigger_detection: str | None = None,
     trigger_substring: str | None = None,
     unset_env_vars: list[str] | None = None,
+    trust_workspace: bool = False,
 ) -> dict:
     """Return a normalized backend configuration dictionary."""
     backend = backend.lower()
@@ -72,6 +82,7 @@ def resolve_backend_config(
             "trigger_detection": "claude-stream",
             "trigger_substring": None,
             "unset_env_vars": unset_env_vars,
+            "trust_workspace": trust_workspace,
         }
 
     if backend == "cursor":
@@ -83,6 +94,7 @@ def resolve_backend_config(
             "trigger_detection": "cursor-stream",
             "trigger_substring": None,
             "unset_env_vars": unset_env_vars if unset_env_vars else [],
+            "trust_workspace": trust_workspace,
         }
 
     if backend == "generic":
@@ -103,40 +115,44 @@ def resolve_backend_config(
             "trigger_detection": detection,
             "trigger_substring": trigger_substring,
             "unset_env_vars": unset_env_vars,
+            "trust_workspace": trust_workspace,
         }
 
     raise ValueError(f"Unsupported backend: {backend}")
 
 
-def _build_model_arg(model: str | None) -> str:
-    return f"--model {shlex.quote(model)}" if model else ""
-
-
-def _render_template(
-    template: str,
+def _template_values(
     *,
     query: str,
     model: str | None,
     skill_name: str,
     skill_file_path: Path,
     project_root: Path,
-) -> str:
-    replacements = {
+) -> dict[str, str]:
+    values = {
         "query": query,
-        "query_quoted": shlex.quote(query),
         "model": model or "",
-        "model_quoted": shlex.quote(model) if model else "",
-        "model_arg": _build_model_arg(model),
         "skill_name": skill_name,
-        "skill_name_quoted": shlex.quote(skill_name),
         "skill_file_path": str(skill_file_path),
-        "skill_file_path_quoted": shlex.quote(str(skill_file_path)),
         "skill_file_name": skill_file_path.name,
-        "skill_file_name_quoted": shlex.quote(skill_file_path.name),
         "project_root": str(project_root),
-        "project_root_quoted": shlex.quote(str(project_root)),
     }
-    return template.format(**replacements).strip()
+    # *_quoted names are kept so existing templates still render. Without a
+    # shell there is nothing to quote, so they carry the raw value.
+    values.update({f"{key}_quoted": value for key, value in list(values.items())})
+    return values
+
+
+def _template_list_values(model: str | None, trust_workspace: bool) -> dict[str, list[str]]:
+    return {
+        "model_arg": ["--model", model] if model else [],
+        "trust_arg": ["--trust"] if trust_workspace else [],
+    }
+
+
+def _prompt_argument(query: str) -> str:
+    # A prompt starting with "-" would be parsed as a CLI option.
+    return " " + query if query.startswith("-") else query
 
 
 def _sanitized_env(unset_env_vars: list[str]) -> dict[str, str]:
@@ -344,18 +360,21 @@ def run_single_query(
             f"This skill handles: {skill_description}\n"
         )
 
-        command = _render_template(
-            backend_config["eval_command"],
+        values = _template_values(
             query=query,
             model=model,
             skill_name=skill_name,
             skill_file_path=skill_file,
             project_root=Path(project_root),
         )
+        argv = render_command(
+            backend_config["eval_command"],
+            {**values, "query": _prompt_argument(query), "query_quoted": _prompt_argument(query)},
+            _template_list_values(model, backend_config.get("trust_workspace", False)),
+        )
         env = _sanitized_env(backend_config["unset_env_vars"])
         process = subprocess.Popen(
-            command,
-            shell=True,
+            argv,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             cwd=project_root,
@@ -374,14 +393,10 @@ def run_single_query(
                 )
 
             if backend_config["trigger_detection"] == "substring":
-                trigger_substring = _render_template(
-                    backend_config["trigger_substring"],
-                    query=query,
-                    model=model,
-                    skill_name=skill_name,
-                    skill_file_path=skill_file,
-                    project_root=Path(project_root),
-                )
+                trigger_substring = backend_config["trigger_substring"].format(
+                    **values,
+                    **{k: " ".join(v) for k, v in _template_list_values(model, False).items()},
+                ).strip()
                 return _detect_via_substring(
                     process,
                     trigger_substring=trigger_substring,
@@ -509,11 +524,12 @@ def main():
         "--eval-command",
         default=None,
         help=(
-            "Shell command template used to execute the query. Supported placeholders: "
-            "{query}, {query_quoted}, {model}, {model_quoted}, {model_arg}, "
-            "{skill_name}, {skill_file_path}, {skill_file_name}"
+            "Command template used to execute the query. It is split into arguments and "
+            "run without a shell. Supported placeholders: {query}, {model}, {model_arg}, "
+            "{trust_arg}, {skill_name}, {skill_file_path}, {skill_file_name}, {project_root}"
         ),
     )
+    parser.add_argument("--trust-workspace", action="store_true", help=TRUST_WORKSPACE_HELP)
     parser.add_argument(
         "--trigger-detection",
         choices=["claude-stream", "cursor-stream", "substring"],
@@ -553,6 +569,7 @@ def main():
             trigger_detection=args.trigger_detection,
             trigger_substring=args.trigger_substring,
             unset_env_vars=args.unset_env_var,
+            trust_workspace=args.trust_workspace,
         )
     except ValueError as exc:
         print(f"Error: {exc}", file=sys.stderr)
