@@ -8,7 +8,8 @@
 # Upstream: https://github.com/getsentry/skills/blob/main/skills/skill-scanner/scripts/scan_skill.py
 # Vendored at upstream commit: 24361e7958f9644d11f1de100654e3b04a509192 (2026-04-19)
 # To update: re-copy the upstream file, keeping this header intact.
-# Workiva fork: IGNORED_DIR_NAMES skips structural scans under eval fixtures.
+# Workiva fork: IGNORED_DIR_NAMES skips structural scans under eval fixtures,
+# and scan_eval_files() runs the text checks on them with capped severity.
 """
 Static analysis scanner for agent skills.
 
@@ -127,6 +128,43 @@ def _is_ignored_path(skill_dir: Path, path: Path) -> bool:
     except ValueError:
         return True
     return any(part in IGNORED_DIR_NAMES for part in relative.parts)
+
+
+# Eval fixtures may contain deliberate injection samples to test a skill's
+# defenses, so those findings are reported but capped below blocking severity.
+# Secrets are not capped: a real credential in a fixture is still a leak.
+EVAL_FINDING_SEVERITY_CAP = "medium"
+EVAL_MAX_FILE_BYTES = 1024 * 1024
+
+
+def scan_eval_files(skill_dir: Path) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Run the text checks on files under evals/ directories."""
+    findings: list[dict[str, Any]] = []
+    urls: list[dict[str, Any]] = []
+    capped = {"critical", "high"}
+
+    for eval_dir in sorted(p for p in skill_dir.rglob("evals") if p.is_dir()):
+        for path in sorted(eval_dir.rglob("*")):
+            if not path.is_file() or path.is_symlink() or path.stat().st_size > EVAL_MAX_FILE_BYTES:
+                continue
+            try:
+                content = path.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError):
+                continue
+            rel_path = str(path.relative_to(skill_dir))
+
+            for finding in check_prompt_injection(content, rel_path) + check_obfuscation(content, rel_path):
+                if finding.get("severity") in capped:
+                    finding["description"] = (
+                        f"{finding.get('description', '')} "
+                        f"(eval fixture; severity capped from {finding['severity']})"
+                    ).strip()
+                    finding["severity"] = EVAL_FINDING_SEVERITY_CAP
+                findings.append(finding)
+            findings.extend(check_secrets(content, rel_path))
+            urls.extend(extract_urls(content, rel_path))
+
+    return findings, urls
 
 
 def _iter_scannable_paths(skill_dir: Path, pattern: str = "*") -> list[Path]:
@@ -626,6 +664,11 @@ def scan_skill(skill_dir: Path) -> dict[str, Any]:
 
     # 8. Structural attacks (symlinks, hooks, !command, test files, npm, image metadata)
     all_findings.extend(check_structural_attacks(skill_dir, content, frontmatter))
+
+    # 8b. Text checks on eval fixtures (Workiva fork)
+    eval_findings, eval_urls = scan_eval_files(skill_dir)
+    all_findings.extend(eval_findings)
+    all_urls.extend(eval_urls)
 
     # 9. Description-body overlap
     overlap = compute_description_body_overlap(frontmatter, body)
