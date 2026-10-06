@@ -3,7 +3,8 @@
 
 Reads the workspace directory, discovers runs (directories with outputs/),
 embeds all output data into a self-contained HTML page, and serves it via
-a tiny HTTP server. Feedback auto-saves to feedback.json in the workspace.
+a tiny HTTP server. Feedback auto-saves to feedback.json in the workspace, and the server's URL
+is written to viewer-url.txt there (the port can differ from --port).
 
 The server listens on 127.0.0.1 only. The feedback API requires a random
 per-session token (embedded in the served page and sent as the
@@ -43,6 +44,7 @@ TEXT_EXTENSIONS = {
 
 TOKEN_HEADER = "X-Review-Token"
 MAX_FEEDBACK_BYTES = 5 * 1024 * 1024
+URL_FILE_NAME = "viewer-url.txt"
 
 # Extensions we render as inline images
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp"}
@@ -522,9 +524,17 @@ def main() -> None:
         port = server.server_address[1]
 
     url = f"http://127.0.0.1:{port}"
+    # Launchers often discard stdout/stderr, and the port may differ from
+    # --port, so record the real URL where the agent can read it.
+    url_path = workspace / URL_FILE_NAME
+    try:
+        url_path.unlink(missing_ok=True)
+        url_path.write_text(url + "\n")
+    except OSError as exc:
+        print(f"Could not write {url_path}: {exc}", file=sys.stderr)
     print(f"\n  Eval Viewer")
     print(f"  ─────────────────────────────────")
-    print(f"  URL:       {url}")
+    print(f"  URL:       {url}  (also in {url_path})")
     print(f"  Workspace: {workspace}")
     print(f"  Feedback:  {feedback_path}")
     if previous:

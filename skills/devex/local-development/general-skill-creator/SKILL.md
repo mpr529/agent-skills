@@ -254,16 +254,18 @@ Put each with_skill version before its baseline counterpart.
      <workspace>/iteration-N \
      --skill-name "my-skill" \
      --benchmark <workspace>/iteration-N/benchmark.json \
-     > /dev/null 2>&1 &
+     > <workspace>/iteration-N/viewer.log 2>&1 &
    VIEWER_PID=$!
    ```
    For iteration 2+, also pass `--previous-workspace <workspace>/iteration-<N-1>`.
+
+   If port 3117 is busy, the server picks another port, so don't assume the default. Once the server is up, read the URL from `<workspace>/iteration-N/viewer-url.txt` and give it to the user. Check `viewer.log` if the file doesn't appear.
 
    **Headless or browser-limited environments:** If `webbrowser.open()` is not available or the environment has no display, use `--static <output_path>` to write a standalone HTML file instead of starting a server. Feedback will be downloaded as a `feedback.json` file when the user clicks "Submit All Reviews". Ask the user for the exact path of that download, then copy that file into the workspace directory for the next iteration to pick up; don't go looking for it in the Downloads folder.
 
 Note: please use generate_review.py to create the viewer; there's no need to write custom HTML.
 
-5. **Tell the user** something like: "I've opened the results in your browser. There are two tabs — 'Outputs' lets you click through each test case and leave feedback, 'Benchmark' shows the quantitative comparison. When you're done, come back here and let me know."
+5. **Tell the user** the URL from `viewer-url.txt` and something like: "I've opened the results in your browser. There are two tabs — 'Outputs' lets you click through each test case and leave feedback, 'Benchmark' shows the quantitative comparison. When you're done, come back here and let me know."
 
 ### What the user sees in the viewer
 
