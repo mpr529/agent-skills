@@ -122,6 +122,8 @@ TRUSTED_DOMAINS = {
 
 # Directories excluded from structural scans (eval fixtures often contain
 # sample test files and package.json files that are not part of the skill).
+# Files under these directories are not content-scanned either: a clean report
+# does not cover evals/ fixtures.
 IGNORED_DIR_NAMES = {"evals", "__pycache__", "node_modules"}
 
 SCRIPT_SUFFIXES = (".py", ".sh", ".js", ".ts")
