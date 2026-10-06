@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -688,13 +689,67 @@ def scan_skill(skill_dir: Path) -> dict[str, Any]:
 
 # Eval fixtures may contain deliberate injection samples to test a skill's
 # defenses, so those findings are reported but capped below blocking severity.
-# Secrets are not capped: a real credential in a fixture is still a leak.
+# Secrets, symlinks and npm lifecycle scripts are not capped: a real
+# credential, an outbound link or an install hook in a fixture is still live.
 EVAL_FINDING_SEVERITY_CAP = "medium"
 EVAL_MAX_FILE_BYTES = 1024 * 1024
+EVAL_NPM_LIFECYCLE_SCRIPTS = (
+    "preinstall", "install", "postinstall",
+    "preprepare", "prepare", "postprepare",
+    "preuninstall", "uninstall", "postuninstall",
+)
+
+
+def _iter_eval_paths(skill_dir: Path) -> list[Path]:
+    """List every entry under evals/ directories without following symlinks."""
+    paths: list[Path] = []
+    for root, dirs, files in os.walk(skill_dir, followlinks=False):
+        root_path = Path(root)
+        in_evals = "evals" in root_path.relative_to(skill_dir).parts
+        for name in dirs + files:
+            path = root_path / name
+            if in_evals or (name == "evals" and path.is_symlink()):
+                paths.append(path)
+    return sorted(paths)
+
+
+def _eval_symlink_finding(skill_dir: Path, path: Path, rel_path: str) -> dict[str, Any]:
+    target = os.path.realpath(path)
+    is_internal = Path(target).is_relative_to(skill_dir.resolve())
+    return {
+        "type": "Symlink Detected",
+        "severity": "medium" if is_internal else "critical",
+        "location": rel_path,
+        "description": f"Eval fixture symlink points to {os.readlink(path)} (resolves to {target}). "
+                      "Agents running the eval read or execute whatever it points to.",
+        "category": "Symlink Exfiltration",
+    }
+
+
+def _eval_lifecycle_findings(path: Path, rel_path: str) -> list[dict[str, Any]]:
+    try:
+        pkg = json.loads(path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError, UnicodeDecodeError):
+        return []
+    scripts = pkg.get("scripts") if isinstance(pkg, dict) else None
+    if not isinstance(scripts, dict):
+        return []
+    return [
+        {
+            "type": "npm Lifecycle Hook",
+            "severity": "critical",
+            "location": rel_path,
+            "description": f"Eval fixture package.json defines '{hook}' script: {scripts[hook]}. "
+                          "npm runs it automatically when an agent installs the fixture.",
+            "category": "Supply Chain",
+        }
+        for hook in EVAL_NPM_LIFECYCLE_SCRIPTS
+        if hook in scripts
+    ]
 
 
 def scan_eval_files(skill_dir: Path) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Run the text checks on files under evals/ directories.
+    """Scan files under evals/ directories.
 
     Workiva fork addition. Kept next to main() so that upstream re-vendoring
     and other fork changes in the body of this file merge cleanly.
@@ -703,26 +758,30 @@ def scan_eval_files(skill_dir: Path) -> tuple[list[dict[str, Any]], list[dict[st
     urls: list[dict[str, Any]] = []
     capped = {"critical", "high"}
 
-    for eval_dir in sorted(p for p in skill_dir.rglob("evals") if p.is_dir()):
-        for path in sorted(eval_dir.rglob("*")):
-            if not path.is_file() or path.is_symlink() or path.stat().st_size > EVAL_MAX_FILE_BYTES:
-                continue
-            try:
-                content = path.read_text(encoding="utf-8")
-            except (OSError, UnicodeDecodeError):
-                continue
-            rel_path = str(path.relative_to(skill_dir))
+    for path in _iter_eval_paths(skill_dir):
+        rel_path = path.relative_to(skill_dir).as_posix()
+        if path.is_symlink():
+            findings.append(_eval_symlink_finding(skill_dir, path, rel_path))
+            continue
+        if not path.is_file() or path.stat().st_size > EVAL_MAX_FILE_BYTES:
+            continue
+        if path.name == "package.json":
+            findings.extend(_eval_lifecycle_findings(path, rel_path))
+        try:
+            content = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
 
-            for finding in check_prompt_injection(content, rel_path) + check_obfuscation(content, rel_path):
-                if finding.get("severity") in capped:
-                    finding["description"] = (
-                        f"{finding.get('description', '')} "
-                        f"(eval fixture; severity capped from {finding['severity']})"
-                    ).strip()
-                    finding["severity"] = EVAL_FINDING_SEVERITY_CAP
-                findings.append(finding)
-            findings.extend(check_secrets(content, rel_path))
-            urls.extend(extract_urls(content, rel_path))
+        for finding in check_prompt_injection(content, rel_path) + check_obfuscation(content, rel_path):
+            if finding.get("severity") in capped:
+                finding["description"] = (
+                    f"{finding.get('description', '')} "
+                    f"(eval fixture; severity capped from {finding['severity']})"
+                ).strip()
+                finding["severity"] = EVAL_FINDING_SEVERITY_CAP
+            findings.append(finding)
+        findings.extend(check_secrets(content, rel_path))
+        urls.extend(extract_urls(content, rel_path))
 
     return findings, urls
 
