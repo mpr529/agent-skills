@@ -6,6 +6,18 @@ The Engineering domain's governed repository of reusable AI agent skills. Skills
 
 This repository defines the **standard, endorsed way of working with AI agents** at Workiva.
 
+## Workiva AI Marketplace plugins
+
+[`marketplace.yaml`](./marketplace.yaml) groups skills into plugins. The [Workiva/ai-marketplace](https://github.com/Workiva/ai-marketplace) nightly sync reads it from the published `@workiva/agent-skills` package and publishes each plugin as `eng-<plugin-key>`, so changes appear in the marketplace after the next release of this package.
+
+| Plugin | Marketplace name | Skills |
+|---|---|---|
+| Frontend Development | `eng-frontend-development` | `add-analytics`, `typescript-development` |
+| Agent Readiness | `eng-agent-readiness` | `agentic-repo-optimizer` |
+| Architecture | `eng-architecture` | `akf-architecture-assessment` |
+
+To publish a skill through the marketplace, add its path (relative to `skills/`) to a plugin's `skills` list. Each plugin needs a `name`, a `description`, and at least one skill; two skills in one plugin cannot share a folder name.
+
 ---
 
 ## Installing skills
