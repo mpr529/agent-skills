@@ -23,6 +23,23 @@ jobs:
   tests:
     runs-on: small-al2023
     steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Run unit tests
+        run: |
+          set -e
+          for dir in tests/*/; do
+            echo "::group::$dir"
+            python3 -m unittest discover -s "$dir" -v
+            echo "::endgroup::"
+          done
+
       - name: Upload Test Artifacts
+        if: always()
         uses: Workiva/gha-upload-test-reports@v2.0.50
     
