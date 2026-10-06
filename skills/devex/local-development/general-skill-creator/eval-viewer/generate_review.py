@@ -9,7 +9,8 @@ The server listens on 127.0.0.1 only. The feedback API requires a random
 per-session token (embedded in the served page and sent as the
 X-Review-Token header), a Host header naming this server, and a matching
 Origin when the browser sends one, so other websites cannot read or
-overwrite feedback.json.
+overwrite feedback.json. Symlinks and paths that resolve outside the
+workspace are never read, embedded or written.
 
 Usage:
     python generate_review.py <workspace-path> [--port PORT] [--skill-name NAME]
@@ -63,6 +64,24 @@ def get_mime_type(path: Path) -> str:
     return mime or "application/octet-stream"
 
 
+def is_within(root: Path, path: Path) -> bool:
+    """True if `path` is not a symlink and resolves to a location inside `root`.
+
+    Workspace contents are written by the skill under test, so a planted link
+    to a credentials file in the user's home must not be read or embedded.
+    """
+    try:
+        if path.is_symlink():
+            return False
+        return path.resolve().is_relative_to(root.resolve())
+    except (OSError, RuntimeError):
+        return False
+
+
+def _safe_file(root: Path, path: Path) -> bool:
+    return is_within(root, path) and path.is_file()
+
+
 def find_runs(workspace: Path) -> list[dict]:
     """Recursively find directories that contain an outputs/ subdirectory."""
     runs: list[dict] = []
@@ -72,11 +91,11 @@ def find_runs(workspace: Path) -> list[dict]:
 
 
 def _find_runs_recursive(root: Path, current: Path, runs: list[dict]) -> None:
-    if not current.is_dir():
+    if not is_within(root, current) or not current.is_dir():
         return
 
     outputs_dir = current / "outputs"
-    if outputs_dir.is_dir():
+    if is_within(root, outputs_dir) and outputs_dir.is_dir():
         run = build_run(root, current)
         if run:
             runs.append(run)
@@ -84,7 +103,7 @@ def _find_runs_recursive(root: Path, current: Path, runs: list[dict]) -> None:
 
     skip = {"node_modules", ".git", "__pycache__", "skill", "inputs"}
     for child in sorted(current.iterdir()):
-        if child.is_dir() and child.name not in skip:
+        if child.name not in skip and not child.is_symlink() and child.is_dir():
             _find_runs_recursive(root, child, runs)
 
 
@@ -95,7 +114,7 @@ def build_run(root: Path, run_dir: Path) -> dict | None:
 
     # Try eval_metadata.json
     for candidate in [run_dir / "eval_metadata.json", run_dir.parent / "eval_metadata.json"]:
-        if candidate.exists():
+        if _safe_file(root, candidate):
             try:
                 metadata = json.loads(candidate.read_text())
                 prompt = metadata.get("prompt", "")
@@ -108,7 +127,7 @@ def build_run(root: Path, run_dir: Path) -> dict | None:
     # Fall back to transcript.md
     if not prompt:
         for candidate in [run_dir / "transcript.md", run_dir / "outputs" / "transcript.md"]:
-            if candidate.exists():
+            if _safe_file(root, candidate):
                 try:
                     text = candidate.read_text()
                     match = re.search(r"## Eval Prompt\n\n([\s\S]*?)(?=\n##|$)", text)
@@ -122,20 +141,25 @@ def build_run(root: Path, run_dir: Path) -> dict | None:
     if not prompt:
         prompt = "(No prompt found)"
 
-    run_id = str(run_dir.relative_to(root)).replace("/", "-").replace("\\", "-")
+    try:
+        run_id = str(run_dir.relative_to(root)).replace("/", "-").replace("\\", "-")
+    except ValueError:
+        return None
 
     # Collect output files
     outputs_dir = run_dir / "outputs"
     output_files: list[dict] = []
-    if outputs_dir.is_dir():
+    if is_within(root, outputs_dir) and outputs_dir.is_dir():
         for f in sorted(outputs_dir.iterdir()):
-            if f.is_file() and f.name not in METADATA_FILES:
-                output_files.append(embed_file(f))
+            if f.name in METADATA_FILES:
+                continue
+            if f.is_symlink() or f.is_file():
+                output_files.append(embed_file(f, root))
 
     # Load grading if present
     grading = None
     for candidate in [run_dir / "grading.json", run_dir.parent / "grading.json"]:
-        if candidate.exists():
+        if _safe_file(root, candidate):
             try:
                 grading = json.loads(candidate.read_text())
             except (json.JSONDecodeError, OSError):
@@ -152,8 +176,17 @@ def build_run(root: Path, run_dir: Path) -> dict | None:
     }
 
 
-def embed_file(path: Path) -> dict:
-    """Read a file and return an embedded representation."""
+def embed_file(path: Path, root: Path | None = None) -> dict:
+    """Read a file and return an embedded representation.
+
+    When `root` is given, symlinks and files resolving outside it are not read.
+    """
+    if root is not None and not is_within(root, path):
+        return {
+            "name": path.name,
+            "type": "error",
+            "content": "(Not shown: symlink or file outside the workspace)",
+        }
     ext = path.suffix.lower()
     mime = get_mime_type(path)
 
@@ -226,7 +259,7 @@ def load_previous_iteration(workspace: Path) -> dict[str, dict]:
     # Load feedback
     feedback_map: dict[str, str] = {}
     feedback_path = workspace / "feedback.json"
-    if feedback_path.exists():
+    if _safe_file(workspace, feedback_path):
         try:
             data = json.loads(feedback_path.read_text())
             feedback_map = {
@@ -375,7 +408,7 @@ class ReviewHandler(BaseHTTPRequestHandler):
             self.wfile.write(content)
         elif self.path == "/api/feedback":
             data = b"{}"
-            if self.feedback_path.exists():
+            if _safe_file(self.workspace, self.feedback_path):
                 data = self.feedback_path.read_bytes()
             self._send_json(200, data)
         else:
@@ -405,6 +438,9 @@ class ReviewHandler(BaseHTTPRequestHandler):
             data = json.loads(body)
             if not isinstance(data, dict) or "reviews" not in data:
                 raise ValueError("Expected JSON object with 'reviews' key")
+            if self.feedback_path.is_symlink():
+                self._send_json(409, b'{"error":"feedback.json is a symlink; refusing to write"}')
+                return
             self.feedback_path.write_text(json.dumps(data, indent=2) + "\n")
         except (json.JSONDecodeError, ValueError) as e:
             self._send_json(400, json.dumps({"error": str(e)}).encode())
