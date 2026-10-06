@@ -1,6 +1,7 @@
 ---
 name: agentic-repo-optimizer
 description: Use when the user asks to make a repo "agent-friendly" or "agent-ready", audit a repo for agentic development, improve AGENTS.md/CLAUDE.md or other agent guidance, reduce the context agents need, or reorganize code so agents stop putting changes in the wrong place. Assesses and restructures the repository so AI coding agents can find the right code, follow existing patterns, make well-scoped changes, and validate them with less exploration. Produces an evidence-backed, prioritized plan, implements approved changes as reviewable commits, and measures the before/after effect on agent tasks.
+allowed-tools: Read, Grep, Glob
 ---
 
 # Agentic Repository Optimization
