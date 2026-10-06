@@ -15,13 +15,29 @@ if [ "$#" -ne 2 ]; then
   exit 2
 fi
 
-src="$(cd "$(dirname "$0")" && pwd)/$1"
+case "$1" in
+  "" | */* | *..* | .*)
+    echo "invalid fixture name: $1" >&2
+    exit 2
+    ;;
+esac
+
+script_dir="$(cd "$(dirname "$0")" && pwd -P)"
+src="$script_dir/$1"
 dest="$2"
 
 if [ ! -d "$src" ]; then
   echo "fixture not found: $src" >&2
   exit 1
 fi
+src="$(realpath "$src")"
+case "$src" in
+  "$script_dir"/*) ;;
+  *)
+    echo "fixture resolves outside $script_dir: $src" >&2
+    exit 1
+    ;;
+esac
 if [ -e "$dest" ] && [ -n "$(ls -A "$dest")" ]; then
   echo "destination is not empty: $dest" >&2
   exit 1
