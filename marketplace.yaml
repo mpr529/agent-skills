@@ -16,3 +16,10 @@ plugins:
 
     skills:
       - engineering/architecture/akf-architecture-assessment
+
+  skill-authoring:
+    name: Skill Authoring
+    description: Skill authoring workflows and best practices for creating, evaluating, and improving agent skills.
+
+    skills:
+      - devex/local-development/general-skill-creator
