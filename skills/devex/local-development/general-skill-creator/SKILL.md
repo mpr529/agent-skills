@@ -259,7 +259,7 @@ Put each with_skill version before its baseline counterpart.
    ```
    For iteration 2+, also pass `--previous-workspace <workspace>/iteration-<N-1>`.
 
-   **Headless or browser-limited environments:** If `webbrowser.open()` is not available or the environment has no display, use `--static <output_path>` to write a standalone HTML file instead of starting a server. Feedback will be downloaded as a `feedback.json` file when the user clicks "Submit All Reviews". After download, copy `feedback.json` into the workspace directory for the next iteration to pick up.
+   **Headless or browser-limited environments:** If `webbrowser.open()` is not available or the environment has no display, use `--static <output_path>` to write a standalone HTML file instead of starting a server. Feedback will be downloaded as a `feedback.json` file when the user clicks "Submit All Reviews". Ask the user for the exact path of that download, then copy that file into the workspace directory for the next iteration to pick up; don't go looking for it in the Downloads folder.
 
 Note: please use generate_review.py to create the viewer; there's no need to write custom HTML.
 
@@ -380,9 +380,9 @@ Present the eval set to the user for review using the HTML template:
 
 1. Read the template from `assets/eval_review.html`
 2. Replace the placeholders:
-   - `__EVAL_DATA_PLACEHOLDER__` → the JSON array of eval items (no quotes around it — it's a JS variable assignment)
-   - `__SKILL_NAME_PLACEHOLDER__` → the skill's name
-   - `__SKILL_DESCRIPTION_PLACEHOLDER__` → the skill's current description
+   - `__EVAL_DATA_PLACEHOLDER__` → the JSON array of eval items (no quotes around it — it's a JS variable assignment). Serialize it with `json.dumps(items).replace("<", "\\u003c")` so a query containing `</script>` cannot break out of the script block.
+   - `__SKILL_NAME_PLACEHOLDER__` → the skill's name, HTML-escaped (`html.escape`)
+   - `__SKILL_DESCRIPTION_PLACEHOLDER__` → the skill's current description, HTML-escaped (`html.escape`)
 3. Write to a temp file (e.g., `/tmp/eval_review_<skill-name>.html`) and open it: `open /tmp/eval_review_<skill-name>.html`
 4. The user can edit queries, toggle should-trigger, add/remove entries, then click "Export Eval Set"
 5. The browser saves the export as `eval_set.json` wherever the user's downloads go. Ask the user for the exact path of the file they exported and read only that file. Don't search the Downloads folder or pick the newest matching file: an older export or an unrelated download with a similar name would silently become the eval set. Copy the confirmed file into the workspace before using it.

@@ -289,7 +289,9 @@ def generate_html(
     if api_token:
         embedded["api_token"] = api_token
 
-    data_json = json.dumps(embedded)
+    # Escaping "<" keeps "</script>" and "<!--" in eval outputs from closing
+    # the inline script; "\u003c" is still "<" once the JSON is parsed.
+    data_json = json.dumps(embedded).replace("<", "\\u003c")
 
     return template.replace("/*__EMBEDDED_DATA__*/", f"const EMBEDDED_DATA = {data_json};")
 
