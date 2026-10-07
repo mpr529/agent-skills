@@ -180,6 +180,24 @@ class Report(unittest.TestCase):
             dup = json.loads(run_report(d, write_session(d, ents + [ents[1]]), GOOD_CARD, "--json").stdout)
             self.assertEqual(json.dumps(once, sort_keys=True), json.dumps(dup, sort_keys=True))
 
+    def test_stage_counts_subagents_that_started_in_its_window(self):
+        with tempfile.TemporaryDirectory() as d:
+            sub = os.path.join(d, "subs")
+            os.makedirs(sub)
+            for aid, ts in (("a1", "2026-10-01T10:00:01Z"), ("a2", "2026-10-01T10:00:09Z")):
+                with open(os.path.join(sub, "agent-%s.jsonl" % aid), "w") as f:
+                    f.write(json.dumps(reply(ts, "s" + aid, u=usage(1000, 1000))) + "\n")
+                with open(os.path.join(sub, "agent-%s.meta.json" % aid), "w") as f:
+                    json.dump({"description": "review " + aid}, f)
+            ov = os.path.join(d, "ov.json")
+            with open(ov, "w") as f:
+                json.dump({"stages": [{"row": "08 — Code Review 1", "from": "2026-10-01T10:00:00Z", "to": "2026-10-01T10:00:05Z",
+                                       "agents": [], "agents_in_window": True}]}, f)
+            r = run_report(d, write_session(d, session_entries()), GOOD_CARD, "--json", "--overrides", ov, "--subagents", sub)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            (st,) = json.loads(r.stdout)["stages"]
+            self.assertEqual(st["agents"], ["review a1"])
+
 
 def offer():
     def sku(n, usage_type, price, svc="Claude Sonnet 5.5 (Amazon Bedrock Edition)", region="us-east-1", unit="1M tokens"):
