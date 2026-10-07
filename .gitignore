@@ -1,3 +1,4 @@
+*.tgz
 fsevents
 **/node_modules/**
 /skills/**/*-workspace
