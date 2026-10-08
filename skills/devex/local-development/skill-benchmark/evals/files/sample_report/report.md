@@ -14,7 +14,7 @@ Task: review a fixed 400-line diff. Variant A = current reviewer, Variant B = tr
 |---|---|---|---|
 | Est. cost (USD) | 1.42 (1.10–1.95) | 1.18 (0.98–1.60) | ~B |
 | Wall-clock (min) | 11 (9–14) | 11 (10–13) | Tie |
-| Output tokens | 9.1K (8.0K–12K) | 7.9K (7.5K–8.8K) | **B** |
+| Output tokens | 9.1K (8.0K–12K) | 7.6K (7.2K–7.9K) | **B** |
 
 ## Judge
 

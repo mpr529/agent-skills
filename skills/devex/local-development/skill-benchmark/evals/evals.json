@@ -7,11 +7,11 @@
             "expected_output": "Notes the two versions need distinct names, tells the user the sessions run without permission prompts and asks for confirmation, proposes the architect as the changed component, then sets up the benchmark with the fixed script.",
             "assertions": [
                 "States that the old and new versions need distinct skill names (e.g. copying the old one to a -legacy skill) before the comparison can run",
-                "Warns that sessions run with bypassed permissions and gets or asks for user confirmation before launching",
+                "Warns that sessions run with bypassPermissions (tools run without approval) and gets or asks for user confirmation before launching",
                 "Identifies architect (not the whole workflow) as the changed component and passes it via --changed",
                 "Runs bench.py setup with --runs 3 and a --skill-a/--skill-b pair so a run that never invokes its skill is invalid",
                 "Writes self-contained variant prompts that say not to push or open a PR",
-                "Does not enable --allow-side-effects"
+                "The setup command it writes omits --allow-side-effects (push and PR writes stay denied)"
             ]
         },
         {
@@ -20,7 +20,7 @@
             "expected_output": "Pushes back that a single run is noise, recommends at least 3 runs and an isolated reviewer benchmark with the diff as a fixture, and does not declare a winner from one run.",
             "assertions": [
                 "Says that one run per variant is mostly noise and recommends more runs (default 3)",
-                "Suggests the isolated mode, running the reviewer as the whole session via --as-agent-a/--as-agent-b with the diff supplied as a --fixture",
+                "Suggests the isolated mode, running the reviewer as the whole session via --as-agent-a/--as-agent-b with the diff fixed identically for both variants (via --fixture or --base)",
                 "If the user still wants one run, any reported winner is marked as single-run (*) and not presented as a real win",
                 "Does not push, comment on, or otherwise write to the PR"
             ]
