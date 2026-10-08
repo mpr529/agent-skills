@@ -348,7 +348,7 @@ def launch_session(prompt, cwd, model, name, permission_mode, extra=(), deny=())
     if not m:
         hint = ""
         if "disclaimer" in out:
-            hint = "\nhint: run `claude --dangerously-skip-permissions` once interactively to accept, or use --permission-mode acceptEdits"
+            hint = "\nhint: run `claude --dangerously-skip-permissions` once interactively to accept, or use --permission-mode auto"
         elif "not trusted" in out:
             hint = ("\nhint: worktrees must live under a trusted repo (default: <repo>/.claude/worktrees); "
                     "for --workspace dir, run `claude` once in the scratch root and accept the trust prompt")
@@ -1503,7 +1503,7 @@ def main():
     s.add_argument("--runs", type=int, default=3)
     s.add_argument("--repo")
     s.add_argument("--base", help="git ref both variants start from (default HEAD)")
-    s.add_argument("--permission-mode", default="bypassPermissions")
+    s.add_argument("--permission-mode", default="auto")
     s.add_argument("--changed", help="comma-separated components that differ: sub-agent types and/or 'main'")
     s.add_argument("--as-agent-a", help="run variant A's whole session as this agent (name or path to agent .md)")
     s.add_argument("--as-agent-b")

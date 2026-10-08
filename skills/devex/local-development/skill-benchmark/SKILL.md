@@ -47,7 +47,7 @@ Parse from the user's input; ask if the two variants or the task aren't clear.
 
 ### Step 1: Preflight
 
-- **Permission mode.** Default is `bypassPermissions`, which `--bg` refuses until the user has run `claude --dangerously-skip-permissions` once interactively and accepted the disclaimer. Tell the user the sessions will run tools without approval and get confirmation. If they decline, or the disclaimer isn't accepted, use `--permission-mode acceptEdits` — only viable for tasks that need no Bash.
+- **Permission mode.** Default is `auto`: the sessions run unattended, and Claude Code's classifier approves routine tool calls and blocks risky ones, so no one-time disclaimer is needed. Verified on a `dev-team-legacy` vs `dev-team` run, where both sessions finished without blocking. Use `--permission-mode bypassPermissions` only if a run stalls as `blocked` on a prompt `auto` won't approve; it skips all checks, so tell the user and get confirmation first, and `--bg` refuses it until they have run `claude --dangerously-skip-permissions` once interactively. `--permission-mode acceptEdits` suits only tasks that need no Bash.
 - **Workspace.**
   - `worktree` (default): worktrees are created under `<repo>/.claude/worktrees/`, which must be a trusted workspace (any repo you've used Claude Code in). The base commit defaults to the repo's `HEAD`; pass `--base <ref>` to pin something else.
   - `dir`: each run gets `<scratch-root>/bench-<slug>-<v>-r<k>`, a copy of `--seed` (or empty), with no git. Claude Code trusts a workspace by its git root, so the scratch root (default `~/bench-workspaces`) must be outside any repo and trusted once: have the user run `claude` in it interactively and accept the trust prompt. Until then `launch` fails with "Workspace not trusted" and cleans up after itself.
@@ -85,7 +85,7 @@ python3 $BENCH setup "$DIR" --slug <slug> --task-file "$DIR/task.md" \
   [--rubric <file>]                       # judge dimensions, `name: description` per line
   [--deny '<pattern>,<pattern>' | --allow-side-effects]
   [--narrate sonnet | --no-narrate]       # per-run narrative is on by default with haiku; collect accepts both too
-  [--runs 3] [--repo <path>] [--base <ref>] [--permission-mode acceptEdits]
+  [--runs 3] [--repo <path>] [--base <ref>] [--permission-mode auto|bypassPermissions|acceptEdits]
 ```
 
 `--as-agent` takes a registered agent name or a path to an agent `.md` (e.g. `~/.claude/skills/dev-team-legacy/agents/reviewer.md`). A path is loaded as an inline agent named `bench-<v>-<name>`, so an old copy can't collide with the registered agent of the same name. Its model is the pinned `--model`, not the file's frontmatter. In isolated mode, `main` is the changed component, so pass `--changed main`.
@@ -137,7 +137,7 @@ Each A/B pair launches together so both see the same conditions, with launch ord
 until python3 $BENCH status "$DIR" | grep -q '"all_done": true'; do sleep 60; done
 ```
 
-If `status` shows a session `blocked`, it is waiting on a permission prompt. Check `claude logs <job_id>`, tell the user, and either have them `claude attach <job_id>` or stop and relaunch with a broader permission mode.
+If `status` shows a session `blocked`, it is waiting on a permission prompt. Check `claude logs <job_id>`, tell the user, and either have them `claude attach <job_id>` or stop and relaunch with `--permission-mode bypassPermissions`.
 
 ### Step 6: Collect, judge, report
 
