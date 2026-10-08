@@ -663,6 +663,20 @@ class ReviewStages(Base):
             ("08 — Code Review 2", "2026-10-01T10:02:00Z", "2026-10-01T10:05:00Z")])
         self.assertTrue(all(s["agents_in_window"] for s in st))
 
+    def test_round_named_in_the_same_turn_as_the_next_has_no_window_and_does_not_crash(self):
+        R, U = tc.reply, tc.usage
+        both = ("Bash", {"command": "get 08-review-round-01 08-review-round-02"})
+        entries = [
+            tc.prompt("2026-10-01T09:59:00Z", "go"),
+            R("2026-10-01T10:00:00Z", "m1", [("Bash", {"command": "gh pr view https://github.com/o/r/pull/7"})], U(1000, 1000)),
+            R("2026-10-01T10:01:00Z", "m2", [both], U(1000, 1000)),
+            R("2026-10-01T10:02:00Z", "m3", [("Bash", {"command": "post_artifact 08-review-round-02 x"})], U(1000, 1000)),
+            R("2026-10-01T10:03:00Z", "m4", [("Bash", {"command": "echo done"})], U(1000, 1000)),
+        ]
+        d = self.path("same_turn"); os.makedirs(d, exist_ok=True)
+        st = rc.review_stages(tc.write_session(d, entries), "r", "7")
+        self.assertEqual([s["row"] for s in st], ["08 — Code Review 2"])
+
     def test_no_rounds_no_stages(self):
         self.assertEqual(rc.review_stages(self.session, "r", "7"), [])
         self.assertEqual(rc.review_stages(self.path("missing.jsonl"), "r", "7"), [])

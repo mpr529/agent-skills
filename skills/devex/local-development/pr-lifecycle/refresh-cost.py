@@ -359,6 +359,8 @@ def review_stages(session, repo, pr):
     for i, n in enumerate(rounds):
         nxt = min(mentions_by_round[rounds[i + 1]]) if i + 1 < len(rounds) else None
         own = [t for t in mentions_by_round[n] if nxt is None or t < nxt]
+        if not own:
+            continue   # first named in the same turn as the next round (e.g. one command touching both): no window of its own
         end = after(max(own))
         if end > start:
             out.append({"row": "%s — Code Review %d" % (prefix[n], n), "from": start, "to": end, "agents": [],
