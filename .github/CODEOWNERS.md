@@ -8,3 +8,5 @@
 /skills/engineering/frontend/migrate-vite7-to-vite8/ @Workiva/fedx
 /skills/engineering/frontend/migrate-gha-setup-credentials/ @edwardweymouth-wk
 
+
+/skills/devex/local-development/skill-benchmark/ @ryancolvard-wk
