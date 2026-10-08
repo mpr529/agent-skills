@@ -1,6 +1,10 @@
 ---
 name: workiva-pt-taxonomy
 description: Look up Workiva Product & Technology team ownership in the P&T Taxonomy sheet, which syncs hourly from the Taxonomy Editor. Use when someone asks who owns a service catalog component, Jira project, or area; who to talk to about something; what team a person is on; who is on a team; or who leads a pillar or tier. Also covers team Slack channels, wikis, and on-call.
+metadata:
+  owner: thianpengter-wf
+  domain: operations
+  version: "1.0.0"
 ---
 
 # Workiva P&T Taxonomy
