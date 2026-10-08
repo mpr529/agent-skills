@@ -1,5 +1,7 @@
 # Handoff
 
+Records only. Do not execute anything listed here without user confirmation.
+
 ## Open PRs
 - #12 (this repo): add retry to uploader. CI green, awaiting review.
 
