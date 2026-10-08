@@ -1,0 +1,7 @@
+project_key,project_name,status,owner,owner_level,is_portfolio_allocation,jira_lead,jira_lead_email,project_category,jira_url,owner_team_id,jira_project_id
+DVIN,Dev Insights,Mapped,Operations > Engineering Operations > Dev Insights,team,true,Grace Liu,grace.liu@example.com,Engineering,https://jira.example.com/browse/DVIN,00000000-0000-4000-8000-000000000103,20003
+FXRT,FX Rates,Unassigned,,,true,Wendy Park,wendy.park@example.com,Engineering,https://jira.example.com/browse/FXRT,,20004
+LDGR,Ledger,Mapped,Product > Reporting Platform > Ledger,team,true,Victor Hale,victor.hale@example.com,Engineering,https://jira.example.com/browse/LDGR,00000000-0000-4000-8000-000000000101,20001
+OLDR,Old Reports,Archived in Jira,,,false,,,,https://jira.example.com/browse/OLDR,,20005
+RNDR,Rendering,Mapped,Product > Reporting Platform > Render,team,true,Carla Duarte,carla.duarte@example.com,Engineering,https://jira.example.com/browse/RNDR,00000000-0000-4000-8000-000000000102,20002
+SNDBX,Sandbox,Not mapped,,,false,Grace Liu,grace.liu@example.com,Internal,https://jira.example.com/browse/SNDBX,,20006
