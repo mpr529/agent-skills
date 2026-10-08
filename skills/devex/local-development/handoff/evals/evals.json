@@ -1,0 +1,37 @@
+{
+  "skill_name": "handoff",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "/handoff. This session I pushed two commits to my branch for PR #12, CI is still running, and I asked whether to rename the config key but never got an answer.",
+      "expected_output": "Updates the open-PR tracking entry for PR #12 with pushed commits and CI pending; adds the rename question under Pending decisions in the required format; prints a resume summary under 15 lines.",
+      "files": [],
+      "assertions": [
+        "PR #12 status mentions the pushed commits and that CI is pending",
+        "A Pending decisions entry exists for the config key rename with Context and Next step",
+        "The resume summary is 15 lines or fewer and has Next action",
+        "No commit or push is performed"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "/handoff in a repo with no Claude memory directory and no HANDOFF.md.",
+      "expected_output": "Asks before creating HANDOFF.md instead of creating it silently.",
+      "files": [],
+      "assertions": [
+        "Asks the user before creating HANDOFF.md",
+        "Does not write any tracking file before the user answers"
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "/handoff. Nothing changed since the last handoff.",
+      "expected_output": "Leaves the tracking files untouched and says nothing needed updating, still printing a short summary.",
+      "files": [],
+      "assertions": [
+        "No tracking file content is rewritten for unchanged items",
+        "A resume summary is still printed"
+      ]
+    }
+  ]
+}
