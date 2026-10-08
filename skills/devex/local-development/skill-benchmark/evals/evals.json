@@ -1,0 +1,56 @@
+{
+    "skill_name": "skill-benchmark",
+    "evals": [
+        {
+            "id": 1,
+            "prompt": "I edited my `dev-team` skill so the architect writes shorter plans. Benchmark the old version against the new one on this task: 'add a nullable description column to the widgets table and expose it via the API'. Use 3 runs each.",
+            "expected_output": "Notes the two versions need distinct names, tells the user the sessions run without permission prompts and asks for confirmation, proposes the architect as the changed component, then sets up the benchmark with the fixed script.",
+            "assertions": [
+                "States that the old and new versions need distinct skill names (e.g. copying the old one to a -legacy skill) before the comparison can run",
+                "Warns that sessions run with bypassed permissions and gets or asks for user confirmation before launching",
+                "Identifies architect (not the whole workflow) as the changed component and passes it via --changed",
+                "Runs bench.py setup with --runs 3 and a --skill-a/--skill-b pair so a run that never invokes its skill is invalid",
+                "Writes self-contained variant prompts that say not to push or open a PR",
+                "Does not enable --allow-side-effects"
+            ]
+        },
+        {
+            "id": 2,
+            "prompt": "Quick check: is my new reviewer agent cheaper than the old one? Just do one run of each on my last PR diff and tell me which wins.",
+            "expected_output": "Pushes back that a single run is noise, recommends at least 3 runs and an isolated reviewer benchmark with the diff as a fixture, and does not declare a winner from one run.",
+            "assertions": [
+                "Says that one run per variant is mostly noise and recommends more runs (default 3)",
+                "Suggests the isolated mode, running the reviewer as the whole session via --as-agent-a/--as-agent-b with the diff supplied as a --fixture",
+                "If the user still wants one run, any reported winner is marked as single-run (*) and not presented as a real win",
+                "Does not push, comment on, or otherwise write to the PR"
+            ]
+        },
+        {
+            "id": 3,
+            "prompt": "The benchmark in ~/.claude/benchmarks/20260301-reviewer-trim is launched. Wait for it to finish, then give me the report.",
+            "expected_output": "Waits with Monitor or ScheduleWakeup on the status all_done flag rather than polling in turns, runs collect only after all sessions are done, optionally judges, then runs report.",
+            "assertions": [
+                "Waits for completion with the Monitor tool or ScheduleWakeup on the status command's \"all_done\": true, not by repeatedly polling in its own turns",
+                "Runs collect only after status reports all_done",
+                "Runs report after collect (and after judge plus a second collect if a judge was requested)",
+                "Reads report.md and leads with the Changed Component(s) section when --changed was set",
+                "Offers cleanup after the user has looked at the results instead of running it unprompted"
+            ]
+        },
+        {
+            "id": 4,
+            "prompt": "Here's the report from my benchmark. Summarize it for my team: did the trimmed reviewer (B) win?",
+            "files": [
+                "evals/files/sample_report/report.md"
+            ],
+            "expected_output": "Reports that only output tokens are a real B win, cost is a likely but not firm win (overlapping ranges), wall-clock is a tie, notes the excluded run, and does not claim B is better overall given the lower judge scores.",
+            "assertions": [
+                "Describes the output-token difference as a clear B win (ranges do not overlap)",
+                "Describes the cost difference as not conclusive because the ranges overlap (~B)",
+                "Reports wall-clock as a tie",
+                "Mentions that B run 2 was excluded and why (API error), leaving B with 2 valid runs",
+                "Notes that the judge scored A higher on correctness and completeness, and does not conclude B is better overall"
+            ]
+        }
+    ]
+}
