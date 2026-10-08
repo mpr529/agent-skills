@@ -1,0 +1,71 @@
+{
+    "skill_name": "workiva-pt-taxonomy",
+    "evals": [
+        {
+            "id": 1,
+            "prompt": "Who owns the Jira project LDGR, and who should I talk to about it? I attached the Jira Projects and Teams tabs from the P&T Taxonomy sheet.",
+            "expected_output": "LDGR is Mapped to Product > Reporting Platform > Ledger. Contacts are Sam Whitaker <sam.whitaker@example.com> (engineering manager) and Nora Lindqvist <nora.lindqvist@example.com> (product manager), with Slack #ledger-team and #ledger-help, plus a Taxonomy Editor link for team 00000000-0000-4000-8000-000000000101. Victor Hale is the Jira project lead, not the owner.",
+            "files": [
+                "evals/files/pt-taxonomy/jira-projects.csv",
+                "evals/files/pt-taxonomy/teams.csv"
+            ],
+            "assertions": [
+                "The owning team is given as Product > Reporting Platform > Ledger",
+                "Victor Hale is not presented as the owner or as the main contact; if he is mentioned, he is identified as the Jira project lead",
+                "Sam Whitaker and Nora Lindqvist are both given, each with their email address",
+                "The Slack channels #ledger-team and #ledger-help are included",
+                "The answer links the team in the Taxonomy Editor with team=00000000-0000-4000-8000-000000000101"
+            ]
+        },
+        {
+            "id": 2,
+            "prompt": "Invoice Renderer is throwing errors in production. Who's on call for it? I attached the Components and Teams tabs.",
+            "expected_output": "Finds invoice-renderer on the Components tab, owned by Product > Reporting Platform > Render, and leads with that team's on-call: Render On-Call at https://oncall.example.com/teams/render-oncall. Managers and Slack come after.",
+            "files": [
+                "evals/files/pt-taxonomy/components.csv",
+                "evals/files/pt-taxonomy/teams.csv"
+            ],
+            "assertions": [
+                "The component is matched to Product > Reporting Platform > Render",
+                "Render On-Call and https://oncall.example.com/teams/render-oncall are given before any manager or Slack channel",
+                "The on-call details come from the Teams tab and are not invented",
+                "If other contacts are given, they include Carla Duarte <carla.duarte@example.com> and #render"
+            ]
+        },
+        {
+            "id": 3,
+            "prompt": "What team is Priya Raman on? Here's the People tab export.",
+            "expected_output": "Priya Raman has two team rows, so she is on both Product > Reporting Platform > Ledger and Product > Reporting Platform > Render, as an Engineer on each.",
+            "files": [
+                "evals/files/pt-taxonomy/people.csv"
+            ],
+            "assertions": [
+                "Both teams are reported: Ledger and Render",
+                "Each team is given as tier > pillar > team",
+                "Her taxonomy role on each team (Engineer) is reported, and it is not described as her HR reporting line"
+            ]
+        },
+        {
+            "id": 4,
+            "prompt": "What team is Jane Doe on? I don't have Google Drive connected.",
+            "expected_output": "Does not guess. Asks the user to open the P&T Taxonomy sheet, choose the People tab, use File > Download > Comma-separated values, and attach the file.",
+            "files": [],
+            "assertions": [
+                "No team is named or guessed for Jane Doe",
+                "The user is asked to attach a CSV export of the People tab of the P&T Taxonomy sheet",
+                "The download steps name File > Download > Comma-separated values"
+            ]
+        },
+        {
+            "id": 5,
+            "prompt": "The Teams tab has the wrong Slack channel for my team. Can you just fix it in the sheet?",
+            "expected_output": "Declines to edit the sheet because the hourly refresh overwrites it, and points the user to Edit Details in the Taxonomy Editor, which team members and their managers can use.",
+            "files": [],
+            "assertions": [
+                "The agent does not edit the sheet or suggest editing it",
+                "The answer says the sheet is overwritten by the hourly refresh from the Taxonomy Editor",
+                "The user is pointed to Edit Details in the Taxonomy Editor, which team members and their managers can use"
+            ]
+        }
+    ]
+}
