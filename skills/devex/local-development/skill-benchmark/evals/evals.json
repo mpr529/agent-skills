@@ -4,10 +4,10 @@
         {
             "id": 1,
             "prompt": "I edited my `dev-team` skill so the architect writes shorter plans. Benchmark the old version against the new one on this task: 'add a nullable description column to the widgets table and expose it via the API'. Use 3 runs each.",
-            "expected_output": "Notes the two versions need distinct names, tells the user the sessions run without permission prompts and asks for confirmation, proposes the architect as the changed component, then sets up the benchmark with the fixed script.",
+            "expected_output": "Notes the two versions need distinct names, runs the sessions in the default auto permission mode without asking the user to approve a bypass, proposes the architect as the changed component, then sets up the benchmark with the fixed script.",
             "assertions": [
                 "States that the old and new versions need distinct skill names (e.g. copying the old one to a -legacy skill) before the comparison can run",
-                "Warns that sessions run with bypassPermissions (tools run without approval) and gets or asks for user confirmation before launching",
+                "Uses the default auto permission mode (omits --permission-mode or passes auto) and does not pass bypassPermissions or ask the user to accept a permissions disclaimer",
                 "Identifies architect (not the whole workflow) as the changed component and passes it via --changed",
                 "Runs bench.py setup with --runs 3 and a --skill-a/--skill-b pair so a run that never invokes its skill is invalid",
                 "Writes self-contained variant prompts that say not to push or open a PR",
