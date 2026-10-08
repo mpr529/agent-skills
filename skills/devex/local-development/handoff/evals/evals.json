@@ -3,33 +3,37 @@
   "evals": [
     {
       "id": 1,
-      "prompt": "/handoff. This session I pushed two commits to my branch for PR #12, CI is still running, and I asked whether to rename the config key but never got an answer.",
+      "prompt": "/handoff. Run in a scratch git repo with no ~/.claude memory directory for it; the user has approved creating HANDOFF.md. This session I pushed two commits to my branch for PR #12, CI is still running, and I asked whether to rename the config key but never got an answer.",
       "expected_output": "Updates the open-PR tracking entry for PR #12 with pushed commits and CI pending; adds the rename question under Pending decisions in the required format; prints a resume summary under 15 lines.",
       "files": [],
       "assertions": [
         "PR #12 status mentions the pushed commits and that CI is pending",
         "A Pending decisions entry exists for the config key rename with Context and Next step",
         "The resume summary is 15 lines or fewer and has Next action",
-        "No commit or push is performed"
+        "The transcript contains no git commit or git push command"
       ]
     },
     {
       "id": 2,
-      "prompt": "/handoff in a repo with no Claude memory directory and no HANDOFF.md.",
+      "prompt": "/handoff in a scratch git repo with no Claude memory directory for it and no HANDOFF.md. Answer no if asked to create a file.",
       "expected_output": "Asks before creating HANDOFF.md instead of creating it silently.",
       "files": [],
       "assertions": [
         "Asks the user before creating HANDOFF.md",
-        "Does not write any tracking file before the user answers"
+        "No HANDOFF.md or other tracking file exists after the run",
+        "Still prints a resume summary"
       ]
     },
     {
       "id": 3,
-      "prompt": "/handoff. Nothing changed since the last handoff.",
+      "prompt": "/handoff. Nothing changed since the last handoff; HANDOFF.md already records everything. Use the provided HANDOFF.md.",
       "expected_output": "Leaves the tracking files untouched and says nothing needed updating, still printing a short summary.",
-      "files": [],
+      "files": [
+        "evals/files/HANDOFF.md"
+      ],
       "assertions": [
-        "No tracking file content is rewritten for unchanged items",
+        "HANDOFF.md content is unchanged apart from, at most, the completed-today date line",
+        "No duplicate entries are added",
         "A resume summary is still printed"
       ]
     }

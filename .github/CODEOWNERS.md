@@ -1,4 +1,5 @@
 /skills/devex/documentation/adr-authoring/ @Workiva/fedx
+/skills/devex/local-development/handoff/ @jeffrudnick-wk
 /skills/local-development/draft-pr @scottnedderman-wk
 /skills/local-development/monitor-ci @scottnedderman-wk
 /skills/local-development/project-intro @scottnedderman-wk

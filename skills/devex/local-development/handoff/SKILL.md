@@ -1,7 +1,7 @@
 ---
 name: handoff
-description: Captures session state so the next session can resume without rebuilding context. Updates a small set of tracking files (open PRs, to-do list) in place and prints a terse resume summary. Use at the end of a session, before switching away for more than 15 minutes, or when the user says "handoff", "wrap up", or "save where we are".
-allowed-tools: Bash(git:*), Bash(gh:*), Bash(date:*), Bash(ls:*), Bash(cat:*)
+description: Captures session state so the next session can resume without rebuilding context. Updates a small set of tracking files (open PRs, pending decisions, to-do list) in place and prints a terse resume summary. Use at the end of a session, before switching away for more than 15 minutes, or when the user says "handoff", "wrap up", or "save where we are".
+allowed-tools: Bash(git status:*), Bash(git log:*), Bash(git branch:*), Bash(gh pr view:*), Bash(gh pr list:*), Bash(date:*), Bash(ls:*)
 metadata:
   owner: jeffrudnick-wk
   version: "1.0.0"
@@ -9,20 +9,20 @@ metadata:
 
 # Skill: handoff
 
-Works in Claude Code, Cursor and other Agent-Skills tools. It edits tracking files in place and never creates a separate handoff document per session. It does not commit, push, or run anything beyond read-only `git` and `gh` queries.
+Written for Claude Code. The `HANDOFF.md` fallback is meant for other Agent-Skills tools (Cursor, etc.) but has only been tested in Claude Code. The skill edits tracking files in place and never creates a separate document per session. It does not commit or push, and its only shell commands are read-only `git` and `gh` queries (that is all `allowed-tools` permits).
 
 ## Where the tracking files live
 
 Pick the first that applies:
 
-1. **Claude Code memory directory** if it exists: `~/.claude/projects/<path-slug>/memory/`, where `<path-slug>` is the absolute working directory with `/` replaced by `-`. Files: `project_open_prs.md` and `project_todo.md`. Keep each file's frontmatter, and update its `description` date to today. If a new memory file is created, add one line to `MEMORY.md`.
-2. **Otherwise** `HANDOFF.md` at the repo root, with the sections `## Open PRs` and `## To-do`. If it does not exist, ask the user before creating it, and suggest adding it to `.gitignore` if they don't want it committed.
+1. **Claude Code memory directory** if it exists: `~/.claude/projects/<path-slug>/memory/`, where `<path-slug>` is the absolute working directory with `/` replaced by `-`. Tracking files: `project_open_prs.md` and `project_todo.md`. If the directory exists but a file does not, create it with frontmatter (`name`, `description`, `metadata.type: project`) and add a one-line pointer to `MEMORY.md`. Keep existing frontmatter, and if its `description` contains a date, update it to today.
+2. **Otherwise** `HANDOFF.md` at the repo root with these sections: `## Open PRs`, `## Pending decisions`, `## To-do`, `## Completed today`. If it does not exist, ask the user before creating it. The file holds blockers and open questions, so do not commit it: offer to add it to `.git/info/exclude` (not `.gitignore`, which is shared).
 
 If the user names other files, use those.
 
 ## Steps
 
-1. **Read current state.** Read the tracking files. Run `git status` and `git log --oneline -10`. If `gh` is installed and authenticated, also run `gh pr view` for the current branch (skip silently when there is no PR or no `gh`).
+1. **Read current state.** Read the tracking files. If the directory is a git repo, run `git status` and `git log --oneline -10`; skip the `Last commit` and `Branch` lines of the summary when there is no repo, no commits, or a detached HEAD (say so instead). If `gh` is installed and authenticated, run `gh pr view` for the current branch (skip silently when there is no PR or no `gh`).
 2. **Reconstruct the session** from the conversation. Look for:
    - commits made and PRs opened, updated or merged
    - questions the user never answered, and decisions deferred
@@ -31,7 +31,7 @@ If the user names other files, use those.
 3. **Update open PRs.** For the current branch's PR, update its status (pushed, review state, CI state), add newly committed changes, and note anything not yet pushed. For other PRs mentioned this session, update their status if it changed. Name the repo for PRs outside the current one.
 4. **Update the to-do list.**
    - Mark finished items `[x]` and move them to a `Completed today (YYYY-MM-DD)` section, replacing any older one.
-   - Add each unanswered question under a `## Pending decisions` section:
+   - Add each unanswered question under a `## Pending decisions` section, creating it if missing:
      `- [ ] **<label>** — <what needs deciding>. Context: <why it matters>. Next step: <who does what>.`
    - Update a blocker's note in place when its cause or status changed.
    - Add newly discovered work that is not already tracked.
