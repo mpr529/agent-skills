@@ -258,9 +258,13 @@ def git_toplevel(cwd):
 
 
 def pr_ref(repo, pr):
-    """Matches `{repo}/pull/{pr}` (PR URLs) and `{repo}/{pr}` (artifact paths), not `x{repo}/{pr}` or `{repo}/{pr}0`."""
+    """Matches `{repo}/pull/{pr}` (PR URLs), `{repo}/{pr}` (artifact paths) and the refresh call's own
+    `--repo {repo} --pr {pr}`, not `x{repo}/{pr}` or `{repo}/{pr}0`."""
+    r, n = re.escape(repo.encode()), re.escape(str(pr).encode())
     # `(?<=\\[ntr])`: transcripts are JSONL, so a reference after a newline sits right after a literal backslash-n
-    return re.compile(rb"(?:(?<![\w.-])|(?<=\\[ntr]))" + re.escape(repo.encode()) + rb"/(?:pull/)?" + re.escape(str(pr).encode()) + rb"(?!\d)")
+    path = rb"(?:(?<![\w.-])|(?<=\\[ntr]))" + r + rb"/(?:pull/)?" + n
+    flags = rb"--repo[ =]+" + r + rb"\s+--pr[ =]+" + n
+    return re.compile(rb"(?:" + path + rb"|" + flags + rb")(?!\d)")
 
 
 def mentions(path, pat):
@@ -362,7 +366,7 @@ def review_stages(session, repo, pr):
     after = lambda ts: next((t for t in turns if t > ts), ts + "~")   # `~` sorts after any ISO suffix
     rounds = sorted(mentions_by_round)
     first_round = min(mentions_by_round[rounds[0]])
-    out, start = [], first_pr or first_round
+    out, start = [], first_pr if first_pr and first_pr < first_round else first_round   # the refresh call itself mentions the PR, late
     prior = [t for t in earlier if t < first_round]
     if prior:
         start = max(start, after(max(prior)))
@@ -390,6 +394,8 @@ def with_review_stages(ov_path, session, repo, pr, tmp):
             return ov_path   # leave a broken file to cost-report.py, which reports it
         if not isinstance(ov, dict):
             return ov_path
+    if not isinstance(ov.get("stages") or [], list):
+        return ov_path
     have = {norm_label(st.get("row", "")) for st in ov.get("stages") or [] if isinstance(st, dict)}
     extra = [st for st in review_stages(session, repo, pr) if norm_label(st["row"]) not in have]
     if not extra:

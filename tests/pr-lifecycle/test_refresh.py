@@ -624,6 +624,13 @@ class FindSession(unittest.TestCase):
             self.transcript("/home/u/code/t", "s", text)
             self.assertIsNone(self.find(), text)
 
+    def test_refresh_command_flags_count_as_a_mention(self):
+        p = self.transcript(self.repo_dir, "flags", "python3 refresh-cost.py --refresh --repo grc-evergreen --pr 16350")
+        self.assertEqual(self.find(), p)
+        os.remove(p)
+        self.transcript(self.repo_dir, "other", "--repo grc-evergreen --pr 163501")
+        self.assertIsNone(self.find())
+
     def test_no_git_toplevel_only_checks_the_cwd(self):
         self.transcript("/home/u/code", "parent", "grc-evergreen/pull/16350", age_days=30)
         self.assertIsNone(self.find(cwd="/home/u/code/scratch", top=""))
@@ -694,6 +701,21 @@ class ReviewStages(Base):
         st = rc.review_stages(tc.write_session(d, entries), "r", "7")
         self.assertEqual([(s["row"], s["from"], s["to"]) for s in st],
                          [("08 — Code Review 1", "2026-10-01T10:03:00Z", "2026-10-01T10:04:00Z")])
+
+    def test_late_pr_mention_does_not_hide_rounds(self):
+        R, U = tc.reply, tc.usage
+        entries = [
+            tc.prompt("2026-10-01T09:59:00Z", "go"),
+            R("2026-10-01T10:01:00Z", "m1", [("Bash", {"command": "post_artifact 08-review-round-01 x"})], U(1000, 1000)),
+            R("2026-10-01T10:02:00Z", "m2", [("Bash", {"command": "refresh-cost.py --refresh --repo r --pr 7"})], U(1000, 1000)),
+        ]
+        d = self.path("late"); os.makedirs(d, exist_ok=True)
+        st = rc.review_stages(tc.write_session(d, entries), "r", "7")
+        self.assertEqual([s["row"] for s in st], ["08 — Code Review 1"])
+
+    def test_non_list_stages_override_is_left_alone(self):
+        wr(self.overrides, json.dumps({"stages": {"a": 1}}))
+        self.assertEqual(rc.with_review_stages(self.overrides, self.rounds_session(), "r", "7", self.d.name), self.overrides)
 
     def test_no_rounds_no_stages(self):
         self.assertEqual(rc.review_stages(self.session, "r", "7"), [])
