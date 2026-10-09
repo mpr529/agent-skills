@@ -1,7 +1,7 @@
 ---
 name: pr-qa
 description: Runs deployed QA for a PR and uploads the plan and results to the ai-sdlc-artifacts service (07-qa-plan, 07-qa-round-N). The repo picks a driver — `bender-http` (default) deploys the PR to a free dev service via Bender, confirms the exact head commit is live and runs HTTP checks; `script` runs a repo-owned QA script from the base branch for repos with no deployable service (e.g. a GitHub Action). Checks it can't automate are handed back as a human checklist. Use standalone or from pr-lifecycle Step 7.
-allowed-tools: Bash(git:*), Bash(gh:*), Bash(curl:*), Bash(jq:*), Bash(python3:*), Bash(env:*), Bash(bash:*), Bash(find:*), Bash(mktemp:*), Bash(ls:*), Bash(grep:*), Bash(cut:*), Bash(date:*), Bash(sleep:*)
+allowed-tools: Bash(git:*), Bash(gh:*), Bash(curl:*), Bash(jq:*), Bash(python3:*), Bash(find:*), Bash(mktemp:*), Bash(ls:*), Bash(grep:*), Bash(cut:*), Bash(date:*), Bash(sleep:*)
 metadata:
   owner: jeffrudnick-wk
   version: "1.4.0"
