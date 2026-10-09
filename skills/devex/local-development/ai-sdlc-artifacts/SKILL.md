@@ -83,7 +83,7 @@ base64 < shot.png | tr -d '\n' \
     -H "Authorization: Bearer $API_KEY" -H "Content-Type: application/json" --data-binary @-
 ```
 
-**List** every stage for a PR (one entry per version): `curl -fsS "$BASE_URL/artifacts/$REPO/$PR" -H "Authorization: Bearer $API_KEY" | jq -r '.artifacts[].stage' | sort -u`
+**List** every stage for a PR (one entry per version): `set -o pipefail; curl -fsS "$BASE_URL/artifacts/$REPO/$PR" -H "Authorization: Bearer $API_KEY" | jq -r '.artifacts[].stage' | sort -u` (`pipefail` keeps a failed call from looking like an empty trail)
 
 **Read** the newest version of a stage (raw content, not JSON): `curl -fsS "$BASE_URL/artifacts/$REPO/$PR/$STAGE" -H "Authorization: Bearer $API_KEY"`. Use `-f` so a `401`/`404` is a failure and not content.
 
@@ -95,7 +95,7 @@ Use the standard numbered stages so every trail looks the same and the PR skills
 
 `README`, `00-dispatch`, `01-ticket`, `03-dev-plan`, `03-design-review`, `03-plan-review-N`, `03-plan-approved`, `04-implement`, `05-simplify`, `06-ci`, `07-qa-plan`, `07-qa-round-N`, `08-review-round-NN`, `09-cost`.
 
-The service's integration guide (section 7) is the authority for this list and for what each stage holds. Older skill docs used different numbers (`05-review-round-NN`, `06-qa-round-N`); legacy trails may still contain them, so read both when appending.
+The service's integration guide (section 7) is the authority for this list and for what each stage holds. Older skill docs used different numbers (`05-review-round-NN`, `06-qa-round-N`); legacy trails may still contain them, so read both when appending. Legacy and current review rounds share one number sequence: the next round is the highest `NN` across both prefixes plus one, written as `08-review-round-NN`.
 
 ## 6. Rules
 
