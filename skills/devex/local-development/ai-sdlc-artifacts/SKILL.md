@@ -1,6 +1,6 @@
 ---
 name: ai-sdlc-artifacts
-description: Get access to, write to, and read from the ai-sdlc-artifacts audit-trail service (per-PR plans, review rounds, QA results, cost). Use when a skill or script needs to persist or fetch an AI-SDLC audit artifact, when an artifacts call returns 401 or no token exists, or when the user asks to log in to, check, or list a PR's audit trail. The base layer that pr-lifecycle, pr-prepare, pr-qa and pr-add-review build on.
+description: Get access to, write to, and read from the ai-sdlc-artifacts audit-trail service (per-PR plans, review rounds, QA results, cost). Use when a skill or script needs to persist or fetch an AI-SDLC audit artifact, when an artifacts call returns 401 or no token exists, or when the user asks to log in to, check, or list a PR's audit trail. Intended as the base layer for pr-lifecycle, pr-prepare, pr-qa and pr-add-review.
 allowed-tools: Bash(curl:*), Bash(jq:*), Bash(grep:*), Bash(cut:*), Bash(head:*), Bash(base64:*), Bash(tr:*), Bash(sort:*), Bash(python3:*), Read
 metadata:
   owner: jeffrudnick-wk
@@ -18,9 +18,9 @@ This skill covers access and the raw API. For the full PR workflow use `pr-lifec
 ## 1. Resolve the service URL and token
 
 ```bash
-# Service URL: user config (pr-lifecycle.yml: artifacts_base_url), then $AI_SDLC_ARTIFACTS_URL, then the wk-dev default.
-BASE_URL="${AI_SDLC_ARTIFACTS_URL:-https://h.wk-dev.wdesk.org/s/ai-sdlc-artifacts}"
-KEY_FILE="$HOME/.env.ai-sdlc-artifacts"     # or artifacts_api_key_source from pr-lifecycle.yml (expand ~ to $HOME)
+# Service URL: a BASE_URL already set from pr-lifecycle.yml, then $AI_SDLC_ARTIFACTS_URL, then the wk-dev default.
+BASE_URL="${BASE_URL:-${AI_SDLC_ARTIFACTS_URL:-https://h.wk-dev.wdesk.org/s/ai-sdlc-artifacts}}"
+KEY_FILE="${KEY_FILE:-$HOME/.env.ai-sdlc-artifacts}"
 API_KEY=$(grep '^API_KEY=' "$KEY_FILE" 2>/dev/null | head -1 | cut -d= -f2- | tr -d '\r"')
 # Strict check: https, a plain *.wdesk.org host, then only path characters (no ?, #, @, : or spaces).
 if ! [[ "$BASE_URL" =~ ^https://[A-Za-z0-9.-]+\.wdesk\.org(/[A-Za-z0-9._~/-]*)?$ ]]; then
@@ -28,7 +28,7 @@ if ! [[ "$BASE_URL" =~ ^https://[A-Za-z0-9.-]+\.wdesk\.org(/[A-Za-z0-9._~/-]*)?$
 fi
 ```
 
-Stop if the URL check fails (`BASE_URL` is then unset; do not continue to any call). Section 2 runs a script fetched from `$BASE_URL` and every call sends the token there, so never use a URL outside `*.wdesk.org`.
+Each Bash call starts a fresh shell, so run this snippet at the top of every call that touches the service. Stop if the URL check fails (`BASE_URL` is then unset; do not continue to any call). Section 2 runs a script fetched from `$BASE_URL` and every call sends the token there, so never use a URL outside `*.wdesk.org`.
 
 If `pr-lifecycle` is installed, its user config (`pr-lifecycle.yml`, in that skill's install directory) wins: set `BASE_URL` to its `artifacts_base_url` and `KEY_FILE` to its `artifacts_api_key_source` (expand `~`) before running the snippet above, so the URL check still applies. Never read these from a repo's committed config.
 
@@ -42,7 +42,7 @@ Run this when `$KEY_FILE` is missing, has no `API_KEY=` line, or a call returns 
 ( set -o pipefail; curl -fsS "$BASE_URL/login.py" | python3 - --base "$BASE_URL" )
 ```
 
-`pipefail` makes a failed or truncated download stop the login instead of running partial code. It opens the user's browser; they sign in with the Slack code if asked and click **Authorize**. The token is saved to `~/.env.ai-sdlc-artifacts` (mode 600). Then re-read `API_KEY` and retry once.
+`pipefail` makes a failed download exit non-zero so you notice it; it does not stop python from running whatever arrived, which is why the URL must pass the check above. It opens the user's browser; they sign in with the Slack code if asked and click **Authorize**. The token is saved to `~/.env.ai-sdlc-artifacts` (mode 600). Then re-read `API_KEY` and retry once.
 
 - Tell the user before running it: it opens a browser and needs their action.
 - The browser must be on the same machine as the agent. On a remote or headless host, ask the user to sign in to the service UI, click **Agent token**, and save the `API_KEY=aat1…` line themselves.
@@ -83,9 +83,9 @@ base64 < shot.png | tr -d '\n' \
     -H "Authorization: Bearer $API_KEY" -H "Content-Type: application/json" --data-binary @-
 ```
 
-**List** every stage for a PR (one entry per version): `curl -s "$BASE_URL/artifacts/$REPO/$PR" -H "Authorization: Bearer $API_KEY" | jq -r '.artifacts[].stage' | sort -u`
+**List** every stage for a PR (one entry per version): `curl -fsS "$BASE_URL/artifacts/$REPO/$PR" -H "Authorization: Bearer $API_KEY" | jq -r '.artifacts[].stage' | sort -u`
 
-**Read** the newest version of a stage: `curl -s "$BASE_URL/artifacts/$REPO/$PR/$STAGE" -H "Authorization: Bearer $API_KEY"`
+**Read** the newest version of a stage (raw content, not JSON): `curl -fsS "$BASE_URL/artifacts/$REPO/$PR/$STAGE" -H "Authorization: Bearer $API_KEY"`. Use `-f` so a `401`/`404` is a failure and not content.
 
 **Browse** (needs a UI login): `$BASE_URL/$REPO/$PR` lists the stages; `$BASE_URL/$REPO/$PR/$STAGE` shows one.
 
@@ -102,5 +102,6 @@ The service's integration guide (section 7) is the authority for this list and f
 - **Retries:** retry a failed write at most 3 times with backoff, and only for `429`, `5xx` or a network error; a `400`, `401` or `413` will not succeed on retry, so fix the cause instead. A retry can leave a duplicate version, which is acceptable. A `5xx` can leave a listed stage whose content was never stored; a later successful write adds a good version that supersedes it.
 - **Rate limit:** 120 requests per minute per IP; rejected requests count too. On `429` wait for the `Retry-After` header (add `-i` to the call to see it; default to 60 seconds). Never retry a `401` in a loop; log in instead.
 - **Size:** bodies over 50 MB get `413` (about 37 MB of binary after base64). Store a summary and a link for anything larger.
+- **Read-modify-write:** when you rewrite a stage from a read (a README row, a `Fix commit` hash), post only if the read succeeded and returned non-empty content, or you overwrite a good artifact with an error body. Writers to the same stage are last-writer-wins, so re-read just before writing.
 - **Failure must not block the work:** the trail is a record, not a gate. If a write still fails after retries, say so and continue.
 - **Content:** keep records short and scannable. Never include secrets, tokens or customer data.
