@@ -677,6 +677,21 @@ class ReviewStages(Base):
         st = rc.review_stages(tc.write_session(d, entries), "r", "7")
         self.assertEqual([s["row"] for s in st], ["08 — Code Review 2"])
 
+    def test_round_one_starts_after_earlier_stages(self):
+        R, U = tc.reply, tc.usage
+        entries = [
+            tc.prompt("2026-10-01T09:59:00Z", "go"),
+            R("2026-10-01T10:00:00Z", "m1", [("Bash", {"command": "gh pr view https://github.com/o/r/pull/7"})], U(1000, 1000)),
+            R("2026-10-01T10:01:00Z", "m2", [("Bash", {"command": "post_artifact 04-implement body"})], U(1000, 1000)),
+            R("2026-10-01T10:02:00Z", "m3", [("Bash", {"command": "post_artifact 07-qa-round-1 body"})], U(1000, 1000)),
+            R("2026-10-01T10:03:00Z", "m4", [("Bash", {"command": "post_artifact 08-review-round-01 body"})], U(1000, 1000)),
+            R("2026-10-01T10:04:00Z", "m5", [("Bash", {"command": "echo done"})], U(1000, 1000)),
+        ]
+        d = self.path("earlier"); os.makedirs(d, exist_ok=True)
+        st = rc.review_stages(tc.write_session(d, entries), "r", "7")
+        self.assertEqual([(s["row"], s["from"], s["to"]) for s in st],
+                         [("08 — Code Review 1", "2026-10-01T10:03:00Z", "2026-10-01T10:04:00Z")])
+
     def test_no_rounds_no_stages(self):
         self.assertEqual(rc.review_stages(self.session, "r", "7"), [])
         self.assertEqual(rc.review_stages(self.path("missing.jsonl"), "r", "7"), [])

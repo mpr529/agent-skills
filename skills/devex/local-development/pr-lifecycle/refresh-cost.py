@@ -313,19 +313,22 @@ def find_session(explicit, projects_dir=None, repo="", pr="", cwd=None, top=None
 
 
 REVIEW_STAGE = re.compile(r"\b(05|08)-review-round-(\d{2})\b")
+EARLIER_STAGE = re.compile(r"\b0[0-7]-(?!review-round)[a-z]")   # dispatch, ticket, plan, implement, CI, QA: not review rounds
 AGENT_TOOLS = ("Agent", "Task")
 
 
 def review_stages(session, repo, pr):
     """`stages` entries for the `08 — Code Review N` rows, derived from the orchestrator transcript.
 
-    A round's window runs from the end of the previous round (round 1: the first turn that mentions the PR) to the
+    A round's window runs from the end of the previous round (round 1: the first turn that mentions the PR, or the
+    turn after the last earlier-stage artifact call such as plan/implement/QA when that is later, so those rows' cost
+    is not counted twice) to the
     first turn after the last tool call that names its `08-review-round-NN` stage before round N+1 starts. Subagent
     prompts are not scanned (a reviewer told to read the previous round's artifact would stretch that round), and
     subagents count toward the round whose window they started in. /pr-prepare rounds get per-row figures this way
     without hand-written overrides."""
     pat = re.compile(pr_ref(repo, pr).pattern.decode())
-    turns, first_pr, mentions_by_round, prefix = [], None, {}, {}
+    turns, first_pr, mentions_by_round, prefix, earlier = [], None, {}, {}, []
     try:
         with open(session, encoding="utf-8", errors="replace") as f:
             for line in f:
@@ -344,6 +347,8 @@ def review_stages(session, repo, pr):
                     blob = json.dumps(c.get("input"), ensure_ascii=False)
                     if first_pr is None and pat.search(blob):
                         first_pr = ts
+                    if EARLIER_STAGE.search(blob):
+                        earlier.append(ts)
                     for m in REVIEW_STAGE.finditer(blob):
                         n = int(m.group(2))
                         mentions_by_round.setdefault(n, []).append(ts)
@@ -355,7 +360,11 @@ def review_stages(session, repo, pr):
     turns.sort()
     after = lambda ts: next((t for t in turns if t > ts), ts + "~")   # `~` sorts after any ISO suffix
     rounds = sorted(mentions_by_round)
-    out, start = [], first_pr or min(mentions_by_round[rounds[0]])
+    first_round = min(mentions_by_round[rounds[0]])
+    out, start = [], first_pr or first_round
+    prior = [t for t in earlier if t < first_round]
+    if prior:
+        start = max(start, after(max(prior)))
     for i, n in enumerate(rounds):
         nxt = min(mentions_by_round[rounds[i + 1]]) if i + 1 < len(rounds) else None
         own = [t for t in mentions_by_round[n] if nxt is None or t < nxt]
