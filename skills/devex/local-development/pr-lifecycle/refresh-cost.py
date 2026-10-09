@@ -290,7 +290,7 @@ def find_session(explicit, projects_dir=None, repo="", pr="", cwd=None, top=None
     Candidates are first the project dirs for the cwd and its parents up to the git toplevel (never above it, so a
     checkout with no session of its own does not fall through to an unrelated session under `~`), then any project's
     transcript modified in the last SESSION_LOOKBACK_DAYS days (the session may have started in another repo).
-    A transcript that never mentions `{repo}/pull/{pr}` or `{repo}/{pr}` is never used."""
+    A transcript that never mentions the PR (see `pr_ref`) is never used."""
     if explicit:
         return explicit if os.path.isfile(explicit) else None
     if not repo or not pr:
@@ -329,8 +329,7 @@ def review_stages(session, repo, pr):
 
     A round's window runs from the end of the previous round (round 1: the first turn that mentions the PR, or the
     turn after the last earlier-stage artifact call such as plan/implement/QA when that is later, so those rows' cost
-    is not counted twice) to the
-    first turn after the last tool call that names its `08-review-round-NN` stage before round N+1 starts. Subagent
+    is not counted twice) to the first turn after the last tool call that names its `08-review-round-NN` stage before round N+1 starts. Subagent
     prompts are not scanned (a reviewer told to read the previous round's artifact would stretch that round), and
     subagents count toward the round whose window they started in. /pr-prepare rounds get per-row figures this way
     without hand-written overrides."""
