@@ -617,6 +617,9 @@ class FindSession(unittest.TestCase):
         self.assertIsNone(self.find())
 
     def test_reference_must_be_exact(self):
+        p = self.transcript(self.repo_dir, "nl", "done\nWorkiva/grc-evergreen/16350")   # JSON-escaped newline before the ref
+        self.assertEqual(self.find(), p)
+        os.remove(p)
         for text in ("grc-evergreen/163500", "xgrc-evergreen/16350", "grc-evergreen-bugbot/16350"):
             self.transcript("/home/u/code/t", "s", text)
             self.assertIsNone(self.find(), text)

@@ -665,13 +665,13 @@ def main():
     stages = []
     for st in ov.get("stages", []):
         acc = acc_new()
+        wins = st.get("windows") or [[st["from"], st["to"]]]
         for p in per_turn:
-            if any(w[0] <= p["ts"] < w[1] for w in (st.get("windows") or [[st["from"], st["to"]]])):
+            if any(w[0] <= p["ts"] < w[1] for w in wins):
                 for g, f in p["groups"].items():
                     if g in PR_GROUPS:
                         acc_add(acc, p["tokens"], p["cost"], f)
         names = []
-        wins = st.get("windows") or [[st["from"], st["to"]]]
         for s in subs:
             started_in = st.get("agents_in_window") and s["start"] and any(w[0] <= s["start"] < w[1] for w in wins)
             if s["group"] in PR_GROUPS and (started_in or any(re.search(rx, s["description"], re.I) for rx in st.get("agents", []))):

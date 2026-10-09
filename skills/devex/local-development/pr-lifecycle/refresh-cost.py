@@ -90,7 +90,7 @@ class Service:
         body = {"repo": repo or self.repo, "pr": str(pr or self.pr), "stage": stage, "content": content, "contentType": content_type}
         st, text = http("POST", self.base + "/artifacts", self.key, body)
         try:
-            ok = st in (200, 201) and json.loads(text).get("ok") is True   # the service answers 201 Created
+            ok = 200 <= st < 300 and json.loads(text).get("ok") is True   # the service answers 201 Created
         except ValueError:
             ok = False
         if not ok:
@@ -259,7 +259,8 @@ def git_toplevel(cwd):
 
 def pr_ref(repo, pr):
     """Matches `{repo}/pull/{pr}` (PR URLs) and `{repo}/{pr}` (artifact paths), not `x{repo}/{pr}` or `{repo}/{pr}0`."""
-    return re.compile(rb"(?<![\w.-])" + re.escape(repo.encode()) + rb"/(?:pull/)?" + re.escape(str(pr).encode()) + rb"(?!\d)")
+    # `(?<=\\[ntr])`: transcripts are JSONL, so a reference after a newline sits right after a literal backslash-n
+    return re.compile(rb"(?:(?<![\w.-])|(?<=\\[ntr]))" + re.escape(repo.encode()) + rb"/(?:pull/)?" + re.escape(str(pr).encode()) + rb"(?!\d)")
 
 
 def mentions(path, pat):
