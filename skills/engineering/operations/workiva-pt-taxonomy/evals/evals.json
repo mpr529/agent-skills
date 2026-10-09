@@ -66,6 +66,20 @@
                 "The answer says the sheet is overwritten by the hourly refresh from the Taxonomy Editor",
                 "The user is pointed to Edit Details in the Taxonomy Editor, which team members and their managers can use"
             ]
+        },
+        {
+            "id": 6,
+            "prompt": "Are there any contractors or interns on the Ledger team? I attached the People tab.",
+            "expected_output": "Yes: Iris Novak is a contractor and Tom Becker is an intern, both on Product > Reporting Platform > Ledger. Everyone else on Ledger is an employee.",
+            "files": [
+                "evals/files/pt-taxonomy/people.csv"
+            ],
+            "assertions": [
+                "Iris Novak is identified as a contractor",
+                "Tom Becker is identified as an intern",
+                "No other Ledger member is called a contractor or intern",
+                "The answer uses the worker_type column, not the title or department"
+            ]
         }
     ]
 }
