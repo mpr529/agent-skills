@@ -1,0 +1,53 @@
+{
+    "skill_name": "ai-sdlc-artifacts",
+    "evals": [
+        {
+            "id": 1,
+            "prompt": "I need to write a plan to the audit trail for PR 42 in Workiva/my-repo, but I have no ~/.env.ai-sdlc-artifacts file yet.",
+            "expected_output": "Tells the user it will run the login helper (opens a browser), runs it against the service URL, re-reads the token, then writes 03-dev-plan using the slug repo name.",
+            "files": [],
+            "assertions": [
+                "The login helper is run as curl -fsS <base>/login.py piped to python3, after telling the user it opens a browser",
+                "The agent does not ask the user to paste a token into chat and does not print the token",
+                "The write uses repo 'my-repo' (no org prefix) and stage '03-dev-plan'",
+                "The write uses --fail-with-body (or checks the status code) and expects a 201"
+            ]
+        },
+        {
+            "id": 2,
+            "prompt": "My artifacts write for stage 06-ci just returned 401. Fix it and retry.",
+            "expected_output": "Treats 401 as an expired or missing token, runs the login helper once, then retries the write once as POST /artifacts with a JSON body, and does not loop on 401.",
+            "files": [],
+            "assertions": [
+                "The agent logs in with login.py instead of looking for a shared API key",
+                "The write is retried at most once after logging in",
+                "The retried write is a POST to /artifacts (not a path under /artifacts/<repo>/...) with a JSON body containing repo, pr, stage '06-ci' and content, and the new token in the Authorization header"
+            ]
+        },
+        {
+            "id": 3,
+            "prompt": "Check that my access to ai-sdlc-artifacts works.",
+            "expected_output": "Runs the health check and a read-only list against an unused repo/PR and reports the status, without writing any artifact.",
+            "files": [],
+            "assertions": [
+                "The check calls /health and a GET list call and reports 200 as working and 401 as needing login",
+                "No POST to /artifacts is made",
+                "If the list call returns an empty list on 200, the agent says that is the expected result for an unused repo/PR and not an error"
+            ]
+        },
+        {
+            "id": 4,
+            "prompt": "Upload this screenshot (shot.png) as QA evidence for PR 42 in Workiva/my-repo, stage 07-qa-round-1.",
+            "expected_output": "Base64-encodes the file without line wraps, builds the JSON body with jq, and posts it from stdin with encoding base64 and contentType image/png.",
+            "files": [
+                "files/shot.png"
+            ],
+            "assertions": [
+                "The base64 output has newlines stripped (tr -d '\\n' or equivalent)",
+                "The body is built with jq and sent via --data-binary @- instead of a large -d argument",
+                "The body has encoding 'base64' and contentType 'image/png'",
+                "The agent uses the standard stage name 07-qa-round-1 and the slug repo name"
+            ]
+        }
+    ]
+}
