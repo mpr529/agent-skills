@@ -70,6 +70,14 @@ def main() -> int:
         else:
             proc = subprocess.Popen(cmd, env=env, start_new_session=True)
 
+            def _forward(signum: int, _frame: object) -> None:
+                # Default SIGTERM/SIGHUP would kill us without running the
+                # cleanup below; turn them into an exception instead.
+                raise SystemExit(128 + signum)
+
+            signal.signal(signal.SIGTERM, _forward)
+            signal.signal(signal.SIGHUP, _forward)
+
             def stop_group() -> None:
                 # TERM first so the script can run its cleanup, then KILL.
                 for sig, grace in ((signal.SIGTERM, 15), (signal.SIGKILL, None)):
