@@ -10,7 +10,7 @@ the names in the allowlist, and runs the command with just PATH/HOME/LANG
 plus those names and a fresh QA_RUN_ID. The file is parsed, never sourced, so
 nothing else in it (and nothing else in the caller's environment, e.g. cloud
 credentials) reaches the check runner. With --timeout the command runs in its
-own process group, which is killed on expiry (exit code 124).
+own process group; on expiry it gets SIGTERM, then SIGKILL after 15s (exit 124).
 """
 
 import os
@@ -46,7 +46,7 @@ def main() -> int:
             timeout = float(argv[4]) * 60
         except ValueError:
             timeout = -1
-        if timeout <= 0:
+        if not (0 < timeout <= 24 * 3600):  # also rejects nan/inf
             print("error: --timeout needs a positive number of minutes", file=sys.stderr)
             return 2
         argv = argv[:3] + argv[5:]
@@ -69,13 +69,33 @@ def main() -> int:
             rc = subprocess.run(cmd, env=env, check=False).returncode
         else:
             proc = subprocess.Popen(cmd, env=env, start_new_session=True)
+
+            def stop_group() -> None:
+                # TERM first so the script can run its cleanup, then KILL.
+                for sig, grace in ((signal.SIGTERM, 15), (signal.SIGKILL, None)):
+                    try:
+                        os.killpg(proc.pid, sig)
+                    except ProcessLookupError:
+                        return
+                    if grace is None:
+                        break
+                    try:
+                        proc.wait(timeout=grace)
+                        return
+                    except subprocess.TimeoutExpired:
+                        pass
+                proc.wait()
+
             try:
                 rc = proc.wait(timeout=timeout)
             except subprocess.TimeoutExpired:
-                os.killpg(proc.pid, signal.SIGKILL)
-                proc.wait()
+                stop_group()
                 print("error: command timed out", file=sys.stderr)
                 return 124
+            except BaseException:
+                # Ctrl-C / SIGTERM to us must not orphan the detached group.
+                stop_group()
+                raise
     except OSError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 127
