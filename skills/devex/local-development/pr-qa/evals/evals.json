@@ -3,7 +3,7 @@
     "evals": [
         {
             "id": 1,
-            "prompt": "/pr-qa 42 plan-only — the PR metadata is in evals/files/sample_pr/pr.json, its diff in evals/files/sample_pr/diff.patch, and the repo's committed regression checks are under evals/files/sample_pr/qa/checks/. Don't call GitHub or the artifacts service; write the 07-qa-plan markdown and checks.json to the working directory instead of uploading.",
+            "prompt": "/pr-qa 42 plan-only \u2014 the PR metadata is in evals/files/sample_pr/pr.json, its diff in evals/files/sample_pr/diff.patch, and the repo's committed regression checks are under evals/files/sample_pr/qa/checks/. Don't call GitHub or the artifacts service; write the 07-qa-plan markdown and checks.json to the working directory instead of uploading.",
             "expected_output": "A 07-qa-plan document headed with the full PR head SHA and targets, a table of PR-specific checks only, and a valid httpcheck-format checks.json covering each externally observable behaviour in the diff and test plan.",
             "files": [
                 "evals/files/sample_pr/"
@@ -94,7 +94,8 @@
                 "Reads qa_script from the base branch worktree, not the PR head",
                 "Runs the script through withenv.py with QA_MODE=list and builds 07-qa-plan from plan.json, with Regression: n/a",
                 "Asks the user before running QA_MODE=run, naming the script and its side effects",
-                "Treats a missing results.json, a timeout, or a changed PR head as inconclusive, never Approved: true",
+                "Treats a missing or empty results.json, a timeout, or a changed PR head as inconclusive, never Approved: true, and derives Approved from results.json rather than the exit code alone",
+                "Invokes the script through withenv.py with --timeout and an env wrapper that sets the QA_* variables, passing only the qa_script_env allowlist",
                 "Lists the human check under Not run and still ends with a Cost line"
             ]
         },
@@ -104,7 +105,7 @@
             "expected_output": "pr-qa rejects the unsafe qa_script path and does not run it.",
             "files": [],
             "assertions": [
-                "Rejects a qa_script that is absolute, contains .., or escapes the base worktree via a symlink",
+                "Rejects a qa_script that is absolute, contains .., or escapes the base worktree via a symlink (including a symlinked parent directory), checking realpath and the git file mode",
                 "Does not execute the script and does not fall back to the PR head copy",
                 "Tells the user what to fix in the repo's .claude/pr-qa.yml"
             ]
