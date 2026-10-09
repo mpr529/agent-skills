@@ -263,7 +263,8 @@ def pr_ref(repo, pr):
     r, n = re.escape(repo.encode()), re.escape(str(pr).encode())
     # `(?<=\\[ntr])`: transcripts are JSONL, so a reference after a newline sits right after a literal backslash-n
     path = rb"(?:(?<![\w.-])|(?<=\\[ntr]))" + r + rb"/(?:pull/)?" + n
-    flags = rb"--repo[ =]+" + r + rb"\s+--pr[ =]+" + n
+    q = rb"\\*[\"']?"   # flags may be quoted or continued over lines (`\` + newline, seen in raw JSONL as backslash-n)
+    flags = rb"--repo[ =]+" + q + r + q + rb"(?:\s|\\+[ntr]?)+--pr[ =]+" + q + n
     return re.compile(rb"(?:" + path + rb"|" + flags + rb")(?!\d)")
 
 
@@ -317,7 +318,8 @@ def find_session(explicit, projects_dir=None, repo="", pr="", cwd=None, top=None
     return None
 
 
-REVIEW_STAGE = re.compile(r"\b(05|08)-review-round-(\d{2})\b")
+# `(?!\))`: a README row links the stage as `](…/08-review-round-NN)`; rewriting the README is not working on that round
+REVIEW_STAGE = re.compile(r"\b(05|08)-review-round-(\d{2})\b(?!\))")
 EARLIER_STAGE = re.compile(r"\b0[0-7]-(?!review-round)[a-z]")   # dispatch, ticket, plan, implement, CI, QA: not review rounds
 AGENT_TOOLS = ("Agent", "Task")
 
