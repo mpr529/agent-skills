@@ -32,9 +32,10 @@ jobs:
         with:
           package_json_file: package.json
 
-      # Pack produces workiva-agent-skills-<version>.tgz using package.json's files list
-      - name: Pack NPM tarball
-        run: pnpm pack
+      # Pack produces workiva-agent-skills-<version>.tgz using package.json's files list,
+      # then fails if it contains evals or is missing a marketplace skill.
+      - name: Pack and verify NPM tarball
+        run: pnpm test:pack
 
       # Upload to Workiva Build / Artifactory — same pattern as intl_tools and
       # troubleshooting_services_mfe.
