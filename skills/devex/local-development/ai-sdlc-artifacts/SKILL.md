@@ -1,7 +1,7 @@
 ---
 name: ai-sdlc-artifacts
 description: Get access to, write to, and read from the ai-sdlc-artifacts audit-trail service (per-PR plans, review rounds, QA results, cost). Use when a skill or script needs to persist or fetch an AI-SDLC audit artifact, when an artifacts call returns 401 or no token exists, or when the user asks to log in to, check, or list a PR's audit trail. The base layer that pr-lifecycle, pr-prepare, pr-qa and pr-add-review build on.
-allowed-tools: Bash(curl:*), Bash(jq:*), Bash(grep:*), Bash(cut:*), Bash(head:*), Bash(python3:*), Read
+allowed-tools: Bash(curl:*), Bash(jq:*), Bash(grep:*), Bash(cut:*), Bash(head:*), Bash(base64:*), Bash(tr:*), Bash(sort:*), Bash(python3:*), Read
 metadata:
   owner: jeffrudnick-wk
   version: "1.0.0"
@@ -22,13 +22,15 @@ This skill covers access and the raw API. For the full PR workflow use `pr-lifec
 BASE_URL="${AI_SDLC_ARTIFACTS_URL:-https://h.wk-dev.wdesk.org/s/ai-sdlc-artifacts}"
 KEY_FILE="$HOME/.env.ai-sdlc-artifacts"     # or artifacts_api_key_source from pr-lifecycle.yml (expand ~ to $HOME)
 API_KEY=$(grep '^API_KEY=' "$KEY_FILE" 2>/dev/null | head -1 | cut -d= -f2- | tr -d '\r"')
-HOST="${BASE_URL#https://}"; HOST="${HOST%%/*}"
-case "$BASE_URL:$HOST" in https://*:*.wdesk.org) ;; *) echo "refusing BASE_URL $BASE_URL: must be https on *.wdesk.org" >&2; return 1 2>/dev/null || exit 1 ;; esac
+# Strict check: https, a plain *.wdesk.org host, then only path characters (no ?, #, @, : or spaces).
+if ! [[ "$BASE_URL" =~ ^https://[A-Za-z0-9.-]+\.wdesk\.org(/[A-Za-z0-9._~/-]*)?$ ]]; then
+  echo "refusing BASE_URL $BASE_URL: must be https on *.wdesk.org" >&2; unset BASE_URL API_KEY
+fi
 ```
 
-Stop if the URL check fails. Section 2 runs a script fetched from `$BASE_URL` and every call sends the token there, so never use a URL outside `*.wdesk.org`.
+Stop if the URL check fails (`BASE_URL` is then unset; do not continue to any call). Section 2 runs a script fetched from `$BASE_URL` and every call sends the token there, so never use a URL outside `*.wdesk.org`.
 
-If `pr-lifecycle` is installed, its user config (`pr-lifecycle.yml`) wins: use its `artifacts_base_url` and `artifacts_api_key_source`. Never read these from a repo's committed config.
+If `pr-lifecycle` is installed, its user config (`pr-lifecycle.yml`, in that skill's install directory) wins: set `BASE_URL` to its `artifacts_base_url` and `KEY_FILE` to its `artifacts_api_key_source` (expand `~`) before running the snippet above, so the URL check still applies. Never read these from a repo's committed config.
 
 Tokens are personal 30-day agent tokens (`aat1.…`); writes are attributed to the token's owner. There is no shared team key.
 
@@ -37,10 +39,10 @@ Tokens are personal 30-day agent tokens (`aat1.…`); writes are attributed to t
 Run this when `$KEY_FILE` is missing, has no `API_KEY=` line, or a call returns `401`:
 
 ```bash
-curl -fsS "$BASE_URL/login.py" | python3 - --base "$BASE_URL"
+( set -o pipefail; curl -fsS "$BASE_URL/login.py" | python3 - --base "$BASE_URL" )
 ```
 
-It opens the user's browser; they sign in with the Slack code if asked and click **Authorize**. The token is saved to `~/.env.ai-sdlc-artifacts` (mode 600). Then re-read `API_KEY` and retry once.
+`pipefail` makes a failed or truncated download stop the login instead of running partial code. It opens the user's browser; they sign in with the Slack code if asked and click **Authorize**. The token is saved to `~/.env.ai-sdlc-artifacts` (mode 600). Then re-read `API_KEY` and retry once.
 
 - Tell the user before running it: it opens a browser and needs their action.
 - The browser must be on the same machine as the agent. On a remote or headless host, ask the user to sign in to the service UI, click **Agent token**, and save the `API_KEY=aat1…` line themselves.
@@ -97,8 +99,8 @@ The service's integration guide (section 7) is the authority for this list and f
 
 ## 6. Rules
 
-- **Retries:** retry a failed write at most 3 times with backoff, and only for `429`, `5xx` or a network error; a `400`, `401` or `413` will not succeed on retry, so fix the cause instead. A retry can leave a duplicate version, which is acceptable. A `5xx` can leave a listed stage whose content was never stored; a later successful write replaces it.
-- **Rate limit:** 120 requests per minute per IP; rejected requests count too. On `429` wait for `Retry-After`. Never retry a `401` in a loop; log in instead.
+- **Retries:** retry a failed write at most 3 times with backoff, and only for `429`, `5xx` or a network error; a `400`, `401` or `413` will not succeed on retry, so fix the cause instead. A retry can leave a duplicate version, which is acceptable. A `5xx` can leave a listed stage whose content was never stored; a later successful write adds a good version that supersedes it.
+- **Rate limit:** 120 requests per minute per IP; rejected requests count too. On `429` wait for the `Retry-After` header (add `-i` to the call to see it; default to 60 seconds). Never retry a `401` in a loop; log in instead.
 - **Size:** bodies over 50 MB get `413` (about 37 MB of binary after base64). Store a summary and a link for anything larger.
 - **Failure must not block the work:** the trail is a record, not a gate. If a write still fails after retries, say so and continue.
 - **Content:** keep records short and scannable. Never include secrets, tokens or customer data.
