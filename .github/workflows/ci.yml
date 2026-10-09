@@ -24,6 +24,9 @@ jobs:
     runs-on: small-al2023
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
       - name: Run tests
         run: |
           for dir in tests/*/; do

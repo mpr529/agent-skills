@@ -13,7 +13,7 @@ metadata:
 
 Appends one review round to a PR's audit trail without running a review itself. For reviews that already happened elsewhere. To *run* more automated rounds use `/pr-prepare extra`.
 
-**Dependency:** requires the `pr-lifecycle` skill, installed in any supported skills dir. It supplies the config file and the README format and "README links" convention referenced below. Its built-in cost tracking (`cost-report.py` at the skill root, the "Daily rate card", README Tokens/Est. cost columns, `09-cost`) is used by step 5 when present; older `pr-lifecycle` installs without `cost-report.py` get `Usage: unknown`. The `post_artifact` / `get_artifact` / `list_stages` helpers are defined inline in step 1, so this skill does not depend on `/pr-prepare`'s helpers.
+**Dependency:** requires the `pr-lifecycle` skill, installed in any supported skills dir. It supplies the config file and the README format and "README links" convention referenced below. Its built-in cost tracking (`cost-report.py` at the skill root, the "Daily rate card", README Tokens/Est. cost columns, `09-cost`) is used by step 5 when `cost-report.py` exists; older `pr-lifecycle` installs without `cost-report.py` get `Usage: unknown`. The `post_artifact` / `get_artifact` / `list_stages` helpers are defined inline in step 1, so this skill does not depend on `/pr-prepare`'s helpers.
 
 ## Invocation
 

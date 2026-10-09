@@ -6,15 +6,22 @@ variable (`PL_DIR=$(find_skill_dir pr-lifecycle)` ... `$PL_DIR/refresh-cost.py`)
 A skill's references to its own directory are not checked. A user config such as
 `pr-lifecycle.yml` is created on first run from `pr-lifecycle.example.yml`, so the example
 file satisfies the reference.
+
+Skipped on purpose: references with `$`, `{}`, `<>` or `*` in the path, and paths with no file
+extension (directories). A variable keeps its skill until it is assigned something else.
 """
 import re
 import unittest
+from collections import defaultdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-SKILLS = {p.parent.name: p.parent for p in (ROOT / "skills").rglob("SKILL.md")}
+DIRS_BY_NAME = defaultdict(list)
+for _md in sorted((ROOT / "skills").rglob("SKILL.md")):
+    DIRS_BY_NAME[_md.parent.name].append(_md.parent)
+SKILLS = {name: dirs[0] for name, dirs in DIRS_BY_NAME.items()}
 
-ASSIGN = re.compile(r"\b(\w+)=\"?\$\(find_skill_dir ([\w-]+)\)")
+ASSIGN = re.compile(r"\b(\w+)=(?:\"?\$\(find_skill_dir ([\w-]+)\))?")
 INLINE = re.compile(r"\$\(find_skill_dir ([\w-]+)\)/([^\s\"'`)]+)")
 VAR_REF = re.compile(r"\$\{?(\w+)\}?/([^\s\"'`)]+)")
 
@@ -25,7 +32,10 @@ def references(skill_md):
     var_skill = {}
     for no, line in enumerate(skill_md.read_text().splitlines(), 1):
         for var, skill in ASSIGN.findall(line):
-            var_skill[var] = skill
+            if skill:
+                var_skill[var] = skill
+            else:
+                var_skill.pop(var, None)
         found = [(s, p) for s, p in INLINE.findall(line)]
         found += [(var_skill[v], p) for v, p in VAR_REF.findall(line) if v in var_skill]
         for skill, rel in found:
@@ -36,6 +46,11 @@ def references(skill_md):
 
 
 class CrossSkillRefs(unittest.TestCase):
+    def test_skill_names_are_unique(self):
+        # Skills find each other by directory name, so a repeated name is ambiguous.
+        dupes = {n: [str(d.relative_to(ROOT)) for d in ds] for n, ds in DIRS_BY_NAME.items() if len(ds) > 1}
+        self.assertEqual(dupes, {})
+
     def test_references_are_found(self):
         # Guards against the parser silently matching nothing.
         refs = [r for md in SKILLS.values() for r in references(md / "SKILL.md")]
