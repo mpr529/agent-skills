@@ -1,19 +1,19 @@
-name,email,title,taxonomy_role,is_interim,level,tier,pillar,team,location,github_login
-Alex Kim,alex.kim@example.com,Senior Software Engineer,Engineer,false,team,Product,Reporting Platform,Ledger,Saskatoon,alexkim-wk
-Ana Silva,ana.silva@example.com,Software Engineer,Engineer,false,team,Operations,Engineering Operations,Dev Insights,Ames,anasilva-wk
-Ben Okafor,ben.okafor@example.com,"Senior Director, Engineering",Eng Lead,false,pillar,Product,Reporting Platform,,Denver,
-Carla Duarte,carla.duarte@example.com,Engineering Manager,Engineering Manager,false,team,Product,Reporting Platform,Render,Bozeman,carladuarte-wk
-Dana Brooks,dana.brooks@example.com,"Director, Engineering Operations",Eng Lead,false,pillar,Operations,Engineering Operations,,Ames,
-Felix Moreau,felix.moreau@example.com,Senior Software Engineer,Engineer,false,team,Operations,Engineering Operations,Dev Insights,Montreal,felixmoreau-wk
-Grace Liu,grace.liu@example.com,Engineering Manager,Engineering Manager,false,team,Operations,Engineering Operations,Dev Insights,Saskatoon,graceliu-wk
-Hugo Martin,hugo.martin@example.com,Technical Program Manager,Program Manager,false,team,Product,Reporting Platform,Render,Portland,
-Iris Novak,iris.novak@example.com,Quality Engineer,QA,false,team,Product,Reporting Platform,Ledger,Prague,irisnovak-wk
-Lena Fischer,lena.fischer@example.com,"Director, UX",UX Lead,false,pillar,Product,Reporting Platform,,Berlin,
-Maya Ortiz,maya.ortiz@example.com,"Senior Director, Product Management",PM Lead,false,pillar,Product,Reporting Platform,,Ames,
-Nora Lindqvist,nora.lindqvist@example.com,Product Manager,Product Manager,false,team,Product,Reporting Platform,Ledger,Stockholm,
-Omar Haddad,omar.haddad@example.com,Software Engineer,Engineer,false,team,Product,Reporting Platform,Render,Ames,omarhaddad-wk
-Priya Raman,priya.raman@example.com,Senior Software Engineer,Engineer,false,team,Product,Reporting Platform,Ledger,Saskatoon,priyaraman-wk
-Priya Raman,priya.raman@example.com,Senior Software Engineer,Engineer,false,team,Product,Reporting Platform,Render,Saskatoon,priyaraman-wk
-Raj Mehta,raj.mehta@example.com,Senior Technical Program Manager,TPMO Lead,true,pillar,Product,Reporting Platform,,Denver,
-Sam Whitaker,sam.whitaker@example.com,Senior Engineering Manager,Engineering Manager,false,team,Product,Reporting Platform,Ledger,Ames,samwhitaker-wk
-Tom Becker,tom.becker@example.com,Software Engineer,Engineer,false,team,Product,Reporting Platform,Ledger,Ames,tombecker-wk
+name,email,title,taxonomy_role,is_interim,level,tier,pillar,team,location,github_login,worker_type,department
+Alex Kim,alex.kim@example.com,Senior Software Engineer,Engineer,false,team,Product,Reporting Platform,Ledger,Saskatoon,alexkim-wk,Employee,Engineering Financial Reporting
+Ana Silva,ana.silva@example.com,Software Engineer,Engineer,false,team,Operations,Engineering Operations,Dev Insights,Ames,anasilva-wk,Employee,Engineering Operations
+Ben Okafor,ben.okafor@example.com,"Senior Director, Engineering",Eng Lead,false,pillar,Product,Reporting Platform,,Denver,,Employee,Engineering Financial Reporting
+Carla Duarte,carla.duarte@example.com,Engineering Manager,Engineering Manager,false,team,Product,Reporting Platform,Render,Bozeman,carladuarte-wk,Employee,Engineering Financial Reporting
+Dana Brooks,dana.brooks@example.com,"Director, Engineering Operations",Eng Lead,false,pillar,Operations,Engineering Operations,,Ames,,Employee,Engineering Operations
+Felix Moreau,felix.moreau@example.com,Senior Software Engineer,Engineer,false,team,Operations,Engineering Operations,Dev Insights,Montreal,felixmoreau-wk,Employee,Engineering Operations
+Grace Liu,grace.liu@example.com,Engineering Manager,Engineering Manager,false,team,Operations,Engineering Operations,Dev Insights,Saskatoon,graceliu-wk,Employee,Engineering Operations
+Hugo Martin,hugo.martin@example.com,Technical Program Manager,Program Manager,false,team,Product,Reporting Platform,Render,Portland,,Employee,Engineering Financial Reporting
+Iris Novak,iris.novak@example.com,Quality Engineer,QA,false,team,Product,Reporting Platform,Ledger,Prague,irisnovak-wk,Contractor,Engineering Financial Reporting
+Lena Fischer,lena.fischer@example.com,"Director, UX",UX Lead,false,pillar,Product,Reporting Platform,,Berlin,,Employee,User Experience
+Maya Ortiz,maya.ortiz@example.com,"Senior Director, Product Management",PM Lead,false,pillar,Product,Reporting Platform,,Ames,,Employee,Product Management
+Nora Lindqvist,nora.lindqvist@example.com,Product Manager,Product Manager,false,team,Product,Reporting Platform,Ledger,Stockholm,,Employee,Product Management
+Omar Haddad,omar.haddad@example.com,Software Engineer,Engineer,false,team,Product,Reporting Platform,Render,Ames,omarhaddad-wk,Employee,Engineering Financial Reporting
+Priya Raman,priya.raman@example.com,Senior Software Engineer,Engineer,false,team,Product,Reporting Platform,Ledger,Saskatoon,priyaraman-wk,Employee,Engineering Financial Reporting
+Priya Raman,priya.raman@example.com,Senior Software Engineer,Engineer,false,team,Product,Reporting Platform,Render,Saskatoon,priyaraman-wk,Employee,Engineering Financial Reporting
+Raj Mehta,raj.mehta@example.com,Senior Technical Program Manager,TPMO Lead,true,pillar,Product,Reporting Platform,,Denver,,Employee,Engineering Financial Reporting
+Sam Whitaker,sam.whitaker@example.com,Senior Engineering Manager,Engineering Manager,false,team,Product,Reporting Platform,Ledger,Ames,samwhitaker-wk,Employee,Engineering Financial Reporting
+Tom Becker,tom.becker@example.com,Software Engineer,Engineer,false,team,Product,Reporting Platform,Ledger,Ames,tombecker-wk,Intern,Engineering Financial Reporting

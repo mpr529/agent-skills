@@ -1,10 +1,10 @@
 ---
 name: workiva-pt-taxonomy
-description: Look up Workiva Product & Technology team ownership in the P&T Taxonomy sheet, which syncs hourly from the Taxonomy Editor. Use when someone asks who owns a service catalog component, Jira project, or area; who to talk to about something; what team a person is on; who is on a team; or who leads a pillar or tier. Also covers team Slack channels, wikis, and on-call.
+description: Look up Workiva Product & Technology team ownership in the P&T Taxonomy sheet, which syncs hourly from the Taxonomy Editor. Use when someone asks who owns a service catalog component, Jira project, or area; who to talk to about something; what team a person is on; whether someone is a contractor or intern; who is on a team; or who leads a pillar or tier. Also covers team Slack channels, wikis, on-call, and Workday departments.
 metadata:
   owner: thianpengter-wf
   domain: operations
-  version: "1.0.0"
+  version: "1.1.0"
 ---
 
 # Workiva P&T Taxonomy
@@ -42,6 +42,8 @@ If the sheet will not open, the user needs view access. They can ask Engineering
 - `name`, `email`, `title` (Workday title), `taxonomy_role` (role on the team), `is_interim`.
 - `level`: `team`, `pillar`, or `tier`. Pillar and tier rows are leadership seats, so `team` is blank.
 - `tier`, `pillar`, `team`, `location`, `github_login`.
+- `worker_type`: `Employee`, `Contractor`, or `Intern`.
+- `department`: the Workday department, like `Engineering Products`. It is an HR grouping and often differs from the taxonomy pillar.
 
 **Jira Projects**: one row per Jira project tracked in the Taxonomy Editor.
 - `project_key`, `project_name`, `jira_url`.
@@ -66,6 +68,8 @@ If the sheet will not open, the user needs view access. They can ask Engineering
 - **Who owns an area or topic?** Search the Teams tab's `team` and `team_description`. Match case-insensitively and allow partial matches. If several teams match, list each one and say which column matched.
 - **Who do I talk to about X?** Find the owning team. Give its engineering and product managers with emails, then its Slack channels. For an incident, give the on-call team and link first. If the team lists no managers, give the pillar leads.
 - **What team is this person on?** Search the People tab by name or email. Report every row.
+- **Is this person a contractor or intern?** Use `worker_type`. To count contractors or interns on a team or pillar, filter People rows by `team` or `pillar` and count each `email` once.
+- **Which department is this person in?** Use `department`. For questions about the team someone works on, use `team` and `pillar` instead.
 - **Who is on this team?** Use `roster_by_role`.
 - **Who leads this pillar or tier?** Use `pillar_leads`, or People rows where `level` is `pillar` or `tier`.
 
