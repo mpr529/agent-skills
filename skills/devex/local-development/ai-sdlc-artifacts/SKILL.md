@@ -1,7 +1,7 @@
 ---
 name: ai-sdlc-artifacts
 description: Get access to, write to, and read from the ai-sdlc-artifacts audit-trail service (per-PR plans, review rounds, QA results, cost). Use when a skill or script needs to persist or fetch an AI-SDLC audit artifact, when an artifacts call returns 401 or no token exists, or when the user asks to log in to, check, or list a PR's audit trail. The base layer that pr-lifecycle, pr-prepare, pr-qa and pr-add-review build on.
-allowed-tools: Bash(curl:*), Bash(jq:*), Bash(grep:*), Bash(cut:*), Bash(head:*), Bash(python3:*), Bash(cat:~/.*), Read
+allowed-tools: Bash(curl:*), Bash(jq:*), Bash(grep:*), Bash(cut:*), Bash(head:*), Bash(python3:*), Read
 metadata:
   owner: jeffrudnick-wk
   version: "1.0.0"
@@ -21,8 +21,12 @@ This skill covers access and the raw API. For the full PR workflow use `pr-lifec
 # Service URL: user config (pr-lifecycle.yml: artifacts_base_url), then $AI_SDLC_ARTIFACTS_URL, then the wk-dev default.
 BASE_URL="${AI_SDLC_ARTIFACTS_URL:-https://h.wk-dev.wdesk.org/s/ai-sdlc-artifacts}"
 KEY_FILE="$HOME/.env.ai-sdlc-artifacts"     # or artifacts_api_key_source from pr-lifecycle.yml (expand ~ to $HOME)
-API_KEY=$(grep '^API_KEY=' "$KEY_FILE" 2>/dev/null | head -1 | cut -d= -f2-)
+API_KEY=$(grep '^API_KEY=' "$KEY_FILE" 2>/dev/null | head -1 | cut -d= -f2- | tr -d '\r"')
+HOST="${BASE_URL#https://}"; HOST="${HOST%%/*}"
+case "$BASE_URL:$HOST" in https://*:*.wdesk.org) ;; *) echo "refusing BASE_URL $BASE_URL: must be https on *.wdesk.org" >&2; return 1 2>/dev/null || exit 1 ;; esac
 ```
+
+Stop if the URL check fails. Section 2 runs a script fetched from `$BASE_URL` and every call sends the token there, so never use a URL outside `*.wdesk.org`.
 
 If `pr-lifecycle` is installed, its user config (`pr-lifecycle.yml`) wins: use its `artifacts_base_url` and `artifacts_api_key_source`. Never read these from a repo's committed config.
 
@@ -47,10 +51,10 @@ It opens the user's browser; they sign in with the Slack code if asked and click
 
 ```bash
 curl -s "$BASE_URL/health"                                                      # {"status":"ok"}
-curl -s -o /dev/null -w '%{http_code}\n' "$BASE_URL/artifacts/getting-started/0" -H "Authorization: Bearer $API_KEY"
+curl -sS --max-time 20 -w '\nHTTP %{http_code}\n' "$BASE_URL/artifacts/getting-started/0" -H "Authorization: Bearer $API_KEY"
 ```
 
-`200` means the token works; `401` means log in again. Listing never returns `404`: an unknown repo or PR returns `200` with an empty list. Do not test with a write, because there is no delete and test records stay permanently.
+`HTTP 200` means the token works (an empty `{"artifacts":[]}` body is the expected result for an unused repo/PR, not an error); `HTTP 401` means log in again. Listing never returns `404`: an unknown repo or PR returns `200` with an empty list. Do not test with a write, because there is no delete and test records stay permanently.
 
 ## 4. API
 
@@ -59,7 +63,8 @@ Names (`repo`, `pr`, `stage`) may contain only letters, digits, `.`, `_` and `-`
 **Write** (use `--fail-with-body`: plain `curl -s` exits 0 on a `400`/`401`/`429`/`500`, so a failed write looks like success):
 
 ```bash
-jq -n --arg repo "$REPO" --arg pr "$PR" --arg stage "$STAGE" --arg c "$CONTENT" \
+# $CONTENT_FILE holds the markdown; --rawfile avoids the argv size limit that --arg hits on large content
+jq -n --arg repo "$REPO" --arg pr "$PR" --arg stage "$STAGE" --rawfile c "$CONTENT_FILE" \
   '{repo:$repo, pr:$pr, stage:$stage, content:$c, contentType:"text/markdown"}' \
 | curl -sS --fail-with-body -X POST "$BASE_URL/artifacts" \
     -H "Authorization: Bearer $API_KEY" -H "Content-Type: application/json" --data-binary @-
@@ -92,7 +97,7 @@ The service's integration guide (section 7) is the authority for this list and f
 
 ## 6. Rules
 
-- **Retries:** retry failed writes with backoff until you get a `201`, accepting an occasional duplicate version. A `5xx` can leave a listed stage whose content was never stored; a later successful write replaces it.
+- **Retries:** retry a failed write at most 3 times with backoff, and only for `429`, `5xx` or a network error; a `400`, `401` or `413` will not succeed on retry, so fix the cause instead. A retry can leave a duplicate version, which is acceptable. A `5xx` can leave a listed stage whose content was never stored; a later successful write replaces it.
 - **Rate limit:** 120 requests per minute per IP; rejected requests count too. On `429` wait for `Retry-After`. Never retry a `401` in a loop; log in instead.
 - **Size:** bodies over 50 MB get `413` (about 37 MB of binary after base64). Store a summary and a link for anything larger.
 - **Failure must not block the work:** the trail is a record, not a gate. If a write still fails after retries, say so and continue.
