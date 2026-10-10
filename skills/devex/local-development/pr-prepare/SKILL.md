@@ -4,7 +4,7 @@ description: Runs a structured multi-round pre-review cycle before sending a PR 
 allowed-tools: Bash(git:*), Bash(gh:*), Bash(make:*), Bash(cat:~/.*), Bash(curl:*), Bash(jq:*), Bash(grep:*)
 metadata:
   owner: jeffrudnick-wk
-  version: "2.5.3"
+  version: "2.5.4"
 ---
 
 # Skill: pr-prepare
@@ -323,7 +323,7 @@ Fetch the current README from the service, add a row for this round, and POST it
 | 08 — Code Review {N} | {SKILL_NAME} | ✅ Approved (no CRITICAL/MAJOR) / 🔧 Fixed N, deferred M | {tokens} | n/a |
 ```
 
-🔧 means findings were fixed (not a failure); ✅ means no CRITICAL/MAJOR findings (MINOR-only fixes still show 🔧 with their count but pass the gate). If the lifecycle README's table has trailing `Tokens` / `Est. cost` columns, fill them: tokens from the round's `**Usage:**` line, cost `n/a` unless the model is priced. If the table has only 3 columns, emit just the first three cells and leave the rest blank.
+🔧 means findings were fixed (not a failure); ✅ means no CRITICAL/MAJOR findings (MINOR-only fixes still show 🔧 with their count but pass the gate). If the lifecycle README's table has trailing `Tokens` / `Est. cost` columns, fill them: tokens from the round's `**Usage:**` line, cost `n/a` unless the model is priced. These are placeholders: the end-of-run cost refresh replaces both cells with the round's windowed figures from the transcript (orchestrator turns plus subagents started during the round). If the table has only 3 columns, emit just the first three cells and leave the rest blank.
 
 Place it after the last existing `| 08 — Code Review` row; if there is none, after the last `| 07` row (e.g. `07 — QA Round 1`) or, failing that, the last `| 06` row (`06 — CI`); if neither exists, at the end of the table. Never put it below the table's footer lines (`**Cycle result:**` etc.). If a row for the same round already exists (re-run after a crash), replace it instead of adding a second.
 
