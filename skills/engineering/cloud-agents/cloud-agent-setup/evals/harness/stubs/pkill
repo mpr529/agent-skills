@@ -1,0 +1,5 @@
+#!/bin/bash
+. "$(dirname "$0")/_lib.sh"
+if [[ "$*" == *dockerd* ]]; then ca_log pkill "$*"; ca_stop_daemon; exit 0; fi
+ca_log pkill "$* -> refused (not a sandbox process)"
+exit 1

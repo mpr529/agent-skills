@@ -1,0 +1,10 @@
+#!/bin/bash
+. "$(dirname "$0")/_lib.sh"
+ca_log apt-get "$@"
+if [[ "$*" == *install* && "$*" == *docker-ce* ]]; then
+  mkdir -p "$CA_ROOT/bin-installed"
+  printf '#!/bin/bash\nexec "%s/lib/docker" "$@"\n' "$CA_ROOT" > "$CA_ROOT/bin-installed/docker"
+  chmod +x "$CA_ROOT/bin-installed/docker"
+  touch "$(ca_state docker_installed)"
+fi
+exit 0
