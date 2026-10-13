@@ -78,7 +78,8 @@ ATTRIBUTION (orchestrator session), evaluated per response:
         "agent_overrides":  {"<agent id>": {"group": g, "note": "..."}},
         "stages":           [{"row": "03 — Plan", "from": ts, "to": ts,
                               "agents": ["<description regex>"]}],
-                              # or "windows": [[from, to], ...] instead of from/to
+                              # or "windows": [[from, to], ...] instead of from/to;
+                              # "agents_in_window": true also counts subagents that started in a window
         "rules": {"PROMPT_RULES": [...], "CALL_RULES": [...], ...}}  # replace defaults
      Timestamps compare as ISO strings (UTC, `2026-10-01T14:25:32`).
   Subagents: group from agent_overrides, else AGENT_RULES on the
@@ -664,14 +665,16 @@ def main():
     stages = []
     for st in ov.get("stages", []):
         acc = acc_new()
+        wins = st.get("windows") or [[st["from"], st["to"]]]
         for p in per_turn:
-            if any(w[0] <= p["ts"] < w[1] for w in (st.get("windows") or [[st["from"], st["to"]]])):
+            if any(w[0] <= p["ts"] < w[1] for w in wins):
                 for g, f in p["groups"].items():
                     if g in PR_GROUPS:
                         acc_add(acc, p["tokens"], p["cost"], f)
         names = []
         for s in subs:
-            if s["group"] in PR_GROUPS and any(re.search(rx, s["description"], re.I) for rx in st.get("agents", [])):
+            started_in = st.get("agents_in_window") and s["start"] and any(w[0] <= s["start"] < w[1] for w in wins)
+            if s["group"] in PR_GROUPS and (started_in or any(re.search(rx, s["description"], re.I) for rx in st.get("agents", []))):
                 for k in TK + ["cost", "unpriced"]:
                     acc[k] += s[k]
                 names.append(s["description"])
