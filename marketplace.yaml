@@ -7,7 +7,6 @@ plugins:
     description: Frontend development workflows and best practices.
 
     skills:
-      - engineering/frontend/add-analytics
       - engineering/frontend/typescript-development
 
   architecture:
@@ -16,3 +15,10 @@ plugins:
 
     skills:
       - engineering/architecture/akf-architecture-assessment
+
+  pt-taxonomy:
+    name: P&T Taxonomy
+    description: Find who owns a Workiva P&T team, service catalog component, or Jira project, and who to contact, from the P&T Taxonomy sheet.
+
+    skills:
+      - engineering/operations/workiva-pt-taxonomy

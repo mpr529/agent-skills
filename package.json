@@ -1,9 +1,18 @@
 {
     "name": "@workiva/agent-skills",
-    "version": "0.0.31",
+    "version": "0.0.36",
     "description": "The Engineering domain's governed repository of reusable AI agent skills.",
+    "files": [
+        "skills",
+        "marketplace.yaml",
+        "README.md",
+        "!skills/**/evals/**",
+        "!skills/**/__pycache__/**",
+        "!skills/**/*.pyc"
+    ],
     "scripts": {
-        "validate:skills": "find . -name 'SKILL.md' -not -path '*/node_modules/*' -exec dirname {} \\; | xargs -I{} pnpm exec skills-ref validate {}"
+        "validate:skills": "find . -name 'SKILL.md' -not -path '*/node_modules/*' -exec dirname {} \\; | xargs -I{} pnpm exec skills-ref validate {}",
+        "test:pack": "node .github/scripts/verify-pack-contents.mjs"
     },
     "devDependencies": {
         "skills-ref": "0.1.5"

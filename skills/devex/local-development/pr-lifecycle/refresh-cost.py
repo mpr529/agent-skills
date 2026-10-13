@@ -9,7 +9,8 @@ Usage:
 --refresh does everything in one process, so nothing has to survive between Bash calls:
   1. reads the artifacts base URL and key file from the USER config ($SKILL_DIR/pr-lifecycle.yml, the
      directory this script lives in; a repo config is never read, so it cannot redirect the key),
-  2. picks the usage source: the newest Claude Code transcript for the cwd, else Cursor when
+  2. picks the usage source: --session, else the newest Claude Code transcript that mentions the PR (the cwd's
+     project up to the git toplevel first, then any project from the last 14 days), else Cursor when
      cursor_agent_id / CURSOR_AGENT_ID or cursor_user_email is configured, else `unknown` with a reason,
   3. loads today's rate card from the artifacts service (validated with cost-report.py's card check, fetched
      with fetch-prices.py when missing, then a 7-day look-back), applying model_prices from the user config,
@@ -89,7 +90,7 @@ class Service:
         body = {"repo": repo or self.repo, "pr": str(pr or self.pr), "stage": stage, "content": content, "contentType": content_type}
         st, text = http("POST", self.base + "/artifacts", self.key, body)
         try:
-            ok = st == 200 and json.loads(text).get("ok") is True
+            ok = 200 <= st < 300 and json.loads(text).get("ok") is True   # the service answers 201 Created
         except ValueError:
             ok = False
         if not ok:
@@ -240,19 +241,171 @@ def get_card(svc, region):
     return None
 
 
-def find_session(explicit, projects_dir=None):
+SESSION_LOOKBACK_DAYS = 14
+
+
+def project_key(d):
+    """Claude Code's project directory name for a cwd: every non-alphanumeric character becomes `-`."""
+    return re.sub(r"[^A-Za-z0-9-]", "-", d)
+
+
+def git_toplevel(cwd):
+    try:
+        r = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=cwd, capture_output=True, text=True, timeout=15)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return os.path.abspath(r.stdout.strip()) if r.returncode == 0 and r.stdout.strip() else None
+
+
+def pr_ref(repo, pr):
+    """Matches `{repo}/pull/{pr}` (PR URLs), `{repo}/{pr}` (artifact paths) and the refresh call's own
+    `--repo {repo} --pr {pr}`, not `x{repo}/{pr}` or `{repo}/{pr}0`."""
+    r, n = re.escape(repo.encode()), re.escape(str(pr).encode())
+    # `(?<=\\[ntr])`: transcripts are JSONL, so a reference after a newline sits right after a literal backslash-n
+    path = rb"(?:(?<![\w.-])|(?<=\\[ntr]))" + r + rb"/(?:pull/)?" + n
+    q = rb"\\*[\"']?"   # flags may be quoted or continued over lines (`\` + newline, seen in raw JSONL as backslash-n)
+    flags = rb"--repo[ =]+" + q + r + q + rb"(?:\s|\\+[ntr]?)+--pr[ =]+" + q + n
+    return re.compile(rb"(?:" + path + rb"|" + flags + rb")(?!\d)")
+
+
+def mentions(path, pat):
+    try:
+        with open(path, "rb") as f:
+            tail = b""
+            while True:
+                chunk = f.read(1 << 20)
+                if not chunk:
+                    return False
+                buf = tail + chunk
+                if pat.search(buf):
+                    return True
+                tail = buf[-512:]
+    except OSError:
+        return False
+
+
+def find_session(explicit, projects_dir=None, repo="", pr="", cwd=None, top=None, now=None):
+    """The transcript to price: --session, else the newest one that mentions this PR.
+
+    Candidates are first the project dirs for the cwd and its parents up to the git toplevel (never above it, so a
+    checkout with no session of its own does not fall through to an unrelated session under `~`), then any project's
+    transcript modified in the last SESSION_LOOKBACK_DAYS days (the session may have started in another repo).
+    A transcript that never mentions the PR (see `pr_ref`) is never used."""
     if explicit:
         return explicit if os.path.isfile(explicit) else None
+    if not repo or not pr:
+        return None
     root = projects_dir or os.path.expanduser("~/.claude/projects")
-    d = os.path.abspath(os.getcwd())
+    pat = pr_ref(repo, pr)
+    d = os.path.abspath(cwd or os.getcwd())
+    top = top if top is not None else git_toplevel(d)
+    local = []
     while True:
-        files = glob.glob(os.path.join(root, re.sub(r"[/.]", "-", d), "*.jsonl"))
-        if files:
-            return max(files, key=os.path.getmtime)
+        local += glob.glob(os.path.join(root, project_key(d), "*.jsonl"))
         parent = os.path.dirname(d)
-        if parent == d:
-            return None
+        if not top or d == top or parent == d or not d.startswith(top + os.sep):
+            break
         d = parent
+    newest = lambda fs: sorted(set(fs), key=os.path.getmtime, reverse=True)
+    for f in newest(local):
+        if mentions(f, pat):
+            return f
+    cutoff = (now or datetime.datetime.now().timestamp()) - SESSION_LOOKBACK_DAYS * 86400
+    recent = [f for f in glob.glob(os.path.join(root, "*", "*.jsonl")) if f not in local and os.path.getmtime(f) >= cutoff]
+    for f in newest(recent):
+        if mentions(f, pat):
+            return f
+    return None
+
+
+# `(?!\))`: a README row links the stage as `](…/08-review-round-NN)`; rewriting the README is not working on that round
+REVIEW_STAGE = re.compile(r"\b(05|08)-review-round-(\d{2})\b(?!\))")
+EARLIER_STAGE = re.compile(r"\b0[0-7]-(?!review-round)[a-z]")   # dispatch, ticket, plan, implement, CI, QA: not review rounds
+AGENT_TOOLS = ("Agent", "Task")
+
+
+def review_stages(session, repo, pr):
+    """`stages` entries for the `08 — Code Review N` rows, derived from the orchestrator transcript.
+
+    A round's window runs from the end of the previous round (round 1: the first turn that mentions the PR, or the
+    turn after the last earlier-stage artifact call such as plan/implement/QA when that is later, so those rows' cost
+    is not counted twice) to the first turn after the last tool call that names its `08-review-round-NN` stage before round N+1 starts. Subagent
+    prompts are not scanned (a reviewer told to read the previous round's artifact would stretch that round), and
+    subagents count toward the round whose window they started in. /pr-prepare rounds get per-row figures this way
+    without hand-written overrides."""
+    pat = re.compile(pr_ref(repo, pr).pattern.decode())
+    turns, first_pr, mentions_by_round, prefix, earlier = [], None, {}, {}, []
+    try:
+        with open(session, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                try:
+                    e = json.loads(line)
+                except ValueError:
+                    continue
+                ts = e.get("timestamp") or ""
+                if e.get("type") != "assistant" or not ts:
+                    continue
+                turns.append(ts)
+                content = (e.get("message") or {}).get("content")
+                for c in content if isinstance(content, list) else []:
+                    if not isinstance(c, dict) or c.get("type") != "tool_use" or c.get("name") in AGENT_TOOLS:
+                        continue
+                    blob = json.dumps(c.get("input"), ensure_ascii=False)
+                    if first_pr is None and pat.search(blob):
+                        first_pr = ts
+                    if EARLIER_STAGE.search(blob):
+                        earlier.append(ts)
+                    for m in REVIEW_STAGE.finditer(blob):
+                        n = int(m.group(2))
+                        mentions_by_round.setdefault(n, []).append(ts)
+                        prefix.setdefault(n, m.group(1))
+    except OSError:
+        return []
+    if not mentions_by_round:
+        return []
+    turns.sort()
+    after = lambda ts: next((t for t in turns if t > ts), ts + "~")   # `~` sorts after any ISO suffix
+    rounds = sorted(mentions_by_round)
+    first_round = min(mentions_by_round[rounds[0]])
+    out, start = [], first_pr if first_pr and first_pr < first_round else first_round   # the refresh call itself mentions the PR, late
+    prior = [t for t in earlier if t < first_round]
+    if prior:
+        start = max(start, after(max(prior)))
+    for i, n in enumerate(rounds):
+        nxt = min(mentions_by_round[rounds[i + 1]]) if i + 1 < len(rounds) else None
+        own = [t for t in mentions_by_round[n] if nxt is None or t < nxt]
+        if not own:
+            continue   # first named in the same turn as the next round (e.g. one command touching both): no window of its own
+        end = after(max(own))
+        if end > start:
+            out.append({"row": "%s — Code Review %d" % (prefix[n], n), "from": start, "to": end, "agents": [],
+                        "agents_in_window": True})
+        start = max(start, end)
+    return out
+
+
+def with_review_stages(ov_path, session, repo, pr, tmp):
+    """The overrides file to pass to cost-report.py: the caller's, plus auto review-round stages for rows it lacks."""
+    ov = {}
+    if ov_path:
+        try:
+            with open(ov_path) as f:
+                ov = json.load(f)
+        except (OSError, ValueError):
+            return ov_path   # leave a broken file to cost-report.py, which reports it
+        if not isinstance(ov, dict):
+            return ov_path
+    if not isinstance(ov.get("stages") or [], list):
+        return ov_path
+    have = {norm_label(st.get("row", "")) for st in ov.get("stages") or [] if isinstance(st, dict)}
+    extra = [st for st in review_stages(session, repo, pr) if norm_label(st["row"]) not in have]
+    if not extra:
+        return ov_path
+    ov = dict(ov, stages=list(ov.get("stages") or []) + extra)
+    p = os.path.join(tmp, "overrides.json")
+    with open(p, "w") as f:
+        json.dump(ov, f)
+    return p
 
 
 def first_commit_time(default_branch=None):
@@ -301,7 +454,7 @@ def transcript_body(j):
 
 def compute(args, cfg, svc):
     title = args.ticket or ""
-    session = find_session(args.session, args.projects_dir)
+    session = find_session(args.session, args.projects_dir, args.repo, args.pr)
     agent_id = os.environ.get("CURSOR_AGENT_ID") or cfg.get("cursor_agent_id") or ""
     email = cfg.get("cursor_user_email") or ""
     tmp = tempfile.mkdtemp(prefix="refresh-cost-")
@@ -319,7 +472,7 @@ def compute(args, cfg, svc):
             p = os.path.join(tmp, "model_prices.json")
             json.dump(model_prices, open(p, "w"))
             argv += ["--model-prices", p]
-        ov = args.overrides or os.environ.get("COST_OVERRIDES") or ""
+        ov = with_review_stages(args.overrides or os.environ.get("COST_OVERRIDES") or "", session, args.repo, args.pr, tmp)
         if ov:
             argv += ["--overrides", ov]
         rc, md, err = run_cost_report(argv)
@@ -596,7 +749,7 @@ def build_parser():
     ap.add_argument("--final", action="store_true", help="drop `interim`; add the Result / Cost footer paragraphs")
     ap.add_argument("--result", default="", help="text of the **Result:** paragraph with --final (default: keep, else 'Ready for external review')")
     ap.add_argument("--overrides", default="", help="stages overrides JSON (default: $COST_OVERRIDES)")
-    ap.add_argument("--session", default="", help="Claude Code session .jsonl (default: newest for the cwd)")
+    ap.add_argument("--session", default="", help="Claude Code session .jsonl (default: newest transcript that mentions this PR, see find_session)")
     ap.add_argument("--projects-dir", default="", help=argparse.SUPPRESS)
     ap.add_argument("--since", default="", help="Cursor local window start (default: $CURSOR_SINCE, else the branch's first commit)")
     ap.add_argument("--default-branch", default="")

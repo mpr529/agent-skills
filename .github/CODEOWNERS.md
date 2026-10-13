@@ -5,7 +5,6 @@
 /skills/local-development/project-intro @scottnedderman-wk
 /skills/local-development/resolve-ci-failure @scottnedderman-wk
 
-/skills/engineering/frontend/add-analytics @Workiva/fedx
 /skills/engineering/frontend/migrate-vite7-to-vite8/ @Workiva/fedx
 /skills/engineering/frontend/migrate-gha-setup-credentials/ @edwardweymouth-wk
 
