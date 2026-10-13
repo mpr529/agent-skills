@@ -21,17 +21,17 @@ Example — install all skills under `skills/engineering/frontend`:
 pnpx skills install https://github.com/Workiva/agent-skills/tree/master/skills/engineering/frontend
 ```
 
-Promoted frontend skills (for example, `add-analytics`) live under `skills/promoted/frontend/` instead.
-
-Example — install just the `add-analytics` skill (GitHub tree URL or repo shorthand):
+Example — install just the `typescript-development` skill (GitHub tree URL or repo shorthand):
 
 ```sh
-pnpx skills install https://github.com/Workiva/agent-skills/tree/master/skills/promoted/frontend/add-analytics
+pnpx skills install https://github.com/Workiva/agent-skills/tree/master/skills/engineering/frontend/typescript-development
 ```
 
 ```sh
-pnpx skills add workiva/agent-skills/skills/promoted/frontend/add-analytics
+pnpx skills add workiva/agent-skills/skills/engineering/frontend/typescript-development
 ```
+
+Analytics guidance (instrumenting code with the Workiva analytics SDK) is not in this repository. Use the Analytics plugin (`wk-analytics`) in the AI Marketplace, which is maintained in [`Workiva/analytics`](https://github.com/Workiva/analytics).
 
 Browse the [`skills/`](./skills) tree to pick a folder or a specific skill path.
 
@@ -82,6 +82,14 @@ Do NOT add:
 ## How to contribute
 
 All contributions go through pull requests and must meet the standards in [`CONTRIBUTING.md`](./CONTRIBUTING.md).
+
+---
+
+## Published package contents
+
+The `@workiva/agent-skills` npm package contains only `skills/`, `marketplace.yaml`, and this README, as set by the `files` field in [`package.json`](./package.json). Skill `evals/` directories and Python bytecode (`__pycache__/`, `*.pyc`) stay in the repository for local development but are not published. Skill runtime files such as `general-skill-creator/eval-viewer/` are published.
+
+Run `pnpm test:pack` to build the tarball and check it. The check fails if the tarball contains an excluded path or is missing a skill listed in `marketplace.yaml`. CI runs the same check on every pull request.
 
 ---
 
