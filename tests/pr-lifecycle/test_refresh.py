@@ -413,6 +413,91 @@ class RefreshFinalAndIdempotence(Base):
         self.assertEqual(first, (self.svc.stage("09-cost"), self.svc.stage("README")))
 
 
+class CumulativeCost(Base):
+    """Cost only grows: a refresh never records a lower total than 09-cost already holds."""
+
+    def usd(self, text):
+        return float(re.search(r"~\$([\d.]+)", text).group(1))
+
+    def second_session(self, scale=3):
+        d = os.path.join(self.d.name, "other")
+        os.makedirs(d)
+        ents = tc.session_entries()
+        for e in ents:
+            u = (e.get("message") or {}).get("usage")
+            if u:
+                for k in ("input_tokens", "output_tokens"):
+                    if k in u:
+                        u[k] *= scale
+        p = tc.write_session(d, ents)
+        q = os.path.join(d, "other-session.jsonl")   # the ledger keys on the file stem
+        os.rename(p, q)
+        return q
+
+    def total_usd(self):
+        return self.usd(self.total()[0])
+
+    def test_ledger_is_recorded_and_rerun_is_stable(self):
+        self.refresh()
+        md = self.svc.stage("09-cost")
+        self.assertIn("<!-- cost-ledger:", md)
+        a = self.total_usd()
+        self.refresh()
+        self.assertEqual(self.total_usd(), a)
+        self.assertEqual(self.svc.stage("09-cost").count("cost-ledger:"), 1)
+
+    def test_two_sessions_sum(self):
+        self.refresh()
+        one = self.total_usd()
+        s2 = self.second_session()
+        code, out, _ = self.refresh("--session", s2, session=False)
+        self.assertGreater(self.total_usd(), one)   # first session's recorded cost kept, second added
+        self.assertIn("kept: recorded", out)
+
+    def test_unreadable_session_keeps_its_recorded_cost(self):
+        s2 = self.second_session()
+        self.refresh("--session", s2, session=True)   # prices both
+        both = self.total_usd()
+        os.remove(s2)
+        self.refresh()                                  # only the first is priced now
+        self.assertEqual(self.total_usd(), both)
+
+    def test_lower_figure_for_same_session_is_ignored(self):
+        self.refresh()
+        a = self.total_usd()
+        wr(self.session, "")   # truncated transcript: same id, much lower cost
+        self.refresh("--session", self.session, session=False)
+        self.assertEqual(self.total_usd(), a)
+
+    def test_legacy_total_is_a_floor(self):
+        self.svc.put("r", 7, "09-cost", "# old report, no ledger")
+        self.svc.put("r", 7, "README", README.replace("Total: ", "Total: ~$500.00 (est.) — ") if "Total: " in README else README + "\nTotal: ~$500.00 (est.)\n")
+        code, out, _ = self.refresh()
+        self.assertEqual(self.total_usd(), 500.0)
+        self.assertIn('"legacy": 500.0', self.svc.stage("09-cost"))
+
+    def test_allow_decrease_starts_over(self):
+        self.svc.put("r", 7, "09-cost", "# old report")
+        self.svc.put("r", 7, "README", README + "\nTotal: ~$500.00 (est.)\n")
+        self.refresh("--allow-decrease")
+        self.assertLess(self.total_usd(), 500.0)
+
+    def test_unknown_refresh_keeps_a_recorded_figure(self):
+        self.refresh()
+        before = (self.svc.stage("09-cost"), self.svc.stage("README"))
+        code, out, _ = self.refresh(session=False)
+        self.assertTrue(out.strip().splitlines()[-1].startswith("Cost: kept ~$"))
+        self.assertEqual(before, (self.svc.stage("09-cost"), self.svc.stage("README")))
+
+    def test_unknown_with_nothing_recorded_still_writes_unknown(self):
+        code, out, _ = self.refresh(session=False)
+        self.assertIn("Cost: unknown", out)
+
+    def test_merge_ledger(self):
+        s, t = rc.merge_ledger({"sessions": {"a": 5.0}, "legacy": 20.0}, {"a": 4.0, "b": 3.0})
+        self.assertEqual((s, t), ({"a": 5.0, "b": 3.0}, 20.0))
+
+
 class NeverFails(Base):
     def last(self, out):
         return out.strip().splitlines()[-1]
