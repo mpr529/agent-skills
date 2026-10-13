@@ -30,7 +30,7 @@ metadata:
    stop here. Install nothing, edit no shell profile, start no daemon. Point
    at normal local development docs instead.
 2. **Cursor started this run as a dedicated Environment Setup session** —
-   run this read-only check and require the exact value shown:
+   run this read-only check and require one of the exact values shown:
 
    ```sh
    agent_source="$(
@@ -38,13 +38,18 @@ metadata:
        --unix-socket "${CURSOR_AGENT_SOCKET:-/run/cursor/api.sock}" \
        http://localhost/v1/meta-data/agent/source 2>/dev/null || true
    )"
-   [ "$agent_source" = "ENVIRONMENT_SETUP_WEB" ]
+   case "$agent_source" in
+     ENVIRONMENT_SETUP_WEB|ENVIRONMENT_SETUP_GLASS) ;;
+     *) false ;;
+   esac
    ```
 
-   If the socket is unavailable, the request fails, or the value differs,
-   stop. Do not substitute the agent name, prompt wording, available tools,
-   or presence of an `env-setup` skill; normal Cloud Agents can share those
-   signals, and setup agents can start with a custom prompt.
+   Cursor reports `ENVIRONMENT_SETUP_WEB` or `ENVIRONMENT_SETUP_GLASS` for
+   dedicated setup sessions. Match those two exactly, with no prefix or case
+   matching. If the socket is unavailable, the request fails, or the value
+   is anything else, stop. Do not substitute the agent name, prompt wording,
+   available tools, or presence of an `env-setup` skill; normal Cloud Agents
+   can share those signals, and setup agents can start with a custom prompt.
 3. **This task is environment setup** — you are configuring, repairing, or
    verifying this repo's Cloud Agent environment. If you are here for feature
    work, debugging, or tests, stop here.
