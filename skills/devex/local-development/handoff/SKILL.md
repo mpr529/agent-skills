@@ -87,9 +87,9 @@ If there is no usable memory directory (none in context, missing, or not writabl
 
 For each `statusCheckRollup` entry collect its `conclusion` (CheckRun), `state` (StatusContext) and, when `conclusion` is empty, `status`. Then, in this order:
 1. `failing` if any value is FAILURE, ERROR, STARTUP_FAILURE, CANCELLED, TIMED_OUT or ACTION_REQUIRED.
-2. `running` if any is QUEUED, PENDING, WAITING, REQUESTED or IN_PROGRESS. A SUCCESS next to a queued check is `running`.
+2. `running` if any is QUEUED, PENDING, WAITING, REQUESTED, IN_PROGRESS or EXPECTED (a required status that has not reported yet). A SUCCESS next to a queued check is `running`.
 3. `green` if at least one is SUCCESS.
-4. Otherwise `no checks`. If `gh` was unavailable, keep the previous value or use `unknown`.
+4. Otherwise `no checks`. NEUTRAL, SKIPPED, STALE and a COMPLETED status with no conclusion count as neither pass nor fail: they never make `green`, so a rollup of only those is `no checks`. If `gh` was unavailable, keep the previous value or use `unknown`.
 
 ## Rules
 
