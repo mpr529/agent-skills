@@ -11,6 +11,7 @@
 # qa_driver: bender-http
 # qa_driver: script
 # qa_script: qa/run.sh
+# (starting point: qa-run.example.sh next to this file; one relative path, [A-Za-z0-9._/-] only)
 # qa_script_timeout_minutes: 20     # default 20, max 60
 # qa_script_env: [MY_QA_TOKEN]      # must also be in your user config's check_env_vars
 
