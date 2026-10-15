@@ -79,20 +79,27 @@ def main() -> int:
             signal.signal(signal.SIGHUP, _forward)
 
             def stop_group() -> None:
-                # TERM first so the script can run its cleanup, then KILL.
-                for sig, grace in ((signal.SIGTERM, 15), (signal.SIGKILL, None)):
+                # TERM the whole group so the script can run its cleanup, wait
+                # (up to 15s) for every member to exit, then KILL any survivors:
+                # the leader exiting is not enough, its children may linger.
+                # Ignore further signals so a second Ctrl-C cannot abort this.
+                sigs = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+                old = {s: signal.signal(s, signal.SIG_IGN) for s in sigs}
+                try:
                     try:
-                        os.killpg(proc.pid, sig)
+                        os.killpg(proc.pid, signal.SIGTERM)
+                        deadline = time.monotonic() + 15
+                        while time.monotonic() < deadline:
+                            proc.poll()  # reap the leader so the group can empty
+                            os.killpg(proc.pid, 0)  # raises once the group is gone
+                            time.sleep(0.1)
+                        os.killpg(proc.pid, signal.SIGKILL)
                     except ProcessLookupError:
-                        return
-                    if grace is None:
-                        break
-                    try:
-                        proc.wait(timeout=grace)
-                        return
-                    except subprocess.TimeoutExpired:
                         pass
-                proc.wait()
+                    proc.wait()
+                finally:
+                    for s, h in old.items():
+                        signal.signal(s, h)
 
             try:
                 rc = proc.wait(timeout=timeout)
