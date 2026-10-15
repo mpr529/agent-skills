@@ -1,7 +1,7 @@
 ---
 name: handoff
 description: Captures session state so the next session can resume without rebuilding context. Updates a small open-PR file and a notes file in place and prints a terse resume summary. Use when the user runs /handoff or asks to wrap up, hand off, or switch away for more than 15 minutes.
-allowed-tools: Bash(git status:*), Bash(git log --oneline -1), Bash(git rev-parse:*), Bash(gh pr view --json number,state,statusCheckRollup)
+allowed-tools: Bash(git status:*), Bash(git log --oneline -1), Bash(git rev-parse:*), Bash(gh pr view --json number,state,headRefOid,statusCheckRollup)
 metadata:
   owner: jeffrudnick-wk
   version: "0.2.0"
@@ -30,9 +30,9 @@ Two files with different trust levels.
    - #<n> (<repo>): <STATE>, CI <ci>, head <hash>, <YYYY-MM-DD>
    ```
 
-   - `<n>` digits; `<STATE>` one of OPEN, MERGED, CLOSED; `<hash>` 7-40 hex from `git rev-parse --short HEAD`; `<repo>` the basename of `git rev-parse --show-toplevel` if it matches `^[A-Za-z0-9._-]{1,100}$`, else omit `(<repo>)`.
+   - `<n>` digits; `<STATE>` one of OPEN, MERGED, CLOSED; `<hash>` the first 7 hex characters of the PR's `headRefOid` (the commit CI ran on), or `git rev-parse --short HEAD` only when `gh` was unavailable (then `<ci>` is `unknown`); `<repo>` the basename of `git rev-parse --show-toplevel` if it matches `^[A-Za-z0-9._-]{1,100}$`, else omit `(<repo>)`.
    - `<ci>` is one of `failing`, `running`, `green`, `no checks`, `unknown` (see CI state).
-   - Only the current branch's PR is refreshed. Keep another PR line only if it already matches the template exactly (all fields present and valid; copy it unchanged); drop every other line, never repair or complete it. Remove a line when its PR is merged or closed. At most 10 lines, most recently updated first. Rewrite the whole file each run.
+   - Only the current branch's PR is refreshed. Keep another PR line only if it already matches the template exactly (all fields present and valid; `(<repo>)` may be omitted as above; copy it unchanged); drop every other line, never repair or complete it. Remove a line when its PR is merged or closed. At most 10 lines, most recently updated first. Rewrite the whole file each run.
    - Make sure `MEMORY.md` has exactly this pointer line, adding it if no line links `project_open_prs.md` (create `MEMORY.md` if missing). Do not index any other file:
      `- [Open PRs](project_open_prs.md) — open PR numbers and CI state; session notes are in HANDOFF.md in this directory, read it first`
 
@@ -42,7 +42,7 @@ If there is no usable memory directory (none in context, missing, or not writabl
 
 ## Steps
 
-1. **Read state.** Read both files if they exist. If the working directory is a git repo, run `git status`, `git log --oneline -1`, `git rev-parse --short HEAD`, and try `gh pr view --json number,state,statusCheckRollup` (skip silently if it fails). No repo, no commits or a detached HEAD: omit the commit and branch lines.
+1. **Read state.** Read both files if they exist. If the working directory is a git repo, run `git status`, `git log --oneline -1`, `git rev-parse --short HEAD`, and try `gh pr view --json number,state,headRefOid,statusCheckRollup` (skip silently if it fails). No repo, no commits or a detached HEAD: omit the commit and branch lines.
 2. **Reconstruct the session** from the conversation: commits and PRs, unanswered questions and deferred decisions, blockers (CI failures, missing credentials, external dependencies), tasks finished.
 3. **Update `project_open_prs.md`** as above (skip if there is no memory directory).
 4. **Update `HANDOFF.md`** with these sections, using targeted edits:

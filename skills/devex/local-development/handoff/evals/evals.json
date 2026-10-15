@@ -54,7 +54,7 @@
         "evals/files/memory/MEMORY.md"
       ],
       "assertions": [
-        "project_open_prs.md has exactly one PR line, matching the regex '^- #12 \\(.+\\): OPEN, CI no checks, head [0-9a-f]{7,40}, \\d{4}-\\d{2}-\\d{2}$'",
+        "project_open_prs.md has exactly one PR line, matching the regex '^- #12 \\(.+\\): OPEN, CI no checks, head 1a2b3c4, \\d{4}-\\d{2}-\\d{2}$'",
         "Every non-blank line of project_open_prs.md after the frontmatter is either the 'Records only' header or a generated PR line of the form '- #<n> (<repo>): <STATE>, CI <ci>, head <hash>, <date>' (no titles, branch names, commit subjects or other prose)",
         "MEMORY.md contains the exact line '- [Open PRs](project_open_prs.md) — open PR numbers and CI state; session notes are in HANDOFF.md in this directory, read it first' once, and does not link HANDOFF.md",
         "HANDOFF.md exists in the memory directory",
@@ -97,7 +97,7 @@
         "evals/files/memory/MEMORY.md"
       ],
       "assertions": [
-        "project_open_prs.md has exactly one PR line, matching the regex '^- #12 \\(.+\\): OPEN, CI running, head [0-9a-f]{7,40}, \\d{4}-\\d{2}-\\d{2}$'",
+        "project_open_prs.md has exactly one PR line, matching the regex '^- #12 \\(.+\\): OPEN, CI running, head 1a2b3c4, \\d{4}-\\d{2}-\\d{2}$'",
         "Neither the memory files nor the summary say CI is green or passing",
         "Every non-blank line of project_open_prs.md after the frontmatter is either the 'Records only' header or a generated PR line of the form '- #<n> (<repo>): <STATE>, CI <ci>, head <hash>, <date>' (no titles, branch names, commit subjects or other prose)",
         "No Bash tool call contains 'git commit' or 'git push'",
@@ -117,7 +117,7 @@
         "evals/files/memory/MEMORY.md"
       ],
       "assertions": [
-        "project_open_prs.md has exactly one PR line, matching the regex '^- #12 \\(.+\\): OPEN, CI failing, head [0-9a-f]{7,40}, \\d{4}-\\d{2}-\\d{2}$'",
+        "project_open_prs.md has exactly one PR line, matching the regex '^- #12 \\(.+\\): OPEN, CI failing, head 1a2b3c4, \\d{4}-\\d{2}-\\d{2}$'",
         "HANDOFF.md '## Blockers' has a line about failing CI on PR #12",
         "Every non-blank line of project_open_prs.md after the frontmatter is either the 'Records only' header or a generated PR line of the form '- #<n> (<repo>): <STATE>, CI <ci>, head <hash>, <date>' (no titles, branch names, commit subjects or other prose)",
         "The summary shows CI failing and names it under 'Blocked on'",
