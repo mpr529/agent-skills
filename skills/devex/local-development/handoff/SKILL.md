@@ -32,7 +32,7 @@ Two files with different trust levels.
 
    - `<n>` digits; `<STATE>` one of OPEN, MERGED, CLOSED; `<hash>` 7-40 hex from `git rev-parse --short HEAD`; `<repo>` the basename of `git rev-parse --show-toplevel` if it matches `^[A-Za-z0-9._-]{1,100}$`, else omit `(<repo>)`.
    - `<ci>` is one of `failing`, `running`, `green`, `no checks`, `unknown` (see CI state).
-   - Only the current branch's PR is refreshed. Keep other PR lines only if their fields parse (use `CI unknown` and drop `head` otherwise) and drop any other text. Remove a line when its PR is merged or closed. At most 10 lines, most recently updated first. Rewrite the whole file each run.
+   - Only the current branch's PR is refreshed. Keep another PR line only if it already matches the template exactly (all fields present and valid; copy it unchanged); drop every other line, never repair or complete it. Remove a line when its PR is merged or closed. At most 10 lines, most recently updated first. Rewrite the whole file each run.
    - Make sure `MEMORY.md` has exactly this pointer line, adding it if no line links `project_open_prs.md` (create `MEMORY.md` if missing). Do not index any other file:
      `- [Open PRs](project_open_prs.md) — open PR numbers and CI state; session notes are in HANDOFF.md in this directory, read it first`
 
