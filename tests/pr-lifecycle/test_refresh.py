@@ -478,8 +478,37 @@ class CumulativeCost(Base):
         self.refresh()
         before = (self.svc.stage("09-cost"), self.svc.stage("README"))
         code, out, _ = self.refresh("--allow-decrease", session=False)
-        self.assertTrue(out.strip().splitlines()[-1].startswith("Cost: kept ~$"))
+        self.assertIn("(kept: this refresh gave", out.strip().splitlines()[-1])
         self.assertEqual(before, (self.svc.stage("09-cost"), self.svc.stage("README")))
+
+    def test_keep_path_still_honours_final(self):
+        self.refresh()
+        a = self.total_usd()
+        code, out, _ = self.refresh("--final", session=False)    # prices nothing, but --final must still finish the README
+        self.assertEqual(self.total_usd(), a)
+        self.assertNotIn("interim", self.total()[0])
+        self.assertIn("**Result:**", self.svc.stage("README"))
+
+    def test_keep_path_reposts_the_recorded_stage(self):
+        self.refresh()
+        n, md = len(self.svc.posts("09-cost")), self.svc.stage("09-cost")
+        self.refresh(session=False)
+        self.assertEqual(len(self.svc.posts("09-cost")), n + 1)   # a newer version keeps --check-fresh happy
+        self.assertEqual(self.svc.stage("09-cost"), md)
+
+    def test_same_stem_later_single_refresh_hits_its_own_entry(self):
+        s2 = self.second_session()
+        s3 = os.path.join(self.d.name, "x", os.path.basename(self.session))
+        os.makedirs(os.path.dirname(s3))
+        shutil.copy(s2, s3)
+        s1 = os.path.join(self.d.name, "y", os.path.basename(self.session))
+        os.makedirs(os.path.dirname(s1))
+        shutil.copy(self.session, s1)
+        self.refresh("--session", s1, "--session", s3, session=False)
+        led = lambda: json.loads(re.search(r"cost-ledger: (\{.*?\})\s*-->", self.svc.stage("09-cost")).group(1))["sessions"]
+        before = led()
+        self.refresh("--session", s3, session=False)           # just one of the pair, in a later run
+        self.assertEqual(led(), before)
 
     def test_same_stem_in_two_dirs_are_separate_sessions(self):
         s2 = self.second_session()
@@ -525,7 +554,7 @@ class CumulativeCost(Base):
         self.refresh()
         before = (self.svc.stage("09-cost"), self.svc.stage("README"))
         code, out, _ = self.refresh(session=False)
-        self.assertTrue(out.strip().splitlines()[-1].startswith("Cost: kept ~$"))
+        self.assertIn("(kept: this refresh gave", out.strip().splitlines()[-1])
         self.assertEqual(before, (self.svc.stage("09-cost"), self.svc.stage("README")))
 
     def test_unknown_with_nothing_recorded_still_writes_unknown(self):

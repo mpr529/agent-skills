@@ -729,9 +729,11 @@ def ledger_md(md, sessions, legacy, total):
     return "%s\n\n## Sessions (cumulative PR total)\n\n| Session | PR total |\n|---|---|\n%s\n\n<!-- cost-ledger: %s -->" % (md.rstrip("\n"), rows, blob)
 
 
-def compute_all(args, cfg, svc):
+def compute_all(args, cfg, svc, known=()):
     """Price every --session (default: the one find_session picks). The first is primary: it supplies the report and the row cells.
-    A session is identified by its file stem; two given files with the same stem get a path hash so they stay separate."""
+    A session is identified by its file stem. Two files with the same stem are kept apart by a path hash, used whenever the
+    stems collide in this run or the recorded ledger already holds a hashed entry for that stem (`known`), so a later
+    refresh of just one of them still lands on its own entry."""
     outs = []
     for s in args.session or [""]:
         a = argparse.Namespace(**dict(vars(args), session=s))
@@ -740,25 +742,32 @@ def compute_all(args, cfg, svc):
         except Exception as e:
             outs.append(unknown_outcome("script error: " + short(e, svc.key), args.ticket or ""))
     stems = [o["session"] for o in outs if o.get("session")]
+    hashed = {k.split("@", 1)[0] for k in known if "@" in k}
     for o in outs:
-        if o.get("session") and stems.count(o["session"]) > 1:
-            o["session"] += "@" + hashlib.sha1(o["session_path"].encode()).hexdigest()[:8]
+        if o.get("session") and (stems.count(o["session"]) > 1 or o["session"] in hashed):
+            o["session"] += "@" + hashlib.sha256(o["session_path"].encode()).hexdigest()[:8]
     return outs
 
 
 def do_refresh(args):
     cfg, svc = setup(args)
-    outs = compute_all(args, cfg, svc)
-    out = outs[0]
     existing, readme = svc.get("09-cost"), svc.get("README")
     recorded = parse_ledger(existing, readme)
+    outs = compute_all(args, cfg, svc, known=recorded["sessions"])
+    out = outs[0]
     floor = max(sum(recorded["sessions"].values()), recorded["legacy"] or 0.0)
     prior = {"sessions": {}, "legacy": None} if args.allow_decrease else recorded
     priced = {o["session"]: o["cost"] for o in outs if o["kind"] == "transcript" and o.get("cost") is not None}
     kept = ""
     if not priced:
         if floor > 0:   # nothing priceable this run: never replace a recorded figure with `unknown` / Cursor / tokens-only
-            return "Cost: kept ~$%.2f (this refresh gave %s; pass --allow-decrease to overwrite)" % (floor, out["body"])
+            gave = out["body"]
+            m = re.search(r"^Total:\s*(.*?)\s+\u2014\s+\[09", readme or "", re.M)
+            out = {"kind": "kept", "stages": {}, "md": existing, "reason": "",
+                   "body": m.group(1) if m else "~$%.2f (est., recorded PR total)" % floor}
+            if existing is not None:   # same content, newer version: keeps 09-cost fresh for --check-fresh
+                svc.post("09-cost", existing)
+            kept = " (kept: this refresh gave %s; pass --allow-decrease to overwrite)" % gave
     else:
         sessions, total = merge_ledger(prior, priced)
         if total > sum(priced.values()) + 0.005:
@@ -767,7 +776,8 @@ def do_refresh(args):
         out["body"] = re.sub(r"^~\$[\d,]*\.?\d+", "~$%.2f" % total, out["body"])
         out["md"] = ledger_md(out["md"], sessions, prior["legacy"], total)
         out["grow_only"] = bool(kept) or len(sessions) > 1   # the rows price the primary session only: they must not fall below a recorded figure covering several
-    svc.post("09-cost", out["md"])
+    if out["kind"] != "kept":
+        svc.post("09-cost", out["md"])
     if readme is None:
         note = " (no README stage to update)"
     else:
