@@ -14,9 +14,10 @@ This repository defines the **standard, endorsed way of working with AI agents**
 
 | Plugin | Marketplace name | Skills |
 |---|---|---|
-| Frontend Development | `eng-frontend-development` | `add-analytics`, `typescript-development` |
+| Frontend Development | `eng-frontend-development` | `typescript-development` |
 | Architecture | `eng-architecture` | `akf-architecture-assessment` |
 | Skill Authoring | `eng-skill-authoring` | `general-skill-creator` |
+| P&T Taxonomy | `eng-pt-taxonomy` | `workiva-pt-taxonomy` |
 
 To publish a skill through the marketplace, add its path (relative to `skills/`) to a plugin's `skills` list. Each plugin needs a `name`, a `description`, and at least one skill; two skills in one plugin cannot share a folder name. A plugin may also set an optional `logo`, a path relative to the repository root such as `assets/<plugin>/logo.png`; the file must be committed so it ships in the package.
 
