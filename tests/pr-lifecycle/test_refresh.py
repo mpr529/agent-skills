@@ -467,6 +467,13 @@ class CumulativeCost(Base):
         self.refresh(session=True)                       # now refresh only the small one
         self.assertEqual(self.rows()["04 — Implement"][3], big)
 
+    def test_rows_do_not_shrink_when_every_session_is_priced_small_first(self):
+        s2 = self.second_session()
+        self.refresh("--session", s2, session=True)     # both sessions, big one recorded
+        big = self.rows()["04 — Implement"][3:5]
+        self.refresh("--session", self.session, "--session", s2, session=False)   # small first, everything priced
+        self.assertEqual(self.rows()["04 — Implement"][3:5], big)
+
     def test_allow_decrease_that_prices_nothing_keeps_the_recorded_figure(self):
         self.refresh()
         before = (self.svc.stage("09-cost"), self.svc.stage("README"))

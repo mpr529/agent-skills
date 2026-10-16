@@ -766,7 +766,7 @@ def do_refresh(args):
         out = dict(outs[0] if outs[0].get("cost") is not None else next(o for o in outs if o.get("cost") is not None))
         out["body"] = re.sub(r"^~\$[\d,]*\.?\d+", "~$%.2f" % total, out["body"])
         out["md"] = ledger_md(out["md"], sessions, prior["legacy"], total)
-        out["grow_only"] = bool(kept)   # part of the total is not priced this run: rows must not fall to this run's share
+        out["grow_only"] = bool(kept) or len(sessions) > 1   # the rows price the primary session only: they must not fall below a recorded figure covering several
     svc.post("09-cost", out["md"])
     if readme is None:
         note = " (no README stage to update)"
