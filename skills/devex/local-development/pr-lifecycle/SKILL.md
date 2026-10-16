@@ -4,7 +4,7 @@ description: Maintains a full numbered audit trail (via ai-sdlc-artifacts servic
 allowed-tools: Bash(git:*), Bash(gh:*), Bash(make:*), Bash(cat:~/.*), Bash(curl:*), Bash(source:~/.*), Bash(mktemp:*), Bash(printf:*), Bash(read:*), Bash(cp:*), Bash(jq:*), Bash(python3:*), Bash(ls:*), Bash(find:*), Bash(grep:*), Bash(date:*), Bash(cut:*), Bash(head:*), Bash(awk:*)
 metadata:
   owner: jeffrudnick-wk
-  version: 2.18.0
+  version: 2.18.2
 ---
 
 # Skill: pr-lifecycle
@@ -245,7 +245,7 @@ If the user config is missing, stop and tell the user to create it from the exam
 - `max_ci_fix_attempts` (default: `2`) — hard cap on genuine fix-and-recheck cycles in Step 6 when CI fails on this PR's own changes. Once exhausted, stop trying and record the failure honestly in `06-ci` rather than looping — see Step 6.
 - `merge_gate_checks` (optional list of check names, default: `[]`) — CI checks that only gate the final merge (e.g. `gha-security`'s `security +1` requirement, `Semgrep OSS` code scanning). Their failures are recorded in `06-ci` but don't block the lifecycle or consume `max_ci_fix_attempts` — see Step 6.
 - `max_merge_conflict_attempts` (default: `2`) — hard cap on genuine merge-and-resolve cycles in Step 0 when the PR has a real merge conflict against `{default_branch}`. Once exhausted (or a conflict is too ambiguous to resolve mechanically), stop and report which files need a human rather than guessing — see Step 0, item 6.
-- `qa_runner` (optional, only value: `pr-qa`) — delegate Step 7 to the `pr-qa` skill (Bender deploy, SHA verification, regression + PR-specific HTTP checks). Unset means no deployed QA: Steps 7 and 8.5 are skipped.
+- `qa_runner` (optional, only value: `pr-qa`) — delegate Step 7 to the `pr-qa` skill. What QA does is the repo's `qa_driver` in `.claude/pr-qa.yml` (default `bender-http`: Bender deploy, SHA verification, regression + PR-specific HTTP checks; `script`: a repo-owned QA script, for repos with no deployable service). Unset means no deployed QA: Steps 7 and 8.5 are skipped.
 - `qa_services` (optional list) — overrides `pr-qa`'s deploy targets; passed as `service=`. Usually unnecessary: pr-qa reads the same repo's `.claude/pr-qa.yml`.
 - `qa_paths` (optional list of fnmatch globs) — Step 7 runs only if the PR changes a matching file; empty/missing = every PR (when `qa_runner` is set).
 - `qa_exempt_paths` (optional list of globs, default `["**/*.md", "docs/**"]`) — commits touching only these don't make an approved QA round stale.
@@ -771,7 +771,7 @@ pr-qa asks the user before deploying, so this is a legitimate stop point. It is 
 After it returns, read the latest non-exploratory `07-qa-round-N`:
 - `**Approved:** true` → proceed to Step 7.9 / Step 8. List its "Not run" human/cluster checks in the final summary so a person can do them before merge.
 - `false` → the findings need code fixes. Count the consecutive non-exploratory rounds with `**Approved:** false` since the baseline (or since the first round if none): if that count has reached `max_qa_attempts`, stop and report the remaining findings honestly. Otherwise apply the fixes, commit, push, wait for CI (Step 6 logic), then invoke pr-qa again, which writes round N+1. Do not proceed to Step 8 until a round is approved or the cap stops the run.
-- `inconclusive` (someone redeployed mid-run, or no target service was free) → stop and report. Don't retry in a loop.
+- `inconclusive` (someone redeployed mid-run, no target service was free, or the `script` driver timed out, exited 2 (script or plan error) or left checks unexecuted) → stop and report; a QA script problem is not a code finding, so it uses no `max_qa_attempts` cycle. Don't retry in a loop.
 
 **Last action (Step 7):** after every Step 7 outcome (QA approved, N/A, skipped, waiting on deploy confirmation, failed, inconclusive), run `python3 "$SKILL_DIR/refresh-cost.py" --refresh --repo {repo} --pr {pr} --ticket "{TICKET}"` (with `--overrides`). pr-qa also refreshes at the end of its own run; a second refresh is idempotent and cheap. Do not start Step 7.9 until it has run.
 
@@ -825,10 +825,10 @@ Runs after Step 8 completes clean, before Step 8.5, whether or not QA applies to
 Runs after Step 8.4, if Step 7 applied to this PR (a QA runner is configured and `qa_paths` matched; not skipped/N/A). Review fixes land *after* the QA gate, so the commit that gets marked ready must be re-verified.
 
 - Compare against the **QA baseline** defined in Step 7 (latest approved non-exploratory round, gating or final). If it isn't **stale**, there's nothing to do — this is also what makes re-invocation idempotent once an approved `Kind: final` round exists. Add `| 07 — Final QA | — | ✅ not needed (no code changes since round {N}) |` to README unless a pr-qa row for that round already exists, and proceed.
-- Otherwise invoke the `pr-qa` skill with `final`. It redeploys the current head (asking the user first, as always), re-runs the committed regression suite plus the automated checks from the latest `07-qa-plan` (no new plan), and writes the next `07-qa-round-N` with `**Kind:** final` (its README row reads `07 — QA Round {N}`, see Step 7).
+- Otherwise invoke the `pr-qa` skill with `final`. What it does is the repo's `qa_driver`, always asking the user first: `bender-http` redeploys the current head and re-runs the committed regression suite plus the automated checks from the latest `07-qa-plan` (no new plan); `script` deploys nothing and asks before `QA_MODE=run` against the current head. It writes the next `07-qa-round-N` with `**Kind:** final` (its README row reads `07 — QA Round {N}`, see Step 7).
   - Human/cluster checks from the gating round carry over as "not run — carried from round {M}". Exception: re-list one as needing a human if any commit since changed a file its check covers.
 - `**Approved:** true` → Finalization. `false` → the review fixes broke something: if the consecutive failed non-exploratory rounds since the baseline have reached `max_qa_attempts`, stop and report. Otherwise fix, push, wait for CI (Step 6 logic), then invoke `pr-qa final` again. **Do not re-run Step 8** unless the fix is non-trivial. If it is, stop and ask the user whether to run another `/pr-prepare extra` pass.
-- `inconclusive` → stop and report.
+- `inconclusive` (same causes as Step 7, including a `script` exit 2) → stop and report.
 
 **Last action (Step 8.5):** after every Step 8.5 outcome (approved, not needed, failed, inconclusive), run `python3 "$SKILL_DIR/refresh-cost.py" --refresh --repo {repo} --pr {pr} --ticket "{TICKET}"` (with `--overrides`) before moving on or stopping.
 
