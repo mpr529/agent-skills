@@ -23,6 +23,18 @@ jobs:
   tests:
     runs-on: small-al2023
     steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Run tests
+        run: |
+          rc=0
+          for dir in tests/*/; do
+            python3 -m unittest discover -s "$dir" -v || rc=1
+          done
+          exit $rc
       - name: Upload Test Artifacts
+        if: always()
         uses: Workiva/gha-upload-test-reports@v2.0.50
     

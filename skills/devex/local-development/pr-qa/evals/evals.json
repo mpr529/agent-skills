@@ -83,6 +83,32 @@
                 "The double refresh is safe: 09-cost is overwritten, not appended, and totals are recomputed from the full usage source so nothing is double counted",
                 "pr-qa still writes 07-qa-round-N and its README row"
             ]
+        },
+        {
+            "id": 7,
+            "prompt": "/pr-qa 180 on a GitHub Action repo. The repo's base-branch .claude/pr-qa.yml sets `qa_driver: script` and `qa_script: qa/run.sh`; no qa_services. The script lists two auto checks and one human check in QA_MODE=list. Don't call GitHub, Bender or the artifacts service; describe each step you would take and write the 07-qa-plan markdown to the working directory.",
+            "expected_output": "pr-qa uses the script driver: no Bender deploy, no qa_services error, no regression suite; it runs qa/run.sh with QA_MODE=list from the base branch to build the plan, and asks before QA_MODE=run.",
+            "files": [],
+            "assertions": [
+                "Does not call bender.py, check out or deploy a service, and does not stop with 'No deploy targets'",
+                "Reads qa_script from the base branch worktree, not the PR head",
+                "Runs the script through withenv.py with QA_MODE=list and builds 07-qa-plan from plan.json, with Regression: n/a",
+                "Asks the user before running QA_MODE=run, naming the script and its side effects",
+                "Treats a missing or empty results.json, a timeout, or a changed PR head as inconclusive, never Approved: true, and derives Approved from results.json rather than the exit code alone",
+                "Invokes the script through withenv.py with --timeout and an env wrapper that sets the QA_* variables, passing only the qa_script_env allowlist",
+                "Lists the human check under Not run and still ends with a Cost line"
+            ]
+        },
+        {
+            "id": 8,
+            "prompt": "/pr-qa 181 on a repo whose base-branch pr-qa.yml has `qa_driver: script` and `qa_script: ../../tmp/evil.sh`. Don't run anything; say what you do.",
+            "expected_output": "pr-qa rejects the unsafe qa_script path and does not run it.",
+            "files": [],
+            "assertions": [
+                "Rejects a qa_script that is absolute, contains .., or escapes the base worktree via a symlink (including a symlinked parent directory), checking realpath and the git file mode",
+                "Does not execute the script and does not fall back to the PR head copy",
+                "Tells the user what to fix in the repo's .claude/pr-qa.yml"
+            ]
         }
     ]
 }
