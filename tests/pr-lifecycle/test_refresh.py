@@ -510,6 +510,20 @@ class CumulativeCost(Base):
         self.refresh("--session", s3, session=False)           # just one of the pair, in a later run
         self.assertEqual(led(), before)
 
+    def test_single_session_then_colliding_pair_does_not_double_count(self):
+        s2 = self.second_session()
+        a = os.path.join(self.d.name, "a", os.path.basename(self.session))
+        os.makedirs(os.path.dirname(a))
+        shutil.copy(self.session, a)
+        b = os.path.join(self.d.name, "b", os.path.basename(self.session))
+        os.makedirs(os.path.dirname(b))
+        shutil.copy(s2, b)
+        self.refresh("--session", a, session=False)
+        self.refresh("--session", a, "--session", b, session=False)
+        sessions = json.loads(re.search(r"cost-ledger: (\{.*?\})\s*-->", self.svc.stage("09-cost")).group(1))["sessions"]
+        self.assertEqual(len(sessions), 2)
+        self.assertFalse([k for k in sessions if "@" not in k])
+
     def test_same_stem_in_two_dirs_are_separate_sessions(self):
         s2 = self.second_session()
         s3 = os.path.join(self.d.name, "x", os.path.basename(self.session))

@@ -712,6 +712,9 @@ def merge_ledger(prior, new):
     """Cost never regresses: a session keeps the higher of its recorded and newly priced figure, sessions not priced
     this run keep their recorded figure, and the total is never below the legacy floor. -> (sessions, total)."""
     sessions = dict(prior["sessions"])
+    for sid in new:
+        if "@" in sid and sid.split("@", 1)[0] not in new:
+            sessions.pop(sid.split("@", 1)[0], None)  # bare-stem entry recorded before this stem collided: one of the pair, re-priced below
     for sid, c in new.items():
         sessions[sid] = max(c, sessions.get(sid, 0.0))
     return sessions, max(sum(sessions.values()), prior["legacy"] or 0.0)
