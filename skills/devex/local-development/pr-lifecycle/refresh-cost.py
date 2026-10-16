@@ -35,7 +35,7 @@ overrides (`--overrides` / COST_OVERRIDES, rows named exactly like the README ro
 `n/a` for Cursor sources, which cannot be windowed. Figures already written by /pr-prepare or /pr-qa are kept
 when within 10% of the computed ones, otherwise replaced. Rows still `pending` are left alone.
 """
-import argparse, datetime, glob, importlib.util, json, os, re, subprocess, sys, tempfile, urllib.error, urllib.request
+import argparse, hashlib, datetime, glob, importlib.util, json, os, re, subprocess, sys, tempfile, urllib.error, urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TIMEOUT = 30
@@ -488,7 +488,7 @@ def compute(args, cfg, svc):
             stages[norm_label(st.get("row", ""))] = st
         priced = not any((j.get("groups") or {}).get(g, {}).get("unpriced") for g in cost.PR_GROUPS)
         return {"kind": "transcript", "reason": "", "md": md.rstrip("\n"), "stages": stages, "body": transcript_body(j),
-                "session": os.path.splitext(os.path.basename(session))[0],
+                "session": os.path.splitext(os.path.basename(session))[0], "session_path": os.path.abspath(session),
                 "cost": float(j.get("pr_total_cost") or 0) if priced else None}
     if agent_id or email:
         key_file = expand(cfg.get("cursor_api_key_source"))
@@ -585,6 +585,9 @@ def row_cells(label, status, existing, out):
         c = existing[1]
     else:
         c = new_c
+    if out.get("grow_only") and have_old and old_t > new_t * 1.1:
+        # this session priced only part of the PR; the row keeps its larger recorded figure
+        return existing
     return (tok, c)
 
 
@@ -714,7 +717,11 @@ def merge_ledger(prior, new):
     return sessions, max(sum(sessions.values()), prior["legacy"] or 0.0)
 
 
-def ledger_md(md, sessions, legacy):
+def ledger_md(md, sessions, legacy, total):
+    """The report is priced from the primary session only; its PR total row is rewritten to the cumulative total so the
+    stage the README links to never shows a lower number than the ledger under it."""
+    row = "| **PR total (all sessions)** | | | | **~$%.2f** | n/a |\n\n_The group rows above price the primary session only; the cumulative total is the sum of the sessions below._" % total
+    md, n = re.subn(r"^\| \*\*PR total\*\* \|.*$", lambda m: row, md, count=1, flags=re.M)
     rows = "\n".join("| `%s` | $%.2f |" % (sid, c) for sid, c in sorted(sessions.items()))
     if legacy is not None:
         rows += "\n| (earlier sessions, recorded total) | $%.2f floor |" % legacy
@@ -723,7 +730,8 @@ def ledger_md(md, sessions, legacy):
 
 
 def compute_all(args, cfg, svc):
-    """Price every --session (default: the one find_session picks). The first is primary: it supplies the report and the row cells."""
+    """Price every --session (default: the one find_session picks). The first is primary: it supplies the report and the row cells.
+    A session is identified by its file stem; two given files with the same stem get a path hash so they stay separate."""
     outs = []
     for s in args.session or [""]:
         a = argparse.Namespace(**dict(vars(args), session=s))
@@ -731,6 +739,10 @@ def compute_all(args, cfg, svc):
             outs.append(compute(a, cfg, svc))
         except Exception as e:
             outs.append(unknown_outcome("script error: " + short(e, svc.key), args.ticket or ""))
+    stems = [o["session"] for o in outs if o.get("session")]
+    for o in outs:
+        if o.get("session") and stems.count(o["session"]) > 1:
+            o["session"] += "@" + hashlib.sha1(o["session_path"].encode()).hexdigest()[:8]
     return outs
 
 
@@ -739,8 +751,9 @@ def do_refresh(args):
     outs = compute_all(args, cfg, svc)
     out = outs[0]
     existing, readme = svc.get("09-cost"), svc.get("README")
-    prior = {"sessions": {}, "legacy": None} if args.allow_decrease else parse_ledger(existing, readme)
-    floor = max(sum(prior["sessions"].values()), prior["legacy"] or 0.0)
+    recorded = parse_ledger(existing, readme)
+    floor = max(sum(recorded["sessions"].values()), recorded["legacy"] or 0.0)
+    prior = {"sessions": {}, "legacy": None} if args.allow_decrease else recorded
     priced = {o["session"]: o["cost"] for o in outs if o["kind"] == "transcript" and o.get("cost") is not None}
     kept = ""
     if not priced:
@@ -752,7 +765,8 @@ def do_refresh(args):
             kept = " (kept: recorded ~$%.2f from sessions not priced this run)" % (total - sum(priced.values()))
         out = dict(outs[0] if outs[0].get("cost") is not None else next(o for o in outs if o.get("cost") is not None))
         out["body"] = re.sub(r"^~\$[\d,]*\.?\d+", "~$%.2f" % total, out["body"])
-        out["md"] = ledger_md(out["md"], sessions, prior["legacy"])
+        out["md"] = ledger_md(out["md"], sessions, prior["legacy"], total)
+        out["grow_only"] = bool(kept)   # part of the total is not priced this run: rows must not fall to this run's share
     svc.post("09-cost", out["md"])
     if readme is None:
         note = " (no README stage to update)"

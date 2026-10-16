@@ -4,7 +4,7 @@ description: Maintains a full numbered audit trail (via ai-sdlc-artifacts servic
 allowed-tools: Bash(git:*), Bash(gh:*), Bash(make:*), Bash(cat:~/.*), Bash(curl:*), Bash(source:~/.*), Bash(mktemp:*), Bash(printf:*), Bash(read:*), Bash(cp:*), Bash(jq:*), Bash(python3:*), Bash(ls:*), Bash(find:*), Bash(grep:*), Bash(date:*), Bash(cut:*), Bash(head:*), Bash(awk:*)
 metadata:
   owner: jeffrudnick-wk
-  version: 2.18.0
+  version: 2.18.1
 ---
 
 # Skill: pr-lifecycle
@@ -99,7 +99,7 @@ Every artifact this skill writes from model work (`03-dev-plan`, `03-plan-review
 
 ## Usage and cost
 
-**Cost tracking is built in and never skipped silently.** `09-cost` is written on every run and refreshed at every step, and a refresh is **idempotent**: it recomputes everything from the full usage source and POSTs `09-cost` as an overwrite, so running `refresh-cost.py --refresh` twice in a row (for example `/pr-prepare` or `/pr-qa` refreshing at the end of their own run, then this skill refreshing right after the step) gives the same result and never double counts. It is also **cumulative, never regressive**: `09-cost` ends with a per-session ledger (`<!-- cost-ledger: … -->`); each `--session` (repeatable, one per Claude Code session that worked on the PR) is repriced and replaces only its own entry, never with a lower figure; sessions not given (e.g. a deleted transcript) keep their recorded cost; a `09-cost` written before the ledger contributes its README `Total:` as a floor; and a refresh that can price nothing keeps the recorded figure instead of writing `unknown`. `--allow-decrease` discards the recorded figure and starts over. The usage source is pluggable (`cost-report.py --usage-source`):
+**Cost tracking is built in and never skipped silently.** `09-cost` is written on every run and refreshed at every step, and a refresh is **idempotent**: it recomputes everything from the full usage source and POSTs `09-cost` as an overwrite, so running `refresh-cost.py --refresh` twice in a row (for example `/pr-prepare` or `/pr-qa` refreshing at the end of their own run, then this skill refreshing right after the step) gives the same result and never double counts. It is also **cumulative, never regressive**: `09-cost` ends with a per-session ledger (`<!-- cost-ledger: … -->`); each `--session` (repeatable, one per Claude Code session that worked on the PR) is repriced and replaces only its own entry, never with a lower figure; sessions not given (e.g. a deleted transcript) keep their recorded cost; a `09-cost` written before the ledger contributes its README `Total:` as a floor; the stage's `PR total (all sessions)` row and the README `Total:` carry the cumulative figure while README row Tokens / Est. cost cells never shrink; and a refresh that can price nothing keeps the recorded figure instead of writing `unknown`. `--allow-decrease` discards the recorded figure and starts over. The usage source is pluggable (`cost-report.py --usage-source`):
 
 | Source | Used when | Cost basis |
 |--------|-----------|------------|

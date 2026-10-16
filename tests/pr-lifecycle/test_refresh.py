@@ -4,7 +4,7 @@ HTTP to the artifacts service is replaced by an in-memory fake (`rc.http`), and 
 `rc.fetch.http_json`, the same monkeypatch style as test_cursor.py.
 Run: python3 -m unittest discover -s tests/pr-lifecycle   (from the repo root)
 """
-import contextlib, datetime, importlib.util, io, json, os, re, sys, tempfile, unittest
+import contextlib, datetime, importlib.util, io, json, os, re, shutil, sys, tempfile, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SKILL = os.path.join(os.path.dirname(os.path.dirname(HERE)), "skills", "devex", "local-development", "pr-lifecycle")
@@ -451,8 +451,40 @@ class CumulativeCost(Base):
         one = self.total_usd()
         s2 = self.second_session()
         code, out, _ = self.refresh("--session", s2, session=False)
-        self.assertGreater(self.total_usd(), one)   # first session's recorded cost kept, second added
+        sessions = json.loads(re.search(r"cost-ledger: (\{.*?\})\s*-->", self.svc.stage("09-cost")).group(1))["sessions"]
+        self.assertEqual(len(sessions), 2)
+        total = round(sum(sessions.values()), 2)
+        self.assertEqual(self.total_usd(), total)   # the sum, not just "greater": the first session is kept
+        self.assertGreater(total, one)
         self.assertIn("kept: recorded", out)
+        row = re.search(r"\| \*\*PR total[^|]*\| [^|]*\| [^|]*\| [^|]*\| \*\*~\$([\d.]+)\*\*", self.svc.stage("09-cost"))
+        self.assertEqual(float(row.group(1)), total)   # the stage the README links to shows the cumulative total
+
+    def test_rows_do_not_shrink_when_a_smaller_session_is_refreshed(self):
+        s2 = self.second_session()
+        self.refresh("--session", s2, session=True)     # big session first, rows priced from both
+        big = self.rows()["04 — Implement"][3]
+        self.refresh(session=True)                       # now refresh only the small one
+        self.assertEqual(self.rows()["04 — Implement"][3], big)
+
+    def test_allow_decrease_that_prices_nothing_keeps_the_recorded_figure(self):
+        self.refresh()
+        before = (self.svc.stage("09-cost"), self.svc.stage("README"))
+        code, out, _ = self.refresh("--allow-decrease", session=False)
+        self.assertTrue(out.strip().splitlines()[-1].startswith("Cost: kept ~$"))
+        self.assertEqual(before, (self.svc.stage("09-cost"), self.svc.stage("README")))
+
+    def test_same_stem_in_two_dirs_are_separate_sessions(self):
+        s2 = self.second_session()
+        s3 = os.path.join(self.d.name, "x", os.path.basename(self.session))
+        os.makedirs(os.path.dirname(s3))
+        shutil.copy(s2, s3)
+        s1 = os.path.join(self.d.name, "y", os.path.basename(self.session))
+        os.makedirs(os.path.dirname(s1))
+        shutil.copy(self.session, s1)
+        self.refresh("--session", s1, "--session", s3, session=False)
+        sessions = json.loads(re.search(r"cost-ledger: (\{.*?\})\s*-->", self.svc.stage("09-cost")).group(1))["sessions"]
+        self.assertEqual(len(sessions), 2)
 
     def test_unreadable_session_keeps_its_recorded_cost(self):
         s2 = self.second_session()
