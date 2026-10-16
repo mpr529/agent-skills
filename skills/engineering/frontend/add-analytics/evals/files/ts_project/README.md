@@ -1,1 +1,0 @@
-# Analytics Browser Example

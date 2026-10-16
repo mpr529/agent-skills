@@ -4,7 +4,7 @@
 # Each exclude entry is a JavaScript regex tested with RegExp.test() against
 # repo-relative paths (not gitignore globs). The (^|/)evals/ pattern matches
 # an evals/ directory segment at any nesting level (e.g.
-# skills/engineering/frontend/add-analytics/evals/).
+# skills/devex/local-development/pr-qa/evals/).
 # See Workiva/gha-security-scanner src/main.ts walk() for semantics.
 #
 # evals/ directories hold skill-creator test fixtures (evals.json, sample

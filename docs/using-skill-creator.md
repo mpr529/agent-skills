@@ -37,14 +37,14 @@ You do not need it for trivial one-line skills, but anything with domain-specifi
 
 ## Step-by-step walkthrough
 
-This walkthrough follows an actual run of the `add-analytics` skill. The patterns generalize to any skill.
+This walkthrough follows an actual run of the `add-analytics` skill. That skill is no longer in this repository: it now ships in the Analytics plugin (`wk-analytics`) in the AI Marketplace, maintained in [`Workiva/analytics`](https://github.com/Workiva/analytics). The patterns generalize to any skill; substitute your own skill's name and path.
 
 ### 1. Prepare your skill and test cases
 
 Your skill lives in a directory like:
 
 ```
-skills/engineering/frontend/add-analytics/
+skills/<domain>/<area>/<skill-name>/
 ├── SKILL.md
 ├── evals/
 │   ├── evals.json
@@ -99,7 +99,7 @@ Evaluate the test cases for the 'add-analytics' skill
 Both agents save their outputs to a workspace directory alongside your skill:
 
 ```
-add-analytics-workspace/
+<skill-name>-workspace/
 └── iteration-1/
     └── eval-1-track-cta-click/
         ├── eval_metadata.json

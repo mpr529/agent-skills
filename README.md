@@ -35,15 +35,17 @@ Example — install all skills under `skills/engineering/frontend`:
 pnpx skills install https://github.com/Workiva/agent-skills/tree/master/skills/engineering/frontend
 ```
 
-Example — install just the `add-analytics` skill (GitHub tree URL or repo shorthand):
+Example — install just the `typescript-development` skill (GitHub tree URL or repo shorthand):
 
 ```sh
-pnpx skills install https://github.com/Workiva/agent-skills/tree/master/skills/engineering/frontend/add-analytics
+pnpx skills install https://github.com/Workiva/agent-skills/tree/master/skills/engineering/frontend/typescript-development
 ```
 
 ```sh
-pnpx skills add workiva/agent-skills/skills/engineering/frontend/add-analytics
+pnpx skills add workiva/agent-skills/skills/engineering/frontend/typescript-development
 ```
+
+Analytics guidance (instrumenting code with the Workiva analytics SDK) is not in this repository. Use the Analytics plugin (`wk-analytics`) in the AI Marketplace, which is maintained in [`Workiva/analytics`](https://github.com/Workiva/analytics).
 
 Browse the [`skills/`](./skills) tree to pick a folder or a specific skill path.
 

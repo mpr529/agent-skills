@@ -7,7 +7,6 @@ plugins:
     description: Frontend development workflows and best practices.
 
     skills:
-      - engineering/frontend/add-analytics
       - engineering/frontend/typescript-development
 
   architecture:
