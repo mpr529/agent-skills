@@ -1,0 +1,4 @@
+#!/bin/sh
+# Fixture shim standing in for `gh pr view`. Prints the JSON file named by $GH_FIXTURE_FILE.
+[ -n "$GH_FIXTURE_FILE" ] && [ -f "$GH_FIXTURE_FILE" ] || { echo "gh: not authenticated" >&2; exit 1; }
+cat "$GH_FIXTURE_FILE"
