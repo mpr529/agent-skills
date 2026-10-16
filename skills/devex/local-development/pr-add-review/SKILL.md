@@ -26,6 +26,7 @@ Invoke via your tool's skill mechanism (`/pr-add-review` in Claude Code, `@pr-ad
    ```bash
    find_skill_dir() { for b in .claude/skills .cursor/skills .agents/skills "$HOME/.claude/skills" "$HOME/.cursor/skills" "$HOME/.agents/skills"; do [ -d "$b/$1" ] && { echo "$b/$1"; return; }; done; }
    LIFECYCLE_DIR=$(find_skill_dir pr-lifecycle)
+   SKILL_DIR="$LIFECYCLE_DIR"   # pr-lifecycle's "Daily rate card" snippet (used in step 5) expects $SKILL_DIR
    BASE_URL="$artifacts_base_url"
    API_KEY_FILE="${artifacts_api_key_source/#\~/$HOME}"
    API_KEY=$(grep '^API_KEY=' "$API_KEY_FILE" | head -1 | cut -d= -f2-)
