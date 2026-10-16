@@ -39,10 +39,10 @@ Tokens are personal 30-day agent tokens (`aat1.…`); writes are attributed to t
 Run this when `$KEY_FILE` is missing, has no `API_KEY=` line, or a call returns `401`:
 
 ```bash
-( set -o pipefail; curl -fsS "$BASE_URL/login.py" | python3 - --base "$BASE_URL" )
+( set -o pipefail; curl -fsS "$BASE_URL/login.py" | python3 - --base "$BASE_URL" --out "$KEY_FILE" )
 ```
 
-`pipefail` makes a failed download exit non-zero so you notice it; it does not stop python from running whatever arrived, which is why the URL must pass the check above. It opens the user's browser; they sign in with the Slack code if asked and click **Authorize**. The token is saved to `~/.env.ai-sdlc-artifacts` (mode 600). Then re-read `API_KEY` and retry once.
+`pipefail` makes a failed download exit non-zero so you notice it; it does not stop python from running whatever arrived, which is why the URL must pass the check above. It opens the user's browser; they sign in with the Slack code if asked and click **Authorize**. The token is saved to `$KEY_FILE` (default `~/.env.ai-sdlc-artifacts`, mode 600), the same file the snippet in section 1 reads, so a `pr-lifecycle.yml` key path is honored. Then re-read `API_KEY` and retry once.
 
 - Tell the user before running it: it opens a browser and needs their action.
 - The browser must be on the same machine as the agent. On a remote or headless host, ask the user to sign in to the service UI, click **Agent token**, and save the `API_KEY=aat1…` line themselves.
