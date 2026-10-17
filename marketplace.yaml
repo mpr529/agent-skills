@@ -9,6 +9,13 @@ plugins:
     skills:
       - engineering/frontend/typescript-development
 
+  agent-readiness:
+    name: Agent Readiness
+    description: Skills that make repositories and the ecosystem ready for agents to work in.
+
+    skills:
+      - devex/agent-readiness/agentic-repo-optimizer
+
   architecture:
     name: Architecture
     description: Architecture workflows and best practices.
