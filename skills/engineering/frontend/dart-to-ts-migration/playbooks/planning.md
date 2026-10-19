@@ -62,13 +62,13 @@ the wrong candidate is cheap to prevent and tedious to unwind.
 
 Run this at every kickoff, including the fifth campaign in a repo. A contract
 written six months ago is the one most likely to be wrong.
-[The settings reference](../../../reference/campaign-config.md) explains every
+[The settings reference](../reference/campaign-config.md) explains every
 setting, its default, and what it changes.
 
 **Check.**
 
 ```bash
-python3 <plugin>/scripts/check_campaign_contract.py --json
+python3 <skill-dir>/scripts/check_campaign_contract.py --json
 ```
 
 The report lists each check. Its `effective` list gives every setting with its
@@ -182,7 +182,7 @@ contract, so keeping it separate lets PR splitting land it by itself.
 
 Create `<campaignRoot>/<slug>/` and copy `WORK.md`, `MIGRATION.md`, `RUN.md`,
 and `DECISIONS.md` from
-[`templates/campaign/`](../../../templates/campaign/). Add `REVIEW.md` when the
+[`templates/campaign/`](../templates/campaign/). Add `REVIEW.md` when the
 review runs.
 
 **Commit `WORK.md` alone as the registration.** That commit is the portfolio
@@ -606,7 +606,7 @@ guesswork.
 The request must end with the exact command:
 
 ```bash
-python3 <plugin>/scripts/approve_dart_to_ts_plan.py <campaign-dir> \
+python3 <skill-dir>/scripts/approve_dart_to_ts_plan.py <campaign-dir> \
   --identity "Their Name"
 ```
 

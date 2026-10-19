@@ -25,14 +25,14 @@ started.
 
 ```bash
 mkdir -p .agents/work/campaigns/dart-to-typescript
-cp <plugin>/reference/campaign.config.example.json \
+cp <skill-dir>/reference/campaign.config.example.json \
   .agents/work/campaigns/dart-to-typescript/config.json
 ```
 
 Then check your work:
 
 ```bash
-python3 <plugin>/scripts/check_campaign_contract.py
+python3 <skill-dir>/scripts/check_campaign_contract.py
 ```
 
 The checker looks for unresolved placeholders, missing reviewers, branches that

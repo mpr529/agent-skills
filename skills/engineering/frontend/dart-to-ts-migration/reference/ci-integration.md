@@ -42,7 +42,7 @@ repo:
 
 ```bash
 mkdir -p .agents/work/campaigns/dart-to-typescript
-cp <plugin>/reference/campaign.config.example.json \
+cp <skill-dir>/reference/campaign.config.example.json \
   .agents/work/campaigns/dart-to-typescript/config.json
 ```
 
@@ -53,7 +53,7 @@ malformed file is ignored with a warning and the defaults apply. The
 `campaignRoot` key tells the validator which directory to scan (default
 `.agents/work/items/dart-to-typescript`).
 
-Replace `<plugin>` with the path to this plugin. See
+Replace `<skill-dir>` with the path to this skill's directory. See
 [Get the validator into CI](#3-get-the-validator-into-ci) for how that path is
 resolved on a build agent.
 
@@ -74,9 +74,9 @@ resolved on a build agent.
 A CI agent has no installed plugin, so make the plugin's `scripts/` directory
 available yourself. Use either approach:
 
-- **Check out the marketplace repo** next to your repo in the CI job, then point
-  at its `plugins/dart-to-typescript-migration/scripts/` directory. The
-  marketplace repo is private, so the checkout needs a token that can read it.
+- **Check out the agent-skills repo** next to your repo in the CI job, then point
+  at its `skills/engineering/frontend/dart-to-ts-migration/scripts/` directory.
+  The agent-skills repo is private, so the checkout needs a token that can read it.
 - **Vendor the four files** (`validate_dart_to_ts_campaign.py`,
   `campaign_config.py`, `campaign_decisions.py`, and `campaign_review.py`) into
   a tooling directory in your repo. Keep them as siblings and update them when
@@ -104,7 +104,7 @@ python3 "<scripts-dir>/validate_dart_to_ts_campaign.py" \
 ## 5. GitHub Actions example
 
 This job checks out the target repo with full history, checks out the
-marketplace repo for the scripts, and runs the validator as a required gate.
+agent-skills repo for the scripts, and runs the validator as a required gate.
 
 ```yaml
 name: dart-to-ts-campaign
@@ -122,9 +122,9 @@ jobs:
       - name: Check out the migration plugin
         uses: actions/checkout@v4
         with:
-          repository: Workiva/wk-ai-tool-marketplace-config
-          # The marketplace repo is private. Use a token that can read it.
-          token: ${{ secrets.MARKETPLACE_READ_TOKEN }}
+          repository: Workiva/agent-skills
+          # The agent-skills repo is private. Use a token that can read it.
+          token: ${{ secrets.AGENT_SKILLS_READ_TOKEN }}
           path: .dart-to-ts-plugin
 
       - uses: actions/setup-python@v5
@@ -138,7 +138,7 @@ jobs:
           CURSOR_PROJECT_DIR: ${{ github.workspace }}
         run: |
           python3 \
-            ".dart-to-ts-plugin/plugins/dart-to-typescript-migration/scripts/validate_dart_to_ts_campaign.py"
+            ".dart-to-ts-plugin/skills/engineering/frontend/dart-to-ts-migration/scripts/validate_dart_to_ts_campaign.py"
 ```
 
 ## 6. Exit codes

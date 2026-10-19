@@ -37,7 +37,7 @@ implementation to report progress wastes the autonomy the gate bought.
 The launch instructions identify the campaign slug. Everything else comes from
 the campaign contract at `.agents/work/campaigns/dart-to-typescript/config.json`
 or from asking the person directing the campaign. Do not expect a prompt to
-carry policy. [The settings reference](../../reference/campaign-config.md)
+carry policy. [The settings reference](reference/campaign-config.md)
 explains every setting and its default.
 
 Start a campaign with [Planning](playbooks/planning.md): take the kickoff,
@@ -56,10 +56,10 @@ Resume a campaign in this order:
 1. Fetch and switch to the campaign branch, `<campaignPrefix><slug>`. If its
    `RUN.md` names a different branch in `branch:`, switch to that branch. Read
    and write campaign state only on the branch that `RUN.md` names.
-2. Run `python3 <plugin>/scripts/check_campaign_contract.py`. If a check fails,
+2. Run `python3 <skill-dir>/scripts/check_campaign_contract.py`. If a check fails,
    propose a fix and wait, as planning step 1 does.
 3. Reconstruct state, as cycle step 1 says, and run
-   `python3 <plugin>/scripts/validate_dart_to_ts_campaign.py`. If it fails, fix
+   `python3 <skill-dir>/scripts/validate_dart_to_ts_campaign.py`. If it fails, fix
    the state before you do anything else.
 
 The branch layout comes from the contract's `branches` block and from
@@ -114,7 +114,7 @@ The validator accepts `WORK.md` alone, which is a registration, or `WORK.md`,
 `MIGRATION.md`, and `RUN.md` together. Every other partial set is invalid.
 `DECISIONS.md` joins them in the commit after registration, and `REVIEW.md`
 once the plan is reviewed. Copy their starting shapes from
-[`templates/campaign/`](../../templates/campaign/).
+[`templates/campaign/`](templates/campaign/).
 
 Record the modernization baseline and the last semantically verified commit in
 `MIGRATION.md` and `RUN.md`. The baseline and `prBase` are different things:
@@ -373,7 +373,7 @@ what review found, and the exact command to approve. A human approves a plan
 with:
 
 ```bash
-python3 <plugin>/scripts/approve_dart_to_ts_plan.py <campaign-dir> \
+python3 <skill-dir>/scripts/approve_dart_to_ts_plan.py <campaign-dir> \
   --identity "Their Name"
 ```
 

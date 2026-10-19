@@ -23,7 +23,7 @@ decided twice and nothing is quietly guessed. Once you approve, it runs for
 hours without you and stops only at the next gate.
 
 You do not need to learn the methodology to run a campaign. The agent asks you
-what it needs, in plain language. [`reference/glossary.md`](./reference/glossary.md)
+what it needs, in plain language. [`reference/glossary.md`](glossary.md)
 explains every term if you want it.
 
 ## Start a campaign
@@ -72,7 +72,7 @@ someone-else-wf.
 ```
 
 The agent shows you what would change, explains what it affects, and commits the
-file. See [`reference/campaign-config.md`](./reference/campaign-config.md) for
+file. See [`reference/campaign-config.md`](campaign-config.md) for
 every setting and what it does.
 
 ### Steer a campaign
@@ -127,7 +127,7 @@ install and test steps.
 
 ## Adopt this in your repo
 
-Plugin-relative paths start from this plugin's root, shown as `<plugin>`.
+Skill-relative paths start from this skill's directory, shown as `<skill-dir>`.
 
 ### 1. Enable the plugin
 
@@ -144,16 +144,16 @@ those fails later in a confusing way.
 To check or edit the file yourself instead:
 
 ```bash
-python3 <plugin>/scripts/check_campaign_contract.py
+python3 <skill-dir>/scripts/check_campaign_contract.py
 ```
 
 ```bash
 mkdir -p .agents/work/campaigns/dart-to-typescript
-cp <plugin>/reference/campaign.config.example.json \
+cp <skill-dir>/reference/campaign.config.example.json \
   .agents/work/campaigns/dart-to-typescript/config.json
 ```
 
-[`reference/campaign-config.md`](./reference/campaign-config.md) documents every
+[`reference/campaign-config.md`](campaign-config.md) documents every
 setting: what it controls, its default, when to change it, and what changes in
 the campaign.
 
@@ -167,7 +167,7 @@ against the configured PR base, which defaults to your default branch.
 
 Add the state validator to your pull-request checks so invalid campaign state
 fails the build. See
-[`reference/ci-integration.md`](./reference/ci-integration.md) for a GitHub
+[`reference/ci-integration.md`](ci-integration.md) for a GitHub
 Actions example, exit codes, and how the repo root is resolved.
 
 ## Upgrading
@@ -181,7 +181,7 @@ in Claude Code, uninstall it there.
 Check your settings file:
 
 ```bash
-python3 <plugin>/scripts/check_campaign_contract.py
+python3 <skill-dir>/scripts/check_campaign_contract.py
 ```
 
 - Delete each key that the check reports as removed:
@@ -212,7 +212,7 @@ approval. A campaign still in planning needs nothing. A campaign already at
 `awaiting-plan-approval` or later needs one before it validates again:
 
 ```bash
-cp <plugin>/templates/campaign/DECISIONS.md \
+cp <skill-dir>/templates/campaign/DECISIONS.md \
   .agents/work/items/dart-to-typescript/<slug>/
 ```
 

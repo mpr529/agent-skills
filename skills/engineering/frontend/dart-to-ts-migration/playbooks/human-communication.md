@@ -33,7 +33,7 @@ formatting.
 - Do not drop words to shorten a sentence. Ambiguity costs more than length.
 - Use "you" for the reader. Name the actor otherwise.
 - Define a campaign term the first time you use it in human-facing text, or
-  avoid the term. [The glossary](../../../reference/glossary.md) has a plain
+  avoid the term. [The glossary](../reference/glossary.md) has a plain
   sentence for every one.
 - No "simply", "just", "obviously", or "easy". If it were easy you would not be
   asking.
@@ -112,7 +112,7 @@ date, or stretched to fit this candidate, they send it back rather than
 approving around it:
 
 ```bash
-python3 <plugin>/scripts/approve_dart_to_ts_plan.py <campaign-dir> \
+python3 <skill-dir>/scripts/approve_dart_to_ts_plan.py <campaign-dir> \
   --identity "Their Name" --reopen D4="why it does not fit here"
 ```
 
@@ -149,7 +149,7 @@ something was overridden rather than fixed.
 The exact command, ready to copy:
 
 ```bash
-python3 <plugin>/scripts/approve_dart_to_ts_plan.py <campaign-dir> \
+python3 <skill-dir>/scripts/approve_dart_to_ts_plan.py <campaign-dir> \
   --identity "Their Name"
 ```
 
@@ -240,7 +240,7 @@ Written for the reader:
 > To approve, run:
 >
 > ```bash
-> python3 <plugin>/scripts/approve_dart_to_ts_plan.py \
+> python3 <skill-dir>/scripts/approve_dart_to_ts_plan.py \
 >   .agents/work/items/dart-to-typescript/accessibility-tags \
 >   --identity "Your Name"
 > ```

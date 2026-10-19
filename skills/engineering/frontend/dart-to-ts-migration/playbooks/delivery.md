@@ -96,7 +96,7 @@ Nine steps, in order.
 3. Rewrite `RUN.md` to the smallest accurate current state, with exactly one
    next action. Set `attempt` as [Attempts](#attempts) says.
 4. Validate campaign state:
-   `python3 <plugin>/scripts/validate_dart_to_ts_campaign.py`
+   `python3 <skill-dir>/scripts/validate_dart_to_ts_campaign.py`
 5. Commit coherent work as `dart-to-ts(<slug>): <observable outcome>`. Describe
    what now works, not which files changed.
 6. Fetch, and confirm the branch's remote has not moved. If it has, stop and

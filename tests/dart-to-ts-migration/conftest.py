@@ -6,7 +6,19 @@ run a filesystem monitor, which turns this suite from seconds into minutes, and
 a host with no identity makes every commit fail.
 """
 
+import sys
+from pathlib import Path
+
 import pytest
+
+# The scripts ship inside the skill; the tests live outside skills/ so the
+# package and the skill scanner never see them.
+SCRIPTS_DIR = (
+    Path(__file__).resolve().parents[2]
+    / "skills/engineering/frontend/dart-to-ts-migration/scripts"
+)
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
 
 
 @pytest.fixture(autouse=True, scope="session")

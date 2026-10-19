@@ -14,9 +14,9 @@ from pathlib import Path
 
 import pytest
 
-PLUGIN = Path(__file__).resolve().parents[2]
-REPO = PLUGIN.parents[1]
-SKILL_DIR = PLUGIN / "skills/dart-to-ts-migration"
+REPO = Path(__file__).resolve().parents[2]
+PLUGIN = REPO / "skills/engineering/frontend/dart-to-ts-migration"
+SKILL_DIR = PLUGIN
 SKILL = SKILL_DIR / "SKILL.md"
 SCRIPTS_DIR = PLUGIN / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
@@ -217,7 +217,7 @@ def test_the_methodology_skill_stays_explicitly_invoked():
 
     This is also what makes /dart-to-ts-migration the only way to start one.
     """
-    fields = frontmatter(PLUGIN / "skills/dart-to-ts-migration/SKILL.md")
+    fields = frontmatter(SKILL)
 
     assert fields.get("name") == "dart-to-ts-migration"
     assert fields.get("disable-model-invocation") == "true"
@@ -470,15 +470,3 @@ def test_the_plugin_ships_only_the_scripts_a_campaign_runs():
         "validate_dart_to_ts_campaign.py",
     ]
 
-
-def test_the_plugin_ships_for_cursor_only():
-    """Cursor Cloud Agents run no plugin hooks, and no other host installs this."""
-    for folder in (".claude-plugin", "hooks", "rules"):
-        assert not (PLUGIN / folder).exists(), folder
-
-    manifest = json.loads((PLUGIN / ".cursor-plugin/plugin.json").read_text())
-    assert manifest["name"] == PLUGIN.name
-    assert "hooks" not in manifest
-
-    claude = json.loads((REPO / ".claude-plugin/marketplace.json").read_text())
-    assert PLUGIN.name not in {entry["name"] for entry in claude["plugins"]}
