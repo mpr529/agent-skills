@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Validate and classify MCP server entries in servers.json.
 
   python3 skills/engineering/agent-tooling/connect-mcp/scripts/connect.py validate
