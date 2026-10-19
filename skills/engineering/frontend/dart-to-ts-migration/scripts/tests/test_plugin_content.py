@@ -1,0 +1,484 @@
+"""Content audits for the shipped plugin.
+
+These catch the failure modes that slip through code review because nothing
+executes them: a placeholder left in a file people copy, a repo-specific
+identifier baked into portable content, an undocumented setting, or agent
+frontmatter that one of the two host tools silently rejects.
+"""
+
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+PLUGIN = Path(__file__).resolve().parents[2]
+REPO = PLUGIN.parents[1]
+SKILL_DIR = PLUGIN / "skills/dart-to-ts-migration"
+SKILL = SKILL_DIR / "SKILL.md"
+SCRIPTS_DIR = PLUGIN / "scripts"
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+import campaign_config  # noqa: E402  (import after sys.path edit)
+
+PLACEHOLDER = re.compile(r"<[a-z0-9][a-z0-9-]*>")
+
+# Worked examples need concrete values, and these files exist to be read rather
+# than executed, so they may name a real repository.
+EXAMPLE_PATHS = {"README.md", "reference/", "templates/"}
+
+# Identifiers from the repository this methodology came from. Portable content
+# must not assume them.
+REPO_SPECIFIC = (
+    "doc_plat_client",
+    "kirkrichardson",
+    "Dustyholmes",
+    "@doc-plat-client",
+    "web_skin_dart",
+)
+
+
+def shipped_files(suffixes=(".md", ".mdc", ".json", ".py")):
+    for path in sorted(PLUGIN.rglob("*")):
+        if not path.is_file() or path.suffix not in suffixes:
+            continue
+        relative = path.relative_to(PLUGIN).as_posix()
+        if "__pycache__" in relative or relative.startswith(
+            ("scripts/tests/", ".pytest_cache/")
+        ):
+            continue
+        yield relative, path
+
+
+def is_example(relative):
+    return any(relative.startswith(prefix) for prefix in EXAMPLE_PATHS)
+
+
+# --------------------------------------------------------------------------- #
+# Placeholders
+# --------------------------------------------------------------------------- #
+
+def test_example_contract_has_no_placeholders():
+    """Copying the example must produce settings that actually run.
+
+    The built-in defaults deliberately carry placeholders, because no default
+    can know a repo's build targets. The example is what people copy, so it must
+    not.
+    """
+    path = PLUGIN / "reference/campaign.config.example.json"
+    found = campaign_config.unresolved_placeholders(json.loads(path.read_text()))
+
+    assert found == [], "placeholders in the example contract: {0}".format(found)
+
+
+def test_built_in_defaults_still_declare_their_placeholders():
+    """The guard that makes the kickoff hard stop meaningful."""
+    assert campaign_config.unresolved_placeholders(campaign_config.DEFAULTS) == [
+        "commands.setup",
+        "commands.generate",
+        "commands.tsCheck",
+        "oracle.location",
+    ]
+
+
+# --------------------------------------------------------------------------- #
+# Portability
+# --------------------------------------------------------------------------- #
+
+def test_no_repo_specific_identifiers_in_portable_content():
+    offenders = []
+    for relative, path in shipped_files():
+        if is_example(relative):
+            continue
+        text = path.read_text(encoding="utf-8")
+        for identifier in REPO_SPECIFIC:
+            if identifier in text:
+                offenders.append("{0}: {1}".format(relative, identifier))
+
+    assert offenders == [], "\n".join(offenders)
+
+
+# --------------------------------------------------------------------------- #
+# Documentation completeness
+# --------------------------------------------------------------------------- #
+
+def test_every_contract_key_is_documented():
+    """Nobody should have to read Python to learn what a setting does."""
+    documentation = (PLUGIN / "reference/campaign-config.md").read_text(
+        encoding="utf-8"
+    )
+    undocumented = [
+        path
+        for path, _ in campaign_config._flatten(campaign_config.DEFAULTS)
+        if path not in documentation and path.split(".")[-1] not in documentation
+    ]
+
+    assert undocumented == [], "undocumented settings: {0}".format(undocumented)
+
+
+@pytest.mark.parametrize(
+    "term",
+    [
+        "Slice",
+        "Oracle",
+        "Paired-native",
+        "Named approval",
+        "Modernization baseline",
+        "Semantic SHA",
+        "Branch claim",
+        "Override",
+        "Finding",
+        "Quarantine",
+        "Decision log",
+        "Planning mode",
+        "Assumption",
+        "Selection flag",
+    ],
+)
+def test_glossary_defines_the_terms_people_meet(term):
+    glossary = (PLUGIN / "reference/glossary.md").read_text(encoding="utf-8")
+
+    assert "**{0}**".format(term) in glossary
+
+
+def test_glossary_explains_every_outcome_token():
+    glossary = (PLUGIN / "reference/glossary.md").read_text(encoding="utf-8")
+
+    for token in ("PROGRESSED", "NEEDS_HUMAN", "BLOCKED", "COMPLETE"):
+        assert "**`{0}`**".format(token) in glossary
+
+
+# --------------------------------------------------------------------------- #
+# Agent and skill frontmatter
+# --------------------------------------------------------------------------- #
+
+def frontmatter(path):
+    text = path.read_text(encoding="utf-8")
+    match = re.match(r"\A---\r?\n(.*?)^---\r?\n", text, re.MULTILINE | re.DOTALL)
+    assert match, "{0} has no frontmatter".format(path.name)
+    fields = {}
+    for line in match.group(1).splitlines():
+        found = re.match(r"^([a-zA-Z-]+):(.*)$", line)
+        if found:
+            fields[found.group(1)] = found.group(2).strip()
+    return fields
+
+
+@pytest.mark.parametrize("path", sorted((PLUGIN / "agents").glob("*.md")))
+def test_agent_frontmatter_satisfies_both_hosts(path):
+    """Claude Code skips an agent with no description. Cursor derives a missing
+    name from the filename, but being explicit keeps the two hosts aligned."""
+    fields = frontmatter(path)
+
+    assert fields.get("name") == path.stem
+    assert fields.get("description") in ("", ">-"), "use a folded description"
+
+
+@pytest.mark.parametrize("path", sorted((PLUGIN / "agents").glob("*.md")))
+def test_read_only_agents_declare_it_for_both_hosts(path):
+    """`readonly` is Cursor-only; Claude Code expresses this as disallowedTools.
+
+    An agent that is read-only in one host and unconstrained in the other is not
+    read-only.
+    """
+    fields = frontmatter(path)
+    if "readonly" not in fields:
+        return
+
+    assert fields["readonly"] == "true"
+    assert fields.get("disallowedTools") == "Write, Edit"
+
+
+def test_every_campaign_state_file_ships_a_template():
+    """A file the validator requires must be copyable, not reconstructed."""
+    templates = {path.name for path in (PLUGIN / "templates/campaign").glob("*.md")}
+
+    assert templates == {
+        "WORK.md",
+        "MIGRATION.md",
+        "RUN.md",
+        "DECISIONS.md",
+        "REVIEW.md",
+    }
+
+
+def test_the_decision_template_starts_with_nothing_chosen():
+    """An unset mode is what forces the agent to ask how to build the plan."""
+    text = (PLUGIN / "templates/campaign/DECISIONS.md").read_text(encoding="utf-8")
+
+    assert "planning_mode: unset" in text
+
+
+def test_the_methodology_skill_stays_explicitly_invoked():
+    """A campaign has human gates, so the skill must not load opportunistically.
+
+    This is also what makes /dart-to-ts-migration the only way to start one.
+    """
+    fields = frontmatter(PLUGIN / "skills/dart-to-ts-migration/SKILL.md")
+
+    assert fields.get("name") == "dart-to-ts-migration"
+    assert fields.get("disable-model-invocation") == "true"
+
+
+# --------------------------------------------------------------------------- #
+# The skill
+# --------------------------------------------------------------------------- #
+
+def test_the_skill_is_the_only_methodology_document():
+    """A second rules document beside SKILL.md drifts from it."""
+    assert sorted(path.name for path in SKILL_DIR.glob("*.md")) == ["SKILL.md"]
+
+
+def test_the_skill_links_every_playbook():
+    """A playbook that SKILL.md does not link is one that no campaign loads."""
+    text = SKILL.read_text(encoding="utf-8")
+    playbooks = sorted(path.name for path in (SKILL_DIR / "playbooks").glob("*.md"))
+
+    assert playbooks == [
+        "commands.md",
+        "delivery.md",
+        "human-communication.md",
+        "interop-and-lifecycle.md",
+        "planning.md",
+        "source-contract-and-judge.md",
+        "ui.md",
+    ]
+    for name in playbooks:
+        assert "](playbooks/{0})".format(name) in text, name
+
+
+def test_the_skill_states_the_campaign_rules():
+    text = SKILL.read_text(encoding="utf-8")
+
+    for heading in (
+        "## Campaign outcome",
+        "## Shared-infrastructure promotion gate",
+        "## Subagents",
+    ):
+        assert "\n{0}\n".format(heading) in text, heading
+    assert "Execution branch: campaignPrefix<slug>" in text
+    assert "**Out of campaign scope:**" in text
+    assert "## Model routing" not in text
+
+
+def _prose(path):
+    """A document's text with each run of whitespace collapsed to one space."""
+    return " ".join(path.read_text(encoding="utf-8").split())
+
+
+def test_the_kickoff_proposes_the_contract_and_reads_it_back():
+    text = _prose(SKILL_DIR / "playbooks/planning.md")
+
+    assert "check_campaign_contract.py --json" in text
+    for label in ('"from your settings file"', '"proposed by me"', '"built-in default"'):
+        assert label in text, label
+    assert '"Does this look right?"' in text
+    assert "Never propose a reviewer handle." in text
+    assert "Then run the contract check again on the file you wrote" in text
+
+
+def test_the_kickoff_asks_whether_to_rely_on_the_documents():
+    text = _prose(SKILL_DIR / "playbooks/planning.md")
+
+    assert (
+        '"Do these documents look right, and should the campaign rely on them in '
+        'these roles?"' in text
+    )
+    for rule in (
+        "Propose a role only for a list that you searched.",
+        "the plan's boundaries and ownership are checked against architecture "
+        "documents, and a missing one draws only a note;",
+        "a guidance document that is kept outside the repo can be handed over",
+        "Write each list you searched for: the documents the person confirmed "
+        "for it, or an empty list when there are none.",
+    ):
+        assert rule in text, rule
+    assert "## 3. Load the repo's architecture and guidance documents" in text
+
+
+def test_registration_commits_the_contract_then_work_md_alone():
+    text = _prose(SKILL_DIR / "playbooks/planning.md")
+
+    assert "`dart-to-ts(<slug>): campaign contract`" in text
+    assert "Commit `WORK.md` alone as the registration." in text
+    for removed in ("candidates.index", "portfolio backlog", "hooks"):
+        assert removed not in text, removed
+
+
+def test_the_state_seams_live_with_interop_and_lifecycle():
+    text = (SKILL_DIR / "playbooks/interop-and-lifecycle.md").read_text(encoding="utf-8")
+
+    assert "\n## State\n" in text
+    assert "Preserve live-versus-copied collection behavior deliberately." in text
+
+
+def _bash_blocks(text, heading):
+    """Return the bash blocks in one ``##`` section of a document, in order."""
+    section = text.split("\n{0}\n".format(heading), 1)[1].split("\n## ", 1)[0]
+    return re.findall(r"```bash\n(.*?)```", section, re.DOTALL)
+
+
+def _shell(script, cwd):
+    result = subprocess.run(
+        ["bash", "-c", script], cwd=cwd, capture_output=True, text=True, check=True
+    )
+    assert result.stderr == "", result.stderr
+    return result.stdout
+
+
+SUBAGENT_CHANGES = """
+echo first > tracked.txt
+git commit --quiet -am "a subagent commit on the campaign branch"
+git switch --quiet -c elsewhere
+echo changed > tracked.txt
+git commit --quiet -am "a subagent commit"
+echo edited > tracked.txt
+rm kept.txt
+echo new > created.txt
+echo cache > build.log
+"""
+
+UNFINISHED_MERGE = """
+git switch --quiet -c elsewhere
+echo changed > tracked.txt
+git commit --quiet -am "a subagent commit"
+git switch --quiet campaign
+echo conflict > tracked.txt
+git commit --quiet -am "a subagent commit on the campaign branch"
+git merge --quiet elsewhere > /dev/null
+"""
+
+DELETED_BRANCH = """
+git switch --quiet -c elsewhere
+git branch --quiet -D campaign
+"""
+
+
+@pytest.fixture
+def dispatch_repo(tmp_path):
+    """A repo with a parent change that is not committed yet."""
+    _shell(
+        "git init --quiet -b campaign\n"
+        "echo '*.log' > .gitignore\n"
+        "echo original > tracked.txt\n"
+        "echo kept > kept.txt\n"
+        "git add -A\n"
+        "git commit --quiet -m start\n"
+        "echo parent > parent.txt\n",
+        tmp_path,
+    )
+    return tmp_path
+
+
+def test_the_subagent_check_names_every_change(dispatch_repo):
+    """The parent runs these commands after every subagent, so they must work."""
+    record, check, _ = _bash_blocks(SKILL.read_text(encoding="utf-8"), "## Subagents")
+
+    output = _shell(record + SUBAGENT_CHANGES + check, dispatch_repo)
+
+    assert output.splitlines()[1:] == [
+        "HEAD moved",
+        "created.txt",
+        "kept.txt",
+        "tracked.txt",
+    ]
+
+
+def test_the_subagent_check_is_silent_when_nothing_changed(dispatch_repo):
+    """An ignored file, such as a build cache, is not a change."""
+    record, check, _ = _bash_blocks(SKILL.read_text(encoding="utf-8"), "## Subagents")
+
+    output = _shell(record + "echo cache > build.log\n" + check, dispatch_repo)
+
+    assert output.splitlines()[1:] == []
+
+
+def test_the_subagent_check_names_both_paths_of_a_move(dispatch_repo):
+    """A worker that moves RUN.md away must not pass as one that added a file."""
+    record, check, _ = _bash_blocks(SKILL.read_text(encoding="utf-8"), "## Subagents")
+
+    output = _shell(record + "mv kept.txt moved.txt\n" + check, dispatch_repo)
+
+    assert output.splitlines()[1:] == ["kept.txt", "moved.txt"]
+
+
+def test_the_subagent_restore_puts_back_what_was_recorded(dispatch_repo):
+    record, check, restore = _bash_blocks(SKILL.read_text(encoding="utf-8"), "## Subagents")
+    start = _shell("git rev-parse HEAD", dispatch_repo)
+
+    output = _shell(record + SUBAGENT_CHANGES + restore + check, dispatch_repo)
+
+    assert output.splitlines()[1:] == []
+    assert _shell("git branch --show-current", dispatch_repo) == "campaign\n"
+    assert _shell("git rev-parse HEAD", dispatch_repo) == start
+    assert _shell("git status --porcelain", dispatch_repo) == "A  parent.txt\n"
+    assert (dispatch_repo / "tracked.txt").read_text() == "original\n"
+    assert (dispatch_repo / "kept.txt").read_text() == "kept\n"
+    assert (dispatch_repo / "parent.txt").read_text() == "parent\n"
+    assert not (dispatch_repo / "created.txt").exists()
+    assert (dispatch_repo / "build.log").read_text() == "cache\n"
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [UNFINISHED_MERGE, DELETED_BRANCH],
+    ids=["unfinished-merge", "deleted-branch"],
+)
+def test_the_subagent_restore_survives_a_merge_or_a_deleted_branch(
+    dispatch_repo, changes
+):
+    """git switch refuses to run during a merge, and cannot reach a deleted branch."""
+    record, check, restore = _bash_blocks(SKILL.read_text(encoding="utf-8"), "## Subagents")
+    start = _shell("git rev-parse HEAD", dispatch_repo)
+
+    output = _shell(record + changes + restore + check, dispatch_repo)
+
+    assert output.splitlines()[1:] == []
+    assert _shell("git branch --show-current", dispatch_repo) == "campaign\n"
+    assert _shell("git rev-parse HEAD", dispatch_repo) == start
+    assert _shell("git status --porcelain", dispatch_repo) == "A  parent.txt\n"
+
+
+# --------------------------------------------------------------------------- #
+# Manifests
+# --------------------------------------------------------------------------- #
+
+def test_the_plugin_ships_only_the_campaign_agents():
+    """Every plugin agent is listed as a subagent type in every cloud session."""
+    agents = sorted(path.name for path in (PLUGIN / "agents").glob("*.md"))
+
+    assert agents == [
+        "dart-to-ts-migration-reviewer.md",
+        "dart-to-ts-migration-worker.md",
+        "dart-to-ts-plan-reviewer.md",
+    ]
+
+
+def test_the_plugin_ships_only_the_scripts_a_campaign_runs():
+    scripts = sorted(path.name for path in SCRIPTS_DIR.glob("*.py"))
+
+    assert scripts == [
+        "approve_dart_to_ts_plan.py",
+        "campaign_config.py",
+        "campaign_decisions.py",
+        "campaign_review.py",
+        "campaign_text.py",
+        "check_campaign_contract.py",
+        "validate_dart_to_ts_campaign.py",
+    ]
+
+
+def test_the_plugin_ships_for_cursor_only():
+    """Cursor Cloud Agents run no plugin hooks, and no other host installs this."""
+    for folder in (".claude-plugin", "hooks", "rules"):
+        assert not (PLUGIN / folder).exists(), folder
+
+    manifest = json.loads((PLUGIN / ".cursor-plugin/plugin.json").read_text())
+    assert manifest["name"] == PLUGIN.name
+    assert "hooks" not in manifest
+
+    claude = json.loads((REPO / ".claude-plugin/marketplace.json").read_text())
+    assert PLUGIN.name not in {entry["name"] for entry in claude["plugins"]}
