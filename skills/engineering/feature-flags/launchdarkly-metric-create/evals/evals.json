@@ -1,0 +1,29 @@
+{
+  "skill_name": "launchdarkly-metric-create",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Create a metric for signups in growth-app. Each user who completes signup should count. The event key is signup-completed.",
+      "expected_output": "Checks list-metric-events, proposes an occurrence metric with HigherThanBaseline, shows the proposal, and waits for confirmation before calling create-metric.",
+      "files": [],
+      "assertions": [
+        "The agent calls list-metric-events before proposing the metric.",
+        "The proposed measure type is occurrence and the success criteria is HigherThanBaseline.",
+        "The agent does not call create-metric until the user approves the proposal.",
+        "The agent verifies the result with get-metric after creation.",
+        "The agent does not call get-environment."
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "I want a metric for how often people view the /checkout page in web-app.",
+      "expected_output": "Chooses a pageview metric because it needs no instrumentation, proposes URL matching on /checkout, and waits for approval before creating it.",
+      "files": [],
+      "assertions": [
+        "The agent chooses kind pageview and does not add a track call.",
+        "The proposal uses a substring URL match on /checkout.",
+        "The agent stops after the proposal and does not call create-metric before approval."
+      ]
+    }
+  ]
+}

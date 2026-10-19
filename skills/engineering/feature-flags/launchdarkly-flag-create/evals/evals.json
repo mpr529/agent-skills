@@ -1,0 +1,28 @@
+{
+  "skill_name": "launchdarkly-flag-create",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Add a feature flag for our new dark mode feature. Project key is web-app.",
+      "expected_output": "Explores existing flag patterns, creates a temporary boolean flag with create-flag, adds a flag check with a safe default, and tells the user to turn targeting on in the LaunchDarkly UI.",
+      "files": [],
+      "assertions": [
+        "The agent searches the codebase for existing SDK variation calls before creating the flag.",
+        "The agent calls create-flag with temporary set to true unless the user said the flag is permanent.",
+        "The in-code default is the existing behavior, so the feature stays off when LaunchDarkly is unreachable.",
+        "The agent does not call update-flag-settings and does not turn targeting on."
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Create a feature flag for our A/B test of the new onboarding flow. Project key is growth-app. Mark it as temporary.",
+      "expected_output": "Creates a kebab-case key with temporary true and a multivariate or boolean kind that fits an A/B test, and points the user to the LaunchDarkly UI for variations and rollout.",
+      "files": [],
+      "assertions": [
+        "The flag key is kebab-case and derived from the feature name.",
+        "The create-flag call sets temporary to true, as the user asked.",
+        "The agent does not configure rollout rules or individual targets."
+      ]
+    }
+  ]
+}

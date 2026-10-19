@@ -1,0 +1,28 @@
+{
+  "skill_name": "launchdarkly-flag-drift",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "We changed the default rule for the billing-v2 flag in production. Check whether the hardcoded SDK fallback default in our code has drifted from LaunchDarkly, and fix it if it has. Project key is payments. The code is src/billing.js: const useV2 = await client.boolVariation('billing-v2', context, true); if (useV2) { return chargeV2(order); } else { return chargeV1(order); }",
+      "expected_output": "Resolves the fallthrough with get-flag, finds the in-code default true, and changes only the default argument to false. Branching and the flag are untouched.",
+      "files": [],
+      "assertions": [
+        "The agent calls get-flag for the production environment before comparing.",
+        "The only edit is the default argument of the boolVariation call, changed from true to false.",
+        "The if/else branching and the flag key are unchanged.",
+        "The summary reports drift_detected: true and the old and new defaults."
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Does the hardcoded SDK default for billing-v2 still match its default rule? This service runs in both production and federal. Project key is payments.",
+      "expected_output": "Resolves the fallthrough in both environments. Because they disagree, reports both values and asks which environment is authoritative instead of editing the default.",
+      "files": [],
+      "assertions": [
+        "The agent resolves the fallthrough in production and in federal, not just one.",
+        "The agent does not auto-pick one environment's value.",
+        "The agent makes no code edits until the user confirms which environment is authoritative."
+      ]
+    }
+  ]
+}

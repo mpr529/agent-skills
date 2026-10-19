@@ -1,0 +1,27 @@
+{
+  "skill_name": "launchdarkly-flag-qualitative-feedback-setup",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Add a thumbs up or thumbs down feedback widget tied to the checkout-redesign flag, placed below the order summary. Our app is React with Tailwind in web-app.",
+      "expected_output": "Detects the React SDK and Tailwind, confirms the flag with get-flag, presents the planned files and placement, and waits for confirmation before writing code.",
+      "files": [],
+      "assertions": [
+        "The agent detects the React SDK and the UI framework before planning.",
+        "The agent uses get-flag to confirm checkout-redesign exists, and create-flag only if it does not.",
+        "The agent presents planned changes in future tense and waits for confirmation before writing files.",
+        "The agent does not call update-flag-settings."
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Add user feedback to our Vue app, tied to the new-search flag.",
+      "expected_output": "Adapts the framework-agnostic sendFeedback pattern to Vue and keeps the UI wrapper in Vue idiom.",
+      "files": [],
+      "assertions": [
+        "The agent keeps the sendFeedback integration and changes only the UI wrapper for Vue.",
+        "The agent gives the user a direct link to the flag in LaunchDarkly after verifying it."
+      ]
+    }
+  ]
+}

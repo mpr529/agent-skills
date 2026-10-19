@@ -1,0 +1,27 @@
+{
+  "skill_name": "launchdarkly-flag-cleanup",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Remove the new-checkout-flow flag from this codebase. It was fully rolled out in web-app. Project key is web-app.",
+      "expected_output": "Runs a removal readiness check, resolves the forward value from LaunchDarkly, presents the cleanup plan, and waits for confirmation before editing code.",
+      "files": [],
+      "assertions": [
+        "The agent calls check-removal-readiness before presenting the plan.",
+        "The agent calls get-flag in each critical environment to determine the forward value.",
+        "The agent does not edit any code until the user confirms the plan.",
+        "The agent does not call delete-flag. Archiving is offered as the LaunchDarkly action."
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "The dark-mode flag is ON in production and OFF in staging in web-app. Clean it up from the code.",
+      "expected_output": "Stops and reports that the forward value is not safe to determine because critical environments differ. Makes no code changes.",
+      "files": [],
+      "assertions": [
+        "The agent reports that the critical environments disagree and the change is not safe.",
+        "The agent makes no code edits."
+      ]
+    }
+  ]
+}
