@@ -1,7 +1,0 @@
-{
-  "name": "dart-to-typescript-migration",
-  "displayName": "Dart to TypeScript Migration",
-  "version": "0.6.0",
-  "description": "Opt-in Dart-to-TypeScript migration campaign: methodology skill, playbooks, plan-review and worker/reviewer agents, campaign templates, and the repo settings contract.",
-  "skills": "./skills/"
-}
