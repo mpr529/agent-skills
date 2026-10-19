@@ -10,6 +10,8 @@ import os
 import re
 import sys
 import tempfile
+import threading
+import time
 from pathlib import Path
 from typing import Any, Callable, get_args
 
@@ -1410,7 +1412,7 @@ def _selftest_apply_lock_held(fallback: bool) -> None:
                 lock.unlink()
             with contextlib.redirect_stdout(io.StringIO()):
                 rc_after = main(["apply", "--home", str(home)], env)
-            _expect((rc_after, lock.exists()), (0, not fallback))
+            _expect((rc_after, lock.exists()), (0, False))
         finally:
             _CONNECT.__dict__["fcntl"] = real_fcntl
             _CONNECT.__dict__["_LOCK_TIMEOUT_S"] = real_timeout
@@ -2401,11 +2403,10 @@ def _harness_case(fixture: dict[str, Any]) -> None:
         _harness_expect("detect", _harness_cli(["detect", *where], env), (0, fixture["detect"]))
         _harness_expect("plan", _harness_cli(["plan", *where], env), (0, fixture["plan"]))
         _harness_expect("apply", _harness_cli(["apply", *where], env), (0, fixture["apply"]))
-        # apply leaves its sibling lock file in place by design; it is not a config artifact.
         tree = sorted(
             p.relative_to(home).as_posix()
             for p in home.rglob("*")
-            if p.is_file() and not p.name.endswith(".lock")
+            if p.is_file()
         )
         _harness_expect("files after apply", tree, sorted(fixture["tree"]))
         for rel, text in fixture["configs"].items():
@@ -2493,6 +2494,85 @@ def _selftest_verify_no_hosted_servers_fails() -> None:
         _expect(rc, 1)
         _expect(buf.getvalue(), "error: no hosted servers in servers.json to verify\n")
         _expect(sent, [])
+
+
+def _selftest_apply_leaves_no_lock_file() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        home = Path(tmp)
+        _selftest_write_json(home / ".claude.json", {"numStartups": 3, "mcpServers": {}})
+        env = _selftest_env(home / "bin")
+        leftovers = []
+        for _ in range(2):
+            with contextlib.redirect_stdout(io.StringIO()):
+                main(["apply", "--home", str(home)], env)
+            leftovers.append(sorted(p.name for p in home.rglob("*.lock")))
+        _expect(leftovers, [[], []])
+
+
+def _run_cases(cases: list[tuple[str, Callable[[], None]]]) -> list[tuple[str, str]]:
+    failures: list[tuple[str, str]] = []
+    for name, fn in cases:
+        try:
+            fn()
+        except Exception as exc:
+            failures.append((name, str(exc) or type(exc).__name__))
+    return failures
+
+
+def _selftest_lock_serializes() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        config = Path(tmp) / ".claude.json"
+        config.write_text("{}", encoding="utf-8")
+        label = "~/.claude.json"
+        real_lock = _CONNECT.__dict__["_config_lock"]
+        real_wait = _CONNECT.__dict__["_wait_or_refuse"]
+        guard = threading.Lock()
+        state: dict[str, Any] = {"holders": 0, "peak": 0, "errors": []}
+        waiting = threading.Event()
+
+        def hold() -> None:
+            try:
+                with real_lock(config, label):
+                    with guard:
+                        state["holders"] += 1
+                        state["peak"] = max(state["peak"], state["holders"])
+                    time.sleep(0.3)
+                    with guard:
+                        state["holders"] -= 1
+            except Exception as exc:
+                state["errors"].append(str(exc))
+
+        def signalled_wait(deadline: float, refusal: str) -> None:
+            waiting.set()
+            real_wait(deadline, refusal)
+
+        _CONNECT.__dict__["_wait_or_refuse"] = signalled_wait
+        try:
+            first_holder = real_lock(config, label)
+            first_holder.__enter__()
+            blocked = threading.Thread(target=hold)
+            blocked.start()
+            if not waiting.wait(5):
+                raise AssertionError("a second apply never waited for the lock")
+            first_holder.__exit__(None, None, None)
+            late = threading.Thread(target=hold)
+            late.start()
+            blocked.join()
+            late.join()
+        finally:
+            _CONNECT.__dict__["_wait_or_refuse"] = real_wait
+        _expect((state["peak"], state["errors"]), (1, []))
+
+
+def _selftest_lock_race_bite() -> None:
+    real_current = _CONNECT.__dict__["_lock_is_current"]
+    _CONNECT.__dict__["_lock_is_current"] = lambda *_: True
+    try:
+        failures = _run_cases([("apply-lock-serializes-concurrent-applies", _selftest_lock_serializes)])
+    finally:
+        _CONNECT.__dict__["_lock_is_current"] = real_current
+    _expect([name for name, _ in failures], ["apply-lock-serializes-concurrent-applies"])
+    print(f"bite caught: apply-lock-serializes-concurrent-applies fails without the inode check ({failures[0][1]})")
 
 
 _SELFTEST_CASES = [
@@ -2595,6 +2675,9 @@ _SELFTEST_CASES = [
     ("harness-both-conflict", lambda: _harness_case(_HARNESS_BOTH_CONFLICT)),
     ("harness-both-identical", lambda: _harness_case(_HARNESS_BOTH_IDENTICAL)),
     ("harness-plugin-supplied", lambda: _harness_case(_HARNESS_PLUGIN_SUPPLIED)),
+    ("apply-leaves-no-lock-file", _selftest_apply_leaves_no_lock_file),
+    ("apply-lock-serializes-concurrent-applies", _selftest_lock_serializes),
+    ("apply-lock-race-bite", _selftest_lock_race_bite),
 ]
 
 

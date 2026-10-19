@@ -27,7 +27,7 @@ import time
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, TextIO
 from urllib import error as urllib_error
 from urllib import request as urllib_request
 from urllib.parse import urlparse
@@ -441,14 +441,39 @@ def _config_lock(config: Path, label: str) -> Iterator[None]:
         finally:
             lock.unlink()
         return
-    with open(lock, "a", encoding="utf-8") as handle:
-        while True:
-            try:
-                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-                break
-            except BlockingIOError:
-                _wait_or_refuse(deadline, refusal)
+    handle = _acquire_flock(lock, deadline, refusal)
+    try:
         yield
+    finally:
+        if _lock_is_current(lock, handle):
+            lock.unlink()
+        handle.close()
+
+
+def _acquire_flock(lock: Path, deadline: float, refusal: str) -> TextIO:
+    while True:
+        handle = open(lock, "a", encoding="utf-8")
+        try:
+            while True:
+                try:
+                    fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    _wait_or_refuse(deadline, refusal)
+        except BaseException:
+            handle.close()
+            raise
+        if _lock_is_current(lock, handle):
+            return handle
+        handle.close()
+        _wait_or_refuse(deadline, refusal)
+
+
+def _lock_is_current(lock: Path, handle: TextIO) -> bool:
+    try:
+        return os.path.samestat(os.stat(lock), os.fstat(handle.fileno()))
+    except FileNotFoundError:
+        return False
 
 
 def _read_config_object(config: Path, label: str) -> tuple[dict[str, Any], str | None]:
