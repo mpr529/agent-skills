@@ -21,6 +21,17 @@ _CONNECT = importlib.util.module_from_spec(_spec)
 sys.modules["connect"] = _CONNECT
 _spec.loader.exec_module(_CONNECT)
 
+_OWNER_MODULES = {
+    "_write_atomic": "config_file", "_read_config_object": "config_file", "_config_lock": "config_file",
+    "_wait_or_refuse": "config_file", "_lock_is_current": "config_file", "fcntl": "config_file",
+    "_LOCK_TIMEOUT_S": "config_file", "_claude_argv": "claude_client",
+}
+
+
+def _owner(name: str) -> Any:
+    return sys.modules[_OWNER_MODULES[name]] if name in _OWNER_MODULES else _CONNECT
+
+
 CatalogError = _CONNECT.CatalogError
 Hosted = _CONNECT.Hosted
 Local = _CONNECT.Local
@@ -560,12 +571,12 @@ def _selftest_apply_twice_identical() -> None:
 
 def _selftest_trap_writes() -> tuple[list[Any], Any]:
     calls: list[Any] = []
-    real = (_CONNECT.__dict__["_write_atomic"], os.replace)
-    _CONNECT.__dict__["_write_atomic"] = lambda *a, **k: calls.append(("_write_atomic", a))
+    real = (_owner("_write_atomic").__dict__["_write_atomic"], os.replace)
+    _owner("_write_atomic").__dict__["_write_atomic"] = lambda *a, **k: calls.append(("_write_atomic", a))
     os.replace = lambda *a, **k: calls.append(("os.replace", a))
 
     def restore() -> None:
-        _CONNECT.__dict__["_write_atomic"], os.replace = real
+        _owner("_write_atomic").__dict__["_write_atomic"], os.replace = real
 
     return calls, restore
 
@@ -1349,21 +1360,21 @@ def _selftest_apply_concurrent_writer_kept() -> None:
         _selftest_write_json(claude, {"numStartups": 3, "mcpServers": {}})
         env = _selftest_env(home / "bin")
         other = {"type": "http", "url": "https://example.com/other"}
-        real_read = _CONNECT.__dict__["_read_config_object"]
+        real_read = _owner("_read_config_object").__dict__["_read_config_object"]
 
         def racing_read(config: Path, label: str) -> Any:
             result = real_read(config, label)
             _selftest_write_json(config, {"numStartups": 4, "mcpServers": {"other": other}})
-            _CONNECT.__dict__["_read_config_object"] = real_read
+            _owner("_read_config_object").__dict__["_read_config_object"] = real_read
             return result
 
-        _CONNECT.__dict__["_read_config_object"] = racing_read
+        _owner("_read_config_object").__dict__["_read_config_object"] = racing_read
         buf = io.StringIO()
         try:
             with contextlib.redirect_stdout(buf):
                 rc = main(["apply", "--home", str(home)], env)
         finally:
-            _CONNECT.__dict__["_read_config_object"] = real_read
+            _owner("_read_config_object").__dict__["_read_config_object"] = real_read
         _expect(rc, 2)
         _expect(
             json.loads(claude.read_text(encoding="utf-8")),
@@ -1383,15 +1394,15 @@ def _selftest_apply_lock_held(fallback: bool) -> None:
         original = claude.read_bytes()
         lock = home / ".claude.json.lock"
         env = _selftest_env(home / "bin")
-        real_fcntl = _CONNECT.__dict__["fcntl"]
-        real_timeout = _CONNECT.__dict__["_LOCK_TIMEOUT_S"]
+        real_fcntl = _owner("fcntl").__dict__["fcntl"]
+        real_timeout = _owner("_LOCK_TIMEOUT_S").__dict__["_LOCK_TIMEOUT_S"]
         if not fallback and real_fcntl is None:
             return
         holder = None
-        _CONNECT.__dict__["_LOCK_TIMEOUT_S"] = 0.2
+        _owner("_LOCK_TIMEOUT_S").__dict__["_LOCK_TIMEOUT_S"] = 0.2
         try:
             if fallback:
-                _CONNECT.__dict__["fcntl"] = None
+                _owner("fcntl").__dict__["fcntl"] = None
                 os.close(os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
             else:
                 holder = open(lock, "a", encoding="utf-8")
@@ -1416,8 +1427,8 @@ def _selftest_apply_lock_held(fallback: bool) -> None:
                 rc_after = main(["apply", "--home", str(home)], env)
             _expect((rc_after, lock.exists()), (0, False))
         finally:
-            _CONNECT.__dict__["fcntl"] = real_fcntl
-            _CONNECT.__dict__["_LOCK_TIMEOUT_S"] = real_timeout
+            _owner("fcntl").__dict__["fcntl"] = real_fcntl
+            _owner("_LOCK_TIMEOUT_S").__dict__["_LOCK_TIMEOUT_S"] = real_timeout
             if holder is not None:
                 holder.close()
 
@@ -2439,7 +2450,7 @@ def _selftest_apply_stale_plan_conflict() -> None:
         config = home / ".cursor/mcp.json"
         _selftest_write_json(config, {"keep": 1, "mcpServers": {}})
         env = _selftest_env(home / "bin")
-        real_lock = _CONNECT.__dict__["_config_lock"]
+        real_lock = _owner("_config_lock").__dict__["_config_lock"]
 
         def racing_lock(path: Path, label: str) -> Any:
             _selftest_write_json(
@@ -2453,13 +2464,13 @@ def _selftest_apply_stale_plan_conflict() -> None:
             )
             return real_lock(path, label)
 
-        _CONNECT.__dict__["_config_lock"] = racing_lock
+        _owner("_config_lock").__dict__["_config_lock"] = racing_lock
         buf = io.StringIO()
         try:
             with contextlib.redirect_stdout(buf):
                 rc = main(["apply", "--home", str(home)], env)
         finally:
-            _CONNECT.__dict__["_config_lock"] = real_lock
+            _owner("_config_lock").__dict__["_config_lock"] = real_lock
         out = buf.getvalue().splitlines()
         _expect(rc, 0)
         _expect(
@@ -2576,8 +2587,8 @@ def _selftest_lock_serializes() -> None:
         config = Path(tmp) / ".claude.json"
         config.write_text("{}", encoding="utf-8")
         label = "~/.claude.json"
-        real_lock = _CONNECT.__dict__["_config_lock"]
-        real_wait = _CONNECT.__dict__["_wait_or_refuse"]
+        real_lock = _owner("_config_lock").__dict__["_config_lock"]
+        real_wait = _owner("_wait_or_refuse").__dict__["_wait_or_refuse"]
         guard = threading.Lock()
         state: dict[str, Any] = {"holders": 0, "peak": 0, "errors": []}
         waiting = threading.Event()
@@ -2598,7 +2609,7 @@ def _selftest_lock_serializes() -> None:
             waiting.set()
             real_wait(deadline, refusal)
 
-        _CONNECT.__dict__["_wait_or_refuse"] = signalled_wait
+        _owner("_wait_or_refuse").__dict__["_wait_or_refuse"] = signalled_wait
         try:
             first_holder = real_lock(config, label)
             first_holder.__enter__()
@@ -2612,17 +2623,17 @@ def _selftest_lock_serializes() -> None:
             blocked.join()
             late.join()
         finally:
-            _CONNECT.__dict__["_wait_or_refuse"] = real_wait
+            _owner("_wait_or_refuse").__dict__["_wait_or_refuse"] = real_wait
         _expect((state["peak"], state["errors"]), (1, []))
 
 
 def _selftest_lock_race_bite() -> None:
-    real_current = _CONNECT.__dict__["_lock_is_current"]
-    _CONNECT.__dict__["_lock_is_current"] = lambda *_: True
+    real_current = _owner("_lock_is_current").__dict__["_lock_is_current"]
+    _owner("_lock_is_current").__dict__["_lock_is_current"] = lambda *_: True
     try:
         failures = _run_cases([("apply-lock-serializes-concurrent-applies", _selftest_lock_serializes)])
     finally:
-        _CONNECT.__dict__["_lock_is_current"] = real_current
+        _owner("_lock_is_current").__dict__["_lock_is_current"] = real_current
     _expect([name for name, _ in failures], ["apply-lock-serializes-concurrent-applies"])
     print(f"bite caught: apply-lock-serializes-concurrent-applies fails without the inode check ({failures[0][1]})")
 
@@ -2888,16 +2899,16 @@ def _selftest_budget_stop_not_signin() -> None:
 
 
 def _selftest_signed_in_bite_budget_cap() -> None:
-    real_argv = _CONNECT.__dict__["_claude_argv"]
+    real_argv = _owner("_claude_argv").__dict__["_claude_argv"]
 
     def capped_argv(tool_name: str, arguments: dict) -> list[str]:
         return [*real_argv(tool_name, arguments), "--max-budget-usd", "0.50"]
 
-    _CONNECT.__dict__["_claude_argv"] = capped_argv
+    _owner("_claude_argv").__dict__["_claude_argv"] = capped_argv
     try:
         failures = _run_cases([("verify-signed-in-stream-ok", _selftest_signed_in_stream_ok)])
     finally:
-        _CONNECT.__dict__["_claude_argv"] = real_argv
+        _owner("_claude_argv").__dict__["_claude_argv"] = real_argv
     _expect([name for name, _ in failures], ["verify-signed-in-stream-ok"])
     print(f"bite caught: verify-signed-in-stream-ok fails with the budget cap restored ({failures[0][1]})")
 
