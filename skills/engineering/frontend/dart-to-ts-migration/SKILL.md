@@ -6,6 +6,9 @@ description: >-
   human gates. A person starts it with /dart-to-ts-migration and a campaign
   slug.
 disable-model-invocation: true
+metadata:
+  owner: kirkrichardson-wk
+  version: "0.6.0"
 ---
 
 # Dart-to-TypeScript Migration

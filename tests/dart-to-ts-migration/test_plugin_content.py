@@ -94,6 +94,9 @@ def test_no_repo_specific_identifiers_in_portable_content():
         if is_example(relative):
             continue
         text = path.read_text(encoding="utf-8")
+        if path == SKILL:
+            # agent-skills requires the owner's handle in SKILL.md frontmatter.
+            text = re.sub(r"(?m)^  owner: \S+$", "", text)
         for identifier in REPO_SPECIFIC:
             if identifier in text:
                 offenders.append("{0}: {1}".format(relative, identifier))
