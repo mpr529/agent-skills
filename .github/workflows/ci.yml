@@ -34,6 +34,9 @@ jobs:
         run: pip install pytest==9.1.1
       - name: Run tests
         run: |
+          # gha-setup-credentials exports these job-wide; only the pytest
+          # install needs them, so test code does not inherit them.
+          unset ARTIFACTORY_PRO_USER ARTIFACTORY_PRO_PASS PIP_INDEX_URL PIP_EXTRA_INDEX_URL
           rc=0
           for dir in tests/*/; do
             if [ -f "${dir}conftest.py" ]; then
