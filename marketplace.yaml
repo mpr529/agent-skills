@@ -44,8 +44,8 @@ plugins:
       - engineering/feature-flags/launchdarkly-metric-choose
       - engineering/feature-flags/launchdarkly-metric-create
       - engineering/feature-flags/launchdarkly-metric-instrument
-      - engineering/feature-flags/onboarding
-      - engineering/feature-flags/onboarding/sdk-install
-      - engineering/feature-flags/onboarding/sdk-install/detect
-      - engineering/feature-flags/onboarding/sdk-install/plan
-      - engineering/feature-flags/onboarding/sdk-install/apply
+      - engineering/feature-flags/launchdarkly-onboarding
+      - engineering/feature-flags/launchdarkly-sdk-install
+      - engineering/feature-flags/launchdarkly-sdk-detect
+      - engineering/feature-flags/launchdarkly-sdk-plan
+      - engineering/feature-flags/launchdarkly-sdk-apply

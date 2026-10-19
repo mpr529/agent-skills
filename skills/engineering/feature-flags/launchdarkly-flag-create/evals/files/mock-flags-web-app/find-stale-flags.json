@@ -1,0 +1,15 @@
+{
+  "projectKey": "web-app",
+  "candidates": [
+    {
+      "key": "old-checkout",
+      "category": "launched_no_changes",
+      "daysSinceChange": 120
+    },
+    {
+      "key": "promo-banner",
+      "category": "inactive_30d",
+      "daysInactive": 45
+    }
+  ]
+}

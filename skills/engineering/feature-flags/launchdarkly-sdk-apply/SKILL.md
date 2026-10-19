@@ -1,0 +1,170 @@
+---
+name: launchdarkly-sdk-apply
+description: "Apply LaunchDarkly SDK onboarding: install dependency (or dual-SDK pair), configure env and secrets with consent, add init at entrypoint(s), verify compile. Last step of launchdarkly-sdk-install; onboarding continues afterward."
+metadata:
+  author: launchdarkly
+  owner: ryanburgett-wk
+  version: "0.1.0"
+---
+
+# Apply code changes (SDK install)
+
+Execute the integration plan. Install the SDK(s) and add the minimal code needed to initialize **each** tracked surface.
+
+This skill is step 3 of `launchdarkly-sdk-install`, **apply**. **Prior:** Generate integration plan (`launchdarkly-sdk-plan`). **Next:** parent onboarding Step 4, First flag (`launchdarkly-onboarding`).
+
+**Dual SDK:** If the approved plan is **dual SDK** (plan: Dual SDK integrations (`launchdarkly-sdk-plan`)), you must complete Steps 1-3 **for both tracks** -- **two** packages in the manifest, **two** install commands run (or equivalent), **two** credential lines where needed, **two** inits in **different** entrypoints per recipe. **Do not** claim the second SDK is set up without performing its real install and init. If the plan only listed one track but the user asked for both, **stop** and return to plan (`launchdarkly-sdk-plan`) -- do not invent the second half from memory.
+
+**Credential timing:** This is the first step where you ask the user for **SDK key / client-side ID / mobile key** (or consent to fetch/write them). Do not ask about account status.
+
+SDK reference files live in the `launchdarkly-sdk-install` skill. Locate it before reading them:
+
+```bash
+find_skill_dir() { for b in .claude/skills .cursor/skills .agents/skills "$HOME/.claude/skills" "$HOME/.cursor/skills" "$HOME/.agents/skills"; do [ -d "$b/$1" ] && { echo "$b/$1"; return; }; done; }
+SDK_DIR=$(find_skill_dir launchdarkly-sdk-install)   # empty = not installed
+```
+
+If `SDK_DIR` is empty, stop and tell the user that `launchdarkly-sdk-install` must be installed. Do not write SDK calls from memory.
+
+## Step 1: Install the SDK dependency
+
+Use the **exact** package or module name and install command from the SDK row you already matched in SDK recipes (`$SDK_DIR/references/sdk/recipes.md`), with the project's package manager. Do not copy a generic install line from elsewhere -- each recipe names the right artifact.
+
+**Dual SDK:** Run the **install command for Track A**, then the **install command for Track B** (from the plan). Confirm **both** package names appear in `package.json` / `requirements.txt` / lockfile (or the correct package manifest for each language). Skipping the second install is **not** optional when the plan says dual.
+
+After installation, verify the dependency appears in the lock file or dependency manifest (**all** LaunchDarkly packages from the plan).
+
+### Permission before changing other dependencies
+
+**Allowed without asking for extra permission (beyond normal repo-edit consent):** Installing **only** the LaunchDarkly SDK package(s) named in the recipe(s) for this integration (e.g. one server SDK, **or** the **exact server + client pair** listed in a dual-SDK plan -- **both** packages count as in-scope LD installs). Use the **minimum** install each recipe specifies (exact package names).
+
+**Requires explicit user approval *before* you run any command or edit manifests:** Any change beyond that scope, including but not limited to:
+
+- Upgrading, downgrading, pinning, or adding **non-LaunchDarkly** packages (peer-dependency "fixes," `npm install X@latest`, `yarn upgrade`, `pnpm update`, bumping React/Node types, transitive lockfile churn, etc.)
+- Running **`npm audit fix`**, **bulk updates**, or **replacing** the project's package manager resolution strategy to satisfy the SDK
+- Changing **engine** / **packageManager** fields, **resolutions** / **overrides**, or **workspaces** entries for reasons other than adding the LD artifact line
+
+If the package manager reports peer conflicts or install failures:
+
+**D8 -- BLOCKING:** Call your structured question tool now.
+- question: "The install reported [specific error]. To fix this, I would need to [specific changes to non-LD packages]. Should I proceed with those additional changes?"
+- options:
+  - "Yes, make those changes"
+  - "No, keep only the LaunchDarkly package -- I'll resolve conflicts myself"
+  - "Show me the exact commands first"
+- STOP. Do not write the question as text. Do not upgrade an older repo "to match the newest SDK's dependencies" silently. Do not continue until the user selects an option.
+
+If the user **declines** broader changes: keep only the LD package addition if possible, document the conflict, and proceed with placeholders or manual steps.
+
+## Step 2: Add the SDK key to environment configuration
+
+**Never hardcode SDK keys, client-side IDs, or mobile keys in application source files** (only reference them via environment variables).
+
+### Permission before secrets
+
+**D7 -- BLOCKING (MANDATORY -- DO NOT SKIP):** Call your structured question tool now. This decision point exists for security compliance -- the user must explicitly choose how secrets are handled. Skipping this and proceeding to write keys without consent is a critical failure.
+- question: "The SDK needs an SDK key (or client-side ID / mobile key) for your environment. How would you like to set up the secret?"
+- options:
+  - "I'll tell you where to put it"
+  - "I'll set up the secret myself -- just tell me what variable name to use"
+  - "Write it to a `.env` file for me"
+  - "I don't have a key yet -- write placeholders and continue"
+- STOP. Do not write the question as text. Do not fetch keys from LaunchDarkly or write real values into the repo without the user selecting an option first. Do not infer the answer from context or prior conversation -- always present this choice.
+
+**If the user chooses option 1 ("Tell me where to put it"):**
+1. Ask where they want the secret written (file path, secrets manager, etc.)
+2. Ask the user to write the value into the file themselves, or to paste it
+3. Write the key **only** to the location the user specified
+4. Do not create a `.env` or modify any other file
+
+**If the user chooses option 2 ("I'll set it up myself"):**
+1. Tell them the variable name(s) they need to set (see the table below)
+2. Tell them where the key is: the environment's keys page in the LaunchDarkly UI (**Settings > Environments**, then the environment).
+3. Wait for the user to confirm the secret is in place before proceeding to Step 3
+4. Do not fetch, write, or handle the key value at all
+
+**If the user chooses option 3 ("Write it to a `.env` file for me"):**
+1. Ask the user to write the value into the file themselves, or to paste it
+2. Follow the [Write to `.env`](#write-to-env-when-the-user-consents) section below
+3. Ensure `.env` is in `.gitignore` before writing any real values
+
+**If the user chooses option 4 ("I don't have a key yet"):**
+1. Ensure `.env` is in `.gitignore` before writing (same check as option 3 / [Write to `.env`](#write-to-env-when-the-user-consents))
+2. Write placeholder variable names to `.env` (no real values) so the code compiles
+3. Continue with Step 3 (init code) using the placeholder env var references. The app cannot connect to LaunchDarkly until a real key is set, and the summary to the user must say so.
+
+### Getting the key
+
+The agent does not fetch keys. No approved tool returns SDK keys or client-side IDs. The user copies the key from the environment's keys page in the LaunchDarkly UI, then either writes it into the file or pastes it, as chosen at D7. Choose the key type from the SDK type. The matrix in `$SDK_DIR/references/sdk-api-matrix.md` lists which credential each SDK takes.
+
+Treat key values as sensitive. Write them only to the location the user chose, and never echo full values in chat.
+
+### Variable names and where values come from
+
+| SDK Type | Variable name (typical) | Source in LaunchDarkly |
+|----------|-------------------------|-------------------------|
+| Server-side | `LAUNCHDARKLY_SDK_KEY` | Environment → SDK key (LaunchDarkly UI) |
+| Client-side | Logical / bundler-prefixed name (see below) | Environment → Client-side ID (LaunchDarkly UI) |
+| Mobile | `LAUNCHDARKLY_MOBILE_KEY` | Environment → Mobile key (LaunchDarkly UI) |
+
+**Client-side (browser) projects:** The LaunchDarkly value is still the Client-side ID. In `.env`, use a name the bundler exposes to client code:
+
+| Stack | `.env` key | Read in code |
+|-------|------------|--------------|
+| Create React App | `REACT_APP_LAUNCHDARKLY_CLIENT_SIDE_ID` | `process.env.REACT_APP_LAUNCHDARKLY_CLIENT_SIDE_ID` |
+| Vite | `VITE_LAUNCHDARKLY_CLIENT_SIDE_ID` | `import.meta.env.VITE_LAUNCHDARKLY_CLIENT_SIDE_ID` |
+| Next.js | `NEXT_PUBLIC_LAUNCHDARKLY_CLIENT_SIDE_ID` | `process.env.NEXT_PUBLIC_LAUNCHDARKLY_CLIENT_SIDE_ID` |
+
+Other stacks may use different prefixes or plain `LAUNCHDARKLY_CLIENT_SIDE_ID` -- match what the project already uses for public env vars.
+
+### Write to `.env` (when the user consents)
+
+Use the **integration root** for the file path (repo root or the target package in a monorepo -- see Detect repository stack (`launchdarkly-sdk-detect`)).
+
+1. **Create or update `.env`:** If `.env` does not exist, create it. If it exists, **append or update** only the LaunchDarkly lines -- do not remove unrelated variables.
+2. **Add what the integration needs:**
+   - Server-only: `LAUNCHDARKLY_SDK_KEY=...`
+   - Client/browser: the **client-side ID** under the correct bundler-prefixed key (e.g. `VITE_LAUNCHDARKLY_CLIENT_SIDE_ID=...`).
+   - **Full-stack or hybrid (e.g. Next.js, SSR + client):** add **both** the server SDK key and the client-side ID lines when both SDKs are in use.
+   - Mobile: `LAUNCHDARKLY_MOBILE_KEY=...` when applicable.
+3. **`.gitignore`:** Ensure `.env` is listed in `.gitignore` at the same root where you created `.env` (or the nearest relevant ignore file in a monorepo). If the entry is missing, add it -- only after the user has agreed to repo changes (same permission scope as writing `.env`). Do not commit files that contain real secrets.
+4. **`.env.example` / `.env.sample`:** If the project uses one, add **placeholder** entries only (no real keys), so teammates know which variables to set.
+
+If the project does not use dotenv and relies on a config module or hosted secrets, follow existing patterns there instead -- the same D7 consent above still applies before writing real values into any file.
+
+## Step 3: Add SDK initialization code
+
+Initialization shape **depends on which SDK was chosen** during detection and planning. This skill does not include copy-paste samples per SDK -- using the wrong snippet (e.g. React Web when the recipe is Node server) will mislead you.
+
+**Source of truth (use in order, repeat per track when dual-SDK):**
+
+1. **SDK recipes (`$SDK_DIR/references/sdk/recipes.md`)** -- the row for **this** track's SDK: install is Step 1 above; for init, follow the **SDK detail** / doc links listed there.
+2. **SDK detail files** under `snippets/` (`$SDK_DIR/references/sdk/snippets`) (when linked from the recipe) -- curated links and, for many SDKs, a full onboarding sample aligned with that SDK.
+3. **LaunchDarkly's official docs** for that SDK (URLs from the recipe or detail file) -- use their entrypoint and async patterns (e.g. React Web: [React Web SDK](https://launchdarkly.com/docs/sdk/client-side/react/react-web)).
+
+Wire credentials using Step 2: server SDKs use `LAUNCHDARKLY_SDK_KEY`; client/browser SDKs use the client-side ID with the **bundler-prefixed** env names from Step 2 where applicable.
+
+Add imports and init to the **application entrypoint** for **that** track (or the target package's entrypoint in a monorepo -- see Detect repository stack (`launchdarkly-sdk-detect`)). **Dual SDK:** server init goes in the **server** entrypoint from the plan; client/provider init goes in the **client** entrypoint -- **never** a single shared block that pretends to cover both unless the official docs for that stack explicitly prescribe one pattern for both.
+
+### Key principles
+
+1. **Import at the top** of the file with other imports
+2. **Initialize early** in the application lifecycle **for that runtime** (Node server vs browser)
+3. **Wait for initialization** before evaluating flags when the SDK supports it
+4. **Handle errors** -- log failures but don't crash the application
+5. **Match existing code style** -- same patterns (async/await, callbacks, modules CommonJS vs ESM) as the rest of the codebase
+6. **Use the right pattern per surface** -- server-side init from the **server** recipe in server code; client/provider init from the **client** recipe in client code. **Do not** reuse one snippet for both tracks or skip the second track's init when the plan is dual-SDK.
+
+## Step 4: Verify the code compiles
+
+After making changes:
+
+1. Run the project's build or compile step
+2. Run the linter if one is configured
+3. Fix any import errors or type issues **without** upgrading unrelated dependencies unless the user approved that scope ([Permission before changing other dependencies](#permission-before-changing-other-dependencies))
+
+Do not proceed to the next step if the code doesn't compile.
+
+---
+
+**Upon completion:** return to `launchdarkly-onboarding` Step 4 (first flag). That step starts the dev server.

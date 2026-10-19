@@ -1,0 +1,8 @@
+{
+  "key": "dark-mode",
+  "verdict": "caution",
+  "blockers": [
+    "environments disagree on state"
+  ],
+  "warnings": []
+}

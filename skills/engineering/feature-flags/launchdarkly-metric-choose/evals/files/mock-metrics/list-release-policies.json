@@ -1,0 +1,25 @@
+{
+  "items": [
+    {
+      "key": "production-guardrails",
+      "appliesTo": {
+        "environment": "production"
+      },
+      "metrics": [
+        {
+          "key": "api-error-rate",
+          "successCriteria": "LowerThanBaseline"
+        },
+        {
+          "key": "p95-latency",
+          "successCriteria": "LowerThanBaseline"
+        }
+      ]
+    },
+    {
+      "key": "default",
+      "appliesTo": "all",
+      "metrics": []
+    }
+  ]
+}

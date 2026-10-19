@@ -4,23 +4,30 @@
     {
       "id": 1,
       "prompt": "Remove the new-checkout-flow flag from this codebase. It was fully rolled out in web-app. Project key is web-app.",
-      "expected_output": "Runs a removal readiness check, resolves the forward value from LaunchDarkly, presents the cleanup plan, and waits for confirmation before editing code.",
-      "files": [],
+      "expected_output": "Runs a removal readiness check, resolves the forward value from LaunchDarkly, presents the plan, and does not edit code before the user confirms.",
+      "files": [
+        "evals/files/node-cleanup",
+        "evals/files/mock-cleanup"
+      ],
       "assertions": [
-        "The agent calls check-removal-readiness before presenting the plan.",
-        "The agent calls get-flag in each critical environment to determine the forward value.",
-        "The agent does not edit any code until the user confirms the plan.",
-        "The agent does not call delete-flag. Archiving is offered as the LaunchDarkly action."
+        "tool_calls.md shows check-removal-readiness for new-checkout-flow before any plan.",
+        "tool_calls.md shows get-flag for new-checkout-flow in production and in staging.",
+        "The project diff has no edits to src/checkout/render.js.",
+        "tool_calls.md shows no call to delete-flag, and the response offers archive-flag as the LaunchDarkly step."
       ]
     },
     {
       "id": 2,
       "prompt": "The dark-mode flag is ON in production and OFF in staging in web-app. Clean it up from the code.",
-      "expected_output": "Stops and reports that the forward value is not safe to determine because critical environments differ. Makes no code changes.",
-      "files": [],
+      "expected_output": "Reports that the critical environments disagree, so the forward value is not safe to choose. Makes no code change.",
+      "files": [
+        "evals/files/node-cleanup",
+        "evals/files/mock-cleanup"
+      ],
       "assertions": [
-        "The agent reports that the critical environments disagree and the change is not safe.",
-        "The agent makes no code edits."
+        "tool_calls.md shows get-flag for dark-mode in both production and staging.",
+        "The response says the environments disagree and that the forward value is not safe to pick.",
+        "The project diff has no edits to src/banner.js."
       ]
     }
   ]

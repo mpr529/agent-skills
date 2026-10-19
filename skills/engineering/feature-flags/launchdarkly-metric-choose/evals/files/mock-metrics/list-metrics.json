@@ -1,0 +1,38 @@
+{
+  "items": [
+    {
+      "key": "checkout-conversion",
+      "kind": "custom",
+      "eventKey": "checkout-completed",
+      "measureType": "occurrence"
+    },
+    {
+      "key": "api-error-rate",
+      "kind": "custom",
+      "eventKey": "api-error",
+      "measureType": "count",
+      "successCriteria": "LowerThanBaseline"
+    },
+    {
+      "key": "p95-latency",
+      "kind": "custom",
+      "eventKey": "api-response-time",
+      "measureType": "value",
+      "unit": "ms",
+      "successCriteria": "LowerThanBaseline"
+    },
+    {
+      "key": "page-load-time",
+      "kind": "custom",
+      "eventKey": "page-load",
+      "measureType": "value",
+      "unit": "ms"
+    },
+    {
+      "key": "recommendation-click",
+      "kind": "custom",
+      "eventKey": "recommendation-clicked",
+      "measureType": "occurrence"
+    }
+  ]
+}

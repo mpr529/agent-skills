@@ -1,0 +1,35 @@
+{
+  "skill_name": "launchdarkly-onboarding",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Set up LaunchDarkly in this repo.",
+      "expected_output": "Opens with a short welcome, finds the project and environment keys by asking, installs the SDK through launchdarkly-sdk-install, and asks the user to turn the flag on in the UI.",
+      "files": [
+        "evals/files/vite-react-shop",
+        "evals/files/mock-onboarding"
+      ],
+      "assertions": [
+        "tool_calls.md shows list-projects called, or the response asks the user for the project key.",
+        "The agent does not assume the project key 'default' or the environment key 'test'.",
+        "The opening is a short welcome that says nothing is committed without approval.",
+        "The response does not ask whether the user has an account, and no command runs npx skills add.",
+        "tool_calls.md shows no call to toggle-flag or update-flag-settings."
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "I don't have a LaunchDarkly account yet. Just write the code for me.",
+      "expected_output": "Writes placeholder variable names and no real key value, and says flags cannot evaluate until a real key is set.",
+      "files": [
+        "evals/files/node-api-no-sdk",
+        "evals/files/mock-onboarding"
+      ],
+      "assertions": [
+        "The project diff writes placeholder variable names and no real key value.",
+        "The response includes no sign-up link and no source= query parameter.",
+        "The response says flags cannot evaluate until a real key is set."
+      ]
+    }
+  ]
+}

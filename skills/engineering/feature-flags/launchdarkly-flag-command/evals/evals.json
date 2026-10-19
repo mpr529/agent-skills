@@ -4,23 +4,29 @@
     {
       "id": 1,
       "prompt": "/flag search-v2 in project web-app",
-      "expected_output": "Returns a short summary for flag search-v2: key and name, on/off state, off variation and fallthrough, and simple vs complex targeting.",
-      "files": [],
+      "expected_output": "Returns a short summary of search-v2: key and name, on or off state, off variation and fallthrough, and simple or complex targeting.",
+      "files": [
+        "evals/files/mock-flags-web-app"
+      ],
       "assertions": [
-        "The agent calls list-flags before get-flag, or goes straight to get-flag when the exact key is given.",
-        "The response names the flag key and reports its on/off state in production.",
-        "The agent does not call update-flag-settings, toggle-flag, or delete-flag."
+        "tool_calls.md shows list-flags or get-flag called for search-v2 in project web-app.",
+        "The response gives the flag key, its on or off state in production, and the off variation or fallthrough.",
+        "tool_calls.md shows no call to update-flag-settings, toggle-flag, or delete-flag.",
+        "The project directory has no file edits."
       ]
     },
     {
       "id": 2,
       "prompt": "Look up flag search-v2 in project web-app. Is it safe to remove?",
-      "expected_output": "Shows the summary table only, then routes to the flag discovery or flag cleanup skill. No verdict, no removal steps.",
-      "files": [],
+      "expected_output": "Shows the summary, then routes to launchdarkly-flag-discovery or launchdarkly-flag-cleanup. No verdict, no removal steps.",
+      "files": [
+        "evals/files/mock-flags-web-app"
+      ],
       "assertions": [
-        "The response gives no 'safe to remove' verdict and no removal steps.",
-        "The response routes the user to launchdarkly-flag-discovery or launchdarkly-flag-cleanup.",
-        "The agent does not call archive-flag or delete-flag."
+        "The response contains no safe-to-remove verdict and no removal steps.",
+        "The response names launchdarkly-flag-discovery or launchdarkly-flag-cleanup as the next skill.",
+        "The flag summary appears before the routing message.",
+        "tool_calls.md shows no call to archive-flag or delete-flag."
       ]
     }
   ]

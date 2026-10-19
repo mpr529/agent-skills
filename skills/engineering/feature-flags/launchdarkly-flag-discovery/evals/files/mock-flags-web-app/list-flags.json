@@ -1,0 +1,48 @@
+{
+  "projectKey": "web-app",
+  "totalCount": 6,
+  "items": [
+    {
+      "key": "search-v2",
+      "name": "Search v2",
+      "kind": "boolean",
+      "temporary": true,
+      "state": "active"
+    },
+    {
+      "key": "search-v2-ranking",
+      "name": "Search v2 ranking",
+      "kind": "boolean",
+      "temporary": true,
+      "state": "new"
+    },
+    {
+      "key": "old-checkout",
+      "name": "Old checkout",
+      "kind": "boolean",
+      "temporary": true,
+      "state": "launched"
+    },
+    {
+      "key": "dark-mode",
+      "name": "Dark mode",
+      "kind": "boolean",
+      "temporary": false,
+      "state": "active"
+    },
+    {
+      "key": "billing-v2",
+      "name": "Billing v2",
+      "kind": "boolean",
+      "temporary": true,
+      "state": "active"
+    },
+    {
+      "key": "promo-banner",
+      "name": "Promo banner",
+      "kind": "boolean",
+      "temporary": true,
+      "state": "inactive"
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "status": "created",
+  "key": "signup-completed-rate",
+  "kind": "custom",
+  "measureType": "occurrence",
+  "_links": {
+    "ui": "https://app.launchdarkly.com/projects/growth-app/metrics/signup-completed-rate"
+  }
+}

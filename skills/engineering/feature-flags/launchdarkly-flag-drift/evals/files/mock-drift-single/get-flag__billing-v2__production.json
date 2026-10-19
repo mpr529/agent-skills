@@ -1,0 +1,21 @@
+{
+  "key": "billing-v2",
+  "kind": "boolean",
+  "environments": {
+    "production": {
+      "on": true,
+      "fallthrough": {
+        "variation": 1
+      },
+      "offVariation": 1
+    }
+  },
+  "variations": [
+    {
+      "value": true
+    },
+    {
+      "value": false
+    }
+  ]
+}

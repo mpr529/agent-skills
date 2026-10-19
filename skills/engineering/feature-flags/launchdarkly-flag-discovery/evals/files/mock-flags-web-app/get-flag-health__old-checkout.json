@@ -1,0 +1,9 @@
+{
+  "key": "old-checkout",
+  "lifecycleState": "launched",
+  "lastRequested": "2026-10-17T00:00:00Z",
+  "temporary": true,
+  "ageDays": 210,
+  "rulesCount": 0,
+  "prerequisites": []
+}

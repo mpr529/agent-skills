@@ -1,0 +1,12 @@
+{
+  "name": "shop-api",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node src/server.js"
+  },
+  "dependencies": {
+    "express": "^4.19.2",
+    "@launchdarkly/node-server-sdk": "^9.15.0"
+  }
+}

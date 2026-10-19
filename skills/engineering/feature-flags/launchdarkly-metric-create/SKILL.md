@@ -1,17 +1,24 @@
 ---
 name: launchdarkly-metric-create
 description: "Create a LaunchDarkly metric that measures what matters for an experiment or rollout. Use when the user wants to create a metric, track an event, measure page views, button clicks, conversion, latency, error rate, or any custom numeric or binary outcome. Instruments the event first when needed (including SDK setup and .env), then creates and verifies the metric."
-license: Apache-2.0
-compatibility: Requires the `launchdarkly` MCP server at https://app.wdesk.com/s/mcp-proxy/launchdarkly/mcp
 metadata:
   author: launchdarkly
   owner: ryanburgett-wk
-  version: "1.4.0-experimental"
+  version: "0.1.0"
 ---
 
 # LaunchDarkly Metric Create
 
 You're using a skill that will guide you through creating a LaunchDarkly metric. For custom metrics, **getting events flowing comes first** — before the metric is created. Your job is to determine the right metric kind, instrument the event if it isn't already flowing (including SDK setup and environment wiring), check for duplicates, propose a metric config, get explicit confirmation, then create and verify.
+
+SDK reference files live in the `launchdarkly-sdk-install` skill. Locate it before reading them:
+
+```bash
+find_skill_dir() { for b in .claude/skills .cursor/skills .agents/skills "$HOME/.claude/skills" "$HOME/.cursor/skills" "$HOME/.agents/skills"; do [ -d "$b/$1" ] && { echo "$b/$1"; return; }; done; }
+SDK_DIR=$(find_skill_dir launchdarkly-sdk-install)   # empty = not installed
+```
+
+If `SDK_DIR` is empty, stop and tell the user that `launchdarkly-sdk-install` must be installed. Do not write SDK calls from memory.
 
 ## Prerequisites
 
@@ -98,19 +105,23 @@ Locate the function or handler where the event naturally occurs (e.g. a checkout
 **2. Determine the event key.**
 If the user hasn't specified one, propose a descriptive kebab-case key that matches what the code is doing (e.g. `checkout-completed`, `signup-submitted`). Confirm with the user before using it.
 
-**3. Get the client-side ID.**
-Ask the user which environment they want to connect to (e.g. "test", "production", "staging"). Ask them to copy that environment's client-side ID from the LaunchDarkly UI and give it to you. Use that value as the client-side ID.
+**3. Pick the credential for the SDK type.**
+Ask the user which environment to connect to (e.g. "test", "production", "staging") and what kind of app this is.
+- **Browser or React app:** the environment's **client-side ID**. It is public and goes in a bundler-prefixed variable.
+- **Server app** (Node, Python, Go, Java, .NET): the environment's **SDK key**. It is a secret and goes in `LAUNCHDARKLY_SDK_KEY`. Never put it in client code.
+
+Ask the user to copy the credential from the LaunchDarkly UI, then write it into `.env` themselves or give it to you. Never pass a client-side ID to a server SDK. Never put an SDK key in browser code. If the app has both kinds, keep the two values in separate variables.
 
 **4. Write the environment file.**
 Check whether a `.env` file (or equivalent — `.env.local`, `.env.development`, etc.) already exists.
 
 - If the file **does not exist**, create it.
-- If the file **exists and already contains the key** (e.g. `VITE_LD_CLIENT_SIDE_ID`), compare the stored value to the client-side ID the user provided. If they differ, surface the discrepancy to the user:
+- If the file **exists and already contains the key** (e.g. `VITE_LD_CLIENT_SIDE_ID`), compare the stored value to the credential the user provided. If they differ, surface the discrepancy to the user:
   > "Your `.env` already has `VITE_LD_CLIENT_SIDE_ID=<old>`, but you gave me `<new>` for the `<env>` environment. Should I update it?"
-  Do not silently keep the old value — a mismatched client-side ID means events will be sent to the wrong project or environment.
+  Do not silently keep the old value — a mismatched credential means events will be sent to the wrong project or environment.
 - If the file exists but the key is absent, add it without touching other values.
 
-Use the variable name appropriate to the project's build tool (e.g. `VITE_LD_CLIENT_SIDE_ID` for Vite, `REACT_APP_LD_CLIENT_SIDE_ID` for CRA, `NEXT_PUBLIC_LD_CLIENT_SIDE_ID` for Next.js).
+Use the variable name appropriate to the project's build tool for browser credentials (e.g. `VITE_LD_CLIENT_SIDE_ID` for Vite, `REACT_APP_LD_CLIENT_SIDE_ID` for CRA, `NEXT_PUBLIC_LD_CLIENT_SIDE_ID` for Next.js). Server SDK keys use `LAUNCHDARKLY_SDK_KEY`.
 
 **4b. Set the SDK base URL if the user is not on app.launchdarkly.com.**
 The SDK defaults to `app.launchdarkly.com` for all traffic. If the user is on a different LaunchDarkly deployment (e.g. an internal staging environment like catamorphic, or a dedicated instance), events and flag evaluations will silently go to the wrong host.
@@ -133,9 +144,9 @@ asyncWithLDProvider({
   clientSideID,
   context: { kind: 'user', anonymous: true },
   options: {
-    baseUrl: import.meta.env.VITE_LD_BASE_URL,
-    streamUrl: import.meta.env.VITE_LD_STREAM_URL,
-    eventsUrl: import.meta.env.VITE_LD_EVENTS_URL,
+    baseUri: import.meta.env.VITE_LD_BASE_URL,
+    streamUri: import.meta.env.VITE_LD_STREAM_URL,
+    eventsUri: import.meta.env.VITE_LD_EVENTS_URL,
   },
 })
 ```
@@ -145,16 +156,18 @@ Omit the `options` block entirely if they are on `app.launchdarkly.com` — the 
 **5. Install and initialize the SDK** if it isn't already present.
 Check `package.json` (or the equivalent dependency file) for an existing LD SDK. If none is found, install the right one for the project's stack:
 - React → `launchdarkly-react-client-sdk`
-- Browser JS → `launchdarkly-js-client-sdk`
+- Browser JS → `@launchdarkly/js-client-sdk`
 - Node.js server → `@launchdarkly/node-server-sdk`
 
-Initialize the SDK at the app's entry point (e.g. wrap the React root with `LDProvider`, configure `LDClient.init()` in the server entry, etc.). Pass the client-side ID from the env file. Use an anonymous user/context as the default unless the app already manages user context.
+Initialize the SDK at the app's entry point with the call names in `$SDK_DIR/references/sdk-api-matrix.md`. Browser and React clients take the client-side ID (React through `asyncWithLDProvider`). Node server takes the SDK key through `init(sdkKey)`. Use an anonymous user/context as the default unless the app already manages user context.
 
 **6. Add the `track()` call.**
 In the location identified in step 1, add the call immediately before or after the action completes:
 
-- Count / occurrence metric: `ldClient.track('event-key')`
-- Value metric: `ldClient.track('event-key', null, numericValue)`
+- Browser or React, count or occurrence metric: `ldClient.track('event-key')`
+- Browser or React, value metric: `ldClient.track('event-key', null, numericValue)`
+- Node server, count or occurrence metric: `client.track('event-key', context)`
+- Node server, value metric: `client.track('event-key', context, null, numericValue)`
 
 Use optional chaining (`ldClient?.track(...)`) in client-side code where the client may not yet be initialized.
 

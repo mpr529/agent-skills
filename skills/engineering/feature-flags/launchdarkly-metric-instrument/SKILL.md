@@ -1,12 +1,10 @@
 ---
 name: launchdarkly-metric-instrument
 description: "Instrument a LaunchDarkly metric event in a codebase by adding a track() call. Use when the user wants to wire up an event, instrument an action for a metric, add tracking to a feature, or confirm that an event is flowing to LaunchDarkly."
-license: Apache-2.0
-compatibility: Requires the `launchdarkly` MCP server at https://app.wdesk.com/s/mcp-proxy/launchdarkly/mcp
 metadata:
   author: launchdarkly
   owner: ryanburgett-wk
-  version: "1.0.0-experimental"
+  version: "0.1.0"
 ---
 
 # LaunchDarkly Metric Instrument

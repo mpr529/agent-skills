@@ -1,0 +1,20 @@
+{
+  "items": [
+    {
+      "eventKey": "checkout-completed",
+      "lastSeen": "2026-10-18"
+    },
+    {
+      "eventKey": "api-error",
+      "lastSeen": "2026-10-18"
+    },
+    {
+      "eventKey": "api-response-time",
+      "lastSeen": "2026-10-18"
+    },
+    {
+      "eventKey": "recommendation-clicked",
+      "lastSeen": "2026-10-17"
+    }
+  ]
+}

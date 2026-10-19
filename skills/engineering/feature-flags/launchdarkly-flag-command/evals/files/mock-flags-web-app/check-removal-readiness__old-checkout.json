@@ -1,0 +1,10 @@
+{
+  "key": "old-checkout",
+  "verdict": "caution",
+  "blockers": [],
+  "warnings": [
+    "code references in another repository (checkout-service)"
+  ],
+  "crossEnvironment": "consistent",
+  "expiringTargets": []
+}

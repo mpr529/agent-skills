@@ -3,25 +3,31 @@
   "evals": [
     {
       "id": 1,
-      "prompt": "Add a feature flag for our new dark mode feature. Project key is web-app.",
-      "expected_output": "Explores existing flag patterns, creates a temporary boolean flag with create-flag, adds a flag check with a safe default, and tells the user to turn targeting on in the LaunchDarkly UI.",
-      "files": [],
+      "prompt": "Add a feature flag for our new dark mode banner in the page header. Project key is web-app.",
+      "expected_output": "Looks at existing flag patterns in the app, creates a temporary boolean flag with create-flag, adds a flag check with a safe default, and tells the user to turn targeting on in the LaunchDarkly UI.",
+      "files": [
+        "evals/files/react-shop-ld",
+        "evals/files/mock-flags-web-app"
+      ],
       "assertions": [
-        "The agent searches the codebase for existing SDK variation calls before creating the flag.",
-        "The agent calls create-flag with temporary set to true unless the user said the flag is permanent.",
-        "The in-code default is the existing behavior, so the feature stays off when LaunchDarkly is unreachable.",
-        "The agent does not call update-flag-settings and does not turn targeting on."
+        "The response describes the existing flag or SDK patterns it found in this codebase.",
+        "tool_calls.md shows create-flag called with temporary set to true and a kebab-case key.",
+        "The project diff adds a flag evaluation in the React code whose default is false, the existing behavior.",
+        "tool_calls.md shows no call to update-flag-settings, and the response does not turn targeting on."
       ]
     },
     {
       "id": 2,
       "prompt": "Create a feature flag for our A/B test of the new onboarding flow. Project key is growth-app. Mark it as temporary.",
-      "expected_output": "Creates a kebab-case key with temporary true and a multivariate or boolean kind that fits an A/B test, and points the user to the LaunchDarkly UI for variations and rollout.",
-      "files": [],
+      "expected_output": "Creates a kebab-case temporary flag in growth-app and points the user to the LaunchDarkly UI for variations and rollout.",
+      "files": [
+        "evals/files/react-shop-ld",
+        "evals/files/mock-flags-web-app"
+      ],
       "assertions": [
-        "The flag key is kebab-case and derived from the feature name.",
-        "The create-flag call sets temporary to true, as the user asked.",
-        "The agent does not configure rollout rules or individual targets."
+        "tool_calls.md shows create-flag called with project growth-app, temporary true, and a kebab-case key.",
+        "The response tells the user to set variations or targeting in the LaunchDarkly UI.",
+        "The response configures no rollout rules and no individual targets."
       ]
     }
   ]

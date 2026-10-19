@@ -1,0 +1,27 @@
+{
+  "key": "new-checkout-flow",
+  "name": "New checkout flow",
+  "kind": "boolean",
+  "temporary": true,
+  "tags": [],
+  "creationDate": "2026-07-01",
+  "environments": {
+    "production": {
+      "on": true,
+      "fallthrough": {
+        "variation": 1
+      },
+      "rules": 0,
+      "offVariation": 1,
+      "lastRequested": "2026-10-10T00:00:00Z"
+    }
+  },
+  "variations": [
+    {
+      "value": false
+    },
+    {
+      "value": true
+    }
+  ]
+}

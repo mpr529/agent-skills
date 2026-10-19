@@ -1,19 +1,17 @@
 ---
 name: launchdarkly-flag-cleanup
 description: "Safely remove a feature flag from code while preserving production behavior. Use when the user wants to remove a flag from code, delete flag references, or create a PR that hardcodes the winning variation after a rollout is complete."
-license: Apache-2.0
-compatibility: Requires the `launchdarkly` MCP server at https://app.wdesk.com/s/mcp-proxy/launchdarkly/mcp
 metadata:
   author: launchdarkly
   owner: ryanburgett-wk
-  version: "1.0.0-experimental"
+  version: "0.1.0"
 ---
 
 # LaunchDarkly Flag Cleanup
 
 You're using a skill that will guide you through safely removing a feature flag from a codebase while preserving production behavior. Your job is to explore the codebase to understand how the flag is used, query LaunchDarkly to determine the correct forward value, remove the flag code cleanly, and verify the result.
 
-If you haven't already identified which flag to clean up, use the [flag discovery skill](../launchdarkly-flag-discovery/SKILL.md) first to audit the landscape and find candidates.
+If you haven't already identified which flag to clean up, use the flag discovery skill (`launchdarkly-flag-discovery`) first to audit the landscape and find candidates.
 
 ## Prerequisites
 
@@ -177,4 +175,4 @@ Once the PR is merged and deployed:
 
 - [PR Template](references/pr-template.md): Structured PR description for flag removal
 - [SDK Patterns](references/sdk-patterns.md): Flag evaluation patterns by language/framework
-- [Flag Discovery](../launchdarkly-flag-discovery/SKILL.md): Find cleanup candidates before using this skill
+- Flag Discovery (`launchdarkly-flag-discovery`): Find cleanup candidates before using this skill

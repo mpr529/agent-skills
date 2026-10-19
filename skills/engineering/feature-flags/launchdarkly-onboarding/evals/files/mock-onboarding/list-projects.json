@@ -1,0 +1,12 @@
+{
+  "items": [
+    {
+      "key": "web-app",
+      "name": "Web App"
+    },
+    {
+      "key": "growth-app",
+      "name": "Growth App"
+    }
+  ]
+}

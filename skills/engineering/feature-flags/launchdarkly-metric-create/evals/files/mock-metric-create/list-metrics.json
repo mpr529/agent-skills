@@ -1,0 +1,12 @@
+{
+  "items": [
+    {
+      "key": "checkout-conversion",
+      "eventKey": "checkout-completed"
+    },
+    {
+      "key": "api-error-rate",
+      "eventKey": "api-error"
+    }
+  ]
+}

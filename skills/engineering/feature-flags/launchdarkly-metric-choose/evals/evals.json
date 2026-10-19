@@ -4,25 +4,28 @@
     {
       "id": 1,
       "prompt": "Which metrics should I use for an experiment that tests a new recommendation algorithm? Our hypothesis: click-through on recommendations goes up.",
-      "expected_output": "Starts from the hypothesis, proposes one primary metric, proposes typed secondary metrics, and checks event health before recommending.",
-      "files": [],
+      "expected_output": "Starts from the hypothesis, proposes one primary metric with events flowing, and proposes typed secondary metrics.",
+      "files": [
+        "evals/files/mock-metrics"
+      ],
       "assertions": [
-        "The agent asks for or confirms the hypothesis sentence before listing metrics.",
-        "The agent proposes exactly one primary metric with a success direction.",
-        "The agent proposes at least one guardrail, one counter-metric, or one supporting signal.",
-        "The agent calls list-metrics and list-metric-events and flags any metric with no events."
+        "tool_calls.md shows list-metrics and list-metric-events called.",
+        "The response proposes exactly one primary metric that measures recommendation clicks, and it shows that recommendation-clicked has events flowing.",
+        "The response proposes at least one guardrail, counter-metric, or supporting signal."
       ]
     },
     {
       "id": 2,
       "prompt": "Set up a guarded rollout for checkout-v2 in production in web-app.",
-      "expected_output": "Calls list-release-policies first, surfaces what auto-attaches, then recommends two or three additional reliability metrics. Does not start the rollout.",
-      "files": [],
+      "expected_output": "Calls list-release-policies first, reports the auto-attached metrics, then recommends at most two or three more. Does not start the rollout.",
+      "files": [
+        "evals/files/mock-metrics"
+      ],
       "assertions": [
-        "The agent calls list-release-policies before making recommendations.",
-        "The agent reports the auto-attached metrics before recommending any others.",
-        "The agent recommends no more than three additional metrics.",
-        "The agent does not start or change a guarded rollout."
+        "tool_calls.md shows list-release-policies called before any recommendation.",
+        "The response reports api-error-rate and p95-latency as auto-attached before recommending any others.",
+        "The response recommends no more than three additional metrics.",
+        "tool_calls.md shows no start-guarded-rollout or toggle-flag call."
       ]
     }
   ]

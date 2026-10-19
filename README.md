@@ -8,6 +8,29 @@ This repository defines the **standard, endorsed way of working with AI agents**
 
 ---
 
+## Connecting the LaunchDarkly MCP server
+
+The LaunchDarkly skills call the `launchdarkly` MCP server. Its only approved URL is `https://app.wdesk.com/s/mcp-proxy/launchdarkly/mcp`. Declare it in your agent's MCP configuration:
+
+```json
+{
+  "mcpServers": {
+    "launchdarkly": {
+      "type": "http",
+      "url": "https://app.wdesk.com/s/mcp-proxy/launchdarkly/mcp"
+    }
+  }
+}
+```
+
+What this repository can and cannot say:
+
+- Measured: the Workiva AI Marketplace plugins in the local plugin cache declare other proxy servers with the same pattern (`type: http`, `https://app.wdesk.com/s/mcp-proxy/<name>/mcp`, no auth header). The jira and datadog-gov entries were checked. No LaunchDarkly entry was found in that cache.
+- Inferred: the proxy handles sign-in, because the declarations carry no credentials. The sign-in flow is not documented here.
+- Not in this repository: the marketplace plugin's `mcp.json`. It is maintained in the Workiva AI marketplace, outside this repository.
+
+Without the connection, the skills use the LaunchDarkly UI for every step that would call the server, and say so.
+
 ## Workiva AI Marketplace plugins
 
 [`marketplace.yaml`](./marketplace.yaml) groups skills into plugins. The [Workiva/ai-marketplace](https://github.com/Workiva/ai-marketplace) nightly sync reads it from the published `@workiva/agent-skills` package and publishes each plugin as `eng-<plugin-key>`, so changes appear in the marketplace after the next release of this package.
@@ -17,7 +40,7 @@ This repository defines the **standard, endorsed way of working with AI agents**
 | Frontend Development | `eng-frontend-development` | `add-analytics`, `typescript-development` |
 | Agent Readiness | `eng-agent-readiness` | `agentic-repo-optimizer` |
 | Architecture | `eng-architecture` | `akf-architecture-assessment` |
-| LaunchDarkly | `eng-launchdarkly` | `launchdarkly-flag-command`, `launchdarkly-flag-create`, `launchdarkly-flag-discovery`, `launchdarkly-flag-cleanup`, `launchdarkly-flag-drift`, `launchdarkly-flag-qualitative-feedback-setup`, `launchdarkly-metric-choose`, `launchdarkly-metric-create`, `launchdarkly-metric-instrument`, `onboarding`, `onboarding/sdk-install` (with `detect`, `plan`, `apply`) |
+| LaunchDarkly | `eng-launchdarkly` | `launchdarkly-flag-command`, `launchdarkly-flag-create`, `launchdarkly-flag-discovery`, `launchdarkly-flag-cleanup`, `launchdarkly-flag-drift`, `launchdarkly-flag-qualitative-feedback-setup`, `launchdarkly-metric-choose`, `launchdarkly-metric-create`, `launchdarkly-metric-instrument`, `launchdarkly-onboarding`, `launchdarkly-sdk-install`, `launchdarkly-sdk-detect`, `launchdarkly-sdk-plan`, `launchdarkly-sdk-apply` |
 
 To publish a skill through the marketplace, add its path (relative to `skills/`) to a plugin's `skills` list. Each plugin needs a `name`, a `description`, and at least one skill; two skills in one plugin cannot share a folder name.
 

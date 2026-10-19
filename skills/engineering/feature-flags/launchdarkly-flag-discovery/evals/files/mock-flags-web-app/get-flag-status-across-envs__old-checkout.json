@@ -1,0 +1,8 @@
+{
+  "key": "old-checkout",
+  "environments": {
+    "production": "launched",
+    "staging": "launched",
+    "test": "launched"
+  }
+}

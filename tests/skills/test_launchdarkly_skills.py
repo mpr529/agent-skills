@@ -2,10 +2,14 @@
 
 Tool decisions come from the PTAI-868 sheet, LaunchDarkly tab, "Team decision" column.
 The lists below are a snapshot of that sheet. Update them when the sheet changes.
+Any tool name that is on neither approved list fails the classification check.
+
+SDK snippet rules record API mistakes found by checking the published SDK source.
 
 Run the checks:      python3 -m unittest discover -s tests/skills -v
 Print the report:    python3 tests/skills/test_launchdarkly_skills.py --report
 """
+import json
 import re
 import sys
 import unittest
@@ -14,6 +18,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SHIPPED = ROOT / "skills" / "engineering" / "feature-flags"
+MARKETPLACE = ROOT / "marketplace.yaml"
+PLUGIN_KEY = "launchdarkly"
 
 ALLOW = {
     "archive-flag", "create-experiment", "create-view", "link-view-resources", "find-members",
@@ -51,18 +57,24 @@ DROP_WILDCARDS = [
     "prompt-snippet",
 ]
 
-OPTIONAL = {
-    "get-environments": "not on the approved tool list; shipped text marks it optional",
-    "get-code-references": "not on the approved tool list; shipped text marks it optional",
-}
-
 PROSE = {"find-and-replace", "copy-paste"}
 
-TOOL_VERBS = (
-    "get|list|create|update|delete|toggle|start|stop|save|query|search|check|find|match|apply|"
-    "copy|manage|archive|invite|preview|link|resolve|send|add|remove|set|sync|export|import"
-)
-TOOL_TOKEN = re.compile(rf"(?<![\w#/-])((?:{TOOL_VERBS})-[a-z0-9]+(?:-[a-z0-9]+)*)(?![\w-])")
+# detect, plan, and apply run inside the launchdarkly-sdk-install evals end to end.
+SDK_STEPS_COVERED_BY_PARENT = {"launchdarkly-sdk-detect", "launchdarkly-sdk-plan", "launchdarkly-sdk-apply"}
+
+SDK_SNIPPET_RULES = [
+    (re.compile(r"\.(bool|string|int|float|number|json)_variation\("),
+     "Python SDK has no typed variation methods (launchdarkly-server-sdk 9.18.2). Use variation()."),
+    (re.compile(r"\{\s*flags\s*\}\s*=\s*useFlags\("),
+     "useFlags() returns the flag set directly (launchdarkly-react-client-sdk 3.9.4)."),
+    (re.compile(r"TrackMetric\([^\n]*,\s*nil\)"),
+     "Go ldvalue.Value is not nil-able. Pass ldvalue.Null() as the data argument."),
+    (re.compile(r"\binit\([^)\n]*(CLIENT_SIDE|clientSideId|client_side)", re.I),
+     "A server SDK init must take an SDK key, not a client-side ID."),
+    (re.compile(r"\b(baseUrl|streamUrl|eventsUrl)\b"),
+     "Browser and React SDK options are baseUri, streamUri, and eventsUri."),
+]
+
 URL_FORBIDDEN = [
     (re.compile(r"npx skills", re.I), "public skills installer command"),
     (re.compile(r"launchdarkly/ai-tooling", re.I), "public repo install path"),
@@ -73,13 +85,21 @@ URL_FORBIDDEN = [
     (re.compile(r"api[ -]token|access token|api key", re.I), "API token instruction"),
     (re.compile(r"remotely hosted", re.I), "stale MCP wording"),
 ]
+
+TOOL_VERBS = (
+    "get|list|create|update|delete|toggle|start|stop|save|query|search|check|find|match|apply|"
+    "copy|manage|archive|invite|preview|link|resolve|send|add|remove|set|sync|export|import"
+)
+TOOL_TOKEN = re.compile(rf"(?<![\w#/-])((?:{TOOL_VERBS})-[a-z0-9]+(?:-[a-z0-9]+)*)(?![\w-])")
 MD_LINK = re.compile(r"\]\(([^)\s]+)\)")
 FRONT = re.compile(r"\A---\n(.*?)\n---\n", re.S)
+SEMVER = re.compile(r"^\d+\.\d+\.\d+$")
 
 
 def shipped_text_files():
     for path in sorted(SHIPPED.rglob("*")):
-        if not path.is_file() or "evals" in path.relative_to(SHIPPED).parts:
+        parts = path.relative_to(SHIPPED).parts
+        if not path.is_file() or "evals" in parts or any(p.endswith("-workspace") for p in parts):
             continue
         if path.suffix in {".md", ".ts", ".tsx", ".sh", ".py", ".json"}:
             yield path
@@ -100,11 +120,9 @@ def decision(name):
         return "DROP (wildcard)"
     if name in ALLOW:
         return "ALLOW"
-    if name in OPTIONAL:
-        return "OPTIONAL (not in sheet)"
     if name in PROSE:
         return "PROSE (not a tool)"
-    return "UNCLASSIFIED"
+    return "NOT ON SHEET"
 
 
 def slugify(heading):
@@ -114,11 +132,43 @@ def slugify(heading):
 
 
 def anchors_in(path):
-    slugs = set()
-    for line in path.read_text(encoding="utf-8").splitlines():
-        if line.startswith("#"):
-            slugs.add(slugify(line.lstrip("#")))
-    return slugs
+    return {slugify(line.lstrip("#")) for line in path.read_text(encoding="utf-8").splitlines() if line.startswith("#")}
+
+
+def skill_dirs():
+    return sorted(p.parent for p in SHIPPED.rglob("SKILL.md"))
+
+
+def marketplace_plugin_skills(text, plugin):
+    """Return the skill paths listed under plugins.<plugin>.skills, by indentation."""
+    lines = text.splitlines()
+    in_plugins = False
+    in_plugin = False
+    in_skills = False
+    skills = []
+    for line in lines:
+        if line.startswith("plugins:"):
+            in_plugins = True
+            continue
+        if not in_plugins or not line.strip() or line.lstrip().startswith("#"):
+            continue
+        indent = len(line) - len(line.lstrip())
+        if indent == 2 and line.strip().endswith(":"):
+            in_plugin = line.strip()[:-1] == plugin
+            in_skills = False
+            continue
+        if not in_plugin:
+            continue
+        if indent == 4 and line.strip() == "skills:":
+            in_skills = True
+            continue
+        if indent == 4:
+            in_skills = False
+            continue
+        item = re.match(r"^\s+-\s+(\S+)\s*$", line)
+        if in_skills and item:
+            skills.append(item.group(1))
+    return skills
 
 
 def build_report():
@@ -148,13 +198,23 @@ class LaunchDarklySkills(unittest.TestCase):
         ]
         self.assertEqual(hits, [])
 
-    def test_every_tool_reference_is_classified(self):
-        unclassified = [
+    def test_every_tool_reference_is_on_the_approved_list(self):
+        unapproved = [
             f"{name} in {', '.join(sorted(files))}"
             for name, files in tool_references().items()
-            if decision(name) == "UNCLASSIFIED"
+            if decision(name) == "NOT ON SHEET"
         ]
-        self.assertEqual(unclassified, [])
+        self.assertEqual(unapproved, [])
+
+    def test_no_known_wrong_sdk_calls_in_shipped_text(self):
+        hits = []
+        for path in shipped_text_files():
+            text = path.read_text(encoding="utf-8")
+            for pattern, why in SDK_SNIPPET_RULES:
+                for match in pattern.finditer(text):
+                    line = text[: match.start()].count("\n") + 1
+                    hits.append(f"{path.relative_to(ROOT)}:{line}: {why} ({match.group(0)})")
+        self.assertEqual(hits, [])
 
     def test_no_public_install_signup_or_token_instructions(self):
         hits = []
@@ -185,32 +245,67 @@ class LaunchDarklySkills(unittest.TestCase):
                     problems.append(f"{where}: missing anchor")
         self.assertEqual(problems, [])
 
-    def test_frontmatter_has_name_matching_directory_and_owner(self):
+    def test_find_skill_dir_variables_are_assigned_in_the_same_file(self):
         problems = []
-        for skill_md in sorted(SHIPPED.rglob("SKILL.md")):
-            text = skill_md.read_text(encoding="utf-8")
+        for path in shipped_text_files():
+            text = path.read_text(encoding="utf-8")
+            for var in set(re.findall(r"\$(SDK_DIR)/", text)):
+                if f"{var}=$(find_skill_dir " not in text:
+                    problems.append(str(path.relative_to(ROOT)))
+        self.assertEqual(problems, [])
+
+    def test_frontmatter_matches_repo_convention(self):
+        problems = []
+        for directory in skill_dirs():
+            where = str(directory.relative_to(ROOT))
+            text = (directory / "SKILL.md").read_text(encoding="utf-8")
             front = FRONT.match(text)
-            where = str(skill_md.relative_to(ROOT))
             if not front:
                 problems.append(f"{where}: no frontmatter")
                 continue
             fields = front.group(1)
             name = re.search(r"^name: (\S+)$", fields, re.M)
-            if not name or name.group(1) != skill_md.parent.name:
+            if not name or name.group(1) != directory.name:
                 problems.append(f"{where}: name does not match directory")
             if not re.search(r"^description: ", fields, re.M):
                 problems.append(f"{where}: no description")
             if not re.search(r"^  owner: \S+$", fields, re.M):
                 problems.append(f"{where}: no metadata.owner")
+            version = re.search(r'^  version: "([^"]+)"$', fields, re.M)
+            if not version or not SEMVER.match(version.group(1)):
+                problems.append(f"{where}: metadata.version is not semver")
+            for key in ("license", "compatibility"):
+                if re.search(rf"^{key}:", fields, re.M):
+                    problems.append(f"{where}: top-level {key} is not a repo convention")
         self.assertEqual(problems, [])
 
-    def test_every_skill_is_listed_in_marketplace(self):
-        marketplace = (ROOT / "marketplace.yaml").read_text(encoding="utf-8")
-        skill_dirs = [p.parent.relative_to(ROOT / "skills") for p in SHIPPED.rglob("SKILL.md")]
-        missing = [
-            str(d) for d in skill_dirs if f"- {d.as_posix()}" not in marketplace
-        ]
-        self.assertEqual(missing, [])
+    def test_marketplace_plugin_lists_exactly_the_skill_directories(self):
+        listed = marketplace_plugin_skills(MARKETPLACE.read_text(encoding="utf-8"), PLUGIN_KEY)
+        expected = sorted(d.relative_to(ROOT / "skills").as_posix() for d in skill_dirs())
+        self.assertEqual(sorted(listed), expected)
+
+    def test_evals_are_valid_and_point_at_existing_fixtures(self):
+        problems = []
+        for directory in skill_dirs():
+            if directory.name in SDK_STEPS_COVERED_BY_PARENT:
+                continue
+            evals_path = directory / "evals" / "evals.json"
+            where = str(evals_path.relative_to(ROOT))
+            if not evals_path.exists():
+                problems.append(f"{where}: missing")
+                continue
+            doc = json.loads(evals_path.read_text(encoding="utf-8"))
+            if doc.get("skill_name") != directory.name:
+                problems.append(f"{where}: skill_name does not match directory")
+            for case in doc.get("evals", []):
+                if not case.get("assertions"):
+                    problems.append(f"{where}: eval {case.get('id')} has no assertions")
+                if not case.get("files"):
+                    problems.append(f"{where}: eval {case.get('id')} has no fixture files")
+                for rel in case.get("files", []):
+                    if not (directory / rel).exists():
+                        problems.append(f"{where}: eval {case.get('id')} fixture {rel} is missing")
+        self.assertEqual(problems, [])
 
 
 def main():

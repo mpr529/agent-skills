@@ -1,0 +1,15 @@
+{
+  "items": [
+    {
+      "key": "checkout-conversion",
+      "eventKey": "checkout-completed",
+      "measureType": "occurrence"
+    },
+    {
+      "key": "p95-latency",
+      "eventKey": "api-response-time",
+      "measureType": "value",
+      "unit": "ms"
+    }
+  ]
+}

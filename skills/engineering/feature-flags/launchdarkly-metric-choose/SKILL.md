@@ -1,12 +1,10 @@
 ---
 name: launchdarkly-metric-choose
 description: "Choose the right metrics for a LaunchDarkly experiment, guarded rollout, or release policy. Use when the user wants to know which metrics to use, which is the primary metric for an experiment, what guardrails to add, or which events to monitor in a rollout. Surfaces what will auto-attach from existing release policies before making additional recommendations."
-license: Apache-2.0
-compatibility: Requires the `launchdarkly` MCP server at https://app.wdesk.com/s/mcp-proxy/launchdarkly/mcp
 metadata:
   author: launchdarkly
   owner: ryanburgett-wk
-  version: "1.0.0-experimental"
+  version: "0.1.0"
 ---
 
 # LaunchDarkly Metric Choose
@@ -183,5 +181,5 @@ Then close with next steps:
 
 ## Related Skills
 
-- [`launchdarkly-metric-create`](../launchdarkly-metric-create/SKILL.md) — create a metric that doesn't exist yet
-- [`launchdarkly-metric-instrument`](../launchdarkly-metric-instrument/SKILL.md) — add a `track()` call so events start flowing
+- `launchdarkly-metric-create` (`launchdarkly-metric-create`) — create a metric that doesn't exist yet
+- `launchdarkly-metric-instrument` (`launchdarkly-metric-instrument`) — add a `track()` call so events start flowing

@@ -1,12 +1,10 @@
 ---
 name: launchdarkly-flag-create
 description: "Create and configure LaunchDarkly feature flags in a way that fits the existing codebase. Use when the user wants to create a new flag, wrap code in a flag, add a feature toggle, or set up an experiment. Guides exploration of existing patterns before creating."
-license: Apache-2.0
-compatibility: Requires the `launchdarkly` MCP server at https://app.wdesk.com/s/mcp-proxy/launchdarkly/mcp
 metadata:
   author: launchdarkly
   owner: ryanburgett-wk
-  version: "1.1.0-experimental"
+  version: "0.1.0"
 ---
 
 # LaunchDarkly Flag Create & Configure

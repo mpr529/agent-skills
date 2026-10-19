@@ -1,0 +1,10 @@
+{
+  "key": "new-checkout-flow",
+  "verdict": "safe",
+  "blockers": [],
+  "warnings": [],
+  "crossEnvironment": "consistent",
+  "codeReferences": {
+    "repositories": 1
+  }
+}

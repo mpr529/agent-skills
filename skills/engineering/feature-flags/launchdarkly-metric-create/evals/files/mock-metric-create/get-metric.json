@@ -1,0 +1,7 @@
+{
+  "key": "signup-completed-rate",
+  "kind": "custom",
+  "eventKey": "signup-completed",
+  "measureType": "occurrence",
+  "successCriteria": "HigherThanBaseline"
+}

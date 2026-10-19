@@ -2,6 +2,15 @@
 
 How to find the **fallback default**: the value the SDK returns when LaunchDarkly is unreachable, uninitialized, or the flag is unavailable. This is the argument this skill compares against the flag's default rule (fallthrough) and, on drift, the only thing it changes.
 
+SDK reference files live in the `launchdarkly-sdk-install` skill. Locate it before reading them:
+
+```bash
+find_skill_dir() { for b in .claude/skills .cursor/skills .agents/skills "$HOME/.claude/skills" "$HOME/.cursor/skills" "$HOME/.agents/skills"; do [ -d "$b/$1" ] && { echo "$b/$1"; return; }; done; }
+SDK_DIR=$(find_skill_dir launchdarkly-sdk-install)   # empty = not installed
+```
+
+If `SDK_DIR` is empty, stop and tell the user that `launchdarkly-sdk-install` must be installed. Do not write SDK calls from memory.
+
 ## How to Spot the Default Argument
 
 In a direct SDK evaluation, the arguments are usually: **flag key**, **context/user**, **default**. The default is almost always the **last positional argument**. Do not confuse it with the context.
@@ -13,66 +22,9 @@ ldClient.<typed>Variation( "<flag-key>", <context>, <DEFAULT> )
 
 The default's type should match the flag's variation type (bool flag → boolean default, string flag → string default, etc.). A type mismatch is a bug worth flagging.
 
-## Direct Evaluation by Language
+## SDK call signatures
 
-### JavaScript / TypeScript (Node & client)
-
-```typescript
-ldClient.variation('flag-key', context, defaultValue);
-ldClient.boolVariation('flag-key', context, false);      // default = false
-ldClient.stringVariation('flag-key', context, 'control'); // default = 'control'
-ldClient.numberVariation('flag-key', context, 0);
-ldClient.jsonVariation('flag-key', context, {});
-ldClient.variationDetail('flag-key', context, defaultValue);
-```
-
-React SDK note: `useFlags()` reads already-evaluated values and does not expose a per-call default. The default for those flags is set where `LDProvider` / `asyncWithLDProvider` is configured (`flags` bootstrap / default map). Check the provider setup, not the call site.
-
-### Python
-
-```python
-ld_client.variation('flag-key', context, default_value)
-ld_client.bool_variation('flag-key', context, False)
-ld_client.string_variation('flag-key', context, 'control')
-ld_client.int_variation('flag-key', context, 0)
-ld_client.variation_detail('flag-key', context, default_value)
-```
-
-### Go
-
-```go
-ldClient.BoolVariation("flag-key", context, false)      // default = false
-ldClient.StringVariation("flag-key", context, "control")
-ldClient.IntVariation("flag-key", context, 0)
-ldClient.JSONVariation("flag-key", context, ldvalue.Null())
-ldClient.BoolVariationDetail("flag-key", context, false)
-```
-
-### Java / Kotlin
-
-```java
-ldClient.boolVariation("flag-key", context, false);
-ldClient.stringVariation("flag-key", context, "control");
-ldClient.intVariation("flag-key", context, 0);
-ldClient.jsonValueVariation("flag-key", context, LDValue.ofNull());
-```
-
-### Ruby
-
-```ruby
-ld_client.variation('flag-key', context, default_value)
-ld_client.bool_variation('flag-key', context, false)
-ld_client.string_variation('flag-key', context, 'control')
-```
-
-### .NET (C#)
-
-```csharp
-ldClient.BoolVariation("flag-key", context, false);
-ldClient.StringVariation("flag-key", context, "control");
-ldClient.IntVariation("flag-key", context, 0);
-ldClient.JsonVariation("flag-key", context, LdValue.Null);
-```
+Call names, argument order, and credential types for every SDK are in `$SDK_DIR/references/sdk-api-matrix.md`. Use it for each call this skill writes. Do not copy call signatures from this file or from memory.
 
 ## Abstraction Patterns (where the default is declared once)
 

@@ -1,12 +1,10 @@
 ---
 name: launchdarkly-flag-command
 description: "Resolve `/flag` style requests into the right LaunchDarkly flag lookup flow. Use when the user types `/flag`, asks to quickly find a flag by name/key, wants a direct flag detail summary, or needs fast disambiguation between similar flags."
-license: Apache-2.0
-compatibility: Requires the `launchdarkly` MCP server at https://app.wdesk.com/s/mcp-proxy/launchdarkly/mcp
 metadata:
   author: launchdarkly
   owner: ryanburgett-wk
-  version: "1.0.0-experimental"
+  version: "0.1.0"
 ---
 
 # LaunchDarkly Flag Command Router
@@ -97,9 +95,9 @@ After returning the summary, check whether the user's request implies a deeper w
 
 | User intent | Route to |
 |---|---|
-| Create or modify a flag | [flag create skill](../launchdarkly-flag-create/SKILL.md) |
+| Create or modify a flag | flag create skill (`launchdarkly-flag-create`) |
 | Change targeting or rollout | Do this in the LaunchDarkly UI. No skill in this set changes targeting. |
-| "Is this safe to remove?", "Is this stale?", cleanup | [flag discovery](../launchdarkly-flag-discovery/SKILL.md) / [flag cleanup](../launchdarkly-flag-cleanup/SKILL.md) |
+| "Is this safe to remove?", "Is this stale?", cleanup | flag discovery (`launchdarkly-flag-discovery`) / flag cleanup (`launchdarkly-flag-cleanup`) |
 
 For removal/staleness questions specifically: follow the Scope Boundary instructions above — summary table only, then route. No verdict.
 

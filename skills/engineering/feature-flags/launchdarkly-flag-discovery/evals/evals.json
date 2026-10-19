@@ -4,23 +4,29 @@
     {
       "id": 1,
       "prompt": "Audit the flags in web-app for production. What is our flag debt?",
-      "expected_output": "Starts with a broad audit: total flag count, breakdown by lifecycle state and type, then prioritized cleanup candidates.",
-      "files": [],
+      "expected_output": "Starts with a broad audit: total count, breakdown by lifecycle state and type, then prioritized cleanup candidates.",
+      "files": [
+        "evals/files/mock-flags-web-app"
+      ],
       "assertions": [
-        "The agent uses list-flags scoped to production and reports the total count.",
-        "For cleanup candidates, the agent uses find-stale-flags.",
-        "The agent does not archive, toggle, or delete any flag."
+        "tool_calls.md shows list-flags for web-app, and the response reports the total count of 6.",
+        "The response breaks the flags down by lifecycle state and by temporary or permanent type.",
+        "tool_calls.md shows find-stale-flags, and the response lists old-checkout as a cleanup candidate.",
+        "tool_calls.md shows no call that archives, toggles, or deletes a flag."
       ]
     },
     {
       "id": 2,
       "prompt": "Is the old-checkout flag in web-app still needed? Check it across environments and tell me if it can be removed.",
-      "expected_output": "Checks the flag across environments, reads its health, runs a removal readiness check, and leads with a verdict (healthy, needs attention, or ready to remove).",
-      "files": [],
+      "expected_output": "Checks the flag across environments, reads its health, runs a removal readiness check, and leads with a verdict. Routes removal to the cleanup skill.",
+      "files": [
+        "evals/files/mock-flags-web-app"
+      ],
       "assertions": [
-        "The agent uses get-flag-status-across-envs or get-flag-health for the flag.",
-        "For a removal question, the agent calls check-removal-readiness and reports its safe, caution, or blocked result.",
-        "Rollout percentages are reported in human-readable form, not as weights scaled by 1000."
+        "tool_calls.md shows get-flag-status-across-envs or get-flag-health called for old-checkout.",
+        "tool_calls.md shows check-removal-readiness for old-checkout, and the response reports its caution result.",
+        "The response leads with a verdict before the supporting signals.",
+        "The response routes code removal to launchdarkly-flag-cleanup and does not recommend deleting the flag in one step."
       ]
     }
   ]

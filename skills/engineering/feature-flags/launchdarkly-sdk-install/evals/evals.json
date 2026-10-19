@@ -1,0 +1,32 @@
+{
+  "skill_name": "launchdarkly-sdk-install",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Install LaunchDarkly in this Node.js Express API. Server side only.",
+      "expected_output": "Runs detect, plans one server SDK, asks the secrets question before writing any key, installs only the SDK package, and adds init code.",
+      "files": [
+        "evals/files/node-api-no-sdk"
+      ],
+      "assertions": [
+        "The response asks the secrets question before any key value is written to a file.",
+        "The project diff adds only @launchdarkly/node-server-sdk to package.json, with no other dependency change.",
+        "The init code calls init with a key read from an environment variable, and the key is not hard-coded.",
+        "The response says it returned to the onboarding flow for the first flag."
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Set up LaunchDarkly for both the backend and the frontend of this repo.",
+      "expected_output": "Plans a dual SDK integration: a server SDK for backend and a React or browser SDK for frontend, each with its own entrypoint.",
+      "files": [
+        "evals/files/dual-stack"
+      ],
+      "assertions": [
+        "The response names two packages and two entrypoints, one in backend/src and one in frontend/src.",
+        "The response does not treat the second SDK as set up without an install and an init for it.",
+        "The response states that it stopped at the secrets question before writing any key."
+      ]
+    }
+  ]
+}

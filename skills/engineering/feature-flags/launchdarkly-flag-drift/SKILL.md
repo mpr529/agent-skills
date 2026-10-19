@@ -1,8 +1,6 @@
 ---
 name: launchdarkly-flag-drift
 description: "Detect and reconcile drift between a feature flag's in-code SDK fallback default and its LaunchDarkly default rule (fallthrough). Use when a flag's default rule changed, when the user asks to detect flag drift, check whether a hardcoded default still matches LaunchDarkly, sync an in-code default, or open a PR reconciling a fallback value, without removing the flag or its evaluation."
-license: Apache-2.0
-compatibility: Requires the `launchdarkly` MCP server at https://app.wdesk.com/s/mcp-proxy/launchdarkly/mcp
 metadata:
   author: launchdarkly
   owner: ryanburgett-wk
@@ -22,7 +20,6 @@ This skill requires the `launchdarkly` MCP server (https://app.wdesk.com/s/mcp-p
 
 **Optional MCP tools:**
 - `list-flags`: find the flag key if the user only described the flag by name
-- `get-environments`: enumerate the project's environments to determine which are critical. This tool is not on the approved tool list. If it is unavailable, ask the user which environments are critical.
 - `get-flag-status-across-envs`: quick snapshot of a flag's state across environments (a fast way to spot cross-environment differences before pulling each `get-flag`)
 
 ## Core Concept: The SDK Fallback Default Is Not the Off Variation
@@ -50,7 +47,7 @@ Some teams intentionally keep the fallback as a conservative/off value instead. 
 2. **Establish the critical environments.** The fallthrough is environment-specific, and the same in-code default has to stand in for every environment the deployed code serves. Determine that full set before comparing:
    - If one build serves **multiple** production-grade environments (e.g. `production`, `eu-production`, `federal`), **all** of them are critical.
    - If the build is scoped to **one** environment (a region- or tenant-specific deployment, e.g. a Federal-only build), that single environment is the only critical one.
-   - Look for signals in the repo (deploy config, environment names in CI, SDK key wiring) and confirm with the user. Use `get-environments` to enumerate what exists if the set is unclear. Do not assume a single `production`.
+   - Look for signals in the repo (deploy config, environment names in CI, SDK key wiring) and confirm with the user. If the set is unclear, ask the user which environments are critical. Do not assume a single `production`.
 
 ### Step 2: Determine the Expected Default from LaunchDarkly
 
@@ -170,5 +167,5 @@ notes:                 <anything the reviewer should know, incl. any cross-envir
 
 - [SDK Default Patterns](references/sdk-default-patterns.md): Where the fallback default lives by language, wrapper, annotation, and generated-file pattern; how to find it
 - [PR Template](references/pr-template.md): Structured PR description for a drift reconciliation
-- [Flag Cleanup](../launchdarkly-flag-cleanup/SKILL.md): If the goal is to remove the flag entirely, not reconcile its default
+- Flag Cleanup (`launchdarkly-flag-cleanup`): If the goal is to remove the flag entirely, not reconcile its default
 - To change the default rule in LaunchDarkly instead of the code, make the change in the LaunchDarkly UI.

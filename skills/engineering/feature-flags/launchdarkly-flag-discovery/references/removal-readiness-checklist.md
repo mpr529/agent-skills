@@ -47,7 +47,7 @@ A systematic safety check to determine whether a feature flag can be safely remo
 
 ### 4. Code References
 
-**Check:** If available, use `check-removal-readiness` which includes code reference statistics. Otherwise, search the repositories you can access for the flag key. (`get-code-references` would do this, but it is not on the approved tool list, so use it only if it is available.)
+**Check:** If available, use `check-removal-readiness` which includes code reference statistics. Otherwise, search the repositories you can access for the flag key.
 
 **Pass criteria:**
 - No code references found, or references only exist in the current repository (about to be cleaned up)
@@ -83,7 +83,7 @@ After running the checklist, categorize the result:
 
 ### Safe
 All checks pass. No blockers or warnings.
-- Recommend proceeding with code removal using the [flag cleanup skill](../../launchdarkly-flag-cleanup/SKILL.md)
+- Recommend proceeding with code removal using the flag cleanup skill (`launchdarkly-flag-cleanup`)
 - Suggest archival in LaunchDarkly after code changes are deployed
 
 ### Caution

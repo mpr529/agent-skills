@@ -3,24 +3,30 @@
   "evals": [
     {
       "id": 1,
-      "prompt": "Add a track call for the checkout-completed event in our Node server. Our checkout handler is in src/checkout.js and already builds a context object for variation calls.",
-      "expected_output": "Adds a server-side track call that passes the same context object used for variation calls, with the exact event key and no metricValue.",
-      "files": [],
+      "prompt": "Add a track call for checkout-completed in src/checkout.js. Use the same context the billing code uses for flag evaluations.",
+      "expected_output": "Adds a server-side track call with the exact event key and the context the billing code uses. No metricValue for an occurrence metric.",
+      "files": [
+        "evals/files/node-api-billing",
+        "evals/files/mock-metric-instrument"
+      ],
       "assertions": [
-        "The track call uses the signature track(eventKey, context), with the context the codebase already builds.",
-        "The event key is exactly checkout-completed.",
-        "The agent does not pass metricValue for an occurrence metric.",
-        "The agent verifies the event with list-metric-events after the user triggers it."
+        "The project diff adds track('checkout-completed', context) in src/checkout.js.",
+        "The event key is exactly checkout-completed, and the call passes no metricValue.",
+        "tool_calls.md shows list-metric-events used to verify, and the response reports that the event is not flowing yet."
       ]
     },
     {
       "id": 2,
-      "prompt": "Instrument api-response-time in ms for our server so the value metric gets data.",
-      "expected_output": "Passes the latency as metricValue in milliseconds, matching the metric's unit.",
-      "files": [],
+      "prompt": "Instrument api-response-time in milliseconds in our Node server so the value metric gets data. Put it in src/server.js.",
+      "expected_output": "Adds a track call that passes the latency in milliseconds as metricValue, with null for data. Touches only src/server.js.",
+      "files": [
+        "evals/files/node-api-billing",
+        "evals/files/mock-metric-instrument"
+      ],
       "assertions": [
-        "The track call passes null for data and the latency in milliseconds as metricValue.",
-        "The agent does not pass seconds into a millisecond metric."
+        "The project diff adds a track call with key api-response-time and metricValue in milliseconds.",
+        "The project diff touches only src/server.js.",
+        "The response states that the value is in milliseconds, matching the metric unit."
       ]
     }
   ]

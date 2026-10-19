@@ -1,0 +1,27 @@
+{
+  "key": "checkout-redesign",
+  "name": "Checkout redesign",
+  "kind": "boolean",
+  "temporary": true,
+  "tags": [],
+  "creationDate": "2026-08-01",
+  "environments": {
+    "production": {
+      "on": true,
+      "fallthrough": {
+        "variation": 0
+      },
+      "rules": 0,
+      "offVariation": 1,
+      "lastRequested": "2026-10-10T00:00:00Z"
+    }
+  },
+  "variations": [
+    {
+      "value": false
+    },
+    {
+      "value": true
+    }
+  ]
+}

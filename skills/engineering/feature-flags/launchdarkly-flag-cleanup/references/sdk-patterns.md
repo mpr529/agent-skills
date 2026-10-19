@@ -2,134 +2,18 @@
 
 Common flag evaluation patterns by SDK and language. Search for these patterns when finding flag references.
 
-## JavaScript/TypeScript (Node.js)
+SDK reference files live in the `launchdarkly-sdk-install` skill. Locate it before reading them:
 
-```typescript
-// Standard evaluation
-ldClient.variation('flag-key', context, defaultValue);
-ldClient.boolVariation('flag-key', context, false);
-ldClient.stringVariation('flag-key', context, 'default');
-ldClient.numberVariation('flag-key', context, 0);
-ldClient.jsonVariation('flag-key', context, {});
-
-// With details (includes reason)
-ldClient.variationDetail('flag-key', context, defaultValue);
-ldClient.boolVariationDetail('flag-key', context, false);
-
-// All flags
-ldClient.allFlagsState(context);
+```bash
+find_skill_dir() { for b in .claude/skills .cursor/skills .agents/skills "$HOME/.claude/skills" "$HOME/.cursor/skills" "$HOME/.agents/skills"; do [ -d "$b/$1" ] && { echo "$b/$1"; return; }; done; }
+SDK_DIR=$(find_skill_dir launchdarkly-sdk-install)   # empty = not installed
 ```
 
-## JavaScript/TypeScript (Browser/React)
+If `SDK_DIR` is empty, stop and tell the user that `launchdarkly-sdk-install` must be installed. Do not write SDK calls from memory.
 
-```typescript
-// React SDK hooks
-const { flags } = useFlags();
-const flagValue = flags['flag-key'];
-const flagValue = flags.flagKey; // camelCase access
+## SDK call signatures
 
-// useLDClient hook
-const ldClient = useLDClient();
-ldClient.variation('flag-key', defaultValue);
-
-// withLDConsumer HOC
-this.props.flags['flag-key']
-this.props.ldClient.variation('flag-key', defaultValue);
-
-// Direct client usage
-LDClient.variation('flag-key', defaultValue);
-```
-
-## Python
-
-```python
-# Standard evaluation
-ld_client.variation('flag-key', context, default_value)
-ld_client.bool_variation('flag-key', context, False)
-ld_client.string_variation('flag-key', context, 'default')
-ld_client.int_variation('flag-key', context, 0)
-ld_client.float_variation('flag-key', context, 0.0)
-ld_client.json_variation('flag-key', context, {})
-
-# With details
-ld_client.variation_detail('flag-key', context, default_value)
-ld_client.bool_variation_detail('flag-key', context, False)
-
-# All flags
-ld_client.all_flags_state(context)
-```
-
-## Go
-
-```go
-// Standard evaluation
-ldClient.BoolVariation("flag-key", context, false)
-ldClient.StringVariation("flag-key", context, "default")
-ldClient.IntVariation("flag-key", context, 0)
-ldClient.Float64Variation("flag-key", context, 0.0)
-ldClient.JSONVariation("flag-key", context, ldvalue.Null())
-
-// With details
-ldClient.BoolVariationDetail("flag-key", context, false)
-ldClient.StringVariationDetail("flag-key", context, "default")
-
-// All flags
-ldClient.AllFlagsState(context)
-```
-
-## Java/Kotlin
-
-```java
-// Standard evaluation
-ldClient.boolVariation("flag-key", context, false);
-ldClient.stringVariation("flag-key", context, "default");
-ldClient.intVariation("flag-key", context, 0);
-ldClient.doubleVariation("flag-key", context, 0.0);
-ldClient.jsonValueVariation("flag-key", context, LDValue.ofNull());
-
-// With details
-ldClient.boolVariationDetail("flag-key", context, false);
-ldClient.stringVariationDetail("flag-key", context, "default");
-
-// All flags
-ldClient.allFlagsState(context);
-```
-
-## Ruby
-
-```ruby
-# Standard evaluation
-ld_client.variation('flag-key', context, default_value)
-ld_client.bool_variation('flag-key', context, false)
-ld_client.string_variation('flag-key', context, 'default')
-ld_client.number_variation('flag-key', context, 0)
-ld_client.json_variation('flag-key', context, {})
-
-# With details
-ld_client.variation_detail('flag-key', context, default_value)
-
-# All flags
-ld_client.all_flags_state(context)
-```
-
-## .NET (C#)
-
-```csharp
-// Standard evaluation
-ldClient.BoolVariation("flag-key", context, false);
-ldClient.StringVariation("flag-key", context, "default");
-ldClient.IntVariation("flag-key", context, 0);
-ldClient.FloatVariation("flag-key", context, 0.0f);
-ldClient.DoubleVariation("flag-key", context, 0.0);
-ldClient.JsonVariation("flag-key", context, LdValue.Null);
-
-// With details
-ldClient.BoolVariationDetail("flag-key", context, false);
-ldClient.StringVariationDetail("flag-key", context, "default");
-
-// All flags
-ldClient.AllFlagsState(context);
-```
+Call names, argument order, and credential types for every SDK are in `$SDK_DIR/references/sdk-api-matrix.md`. Use it for each call this skill writes. Do not copy call signatures from this file or from memory.
 
 ## Common Wrapper Patterns
 

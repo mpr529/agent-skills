@@ -1,12 +1,10 @@
 ---
 name: launchdarkly-flag-qualitative-feedback-setup
 description: "Integrate LaunchDarkly qualitative user feedback into a JavaScript/TypeScript codebase. Guides framework and design system detection, builds the sendFeedback utility and feedback widget matching existing project patterns. Use when the user wants to add a Give Feedback widget, collect user sentiment tied to feature flags, set up feedback collection, or wire up the $ld:feedback tracking event."
-license: Apache-2.0
-compatibility: Requires the `launchdarkly` MCP server at https://app.wdesk.com/s/mcp-proxy/launchdarkly/mcp
 metadata:
   author: launchdarkly
   owner: ryanburgett-wk
-  version: "1.0.0-experimental"
+  version: "0.1.0"
 ---
 
 # LaunchDarkly Qualitative Feedback
@@ -135,7 +133,7 @@ After the checks above pass, gather the remaining context:
    - `bootstrap` or `react-bootstrap` → Bootstrap
    - Custom design system → look for a `components/` directory with shared primitives (Button, Modal, Popover, etc.)
 
-   **If a design system is detected, use its primitives** (Button, Popover, TextArea, IconButton) instead of the inline-styled template component. The template components in [references/](references/) are a **starting point** — always adapt them to match the project's existing patterns.
+   **If a design system is detected, use its primitives** (Button, Popover, TextArea, IconButton) instead of the inline-styled template component. The template components in [references/](references) are a **starting point** — always adapt them to match the project's existing patterns.
 
 ### Step 2: Understand the Goal
 
@@ -158,7 +156,7 @@ After the checks above pass, gather the remaining context:
 
 Use `get-flag` to confirm the target flag exists and is configured for client-side use.
 
-- If the flag **doesn't exist**, use `create-flag` (or direct the user to the [flag create skill](../launchdarkly-flag-create/SKILL.md)).
+- If the flag **doesn't exist**, use `create-flag` (or direct the user to the flag create skill (`launchdarkly-flag-create`)).
 - If the flag **exists but doesn't have client-side SDK availability enabled**, inform the user they need to enable it in the flag's Advanced Controls section.
 - If the flag was created or verified, **provide the user with a direct link** to the flag in the LaunchDarkly dashboard.
 - Optionally add a `feedback` tag to the flag in the LaunchDarkly UI.
@@ -213,7 +211,7 @@ client.flush();
 
 Build the UI using the project's existing design system and component patterns.
 
-Start from the appropriate template in [references/](references/). For JavaScript projects, adapt by removing type annotations.
+Start from the appropriate template in [references/](references). For JavaScript projects, adapt by removing type annotations.
 - **Sentiment + text** → [PopoverFeedback.tsx](references/PopoverFeedback.tsx) with `icons="thumbs"` or `icons="smileys"`
 - **Text only** → [PopoverFeedback.tsx](references/PopoverFeedback.tsx) with `icons="none"`
 - **Sentiment only** → [InlineFeedback.tsx](references/InlineFeedback.tsx) with `icons="thumbs"` or `icons="smileys"`
@@ -313,7 +311,7 @@ After the user confirms everything works, mention:
 
 ## Templates
 
-Code templates live in [references/](references/) alongside the SDK lists:
+Code templates live in [references/](references) alongside the SDK lists:
 
 | File | Description |
 |------|-------------|
