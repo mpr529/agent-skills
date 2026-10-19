@@ -7,10 +7,11 @@ import importlib.util
 import io
 import json
 import os
+import re
 import sys
 import tempfile
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, get_args
 
 _CONNECT_PATH = Path(__file__).resolve().parents[2] / "skills/engineering/agent-tooling/connect-mcp/scripts/connect.py"
 _spec = importlib.util.spec_from_file_location("connect", _CONNECT_PATH)
@@ -22,12 +23,14 @@ CatalogError = _CONNECT.CatalogError
 Hosted = _CONNECT.Hosted
 Local = _CONNECT.Local
 Refused = _CONNECT.Refused
+Status = _CONNECT.Status
 Step = _CONNECT.Step
 Transport = _CONNECT.Transport
 Verdict = _CONNECT.Verdict
 _ALLOWLIST = _CONNECT._ALLOWLIST
 _NEEDS_AUTH_NOTE = _CONNECT._NEEDS_AUTH_NOTE
 _SHIPPED = _CONNECT._SHIPPED
+_SKILL = _CONNECT._SKILL
 _expect = _CONNECT._expect
 _expect_errors = _CONNECT._expect_errors
 _looks_like_write = _CONNECT._looks_like_write
@@ -995,6 +998,30 @@ def _selftest_verify_403_needs_auth() -> None:
     _expect([b["method"] for _, _, b in sent][-1], "tools/call")
 
 
+def _skill_status_problems(text: str, urls: list[str]) -> list[str]:
+    problems: list[str] = []
+    section = text.split("\n## Verify statuses\n", 1)[1].split("\n## ", 1)[0] if "\n## Verify statuses\n" in text else ""
+    named = re.findall(r"^\| `([^`]+)` \|", section, re.M)
+    if sorted(named) != sorted(get_args(Status)):
+        problems.append(f"Verify statuses table names {sorted(named)}, verify emits {sorted(get_args(Status))}")
+    if "unconfirmed" in text.lower():
+        problems.append("SKILL.md names unconfirmed")
+    problems.extend(f"SKILL.md copies {url} from servers.json" for url in urls if url in text)
+    return problems
+
+
+def _selftest_skill_statuses() -> None:
+    urls = [s.url for s in load(_SHIPPED).servers if isinstance(s, Hosted)]
+    _expect(_skill_status_problems(_SKILL.read_text(encoding="utf-8"), urls), [])
+    table = "\n## Verify statuses\n\n| Status |\n| --- |\n| `ok` |\n| `needs-auth` |\n| `broken` |\n| `unreachable` |\n"
+    _expect(_skill_status_problems(table, urls), [])
+    _expect(_skill_status_problems(table + "| `unconfirmed` |\n", urls), [
+        "Verify statuses table names ['broken', 'needs-auth', 'ok', 'unconfirmed', 'unreachable'], "
+        "verify emits ['broken', 'needs-auth', 'ok', 'unreachable']",
+        "SKILL.md names unconfirmed",
+    ])
+
+
 def _selftest_verify_500_broken() -> None:
     catalog = load(_SHIPPED)
     allowlist = load_allowlist(_ALLOWLIST, catalog)
@@ -1576,6 +1603,832 @@ def _selftest_reconcile_wrong_type_refused() -> None:
     _expect((rc, lines), (2, ["error: snapshot server amplitude: attestation readonly must be true, false, or null"]))
 
 
+_HARNESS_TOOLLESS = (
+    "tools/list answered (0 tools) but sign-in could not be confirmed; "
+    "no allowlisted read tool yet"
+)
+_HARNESS_UNREAD = "claude-code plugins unread; cannot rule out plugin-supplied server"
+_HARNESS_NO_CLIENT_MSG = (
+    "no supported client found; claude.ai, Claude Desktop and Cloud Agents "
+    "take the steps in SKILL.md"
+)
+_HARNESS_TOOLS = {
+    "confluence": "confluence_list_all_spaces",
+    "datadog": "search_datadog_dashboards",
+    "gmail": "list_labels",
+    "google-calendar": "list_calendars",
+    "google-drive": "list_recent_files",
+    "jira": "jira_get_current_user",
+}
+# The real HOME is large and live clients write to it, so the guard covers the paths these
+# fixtures could reach. --home is what keeps the harness out of the real HOME.
+_HARNESS_GUARDED = (
+    ".claude.json",
+    ".claude",
+    ".claude/plugins",
+    ".config/Cursor",
+    ".cursor",
+    ".cursor/mcp.json",
+    ".cursor/plugins/cache",
+)
+_HARNESS_SIGNED_IN = [
+    f"amplitude  needs-auth  {_HARNESS_TOOLLESS}",
+    "confluence  ok  confluence_list_all_spaces answered",
+    "datadog  ok  search_datadog_dashboards answered",
+    f"datadog-gov  needs-auth  {_HARNESS_TOOLLESS}",
+    "gmail  ok  list_labels answered",
+    "google-calendar  ok  list_calendars answered",
+    f"google-docs  needs-auth  {_HARNESS_TOOLLESS}",
+    "google-drive  ok  list_recent_files answered",
+    f"google-sheets  needs-auth  {_HARNESS_TOOLLESS}",
+    f"google-slides  needs-auth  {_HARNESS_TOOLLESS}",
+    "jira  ok  jira_get_current_user answered",
+]
+_HARNESS_SIGNED_OUT = [
+    "amplitude  needs-auth  401 from initialize: not signed in yet",
+    "confluence  needs-auth  401 from initialize: not signed in yet",
+    "datadog  needs-auth  401 from initialize: not signed in yet",
+    "datadog-gov  needs-auth  401 from initialize: not signed in yet",
+    "gmail  needs-auth  401 from initialize: not signed in yet",
+    "google-calendar  needs-auth  401 from initialize: not signed in yet",
+    "google-docs  needs-auth  401 from initialize: not signed in yet",
+    "google-drive  needs-auth  401 from initialize: not signed in yet",
+    "google-sheets  needs-auth  401 from initialize: not signed in yet",
+    "google-slides  needs-auth  401 from initialize: not signed in yet",
+    "jira  needs-auth  401 from initialize: not signed in yet",
+]
+
+_HARNESS_CURSOR_ONLY_JSON = """{
+  "mcpServers": {
+    "amplitude": {
+      "type": "http",
+      "url": "https://mcp.amplitude.com/mcp"
+    },
+    "confluence": {
+      "type": "http",
+      "url": "https://app.wdesk.com/s/mcp-proxy/confluence/mcp"
+    },
+    "datadog": {
+      "type": "http",
+      "url": "https://app.wdesk.com/s/mcp-proxy/datadog/mcp"
+    },
+    "datadog-gov": {
+      "type": "http",
+      "url": "https://app.wdesk.com/s/mcp-proxy/datadog-gov/mcp"
+    },
+    "gmail": {
+      "type": "http",
+      "url": "https://gmailmcp.googleapis.com/mcp/v1"
+    },
+    "google-calendar": {
+      "type": "http",
+      "url": "https://calendarmcp.googleapis.com/mcp/v1"
+    },
+    "google-docs": {
+      "type": "http",
+      "url": "https://docsmcp.googleapis.com/mcp/v1"
+    },
+    "google-drive": {
+      "type": "http",
+      "url": "https://drivemcp.googleapis.com/mcp/v1"
+    },
+    "google-sheets": {
+      "type": "http",
+      "url": "https://sheetsmcp.googleapis.com/mcp/v1"
+    },
+    "google-slides": {
+      "type": "http",
+      "url": "https://slidesmcp.googleapis.com/mcp/v1"
+    },
+    "jira": {
+      "type": "http",
+      "url": "https://app.wdesk.com/s/mcp-proxy/jira/mcp"
+    }
+  }
+}
+"""
+
+_HARNESS_CLAUDE_ONLY_JSON = """{
+  "numStartups": 3,
+  "mcpServers": {
+    "amplitude": {
+      "type": "http",
+      "url": "https://mcp.amplitude.com/mcp"
+    },
+    "confluence": {
+      "type": "http",
+      "url": "https://app.wdesk.com/s/mcp-proxy/confluence/mcp"
+    },
+    "datadog": {
+      "type": "http",
+      "url": "https://app.wdesk.com/s/mcp-proxy/datadog/mcp"
+    },
+    "datadog-gov": {
+      "type": "http",
+      "url": "https://app.wdesk.com/s/mcp-proxy/datadog-gov/mcp"
+    },
+    "gmail": {
+      "type": "http",
+      "url": "https://gmailmcp.googleapis.com/mcp/v1"
+    },
+    "google-calendar": {
+      "type": "http",
+      "url": "https://calendarmcp.googleapis.com/mcp/v1"
+    },
+    "google-docs": {
+      "type": "http",
+      "url": "https://docsmcp.googleapis.com/mcp/v1"
+    },
+    "google-drive": {
+      "type": "http",
+      "url": "https://drivemcp.googleapis.com/mcp/v1"
+    },
+    "google-sheets": {
+      "type": "http",
+      "url": "https://sheetsmcp.googleapis.com/mcp/v1"
+    },
+    "google-slides": {
+      "type": "http",
+      "url": "https://slidesmcp.googleapis.com/mcp/v1"
+    },
+    "jira": {
+      "type": "http",
+      "url": "https://app.wdesk.com/s/mcp-proxy/jira/mcp"
+    }
+  }
+}"""
+
+_HARNESS_BOTH_CONFLICT_CURSOR_JSON = """{
+  "mcpServers": {
+    "datadog": {
+      "url": "https://example.com/dd"
+    },
+    "amplitude": {
+      "type": "http",
+      "url": "https://mcp.amplitude.com/mcp"
+    },
+    "confluence": {
+      "type": "http",
+      "url": "https://app.wdesk.com/s/mcp-proxy/confluence/mcp"
+    },
+    "datadog-gov": {
+      "type": "http",
+      "url": "https://app.wdesk.com/s/mcp-proxy/datadog-gov/mcp"
+    },
+    "gmail": {
+      "type": "http",
+      "url": "https://gmailmcp.googleapis.com/mcp/v1"
+    },
+    "google-calendar": {
+      "type": "http",
+      "url": "https://calendarmcp.googleapis.com/mcp/v1"
+    },
+    "google-docs": {
+      "type": "http",
+      "url": "https://docsmcp.googleapis.com/mcp/v1"
+    },
+    "google-drive": {
+      "type": "http",
+      "url": "https://drivemcp.googleapis.com/mcp/v1"
+    },
+    "google-sheets": {
+      "type": "http",
+      "url": "https://sheetsmcp.googleapis.com/mcp/v1"
+    },
+    "google-slides": {
+      "type": "http",
+      "url": "https://slidesmcp.googleapis.com/mcp/v1"
+    },
+    "jira": {
+      "type": "http",
+      "url": "https://app.wdesk.com/s/mcp-proxy/jira/mcp"
+    }
+  }
+}"""
+
+_HARNESS_BOTH_CONFLICT_CLAUDE_JSON = """{
+  "numStartups": 3,
+  "mcpServers": {
+    "datadog": {
+      "type": "http",
+      "url": "https://example.com/dd"
+    },
+    "amplitude": {
+      "type": "http",
+      "url": "https://mcp.amplitude.com/mcp"
+    },
+    "confluence": {
+      "type": "http",
+      "url": "https://app.wdesk.com/s/mcp-proxy/confluence/mcp"
+    },
+    "datadog-gov": {
+      "type": "http",
+      "url": "https://app.wdesk.com/s/mcp-proxy/datadog-gov/mcp"
+    },
+    "gmail": {
+      "type": "http",
+      "url": "https://gmailmcp.googleapis.com/mcp/v1"
+    },
+    "google-calendar": {
+      "type": "http",
+      "url": "https://calendarmcp.googleapis.com/mcp/v1"
+    },
+    "google-docs": {
+      "type": "http",
+      "url": "https://docsmcp.googleapis.com/mcp/v1"
+    },
+    "google-drive": {
+      "type": "http",
+      "url": "https://drivemcp.googleapis.com/mcp/v1"
+    },
+    "google-sheets": {
+      "type": "http",
+      "url": "https://sheetsmcp.googleapis.com/mcp/v1"
+    },
+    "google-slides": {
+      "type": "http",
+      "url": "https://slidesmcp.googleapis.com/mcp/v1"
+    },
+    "jira": {
+      "type": "http",
+      "url": "https://app.wdesk.com/s/mcp-proxy/jira/mcp"
+    }
+  }
+}"""
+
+_HARNESS_BOTH_IDENTICAL_CURSOR_JSON = """{
+  "mcpServers": {
+    "jira": {
+      "type": "http",
+      "url": "https://app.wdesk.com/s/mcp-proxy/jira/mcp"
+    },
+    "amplitude": {
+      "type": "http",
+      "url": "https://mcp.amplitude.com/mcp"
+    },
+    "confluence": {
+      "type": "http",
+      "url": "https://app.wdesk.com/s/mcp-proxy/confluence/mcp"
+    },
+    "datadog": {
+      "type": "http",
+      "url": "https://app.wdesk.com/s/mcp-proxy/datadog/mcp"
+    },
+    "datadog-gov": {
+      "type": "http",
+      "url": "https://app.wdesk.com/s/mcp-proxy/datadog-gov/mcp"
+    },
+    "gmail": {
+      "type": "http",
+      "url": "https://gmailmcp.googleapis.com/mcp/v1"
+    },
+    "google-calendar": {
+      "type": "http",
+      "url": "https://calendarmcp.googleapis.com/mcp/v1"
+    },
+    "google-docs": {
+      "type": "http",
+      "url": "https://docsmcp.googleapis.com/mcp/v1"
+    },
+    "google-drive": {
+      "type": "http",
+      "url": "https://drivemcp.googleapis.com/mcp/v1"
+    },
+    "google-sheets": {
+      "type": "http",
+      "url": "https://sheetsmcp.googleapis.com/mcp/v1"
+    },
+    "google-slides": {
+      "type": "http",
+      "url": "https://slidesmcp.googleapis.com/mcp/v1"
+    }
+  }
+}"""
+
+_HARNESS_BOTH_IDENTICAL_CLAUDE_JSON = """{
+  "numStartups": 3,
+  "mcpServers": {
+    "jira": {
+      "type": "http",
+      "url": "https://app.wdesk.com/s/mcp-proxy/jira/mcp"
+    },
+    "amplitude": {
+      "type": "http",
+      "url": "https://mcp.amplitude.com/mcp"
+    },
+    "confluence": {
+      "type": "http",
+      "url": "https://app.wdesk.com/s/mcp-proxy/confluence/mcp"
+    },
+    "datadog": {
+      "type": "http",
+      "url": "https://app.wdesk.com/s/mcp-proxy/datadog/mcp"
+    },
+    "datadog-gov": {
+      "type": "http",
+      "url": "https://app.wdesk.com/s/mcp-proxy/datadog-gov/mcp"
+    },
+    "gmail": {
+      "type": "http",
+      "url": "https://gmailmcp.googleapis.com/mcp/v1"
+    },
+    "google-calendar": {
+      "type": "http",
+      "url": "https://calendarmcp.googleapis.com/mcp/v1"
+    },
+    "google-docs": {
+      "type": "http",
+      "url": "https://docsmcp.googleapis.com/mcp/v1"
+    },
+    "google-drive": {
+      "type": "http",
+      "url": "https://drivemcp.googleapis.com/mcp/v1"
+    },
+    "google-sheets": {
+      "type": "http",
+      "url": "https://sheetsmcp.googleapis.com/mcp/v1"
+    },
+    "google-slides": {
+      "type": "http",
+      "url": "https://slidesmcp.googleapis.com/mcp/v1"
+    }
+  }
+}"""
+
+_HARNESS_PLUGIN_CURSOR_JSON = """{
+  "mcpServers": {
+    "amplitude": {
+      "type": "http",
+      "url": "https://mcp.amplitude.com/mcp"
+    },
+    "confluence": {
+      "type": "http",
+      "url": "https://app.wdesk.com/s/mcp-proxy/confluence/mcp"
+    },
+    "datadog": {
+      "type": "http",
+      "url": "https://app.wdesk.com/s/mcp-proxy/datadog/mcp"
+    },
+    "datadog-gov": {
+      "type": "http",
+      "url": "https://app.wdesk.com/s/mcp-proxy/datadog-gov/mcp"
+    },
+    "gmail": {
+      "type": "http",
+      "url": "https://gmailmcp.googleapis.com/mcp/v1"
+    },
+    "google-calendar": {
+      "type": "http",
+      "url": "https://calendarmcp.googleapis.com/mcp/v1"
+    },
+    "google-docs": {
+      "type": "http",
+      "url": "https://docsmcp.googleapis.com/mcp/v1"
+    },
+    "google-drive": {
+      "type": "http",
+      "url": "https://drivemcp.googleapis.com/mcp/v1"
+    },
+    "google-sheets": {
+      "type": "http",
+      "url": "https://sheetsmcp.googleapis.com/mcp/v1"
+    },
+    "google-slides": {
+      "type": "http",
+      "url": "https://slidesmcp.googleapis.com/mcp/v1"
+    }
+  }
+}
+"""
+
+_HARNESS_NO_CLIENT = {
+    "dirs": (),
+    "files": {},
+    "outcomes": {"*": "signed-out"},
+    "detect": ["Cursor desktop: not found", "Claude Code: not found"],
+    "plan": [_HARNESS_NO_CLIENT_MSG],
+    "apply": [_HARNESS_NO_CLIENT_MSG],
+    "tree": [],
+    "configs": {},
+    "verify": (0, _HARNESS_SIGNED_OUT),
+}
+
+_HARNESS_CURSOR_ONLY = {
+    "dirs": (".config/Cursor",),
+    "files": {},
+    "outcomes": {"*": "signed-in"},
+    "detect": ["Cursor desktop: found (~/.config/Cursor)", "Claude Code: not found"],
+    "plan": [
+        "Cursor desktop: found (~/.config/Cursor)",
+        "Claude Code: not found",
+        "cursor  amplitude  add",
+        "cursor  confluence  add",
+        "cursor  datadog  add",
+        "cursor  datadog-gov  add",
+        "cursor  gmail  add",
+        "cursor  google-calendar  add",
+        "cursor  google-docs  add",
+        "cursor  google-drive  add",
+        "cursor  google-sheets  add",
+        "cursor  google-slides  add",
+        "cursor  jira  add",
+    ],
+    "apply": [
+        "cursor  amplitude  configured",
+        "cursor  confluence  configured",
+        "cursor  datadog  configured",
+        "cursor  datadog-gov  configured",
+        "cursor  gmail  configured",
+        "cursor  google-calendar  configured",
+        "cursor  google-docs  configured",
+        "cursor  google-drive  configured",
+        "cursor  google-sheets  configured",
+        "cursor  google-slides  configured",
+        "cursor  jira  configured",
+    ],
+    "tree": [".cursor/mcp.json"],
+    "configs": {".cursor/mcp.json": _HARNESS_CURSOR_ONLY_JSON},
+    "verify": (0, _HARNESS_SIGNED_IN),
+}
+
+_HARNESS_CLAUDE_CODE_ONLY = {
+    "dirs": (),
+    "files": {".claude.json": '{"numStartups": 3}'},
+    "outcomes": {"*": "signed-in"},
+    "detect": ["Cursor desktop: not found", "Claude Code: found (~/.claude.json)"],
+    "plan": [
+        "Cursor desktop: not found",
+        "Claude Code: found (~/.claude.json)",
+        "claude-code  amplitude  add",
+        "claude-code  confluence  add",
+        "claude-code  datadog  add",
+        "claude-code  datadog-gov  add",
+        "claude-code  gmail  add",
+        "claude-code  google-calendar  add",
+        "claude-code  google-docs  add",
+        "claude-code  google-drive  add",
+        "claude-code  google-sheets  add",
+        "claude-code  google-slides  add",
+        "claude-code  jira  add",
+    ],
+    "apply": [
+        "claude-code  amplitude  configured",
+        "claude-code  confluence  configured",
+        "claude-code  datadog  configured",
+        "claude-code  datadog-gov  configured",
+        "claude-code  gmail  configured",
+        "claude-code  google-calendar  configured",
+        "claude-code  google-docs  configured",
+        "claude-code  google-drive  configured",
+        "claude-code  google-sheets  configured",
+        "claude-code  google-slides  configured",
+        "claude-code  jira  configured",
+    ],
+    "tree": [".claude.json"],
+    "configs": {".claude.json": _HARNESS_CLAUDE_ONLY_JSON},
+    "verify": (0, _HARNESS_SIGNED_IN),
+}
+
+_HARNESS_BOTH_CONFLICT = {
+    "dirs": (".config/Cursor",),
+    "files": {
+        ".cursor/mcp.json": '{"mcpServers": {"datadog": {"url": "https://example.com/dd"}}}',
+        ".claude.json": (
+            '{"numStartups": 3, "mcpServers": '
+            '{"datadog": {"type": "http", "url": "https://example.com/dd"}}}'
+        ),
+    },
+    "outcomes": {"*": "signed-in", "datadog": "server-error", "gmail": "unreachable"},
+    "detect": [
+        "Cursor desktop: found (~/.config/Cursor)",
+        "Claude Code: found (~/.claude.json)",
+    ],
+    "plan": [
+        "Cursor desktop: found (~/.config/Cursor)",
+        "Claude Code: found (~/.claude.json)",
+        "cursor  amplitude  add",
+        "cursor  confluence  add",
+        "cursor  datadog  conflict  ~/.cursor/mcp.json has datadog pointing at https://example.com/dd",
+        "cursor  datadog-gov  add",
+        "cursor  gmail  add",
+        "cursor  google-calendar  add",
+        "cursor  google-docs  add",
+        "cursor  google-drive  add",
+        "cursor  google-sheets  add",
+        "cursor  google-slides  add",
+        "cursor  jira  add",
+        "claude-code  amplitude  add",
+        "claude-code  confluence  add",
+        "claude-code  datadog  conflict  ~/.claude.json has datadog pointing at https://example.com/dd",
+        "claude-code  datadog-gov  add",
+        "claude-code  gmail  add",
+        "claude-code  google-calendar  add",
+        "claude-code  google-docs  add",
+        "claude-code  google-drive  add",
+        "claude-code  google-sheets  add",
+        "claude-code  google-slides  add",
+        "claude-code  jira  add",
+    ],
+    "apply": [
+        "cursor  amplitude  configured",
+        "cursor  confluence  configured",
+        "cursor  datadog  skipped (conflict)  ~/.cursor/mcp.json has datadog pointing at https://example.com/dd",
+        "cursor  datadog-gov  configured",
+        "cursor  gmail  configured",
+        "cursor  google-calendar  configured",
+        "cursor  google-docs  configured",
+        "cursor  google-drive  configured",
+        "cursor  google-sheets  configured",
+        "cursor  google-slides  configured",
+        "cursor  jira  configured",
+        "claude-code  amplitude  configured",
+        "claude-code  confluence  configured",
+        "claude-code  datadog  skipped (conflict)  ~/.claude.json has datadog pointing at https://example.com/dd",
+        "claude-code  datadog-gov  configured",
+        "claude-code  gmail  configured",
+        "claude-code  google-calendar  configured",
+        "claude-code  google-docs  configured",
+        "claude-code  google-drive  configured",
+        "claude-code  google-sheets  configured",
+        "claude-code  google-slides  configured",
+        "claude-code  jira  configured",
+    ],
+    "tree": [".claude.json", ".cursor/mcp.json"],
+    "configs": {
+        ".cursor/mcp.json": _HARNESS_BOTH_CONFLICT_CURSOR_JSON,
+        ".claude.json": _HARNESS_BOTH_CONFLICT_CLAUDE_JSON,
+    },
+    "verify": (1, [
+        f"amplitude  needs-auth  {_HARNESS_TOOLLESS}",
+        "confluence  ok  confluence_list_all_spaces answered",
+        "datadog  broken  500 from initialize",
+        f"datadog-gov  needs-auth  {_HARNESS_TOOLLESS}",
+        "gmail  unreachable  initialize: connection refused",
+        "google-calendar  ok  list_calendars answered",
+        f"google-docs  needs-auth  {_HARNESS_TOOLLESS}",
+        "google-drive  ok  list_recent_files answered",
+        f"google-sheets  needs-auth  {_HARNESS_TOOLLESS}",
+        f"google-slides  needs-auth  {_HARNESS_TOOLLESS}",
+        "jira  ok  jira_get_current_user answered",
+    ]),
+}
+
+_HARNESS_BOTH_IDENTICAL = {
+    "dirs": (".config/Cursor",),
+    "files": {
+        ".cursor/mcp.json": (
+            '{"mcpServers": {"jira": '
+            '{"type": "http", "url": "https://app.wdesk.com/s/mcp-proxy/jira/mcp"}}}'
+        ),
+        ".claude.json": (
+            '{"numStartups": 3, "mcpServers": {"jira": '
+            '{"type": "http", "url": "https://app.wdesk.com/s/mcp-proxy/jira/mcp"}}}'
+        ),
+    },
+    "outcomes": {"*": "signed-in"},
+    "detect": [
+        "Cursor desktop: found (~/.config/Cursor)",
+        "Claude Code: found (~/.claude.json)",
+    ],
+    "plan": [
+        "Cursor desktop: found (~/.config/Cursor)",
+        "Claude Code: found (~/.claude.json)",
+        "cursor  amplitude  add",
+        "cursor  confluence  add",
+        "cursor  datadog  add",
+        "cursor  datadog-gov  add",
+        "cursor  gmail  add",
+        "cursor  google-calendar  add",
+        "cursor  google-docs  add",
+        "cursor  google-drive  add",
+        "cursor  google-sheets  add",
+        "cursor  google-slides  add",
+        "cursor  jira  present",
+        "claude-code  amplitude  add",
+        "claude-code  confluence  add",
+        "claude-code  datadog  add",
+        "claude-code  datadog-gov  add",
+        "claude-code  gmail  add",
+        "claude-code  google-calendar  add",
+        "claude-code  google-docs  add",
+        "claude-code  google-drive  add",
+        "claude-code  google-sheets  add",
+        "claude-code  google-slides  add",
+        "claude-code  jira  present",
+    ],
+    "apply": [
+        "cursor  amplitude  configured",
+        "cursor  confluence  configured",
+        "cursor  datadog  configured",
+        "cursor  datadog-gov  configured",
+        "cursor  gmail  configured",
+        "cursor  google-calendar  configured",
+        "cursor  google-docs  configured",
+        "cursor  google-drive  configured",
+        "cursor  google-sheets  configured",
+        "cursor  google-slides  configured",
+        "cursor  jira  configured",
+        "claude-code  amplitude  configured",
+        "claude-code  confluence  configured",
+        "claude-code  datadog  configured",
+        "claude-code  datadog-gov  configured",
+        "claude-code  gmail  configured",
+        "claude-code  google-calendar  configured",
+        "claude-code  google-docs  configured",
+        "claude-code  google-drive  configured",
+        "claude-code  google-sheets  configured",
+        "claude-code  google-slides  configured",
+        "claude-code  jira  configured",
+    ],
+    "tree": [".claude.json", ".cursor/mcp.json"],
+    "configs": {
+        ".cursor/mcp.json": _HARNESS_BOTH_IDENTICAL_CURSOR_JSON,
+        ".claude.json": _HARNESS_BOTH_IDENTICAL_CLAUDE_JSON,
+    },
+    "verify": (0, _HARNESS_SIGNED_IN),
+}
+
+_HARNESS_PLUGIN_SUPPLIED = {
+    "dirs": (".config/Cursor", ".claude/plugins"),
+    "files": {
+        ".cursor/plugins/cache/mkt/p1/sha/mcp.json": (
+            '{"mcpServers": {"jira": '
+            '{"type": "http", "url": "https://app.wdesk.com/s/mcp-proxy/jira/mcp"}}}'
+        ),
+        ".cursor/plugins/cache/mkt/p1/sha/.cursor-plugin/plugin.json": '{"name": "mcp-jira"}',
+        ".claude.json": '{"numStartups": 3}',
+    },
+    "outcomes": {"*": "signed-in"},
+    "detect": [
+        "Cursor desktop: found (~/.config/Cursor)",
+        "Claude Code: found (~/.claude.json)",
+    ],
+    "plan": [
+        "Cursor desktop: found (~/.config/Cursor)",
+        "Claude Code: found (~/.claude.json)",
+        "cursor  amplitude  add",
+        "cursor  confluence  add",
+        "cursor  datadog  add",
+        "cursor  datadog-gov  add",
+        "cursor  gmail  add",
+        "cursor  google-calendar  add",
+        "cursor  google-docs  add",
+        "cursor  google-drive  add",
+        "cursor  google-sheets  add",
+        "cursor  google-slides  add",
+        "cursor  jira  via-plugin  plugin mcp-jira",
+        f"claude-code  amplitude  blocked  {_HARNESS_UNREAD}",
+        f"claude-code  confluence  blocked  {_HARNESS_UNREAD}",
+        f"claude-code  datadog  blocked  {_HARNESS_UNREAD}",
+        f"claude-code  datadog-gov  blocked  {_HARNESS_UNREAD}",
+        f"claude-code  gmail  blocked  {_HARNESS_UNREAD}",
+        f"claude-code  google-calendar  blocked  {_HARNESS_UNREAD}",
+        f"claude-code  google-docs  blocked  {_HARNESS_UNREAD}",
+        f"claude-code  google-drive  blocked  {_HARNESS_UNREAD}",
+        f"claude-code  google-sheets  blocked  {_HARNESS_UNREAD}",
+        f"claude-code  google-slides  blocked  {_HARNESS_UNREAD}",
+        f"claude-code  jira  blocked  {_HARNESS_UNREAD}",
+    ],
+    "apply": [
+        "cursor  amplitude  configured",
+        "cursor  confluence  configured",
+        "cursor  datadog  configured",
+        "cursor  datadog-gov  configured",
+        "cursor  gmail  configured",
+        "cursor  google-calendar  configured",
+        "cursor  google-docs  configured",
+        "cursor  google-drive  configured",
+        "cursor  google-sheets  configured",
+        "cursor  google-slides  configured",
+        "cursor  jira  skipped (via-plugin)  plugin mcp-jira",
+        f"claude-code  amplitude  skipped (blocked)  {_HARNESS_UNREAD}",
+        f"claude-code  confluence  skipped (blocked)  {_HARNESS_UNREAD}",
+        f"claude-code  datadog  skipped (blocked)  {_HARNESS_UNREAD}",
+        f"claude-code  datadog-gov  skipped (blocked)  {_HARNESS_UNREAD}",
+        f"claude-code  gmail  skipped (blocked)  {_HARNESS_UNREAD}",
+        f"claude-code  google-calendar  skipped (blocked)  {_HARNESS_UNREAD}",
+        f"claude-code  google-docs  skipped (blocked)  {_HARNESS_UNREAD}",
+        f"claude-code  google-drive  skipped (blocked)  {_HARNESS_UNREAD}",
+        f"claude-code  google-sheets  skipped (blocked)  {_HARNESS_UNREAD}",
+        f"claude-code  google-slides  skipped (blocked)  {_HARNESS_UNREAD}",
+        f"claude-code  jira  skipped (blocked)  {_HARNESS_UNREAD}",
+    ],
+    "tree": [
+        ".claude.json",
+        ".cursor/mcp.json",
+        ".cursor/plugins/cache/mkt/p1/sha/.cursor-plugin/plugin.json",
+        ".cursor/plugins/cache/mkt/p1/sha/mcp.json",
+    ],
+    "configs": {
+        ".cursor/mcp.json": _HARNESS_PLUGIN_CURSOR_JSON,
+        ".claude.json": '{"numStartups": 3}',
+    },
+    "verify": (0, _HARNESS_SIGNED_IN),
+}
+
+
+def _harness_transport(outcomes: dict[str, str]) -> Transport:
+    names = {s.url: s.name for s in load(_SHIPPED).servers if isinstance(s, Hosted)}
+    json_headers = {"Content-Type": "application/json"}
+
+    def transport(url: str, _headers: dict[str, str], body: bytes) -> tuple[int, dict[str, str], bytes]:
+        name = names[url]
+        outcome = outcomes.get(name, outcomes["*"])
+        if outcome == "unreachable":
+            raise OSError("connection refused")
+        if outcome == "signed-out":
+            return 401, {}, b""
+        if outcome == "server-error":
+            return 500, {}, b"oops"
+        method = json.loads(body.decode("utf-8"))["method"]
+        if method == "notifications/initialized":
+            return 202, {}, b""
+        if method == "initialize":
+            result = {"protocolVersion": "2025-06-18", "capabilities": {}}
+            return 200, json_headers, json.dumps({"jsonrpc": "2.0", "id": 1, "result": result}).encode()
+        if method == "tools/list":
+            tool = _HARNESS_TOOLS.get(name)
+            result = {"tools": [{"name": tool}] if tool else []}
+            return 200, json_headers, json.dumps({"jsonrpc": "2.0", "id": 2, "result": result}).encode()
+        result = {"content": [], "isError": False}
+        return 200, json_headers, json.dumps({"jsonrpc": "2.0", "id": 3, "result": result}).encode()
+
+    return transport
+
+
+def _harness_home_state(home: Path) -> tuple[Any, ...]:
+    if not home.is_dir():
+        return (False,)
+    guarded = [
+        (rel, (home / rel).read_bytes() if (home / rel).is_file() else (home / rel).is_dir())
+        for rel in _HARNESS_GUARDED
+    ]
+    return (True, sorted(p.name for p in home.iterdir()), guarded)
+
+
+def _harness_cli(
+    argv: list[str], env: dict[str, str], transport: Transport | None = None
+) -> tuple[int, list[str]]:
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        rc = main(argv, env, transport)
+    return rc, buf.getvalue().splitlines()
+
+
+def _harness_expect(stage: str, actual: Any, expected: Any) -> None:
+    if actual != expected:
+        raise AssertionError(f"{stage}: got {actual!r}, want {expected!r}")
+
+
+def _harness_case(fixture: dict[str, Any]) -> None:
+    real_home = Path.home()
+    real_before = _harness_home_state(real_home)
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        home = root / "home"
+        bin_dir = root / "bin"
+        bin_dir.mkdir()
+        home.mkdir()
+        env = _selftest_env(bin_dir)
+        for rel in fixture["dirs"]:
+            (home / rel).mkdir(parents=True)
+        for rel, text in fixture["files"].items():
+            (home / rel).parent.mkdir(parents=True, exist_ok=True)
+            (home / rel).write_text(text, encoding="utf-8")
+        where = ["--home", str(home)]
+        transport = _harness_transport(fixture["outcomes"])
+
+        _harness_expect("detect", _harness_cli(["detect", *where], env), (0, fixture["detect"]))
+        _harness_expect("plan", _harness_cli(["plan", *where], env), (0, fixture["plan"]))
+        _harness_expect("apply", _harness_cli(["apply", *where], env), (0, fixture["apply"]))
+        # apply leaves its sibling lock file in place by design; it is not a config artifact.
+        tree = sorted(
+            p.relative_to(home).as_posix()
+            for p in home.rglob("*")
+            if p.is_file() and not p.name.endswith(".lock")
+        )
+        _harness_expect("files after apply", tree, sorted(fixture["tree"]))
+        for rel, text in fixture["configs"].items():
+            _harness_expect(f"bytes of {rel}", (home / rel).read_bytes(), text.encode("utf-8"))
+
+        calls, restore = _selftest_trap_writes()
+        try:
+            again = _harness_cli(["apply", *where], env)
+        finally:
+            restore()
+        _harness_expect("second apply writes", calls, [])
+        _harness_expect("second apply", again, (0, fixture["apply"]))
+
+        calls, restore = _selftest_trap_writes()
+        try:
+            verified = _harness_cli(["verify"], env, transport)
+        finally:
+            restore()
+        _harness_expect("verify writes", calls, [])
+        _harness_expect("verify", (verified[0], verified[1][:11]), fixture["verify"])
+    _harness_expect("real home", _harness_home_state(real_home), real_before)
+
+
 def _selftest_apply_stale_plan_conflict() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         home = Path(tmp)
@@ -1712,6 +2565,7 @@ _SELFTEST_CASES = [
     ("verify-401-needs-auth", _selftest_verify_401_needs_auth),
     ("verify-403-needs-auth", _selftest_verify_403_needs_auth),
     ("verify-500-broken", _selftest_verify_500_broken),
+    ("skill-statuses", _selftest_skill_statuses),
     ("verify-200-no-message", _selftest_verify_200_no_message),
     ("verify-unreachable", _selftest_verify_unreachable),
     ("verify-sse", _selftest_verify_sse),
@@ -1735,6 +2589,12 @@ _SELFTEST_CASES = [
     ("reconcile-empty-record-refused", _selftest_reconcile_empty_record_refused),
     ("reconcile-missing-field-refused", _selftest_reconcile_missing_field_refused),
     ("reconcile-wrong-type-refused", _selftest_reconcile_wrong_type_refused),
+    ("harness-no-client", lambda: _harness_case(_HARNESS_NO_CLIENT)),
+    ("harness-cursor-only", lambda: _harness_case(_HARNESS_CURSOR_ONLY)),
+    ("harness-claude-code-only", lambda: _harness_case(_HARNESS_CLAUDE_CODE_ONLY)),
+    ("harness-both-conflict", lambda: _harness_case(_HARNESS_BOTH_CONFLICT)),
+    ("harness-both-identical", lambda: _harness_case(_HARNESS_BOTH_IDENTICAL)),
+    ("harness-plugin-supplied", lambda: _harness_case(_HARNESS_PLUGIN_SUPPLIED)),
 ]
 
 

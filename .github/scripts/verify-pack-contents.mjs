@@ -40,6 +40,10 @@ const forbidden = entries.filter(
     entry.includes("/evals/") || entry.includes("/__pycache__/") || entry.endsWith(".pyc"),
 );
 
+const unpublished = [
+  "skills/engineering/agent-tooling/connect-mcp/quickstart.md",
+].filter((entry) => entrySet.has(entry));
+
 const listedSkills = [];
 let inSkills = false;
 for (const line of readFileSync(join(repoRoot, "marketplace.yaml"), "utf8").split("\n")) {
@@ -71,11 +75,15 @@ if (forbidden.length > 0) {
   console.error("Published package must not include development-only paths:");
   for (const entry of forbidden) console.error(`  - ${entry}`);
 }
+if (unpublished.length > 0) {
+  console.error("Published package must not include unpublished paths:");
+  for (const entry of unpublished) console.error(`  - ${entry}`);
+}
 if (missing.length > 0) {
   console.error("Published package is missing required files:");
   for (const path of missing) console.error(`  - ${path}`);
 }
-if (forbidden.length > 0 || missing.length > 0) {
+if (forbidden.length > 0 || unpublished.length > 0 || missing.length > 0) {
   process.exit(1);
 }
 

@@ -5,6 +5,10 @@
   python3 skills/engineering/agent-tooling/connect-mcp/scripts/connect.py selftest
   python3 skills/engineering/agent-tooling/connect-mcp/scripts/connect.py detect [--home DIR]
   python3 skills/engineering/agent-tooling/connect-mcp/scripts/connect.py plan [--home DIR] [--file PATH] [--json]
+  python3 skills/engineering/agent-tooling/connect-mcp/scripts/connect.py apply [--home DIR] [--file PATH]
+  python3 skills/engineering/agent-tooling/connect-mcp/scripts/connect.py verify [--file PATH] [--allowlist PATH] [--server NAME]
+  python3 skills/engineering/agent-tooling/connect-mcp/scripts/connect.py snapshot [--file PATH] [--allowlist PATH]
+  python3 skills/engineering/agent-tooling/connect-mcp/scripts/connect.py reconcile [--file PATH] [--allowlist PATH] [--snapshot PATH]
 """
 
 from __future__ import annotations
@@ -46,6 +50,7 @@ _LOCAL_URL_ERROR = (
 )
 _SHIPPED = Path(__file__).resolve().parent.parent / "references" / "servers.json"
 _ALLOWLIST = Path(__file__).resolve().parent.parent / "references" / "read-only-allowlist.json"
+_SKILL = Path(__file__).resolve().parent.parent / "SKILL.md"
 _SNAPSHOT = Path(__file__).resolve().parent.parent / "references" / "reconcile-snapshot.json"
 _ALLOWLIST_TOP_KEYS = frozenset({"schema", "status", "servers"})
 _ALLOWLIST_ENTRY_KEYS = frozenset({"tool", "arguments", "todo", "readonly", "source", "why"})
