@@ -1,0 +1,128 @@
+{
+  "schema": 1,
+  "servers": {
+    "amplitude": {
+      "route": "amplitude",
+      "url": "https://mcp.amplitude.com/mcp",
+      "attestation": {
+        "tool": null,
+        "arguments": {},
+        "readonly": null,
+        "source": null,
+        "why": null
+      }
+    },
+    "confluence": {
+      "route": "mcp-proxy",
+      "url": "https://app.wdesk.com/s/mcp-proxy/confluence/mcp",
+      "attestation": {
+        "tool": "confluence_list_all_spaces",
+        "arguments": {},
+        "readonly": true,
+        "source": "Name seen in a Cloud Agent session's Confluence tool catalog on 2026-10-17. Not read from this URL, and its schema was not read. Attested by the drafting agent, not yet by a person with a token.",
+        "why": "The name says it lists spaces, and listing spaces changes nothing."
+      }
+    },
+    "datadog": {
+      "route": "mcp-proxy",
+      "url": "https://app.wdesk.com/s/mcp-proxy/datadog/mcp",
+      "attestation": {
+        "tool": "search_datadog_dashboards",
+        "arguments": {
+          "count": 1
+        },
+        "readonly": true,
+        "source": "Schema read from a Cloud Agent session's Datadog tool catalog on 2026-10-17, which says it wraps GET /api/v1/dashboard. Not read from this URL. Attested by the drafting agent, not yet by a person with a token.",
+        "why": "A GET that lists dashboards, capped at one by count."
+      }
+    },
+    "datadog-gov": {
+      "route": "mcp-proxy",
+      "url": "https://app.wdesk.com/s/mcp-proxy/datadog-gov/mcp",
+      "attestation": {
+        "tool": null,
+        "arguments": {},
+        "readonly": null,
+        "source": null,
+        "why": null
+      }
+    },
+    "gmail": {
+      "route": "google",
+      "url": "https://gmailmcp.googleapis.com/mcp/v1",
+      "attestation": {
+        "tool": "list_labels",
+        "arguments": {},
+        "readonly": true,
+        "source": "Unauthenticated tools/list at https://gmailmcp.googleapis.com/mcp/v1 on 2026-10-17: readOnlyHint true, destructiveHint false, no required arguments. Attested by the drafting agent, not yet by a person with a token.",
+        "why": "Lists the signed-in user's labels. The server's own annotation marks it read-only."
+      }
+    },
+    "google-calendar": {
+      "route": "google",
+      "url": "https://calendarmcp.googleapis.com/mcp/v1",
+      "attestation": {
+        "tool": "list_calendars",
+        "arguments": {},
+        "readonly": true,
+        "source": "Unauthenticated tools/list at https://calendarmcp.googleapis.com/mcp/v1 on 2026-10-17: readOnlyHint true, destructiveHint false, no required arguments. Attested by the drafting agent, not yet by a person with a token.",
+        "why": "Lists the signed-in user's calendars. The server's own annotation marks it read-only."
+      }
+    },
+    "google-docs": {
+      "route": "google",
+      "url": "https://docsmcp.googleapis.com/mcp/v1",
+      "attestation": {
+        "tool": null,
+        "arguments": {},
+        "readonly": null,
+        "source": null,
+        "why": null
+      }
+    },
+    "google-drive": {
+      "route": "google",
+      "url": "https://drivemcp.googleapis.com/mcp/v1",
+      "attestation": {
+        "tool": "list_recent_files",
+        "arguments": {},
+        "readonly": true,
+        "source": "Unauthenticated tools/list at https://drivemcp.googleapis.com/mcp/v1 on 2026-10-17: readOnlyHint true, destructiveHint false, no required arguments. Attested by the drafting agent, not yet by a person with a token.",
+        "why": "Lists the signed-in user's recent files. The server's own annotation marks it read-only."
+      }
+    },
+    "google-sheets": {
+      "route": "google",
+      "url": "https://sheetsmcp.googleapis.com/mcp/v1",
+      "attestation": {
+        "tool": null,
+        "arguments": {},
+        "readonly": null,
+        "source": null,
+        "why": null
+      }
+    },
+    "google-slides": {
+      "route": "google",
+      "url": "https://slidesmcp.googleapis.com/mcp/v1",
+      "attestation": {
+        "tool": null,
+        "arguments": {},
+        "readonly": null,
+        "source": null,
+        "why": null
+      }
+    },
+    "jira": {
+      "route": "mcp-proxy",
+      "url": "https://app.wdesk.com/s/mcp-proxy/jira/mcp",
+      "attestation": {
+        "tool": "jira_get_current_user",
+        "arguments": {},
+        "readonly": true,
+        "source": "Name seen in a Cloud Agent session's Jira tool catalog on 2026-10-17. Not read from this URL, and its schema was not read. Attested by the drafting agent, not yet by a person with a token.",
+        "why": "The name says it returns the signed-in user, and it takes no input that could name something to change."
+      }
+    }
+  }
+}
