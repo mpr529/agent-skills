@@ -8,6 +8,7 @@ import io
 import json
 import os
 import re
+import subprocess
 import sys
 import tempfile
 import threading
@@ -3104,6 +3105,21 @@ def _selftest_result_missing_subtype_auth_text_unreachable() -> None:
                        "(subtype none: result has no subtype, is_error true, exit 1, 0 permission denial(s))"))
 
 
+def _selftest_entrypoints_run_directly() -> None:
+    scripts = _CONNECT_PATH.parent
+    executables = sorted(p.name for p in scripts.iterdir() if p.is_file() and p.stat().st_mode & 0o111)
+    _expect(executables, ["connect.py"])
+    for name in executables:
+        path = scripts / name
+        try:
+            done = subprocess.run([str(path), "validate"], capture_output=True, text=True, timeout=60, check=False)
+            outcome = (done.returncode, done.stdout.split("\n", 1)[0][:3])
+        except OSError as exc:
+            outcome = ("oserror", str(exc))
+        _expect(outcome, (0, "ok:"))
+        _expect(path.read_bytes().split(b"\n", 1)[0], b"#!/usr/bin/env python3")
+
+
 _SELFTEST_CASES = [
     ("shipped-inventory", _selftest_shipped_inventory),
     ("local-with-url-rejected", _selftest_local_with_url_rejected),
@@ -3245,6 +3261,7 @@ _SELFTEST_CASES = [
     ("verify-no-call-unknown-subtype-unreachable", _selftest_no_call_unknown_subtype_unreachable),
     ("verify-no-call-budget-stop-unreachable", _selftest_no_call_budget_stop_unreachable),
     ("verify-no-call-event-missing-unreachable", _selftest_no_call_event_missing_unreachable),
+    ("entrypoint-runs-directly", _selftest_entrypoints_run_directly),
     ("verify-no-call-missing-subtype-auth-text-unreachable", _selftest_no_call_missing_subtype_auth_text_unreachable),
     ("verify-no-call-unknown-subtype-auth-text-unreachable", _selftest_no_call_unknown_subtype_auth_text_unreachable),
     ("verify-no-call-missing-subtype-no-error-auth-text-unreachable",
