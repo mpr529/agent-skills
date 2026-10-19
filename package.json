@@ -7,6 +7,7 @@
         "marketplace.yaml",
         "README.md",
         "!skills/**/evals/**",
+        "!skills/**/*-workspace/**",
         "!skills/**/__pycache__/**",
         "!skills/**/*.pyc"
     ],

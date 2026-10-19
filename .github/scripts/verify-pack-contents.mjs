@@ -37,7 +37,7 @@ const entrySet = new Set(entries);
 
 const forbidden = entries.filter(
   (entry) =>
-    entry.includes("/evals/") || entry.includes("/__pycache__/") || entry.endsWith(".pyc"),
+    entry.includes("/evals/") || entry.includes("/__pycache__/") || entry.endsWith(".pyc") || /\/[^/]+-workspace\//.test(entry),
 );
 
 const listedSkills = [];
