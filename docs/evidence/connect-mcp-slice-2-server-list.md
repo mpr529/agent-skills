@@ -1,10 +1,10 @@
-# connect-mcp stack, slice 2: server list, validator, detect, plan
+# connect-mcp stack, slice 2: server list, validator, detect, plan, and the SKILL.md stub
 
-Slice 2 of the connect-mcp stack, at commit ba75ede. This slice is not opened as a PR: its skill-scan job fails on the missing SKILL.md, so it does not stand on its own yet. See the stack report.
+Slice 2 of the connect-mcp stack, based on slice 1 (PR #205). It adds the server list, validator, detect, plan, their selftest cases, and a frontmatter-only SKILL.md stub. The skill folder is excluded from the package until slice 5.
 
 This repo has no evidence convention. This file is a record of the checks run at this PR's head, not a gate.
 
-Locally unit-test-verified: the selftests and validate ran. The skill-scan result is blocking for this slice.
+Locally unit-test-verified: selftests and the validator ran. Verifier-blocked for pnpm, which needs registry credentials. The skill-scan job is red on the three known findings only.
 
 ## Commit under test
 
@@ -17,15 +17,20 @@ git rev-parse HEAD && git log --oneline master..HEAD && git diff --stat cursor/p
 Output:
 
 ````text
-ba75ede1b263a8f750b1062a6dea39822ccc4163
+52a97ce7c7df92106b141dd8da238528d84f9487
+52a97ce Add connect-mcp SKILL.md stub and keep the skill out of the package
+0dcae4c Record slice 2 checks, including the blocking skill-scan result
 ba75ede Add connect-mcp server list, validator, detect and plan
 a312bd4 Record slice 1 checks at the patch head
 c72f851 Patch skills-ref 0.1.5 for environments and disable-model-invocation
+ docs/evidence/connect-mcp-slice-2-server-list.md   | 420 +++++++++++++
+ package.json                                       |   3 +-
+ .../engineering/agent-tooling/connect-mcp/SKILL.md |  13 +
  .../connect-mcp/references/servers.json            |  36 ++
  .../agent-tooling/connect-mcp/scripts/connect.py   | 698 +++++++++++++++++++++
  tests/connect-mcp/connect_selftest.py              | 536 ++++++++++++++++
  tests/connect-mcp/test_connect_mcp.py              |  36 ++
- 4 files changed, 1306 insertions(+)
+ 7 files changed, 1741 insertions(+), 1 deletion(-)
 ````
 
 Exit code: 0
@@ -137,7 +142,7 @@ test_selftest_optimized (test_connect_mcp.ConnectMcp.test_selftest_optimized) ..
 test_validate (test_connect_mcp.ConnectMcp.test_validate) ... ok
 
 ----------------------------------------------------------------------
-Ran 3 tests in 0.314s
+Ran 3 tests in 0.306s
 
 OK
 test_bad_cards_rejected (test_cost.CardChecks.test_bad_cards_rejected) ... ok
@@ -171,11 +176,11 @@ test_reason_whitespace_collapsed (test_cost.UnknownReport.test_reason_whitespace
 test_bad_cents_ignored (test_cursor.CursorReport.test_bad_cents_ignored) ... ok
 test_bare_cloud_response_accepted (test_cursor.CursorReport.test_bare_cloud_response_accepted) ... ok
 test_claude_mode_unchanged_default (test_cursor.CursorReport.test_claude_mode_unchanged_default) ... ok
-test_cli_bad_file_exits_nonzero (test_cursor.CursorReport.test_cli_bad_file_exits_nonzero) ... /workspace/tests/pr-lifecycle/test_cursor.py:132: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmpmo2_bgq5/u.json' mode='w' encoding='UTF-8'>
+test_cli_bad_file_exits_nonzero (test_cursor.CursorReport.test_cli_bad_file_exits_nonzero) ... /workspace/tests/pr-lifecycle/test_cursor.py:132: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmp23mqw0rh/u.json' mode='w' encoding='UTF-8'>
   p = os.path.join(d, "u.json"); open(p, "w").write("not json")
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
 ok
-test_cli_cursor_mode_needs_no_session_or_rates (test_cursor.CursorReport.test_cli_cursor_mode_needs_no_session_or_rates) ... /workspace/tests/pr-lifecycle/test_cursor.py:46: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmp9i9phm66/u.json' mode='w' encoding='UTF-8'>
+test_cli_cursor_mode_needs_no_session_or_rates (test_cursor.CursorReport.test_cli_cursor_mode_needs_no_session_or_rates) ... /workspace/tests/pr-lifecycle/test_cursor.py:46: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmpur4hmwy9/u.json' mode='w' encoding='UTF-8'>
   json.dump(data, open(p, "w"))
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
 ok
@@ -188,31 +193,31 @@ test_local_uses_charged_cents_and_labels (test_cursor.CursorReport.test_local_us
 test_markdown_labels_each_basis_and_has_no_list_price (test_cursor.CursorReport.test_markdown_labels_each_basis_and_has_no_list_price) ... ok
 test_never_sums_across_bases (test_cursor.CursorReport.test_never_sums_across_bases) ... ok
 test_partial_pricing_is_disclosed (test_cursor.CursorReport.test_partial_pricing_is_disclosed) ... ok
-test_refresh_twice_is_identical (test_cursor.CursorReport.test_refresh_twice_is_identical) ... /workspace/tests/pr-lifecycle/test_cursor.py:46: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmpxwgnc6m0/u.json' mode='w' encoding='UTF-8'>
+test_refresh_twice_is_identical (test_cursor.CursorReport.test_refresh_twice_is_identical) ... /workspace/tests/pr-lifecycle/test_cursor.py:46: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmp2utkihfu/u.json' mode='w' encoding='UTF-8'>
   json.dump(data, open(p, "w"))
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
-/workspace/tests/pr-lifecycle/test_cursor.py:46: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmplnds76ry/u.json' mode='w' encoding='UTF-8'>
+/workspace/tests/pr-lifecycle/test_cursor.py:46: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmpymstpotb/u.json' mode='w' encoding='UTF-8'>
   json.dump(data, open(p, "w"))
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
 ok
 test_window_excludes_outside_events (test_cursor.CursorReport.test_window_excludes_outside_events) ... ok
 test_agent_id_validated (test_cursor.Fetch.test_agent_id_validated) ... ok
-test_api_error_is_specific (test_cursor.Fetch.test_api_error_is_specific) ... /workspace/tests/pr-lifecycle/test_cursor.py:233: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmpzvnfypzg/k' mode='w' encoding='UTF-8'>
+test_api_error_is_specific (test_cursor.Fetch.test_api_error_is_specific) ... /workspace/tests/pr-lifecycle/test_cursor.py:233: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmpom4dkbhz/k' mode='w' encoding='UTF-8'>
   kf = os.path.join(d, "k"); open(kf, "w").write("CURSOR_API_KEY=sekret\n")
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
 ok
 test_cloud_fetch (test_cursor.Fetch.test_cloud_fetch) ... ok
 test_events_paginate_and_filter (test_cursor.Fetch.test_events_paginate_and_filter) ... ok
-test_key_never_missing_silently (test_cursor.Fetch.test_key_never_missing_silently) ... /workspace/tests/pr-lifecycle/test_cursor.py:192: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmpzr4xikj6/k' mode='w' encoding='UTF-8'>
+test_key_never_missing_silently (test_cursor.Fetch.test_key_never_missing_silently) ... /workspace/tests/pr-lifecycle/test_cursor.py:192: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmp9fr367r3/k' mode='w' encoding='UTF-8'>
   open(p, "w").write("# c\nCURSOR_API_KEY='sekret'\n")
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
-/workspace/tests/pr-lifecycle/test_cursor.py:194: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmpzr4xikj6/k' mode='w' encoding='UTF-8'>
+/workspace/tests/pr-lifecycle/test_cursor.py:194: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmp9fr367r3/k' mode='w' encoding='UTF-8'>
   open(p, "w").write("OTHER=1\n")
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
 ok
 test_key_not_a_cli_argument (test_cursor.Fetch.test_key_not_a_cli_argument) ... ok
 test_main_without_key_exits_3 (test_cursor.Fetch.test_main_without_key_exits_3) ... ok
-test_main_writes_normalized_json_that_report_reads (test_cursor.Fetch.test_main_writes_normalized_json_that_report_reads) ... /workspace/tests/pr-lifecycle/test_cursor.py:218: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmpyab1himl/k' mode='w' encoding='UTF-8'>
+test_main_writes_normalized_json_that_report_reads (test_cursor.Fetch.test_main_writes_normalized_json_that_report_reads) ... /workspace/tests/pr-lifecycle/test_cursor.py:218: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmphvl5fdai/k' mode='w' encoding='UTF-8'>
   kf = os.path.join(d, "k"); open(kf, "w").write("CURSOR_API_KEY=sekret\n")
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
 ok
@@ -286,7 +291,7 @@ test_round_one_starts_after_earlier_stages (test_refresh.ReviewStages.test_round
 test_windows_are_contiguous_and_skip_agent_prompts (test_refresh.ReviewStages.test_windows_are_contiguous_and_skip_agent_prompts) ... ok
 
 ----------------------------------------------------------------------
-Ran 117 tests in 2.777s
+Ran 117 tests in 2.601s
 
 OK
 test_referenced_files_exist (test_cross_skill_refs.CrossSkillRefs.test_referenced_files_exist) ... ok
@@ -294,16 +299,47 @@ test_references_are_found (test_cross_skill_refs.CrossSkillRefs.test_references_
 test_skill_names_are_unique (test_cross_skill_refs.CrossSkillRefs.test_skill_names_are_unique) ... ok
 
 ----------------------------------------------------------------------
-Ran 3 tests in 0.026s
+Ran 3 tests in 0.025s
 
 OK
 ````
 
 Exit code: 0
 
-## Pack verifier (pnpm pack mapped to npm pack)
+## Stub SKILL.md validates with the patched skills-ref (slice 1 patch, same as validate:skills)
 
-Passes, but the tarball now carries a skill folder with no SKILL.md. Slices 2 to 4 are not package-clean; see the decision note in the stack report.
+Command:
+
+````bash
+node /tmp/s1/check/package/dist/cli.js validate /workspace/skills/engineering/agent-tooling/connect-mcp; rc=$?; echo validator-exit=$rc; exit $rc
+````
+
+Output:
+
+````text
+Valid skill: /workspace/skills/engineering/agent-tooling/connect-mcp
+validator-exit=0
+````
+
+Exit code: 0
+
+## Every tracked SKILL.md validates with the patched validator
+
+Command:
+
+````bash
+total=0; fail=0; for d in $(git ls-files --cached '*SKILL.md' | xargs -n1 dirname); do total=$((total+1)); node /tmp/s1/check/package/dist/cli.js validate "/workspace/$d" > /tmp/s2b-v.out 2>&1 || { fail=$((fail+1)); cat /tmp/s2b-v.out; }; done; echo total=$total fail=$fail; exit $fail
+````
+
+Output:
+
+````text
+total=28 fail=0
+````
+
+Exit code: 0
+
+## Pack verifier (pnpm pack mapped to npm pack)
 
 Command:
 
@@ -314,8 +350,27 @@ env -u CI PATH=/tmp/packshim:$PATH node .github/scripts/verify-pack-contents.mjs
 Output:
 
 ````text
-Pack verification passed: workiva-agent-skills-0.0.42.tgz has 73 files, no development-only paths, and all 4 marketplace skills.
+Pack verification passed: workiva-agent-skills-0.0.42.tgz has 71 files, no development-only paths, and all 4 marketplace skills.
 verify-exit=0
+````
+
+Exit code: 0
+
+## Tarball contents: connect-mcp entries (npm pack, then listing)
+
+Zero entries means the stub is not in the tarball. The verifier itself does not list the skill folder, so this listing is the proof for the exclusion.
+
+Command:
+
+````bash
+f=$(npm pack --json --ignore-scripts 2>/dev/null | python3 -c "import json,sys; print(json.load(sys.stdin)[0]['filename'])"); echo tarball=$f; echo connect-mcp entries: $(tar -tzf "$f" | grep -c connect-mcp); tar -tzf "$f" | grep connect-mcp; rm -f "$f"; exit 0
+````
+
+Output:
+
+````text
+tarball=workiva-agent-skills-0.0.42.tgz
+connect-mcp entries: 0
 ````
 
 Exit code: 0
@@ -327,7 +382,7 @@ Not runnable locally: registry credentials are missing. CI is the gate.
 Command:
 
 ````bash
-timeout 200 pnpm validate:skills > /tmp/s2-pvs.log 2>&1; rc=$?; head -8 /tmp/s2-pvs.log; rm -rf node_modules; exit $rc
+timeout 200 pnpm validate:skills > /tmp/s2b-pvs.log 2>&1; rc=$?; head -8 /tmp/s2b-pvs.log; rm -rf node_modules; exit $rc
 ````
 
 Output:
@@ -339,20 +394,20 @@ Lockfile is up to date, resolution step is skipped
 Progress: resolved 1, reused 0, downloaded 0, added 0
 Packages: +4
 ++++
-✗ Lockfile failed supply-chain policy check (4 entries in 55ms)
-[ERR_PNPM_FETCH_401] GET https://workivaeast.jfrog.io/workivaeast/api/npm/npm-prod/commander:  - 401
+✗ Lockfile failed supply-chain policy check (4 entries in 135ms)
+[ERR_PNPM_FETCH_401] GET https://workivaeast.jfrog.io/workivaeast/api/npm/npm-prod/argparse:  - 401
 ````
 
 Exit code: 1
 
 ## CI skill-scan wrapper against slice 1 (the same command as the skill-scan job)
 
-This is the blocking result for this slice. The wrapper reads the missing SKILL.md as a scanner error at severity high, and the job fails on any high finding.
+The wrapper exits 0 by design. Its report lists the blocking findings. The job fails on any blocking finding, so this slice is red on exactly the three known findings. They are intentional config-path matches, and Ryan decides them. Not suppressed, not renamed.
 
 Command:
 
 ````bash
-python3 .github/scripts/skill-scanner/run_skill_scan.py --base a312bd44f4a7ec86cb48c2a3c2706bb92501b22b > /tmp/s2-wrap.out 2>&1; rc=$?; cat skill-scan-report.md; rm -f skill-scan-report.md; echo wrapper-exit=$rc
+python3 .github/scripts/skill-scanner/run_skill_scan.py --base a312bd44f4a7ec86cb48c2a3c2706bb92501b22b > /tmp/s2b-wrap.out 2>&1; rc=$?; cat skill-scan-report.md; rm -f skill-scan-report.md; echo wrapper-exit=$rc
 ````
 
 Output:
@@ -363,15 +418,17 @@ Output:
 
 Scanned **1** changed skill(s) with the [skill-scanner](https://github.com/getsentry/skills/tree/main/skills/skill-scanner) static analyzer.
 
-**Result: 1 finding(s), 1 blocking (critical/high).** This check fails until blocking findings are resolved or determined to be false positives by a maintainer.
+**Result: 3 finding(s), 3 blocking (critical/high).** This check fails until blocking findings are resolved or determined to be false positives by a maintainer.
 
 ### `skills/engineering/agent-tooling/connect-mcp`
 
-**1 finding(s)** (1 high)
+**3 finding(s)** (3 high)
 
 | Severity | Type | Location | Description |
 |---|---|---|---|
-| high | Scanner Error | <code>skills/engineering/agent-tooling/connect-mcp</code> | No SKILL.md found in /workspace/skills/engineering/agent-tooling/connect-mcp |
+| high | Dangerous Code Pattern | <code>scripts/connect.py:148</code> | Sensitive directory access<br><code>return f&quot;~/{client.config_rel}&quot;</code> |
+| high | Dangerous Code Pattern | <code>scripts/connect.py:154</code> | Sensitive directory access<br><code>config_path = home / client.config_rel</code> |
+| high | Dangerous Code Pattern | <code>scripts/connect.py:221</code> | Sensitive directory access<br><code>config = home / client.config_rel</code> |
 
 ---
 _Findings come from static pattern matching and may be false positives (e.g., security-related skills legitimately reference attack patterns). Review each finding in context before acting on it._
@@ -380,32 +437,12 @@ wrapper-exit=0
 
 Exit code: 0
 
-## Scanner on the directory as committed (no SKILL.md)
+## Scanner on the skill folder, direct run
 
 Command:
 
 ````bash
-python3 .github/scripts/skill-scanner/scan_skill.py skills/engineering/agent-tooling/connect-mcp
-````
-
-Output:
-
-````text
-{
-  "error": "No SKILL.md found in /workspace/skills/engineering/agent-tooling/connect-mcp"
-}
-````
-
-Exit code: 0
-
-## Code-level measurement: scan_skill.py on a scratch copy with the final SKILL.md (not committed)
-
-Measures the code-level findings that would apply at this slice once a SKILL.md exists. The three production findings are the same ones tracked in #204.
-
-Command:
-
-````bash
-rm -rf /tmp/s2-measure && mkdir -p /tmp/s2-measure/connect-mcp && cp -r skills/engineering/agent-tooling/connect-mcp/* /tmp/s2-measure/connect-mcp/ && git show 22658ec:skills/engineering/agent-tooling/connect-mcp/SKILL.md > /tmp/s2-measure/connect-mcp/SKILL.md && python3 .github/scripts/skill-scanner/scan_skill.py /tmp/s2-measure/connect-mcp | python3 -c "import json,sys; d=json.load(sys.stdin); print('finding_counts', d['finding_counts'], 'total', d['total_findings']); [print(f['severity'], f['location'], f.get('evidence','')) for f in d['findings'] if f['severity'] in ('critical','high')]"
+python3 .github/scripts/skill-scanner/scan_skill.py skills/engineering/agent-tooling/connect-mcp | python3 -c "import json,sys; d=json.load(sys.stdin); print('finding_counts', d.get('finding_counts'), 'total', d.get('total_findings')); [print(f['severity'], f['location'], f.get('evidence','')) for f in d.get('findings',[])]"
 ````
 
 Output:
