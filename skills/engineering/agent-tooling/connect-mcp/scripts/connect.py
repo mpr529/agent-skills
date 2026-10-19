@@ -1115,9 +1115,8 @@ class ClaudeCode:
 
 
 _CLAUDE_TIMEOUT_S = 180
-_CLAUDE_BUDGET_USD = "0.50"
 _AUTH_WORDS = re.compile(
-    r"\b(?:401|403|unauthori[sz]ed|forbidden|sign[ -]?in|log[ -]?in|logged[ -]?in|"
+    r"\b(?:401|403|unauthori[sz]ed|forbidden|expired|sign[ -]?in|log[ -]?in|logged[ -]?in|"
     r"authenticat\w*|authori[sz]ation|re-?authori[sz]e)\b|/login\b",
     re.IGNORECASE,
 )
@@ -1149,13 +1148,12 @@ def _claude_argv(tool_name: str, arguments: dict) -> list[str]:
         "--allowedTools", tool_name,
         "--permission-prompts", "none",
         "--no-session-persistence",
-        "--max-budget-usd", _CLAUDE_BUDGET_USD,
     ]
 
 
 def _claude_events(stdout: str) -> list[dict]:
     events: list[dict] = []
-    for line in stdout.splitlines():
+    for line in stdout.split("\n"):
         try:
             msg = json.loads(line)
         except json.JSONDecodeError:
@@ -1222,7 +1220,18 @@ def _claude_outcome(
         if b.get("type") == "tool_result" and b.get("tool_use_id") == call.get("id")
     ]
     if not results:
-        return "needs-auth", f"claude -p gave no result for {tool}; sign-in could not be confirmed"
+        subtype = result.get("subtype") if result else None
+        denials = result.get("permission_denials") if result else None
+        denied = len(denials) if isinstance(denials, list) else 0
+        if result is None or result.get("is_error") or subtype not in (None, "success"):
+            return "unreachable", (
+                f"claude -p ended before {tool} returned a result "
+                f"(subtype {subtype or 'none'}, {denied} permission denial(s))"
+            )
+        return "needs-auth", (
+            f"claude -p gave no result for {tool}; sign-in could not be confirmed "
+            f"({denied} permission denial(s))"
+        )
     answer = results[0]
     text = _result_text(answer)
     if answer.get("is_error"):
@@ -1463,7 +1472,7 @@ def _cmd_verify(args: argparse.Namespace) -> int:
     rc = 0
     for v in verdicts:
         print(f"{v.server}  {v.status}  path: {v.path}  {v.detail}")
-        if v.status in ("broken", "unreachable"):
+        if v.status != "ok":
             rc = 1
     if any(v.status == "needs-auth" for v in verdicts):
         print(_NEEDS_AUTH_NOTE)

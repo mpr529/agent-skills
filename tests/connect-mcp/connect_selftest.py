@@ -1252,7 +1252,7 @@ def _selftest_verify_cli_needs_auth_note() -> None:
     with contextlib.redirect_stdout(buf):
         rc = main(["verify"], {}, transport)
     lines = buf.getvalue().splitlines()
-    _expect(rc, 0)
+    _expect(rc, 1)
     _expect(len(lines), 12)
     for line in lines[:11]:
         parts = line.split("  ", 2)
@@ -2014,7 +2014,7 @@ _HARNESS_NO_CLIENT = {
     "apply": [_HARNESS_NO_CLIENT_MSG],
     "tree": [],
     "configs": {},
-    "verify": (0, _HARNESS_SIGNED_OUT),
+    "verify": (1, _HARNESS_SIGNED_OUT),
 }
 
 _HARNESS_CURSOR_ONLY = {
@@ -2052,7 +2052,7 @@ _HARNESS_CURSOR_ONLY = {
     ],
     "tree": [".cursor/mcp.json"],
     "configs": {".cursor/mcp.json": _HARNESS_CURSOR_ONLY_JSON},
-    "verify": (0, _HARNESS_SIGNED_IN),
+    "verify": (1, _HARNESS_SIGNED_IN),
 }
 
 _HARNESS_CLAUDE_CODE_ONLY = {
@@ -2090,7 +2090,7 @@ _HARNESS_CLAUDE_CODE_ONLY = {
     ],
     "tree": [".claude.json"],
     "configs": {".claude.json": _HARNESS_CLAUDE_ONLY_JSON},
-    "verify": (0, _HARNESS_SIGNED_IN),
+    "verify": (1, _HARNESS_SIGNED_IN),
 }
 
 _HARNESS_BOTH_CONFLICT = {
@@ -2249,7 +2249,7 @@ _HARNESS_BOTH_IDENTICAL = {
         ".cursor/mcp.json": _HARNESS_BOTH_IDENTICAL_CURSOR_JSON,
         ".claude.json": _HARNESS_BOTH_IDENTICAL_CLAUDE_JSON,
     },
-    "verify": (0, _HARNESS_SIGNED_IN),
+    "verify": (1, _HARNESS_SIGNED_IN),
 }
 
 _HARNESS_PLUGIN_SUPPLIED = {
@@ -2327,7 +2327,7 @@ _HARNESS_PLUGIN_SUPPLIED = {
         ".cursor/mcp.json": _HARNESS_PLUGIN_CURSOR_JSON,
         ".claude.json": '{"numStartups": 3}',
     },
-    "verify": (0, _HARNESS_SIGNED_IN),
+    "verify": (1, _HARNESS_SIGNED_IN),
 }
 
 
@@ -2791,7 +2791,7 @@ def _selftest_no_client_on_path_is_none() -> None:
         with contextlib.redirect_stdout(buf):
             rc = main(["verify", "--server", "jira"], env, transport, run)
         _expect((rc, buf.getvalue().splitlines()[:1], calls),
-                (0, ["jira  needs-auth  path: none  401 from initialize: not signed in yet"], []))
+                (1, ["jira  needs-auth  path: none  401 from initialize: not signed in yet"], []))
 
 
 def _selftest_no_client_flag_is_none() -> None:
@@ -2803,7 +2803,7 @@ def _selftest_no_client_flag_is_none() -> None:
         with contextlib.redirect_stdout(buf):
             rc = main(["verify", "--server", "jira", "--no-client"], env, transport, run)
         _expect((rc, buf.getvalue().splitlines()[:1], calls),
-                (0, ["jira  needs-auth  path: none  401 from initialize: not signed in yet"], []))
+                (1, ["jira  needs-auth  path: none  401 from initialize: not signed in yet"], []))
 
 
 def _selftest_client_native_needs_config_entry() -> None:
@@ -2815,7 +2815,96 @@ def _selftest_client_native_needs_config_entry() -> None:
         with contextlib.redirect_stdout(buf):
             rc = main(["verify", "--server", "jira"], env, transport, run)
         _expect((rc, buf.getvalue().splitlines()[:1], calls),
-                (0, ["jira  needs-auth  path: none  401 from initialize: not signed in yet"], []))
+                (1, ["jira  needs-auth  path: none  401 from initialize: not signed in yet"], []))
+
+
+_RYAN_INIT = {"type": "system", "subtype": "init", "mcp_servers": [{"name": "jira", "status": "connected", "source": "user"}]}
+_RYAN_TOOL_USE = {"type": "assistant", "message": {"role": "assistant", "content": [
+    {"type": "tool_use", "id": "toolu_mock_1", "name": "mcp__jira__jira_get_current_user", "input": {}},
+]}}
+_RYAN_STREAM = [
+    _RYAN_INIT,
+    _RYAN_TOOL_USE,
+    {"type": "user", "message": {"role": "user", "content": [
+        {"type": "tool_result", "tool_use_id": "toolu_mock_1", "content": [{"type": "text", "text": "{\"displayName\": \"Ryan Burgett\"}"}]},
+    ]}},
+    {"type": "assistant", "message": {"role": "assistant", "content": [
+        {"type": "text", "text": "You're signed in to Jira as Ryan Burgett"},
+    ]}},
+    {"type": "result", "subtype": "success", "is_error": False, "num_turns": 2, "permission_denials": [],
+     "result": "You're signed in to Jira as Ryan Burgett"},
+]
+_RYAN_BUDGET_STREAM = [
+    _RYAN_INIT,
+    _RYAN_TOOL_USE,
+    {"type": "result", "subtype": "error_max_budget_usd", "is_error": True, "num_turns": 1,
+     "permission_denials": [], "result": None},
+]
+_RYAN_JSON = {"type": "result", "subtype": "success", "is_error": False, "num_turns": 2,
+              "permission_denials": [], "result": "You're signed in to Jira as Ryan Burgett"}
+
+
+def _selftest_real_cli() -> tuple[Any, list[list[str]]]:
+    # Mirrors the streams captured from Claude Code 2.1.303: the budget cap ends the run after tool_use.
+    calls: list[list[str]] = []
+
+    def run(argv: list[str], env: Any) -> tuple[int, str]:
+        calls.append(list(argv))
+        if "--max-budget-usd" in argv:
+            return 1, "".join(json.dumps(e) + "\n" for e in _RYAN_BUDGET_STREAM)
+        return 0, "".join(json.dumps(e) + "\n" for e in _RYAN_STREAM)
+
+    return run, calls
+
+
+def _selftest_signed_in_stream_ok() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        _, env = _selftest_home_with_claude_jira(tmp)
+        run, calls = _selftest_real_cli()
+        transport, sent = _selftest_make_transport({})
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = main(["verify", "--server", "jira"], env, transport, run)
+        _expect(
+            (rc, buf.getvalue().splitlines(), sent, [("--max-budget-usd" in argv) for argv in calls]),
+            (0, ["jira  ok  path: client-native  jira_get_current_user answered through Claude Code"], [], [False]),
+        )
+
+
+def _selftest_signed_in_json_not_proof() -> None:
+    v, _, _ = _selftest_native([_RYAN_JSON])
+    _expect(v, Verdict("jira", "needs-auth", "client-native",
+                       "claude -p did not call jira_get_current_user; check it is listed and signed in "
+                       "under /mcp in Claude Code, then verify again"))
+
+
+def _selftest_budget_stop_not_signin() -> None:
+    v, _, _ = _selftest_native(_RYAN_BUDGET_STREAM, returncode=1)
+    _expect(v, Verdict("jira", "unreachable", "client-native",
+                       "claude -p ended before jira_get_current_user returned a result "
+                       "(subtype error_max_budget_usd, 0 permission denial(s))"))
+
+
+def _selftest_signed_in_bite_budget_cap() -> None:
+    real_argv = _CONNECT.__dict__["_claude_argv"]
+
+    def capped_argv(tool_name: str, arguments: dict) -> list[str]:
+        return [*real_argv(tool_name, arguments), "--max-budget-usd", "0.50"]
+
+    _CONNECT.__dict__["_claude_argv"] = capped_argv
+    try:
+        failures = _run_cases([("verify-signed-in-stream-ok", _selftest_signed_in_stream_ok)])
+    finally:
+        _CONNECT.__dict__["_claude_argv"] = real_argv
+    _expect([name for name, _ in failures], ["verify-signed-in-stream-ok"])
+    print(f"bite caught: verify-signed-in-stream-ok fails with the budget cap restored ({failures[0][1]})")
+
+
+def _selftest_needs_auth_exits_1() -> None:
+    transport, _ = _selftest_make_transport({"initialize": (401, {}, b"")})
+    with contextlib.redirect_stdout(io.StringIO()):
+        rc = main(["verify", "--server", "jira"], {}, transport)
+    _expect(rc, 1)
 
 
 _SELFTEST_CASES = [
@@ -2936,6 +3025,11 @@ _SELFTEST_CASES = [
     ("verify-no-client-on-path-is-none", _selftest_no_client_on_path_is_none),
     ("verify-no-client-flag-is-none", _selftest_no_client_flag_is_none),
     ("verify-client-native-needs-config-entry", _selftest_client_native_needs_config_entry),
+    ("verify-signed-in-stream-ok", _selftest_signed_in_stream_ok),
+    ("verify-signed-in-json-not-proof", _selftest_signed_in_json_not_proof),
+    ("verify-budget-stop-not-signin", _selftest_budget_stop_not_signin),
+    ("verify-signed-in-bite-budget-cap", _selftest_signed_in_bite_budget_cap),
+    ("verify-needs-auth-exits-1", _selftest_needs_auth_exits_1),
 ]
 
 
