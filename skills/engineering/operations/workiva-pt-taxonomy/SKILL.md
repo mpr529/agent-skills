@@ -71,6 +71,7 @@ If the sheet will not open, the user needs view access. They can ask Engineering
 - **What team is this person on?** Search the People tab by name or email. Report every row.
 - **Is this person a contractor or intern?** Use `worker_type`. To count contractors or interns on a team or pillar, filter People rows by `team` or `pillar` and count each `email` once.
 - **Which department is this person in?** Use `department`. For questions about the team someone works on, use `team` and `pillar` instead.
+- **Show this person's photo.** Use `photo_url`. If it is blank, say they have not uploaded a Slack photo.
 - **Who is on this team?** Use `roster_by_role`.
 - **Who leads this pillar or tier?** Use `pillar_leads`, or People rows where `level` is `pillar` or `tier`.
 
