@@ -120,10 +120,14 @@ contract.
 
 ## Install
 
-The marketplace registers this plugin with `defaultEnabled: false`, so it never
-loads until you enable it. Enablement is a marketplace setting, not something in
-the plugin itself. See `CONTRIBUTING.md` at the repository root for local
-install and test steps.
+The Workiva AI Marketplace publishes this skill as the
+`eng-dart-to-typescript-migration` plugin, generated from Workiva/agent-skills.
+It is listed for Cursor, and the generated Claude Code marketplace also lists
+it with `defaultEnabled: false`, so it stays off in Claude Code until someone
+enables it. To change the skill, follow `CONTRIBUTING.md` in
+Workiva/agent-skills. Its tests live in that repository's
+`tests/dart-to-ts-migration/` directory and run with
+`python3 -m pytest tests/dart-to-ts-migration`.
 
 ## Known limitations
 
@@ -210,9 +214,10 @@ Actions example, exit codes, and how the repo root is resolved.
 
 ### From 0.5.1
 
-No campaign-state migration. The plugin now ships for Cursor only, without
-hooks, the campaign-parent rule, or the candidate scanner. If you installed it
-in Claude Code, uninstall it there.
+No campaign-state migration. Version 0.6.0 removed the hooks, the
+campaign-parent rule, and the candidate scanner, and was published for Cursor
+only. If you installed 0.5.1 in Claude Code, uninstall that copy. The current
+plugin is also listed for Claude Code, off by default (see [Install](#install)).
 
 Check your settings file:
 

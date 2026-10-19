@@ -123,8 +123,13 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: Workiva/agent-skills
-          # The agent-skills repo is private. Use a token that can read it.
+          # Pin a reviewed commit, so the scripts this job runs change only
+          # when you update the SHA.
+          ref: <agent-skills-commit-sha>
+          # The agent-skills repo is private. Use a read-only token.
           token: ${{ secrets.AGENT_SKILLS_READ_TOKEN }}
+          # Do not leave the token in the checkout whose code runs next.
+          persist-credentials: false
           path: .dart-to-ts-plugin
 
       - uses: actions/setup-python@v5
