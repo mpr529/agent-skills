@@ -1187,10 +1187,46 @@ def _short(text: str) -> str:
     return line[:160]
 
 
+_SUBTYPE_REASONS = {
+    "error_max_budget_usd": "budget cap reached",
+    "error_during_execution": "run errored during execution",
+    "error_max_turns": "turn limit reached",
+}
+
+
+def _terminal_label(result: dict | None, returncode: int) -> str:
+    if result is None:
+        label = "subtype none: no result event"
+    else:
+        subtype = result.get("subtype")
+        if subtype is None or subtype == "":
+            label = "subtype none: result has no subtype"
+        elif subtype == "success":
+            label = "subtype success"
+        else:
+            label = f"subtype {subtype}: {_SUBTYPE_REASONS.get(str(subtype), 'unknown subtype')}"
+    if result is not None and result.get("is_error") is True:
+        label += ", is_error true"
+    if returncode != 0:
+        label += f", exit {returncode}"
+    return label
+
+
+def _denied_count(result: dict | None) -> int:
+    denials = result.get("permission_denials") if result else None
+    return len(denials) if isinstance(denials, list) else 0
+
+
 def _claude_outcome(
     events: list[dict], returncode: int, server: str, tool: str, arguments: dict
 ) -> tuple[Status, str]:
     result = next((e for e in events if e.get("type") == "result"), None)
+    clean = (
+        result is not None
+        and result.get("subtype") == "success"
+        and result.get("is_error") is not True
+        and returncode == 0
+    )
     full_name = f"mcp__{server}__{tool}"
     calls = [
         b
@@ -1200,15 +1236,16 @@ def _claude_outcome(
         if b.get("type") == "tool_use" and b.get("name") == full_name
     ]
     if not calls:
-        if result is None or result.get("is_error") or returncode != 0:
-            reason = _short(str(result.get("result", ""))) if result else f"exit {returncode}"
-            if _AUTH_WORDS.search(reason):
-                return "needs-auth", f"Claude Code is not signed in: {reason}"
-            return "unreachable", f"claude -p did not finish: {reason}"
-        return "needs-auth", (
-            f"claude -p did not call {tool}; check it is listed and signed in under /mcp "
-            "in Claude Code, then verify again"
-        )
+        if clean:
+            return "needs-auth", (
+                f"claude -p did not call {tool} ({_terminal_label(result, returncode)}); check it is "
+                "listed and signed in under /mcp in Claude Code, then verify again"
+            )
+        text = _short(str(result.get("result") or "")) if result else ""
+        if text and _AUTH_WORDS.search(text):
+            return "needs-auth", f"Claude Code is not signed in: {text}"
+        label = _terminal_label(result, returncode)
+        return "unreachable", f"claude -p did not finish: {text + '; ' if text else ''}{label}"
     call = calls[0]
     if call.get("input") != arguments:
         return "needs-auth", f"claude -p did not make the allowlisted call to {tool}; sign-in could not be confirmed"
@@ -1220,17 +1257,15 @@ def _claude_outcome(
         if b.get("type") == "tool_result" and b.get("tool_use_id") == call.get("id")
     ]
     if not results:
-        subtype = result.get("subtype") if result else None
-        denials = result.get("permission_denials") if result else None
-        denied = len(denials) if isinstance(denials, list) else 0
-        if result is None or result.get("is_error") or subtype not in (None, "success"):
-            return "unreachable", (
-                f"claude -p ended before {tool} returned a result "
-                f"(subtype {subtype or 'none'}, {denied} permission denial(s))"
+        denied = _denied_count(result)
+        if clean:
+            return "needs-auth", (
+                f"claude -p gave no result for {tool} ({_terminal_label(result, returncode)}, "
+                f"{denied} permission denial(s)); sign-in could not be confirmed"
             )
-        return "needs-auth", (
-            f"claude -p gave no result for {tool}; sign-in could not be confirmed "
-            f"({denied} permission denial(s))"
+        return "unreachable", (
+            f"claude -p ended before {tool} returned a result "
+            f"({_terminal_label(result, returncode)}, {denied} permission denial(s))"
         )
     answer = results[0]
     text = _result_text(answer)

@@ -2736,15 +2736,16 @@ def _selftest_client_native_not_logged_in_needs_auth() -> None:
 def _selftest_client_native_cli_failure_unreachable() -> None:
     events = [{"type": "result", "subtype": "success", "is_error": True, "result": "API Error: 500 upstream down"}]
     v, _, _ = _selftest_native(events, returncode=1)
-    _expect(v, Verdict("jira", "unreachable", "client-native", "claude -p did not finish: API Error: 500 upstream down"))
+    _expect(v, Verdict("jira", "unreachable", "client-native",
+                       "claude -p did not finish: API Error: 500 upstream down; subtype success, is_error true, exit 1"))
 
 
 def _selftest_client_native_no_call_needs_auth() -> None:
     events = [{"type": "result", "subtype": "success", "is_error": False, "result": "done"}]
     v, _, _ = _selftest_native(events)
     _expect(v, Verdict("jira", "needs-auth", "client-native",
-                       "claude -p did not call jira_get_current_user; check it is listed and signed in "
-                       "under /mcp in Claude Code, then verify again"))
+                       "claude -p did not call jira_get_current_user (subtype success); check it is "
+                       "listed and signed in under /mcp in Claude Code, then verify again"))
 
 
 def _selftest_client_native_wrong_args_needs_auth() -> None:
@@ -2874,15 +2875,16 @@ def _selftest_signed_in_stream_ok() -> None:
 def _selftest_signed_in_json_not_proof() -> None:
     v, _, _ = _selftest_native([_RYAN_JSON])
     _expect(v, Verdict("jira", "needs-auth", "client-native",
-                       "claude -p did not call jira_get_current_user; check it is listed and signed in "
-                       "under /mcp in Claude Code, then verify again"))
+                       "claude -p did not call jira_get_current_user (subtype success); check it is "
+                       "listed and signed in under /mcp in Claude Code, then verify again"))
 
 
 def _selftest_budget_stop_not_signin() -> None:
     v, _, _ = _selftest_native(_RYAN_BUDGET_STREAM, returncode=1)
     _expect(v, Verdict("jira", "unreachable", "client-native",
                        "claude -p ended before jira_get_current_user returned a result "
-                       "(subtype error_max_budget_usd, 0 permission denial(s))"))
+                       "(subtype error_max_budget_usd: budget cap reached, is_error true, exit 1, "
+                       "0 permission denial(s))"))
 
 
 def _selftest_signed_in_bite_budget_cap() -> None:
@@ -2905,6 +2907,142 @@ def _selftest_needs_auth_exits_1() -> None:
     with contextlib.redirect_stdout(io.StringIO()):
         rc = main(["verify", "--server", "jira"], {}, transport)
     _expect(rc, 1)
+
+
+def _selftest_result_after_tool_use(result: dict | None, returncode: int = 0) -> Verdict:
+    events = [_RYAN_INIT, _RYAN_TOOL_USE] + ([] if result is None else [result])
+    v, _, _ = _selftest_native(events, returncode)
+    return v
+
+
+def _selftest_result_without_call(result: dict | None, returncode: int = 0) -> Verdict:
+    events = [_RYAN_INIT] + ([] if result is None else [result])
+    v, _, _ = _selftest_native(events, returncode)
+    return v
+
+
+def _selftest_result_success_needs_auth() -> None:
+    v = _selftest_result_after_tool_use({"type": "result", "subtype": "success", "is_error": False,
+                                         "num_turns": 2, "permission_denials": [], "result": "done"})
+    _expect(v, Verdict("jira", "needs-auth", "client-native",
+                       "claude -p gave no result for jira_get_current_user (subtype success, "
+                       "0 permission denial(s)); sign-in could not be confirmed"))
+
+
+def _selftest_result_success_no_is_error_needs_auth() -> None:
+    v = _selftest_result_after_tool_use({"type": "result", "subtype": "success", "result": "done"})
+    _expect(v, Verdict("jira", "needs-auth", "client-native",
+                       "claude -p gave no result for jira_get_current_user (subtype success, "
+                       "0 permission denial(s)); sign-in could not be confirmed"))
+
+
+def _selftest_result_success_denials_counted() -> None:
+    v = _selftest_result_after_tool_use({"type": "result", "subtype": "success", "is_error": False,
+                                         "permission_denials": [{"tool_name": "x"}]})
+    _expect(v, Verdict("jira", "needs-auth", "client-native",
+                       "claude -p gave no result for jira_get_current_user (subtype success, "
+                       "1 permission denial(s)); sign-in could not be confirmed"))
+
+
+def _selftest_result_success_nonzero_exit_unreachable() -> None:
+    v = _selftest_result_after_tool_use({"type": "result", "subtype": "success", "is_error": False}, returncode=1)
+    _expect(v, Verdict("jira", "unreachable", "client-native",
+                       "claude -p ended before jira_get_current_user returned a result "
+                       "(subtype success, exit 1, 0 permission denial(s))"))
+
+
+def _selftest_result_budget_stop_unreachable() -> None:
+    v = _selftest_result_after_tool_use({"type": "result", "subtype": "error_max_budget_usd",
+                                         "is_error": True, "result": None}, returncode=1)
+    _expect(v, Verdict("jira", "unreachable", "client-native",
+                       "claude -p ended before jira_get_current_user returned a result "
+                       "(subtype error_max_budget_usd: budget cap reached, is_error true, exit 1, "
+                       "0 permission denial(s))"))
+
+
+def _selftest_result_error_subtype_is_error_unreachable() -> None:
+    v = _selftest_result_after_tool_use({"type": "result", "subtype": "error_during_execution",
+                                         "is_error": True}, returncode=1)
+    _expect(v, Verdict("jira", "unreachable", "client-native",
+                       "claude -p ended before jira_get_current_user returned a result "
+                       "(subtype error_during_execution: run errored during execution, is_error true, "
+                       "exit 1, 0 permission denial(s))"))
+
+
+def _selftest_result_error_subtype_no_is_error_unreachable() -> None:
+    v = _selftest_result_after_tool_use({"type": "result", "subtype": "error_during_execution"})
+    _expect(v, Verdict("jira", "unreachable", "client-native",
+                       "claude -p ended before jira_get_current_user returned a result "
+                       "(subtype error_during_execution: run errored during execution, "
+                       "0 permission denial(s))"))
+
+
+def _selftest_result_missing_subtype_unreachable() -> None:
+    v = _selftest_result_after_tool_use({"type": "result", "is_error": False, "result": "done"})
+    _expect(v, Verdict("jira", "unreachable", "client-native",
+                       "claude -p ended before jira_get_current_user returned a result "
+                       "(subtype none: result has no subtype, 0 permission denial(s))"))
+
+
+def _selftest_result_missing_subtype_no_is_error_unreachable() -> None:
+    v = _selftest_result_after_tool_use({"type": "result", "result": "done"})
+    _expect(v, Verdict("jira", "unreachable", "client-native",
+                       "claude -p ended before jira_get_current_user returned a result "
+                       "(subtype none: result has no subtype, 0 permission denial(s))"))
+
+
+def _selftest_result_missing_subtype_is_error_unreachable() -> None:
+    v = _selftest_result_after_tool_use({"type": "result", "is_error": True, "result": "boom"})
+    _expect(v, Verdict("jira", "unreachable", "client-native",
+                       "claude -p ended before jira_get_current_user returned a result "
+                       "(subtype none: result has no subtype, is_error true, 0 permission denial(s))"))
+
+
+def _selftest_result_unknown_subtype_unreachable() -> None:
+    v = _selftest_result_after_tool_use({"type": "result", "subtype": "rate_limited_v9", "is_error": False})
+    _expect(v, Verdict("jira", "unreachable", "client-native",
+                       "claude -p ended before jira_get_current_user returned a result "
+                       "(subtype rate_limited_v9: unknown subtype, 0 permission denial(s))"))
+
+
+def _selftest_result_event_missing_unreachable() -> None:
+    v = _selftest_result_after_tool_use(None)
+    _expect(v, Verdict("jira", "unreachable", "client-native",
+                       "claude -p ended before jira_get_current_user returned a result "
+                       "(subtype none: no result event, 0 permission denial(s))"))
+
+
+def _selftest_no_call_success_needs_auth() -> None:
+    v = _selftest_result_without_call({"type": "result", "subtype": "success", "is_error": False, "result": "done"})
+    _expect(v, Verdict("jira", "needs-auth", "client-native",
+                       "claude -p did not call jira_get_current_user (subtype success); check it is "
+                       "listed and signed in under /mcp in Claude Code, then verify again"))
+
+
+def _selftest_no_call_missing_subtype_unreachable() -> None:
+    v = _selftest_result_without_call({"type": "result", "is_error": False})
+    _expect(v, Verdict("jira", "unreachable", "client-native",
+                       "claude -p did not finish: subtype none: result has no subtype"))
+
+
+def _selftest_no_call_unknown_subtype_unreachable() -> None:
+    v = _selftest_result_without_call({"type": "result", "subtype": "rate_limited_v9", "is_error": False})
+    _expect(v, Verdict("jira", "unreachable", "client-native",
+                       "claude -p did not finish: subtype rate_limited_v9: unknown subtype"))
+
+
+def _selftest_no_call_budget_stop_unreachable() -> None:
+    v = _selftest_result_without_call({"type": "result", "subtype": "error_max_budget_usd",
+                                       "is_error": True, "result": None}, returncode=1)
+    _expect(v, Verdict("jira", "unreachable", "client-native",
+                       "claude -p did not finish: subtype error_max_budget_usd: budget cap reached, "
+                       "is_error true, exit 1"))
+
+
+def _selftest_no_call_event_missing_unreachable() -> None:
+    v = _selftest_result_without_call(None)
+    _expect(v, Verdict("jira", "unreachable", "client-native",
+                       "claude -p did not finish: subtype none: no result event"))
 
 
 _SELFTEST_CASES = [
@@ -3030,6 +3168,23 @@ _SELFTEST_CASES = [
     ("verify-budget-stop-not-signin", _selftest_budget_stop_not_signin),
     ("verify-signed-in-bite-budget-cap", _selftest_signed_in_bite_budget_cap),
     ("verify-needs-auth-exits-1", _selftest_needs_auth_exits_1),
+    ("verify-result-success-needs-auth", _selftest_result_success_needs_auth),
+    ("verify-result-success-no-is-error-needs-auth", _selftest_result_success_no_is_error_needs_auth),
+    ("verify-result-success-denials-counted", _selftest_result_success_denials_counted),
+    ("verify-result-success-nonzero-exit-unreachable", _selftest_result_success_nonzero_exit_unreachable),
+    ("verify-result-budget-stop-unreachable", _selftest_result_budget_stop_unreachable),
+    ("verify-result-error-subtype-is-error-unreachable", _selftest_result_error_subtype_is_error_unreachable),
+    ("verify-result-error-subtype-no-is-error-unreachable", _selftest_result_error_subtype_no_is_error_unreachable),
+    ("verify-result-missing-subtype-unreachable", _selftest_result_missing_subtype_unreachable),
+    ("verify-result-missing-subtype-no-is-error-unreachable", _selftest_result_missing_subtype_no_is_error_unreachable),
+    ("verify-result-missing-subtype-is-error-unreachable", _selftest_result_missing_subtype_is_error_unreachable),
+    ("verify-result-unknown-subtype-unreachable", _selftest_result_unknown_subtype_unreachable),
+    ("verify-result-event-missing-unreachable", _selftest_result_event_missing_unreachable),
+    ("verify-no-call-success-needs-auth", _selftest_no_call_success_needs_auth),
+    ("verify-no-call-missing-subtype-unreachable", _selftest_no_call_missing_subtype_unreachable),
+    ("verify-no-call-unknown-subtype-unreachable", _selftest_no_call_unknown_subtype_unreachable),
+    ("verify-no-call-budget-stop-unreachable", _selftest_no_call_budget_stop_unreachable),
+    ("verify-no-call-event-missing-unreachable", _selftest_no_call_event_missing_unreachable),
 ]
 
 
