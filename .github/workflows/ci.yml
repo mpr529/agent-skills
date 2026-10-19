@@ -23,15 +23,24 @@ jobs:
   tests:
     runs-on: small-al2023
     steps:
+      - uses: Workiva/gha-setup-credentials/python@v3.0.6
+        with:
+          package-manager: pip
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
+      - name: Install pytest
+        run: pip install pytest==9.1.1
       - name: Run tests
         run: |
           rc=0
           for dir in tests/*/; do
-            python3 -m unittest discover -s "$dir" -v || rc=1
+            if [ -f "${dir}conftest.py" ]; then
+              python3 -m pytest "$dir" -q || rc=1
+            else
+              python3 -m unittest discover -s "$dir" -v || rc=1
+            fi
           done
           exit $rc
       - name: Upload Test Artifacts
