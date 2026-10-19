@@ -958,7 +958,7 @@ def _selftest_verify_200_ok() -> None:
         }
     )
     v = verify_server(transport, jira, allowlist, None)
-    _expect(v, Verdict("jira", "ok", "jira_get_current_user answered"))
+    _expect(v, Verdict("jira", "ok", "none", "jira_get_current_user answered"))
     _expect([b["method"] for _, _, b in sent], [
         "initialize",
         "notifications/initialized",
@@ -977,7 +977,7 @@ def _selftest_verify_401_needs_auth() -> None:
     gmail = next(s for s in catalog.servers if s.name == "gmail")
     transport, sent = _selftest_make_transport({"initialize": (401, {}, b"")})
     v = verify_server(transport, gmail, allowlist, None)
-    _expect(v, Verdict("gmail", "needs-auth", "401 from initialize: not signed in yet"))
+    _expect(v, Verdict("gmail", "needs-auth", "none", "401 from initialize: not signed in yet"))
     _expect(len(sent), 1)
 
 
@@ -996,7 +996,7 @@ def _selftest_verify_403_needs_auth() -> None:
     })
     _expect(
         verify_server(transport, gmail, allowlist, None),
-        Verdict("gmail", "needs-auth", "403 from list_labels: sign-in lacks access, re-authorize"),
+        Verdict("gmail", "needs-auth", "none", "403 from list_labels: sign-in lacks access, re-authorize"),
     )
     _expect([b["method"] for _, _, b in sent][-1], "tools/call")
 
@@ -1031,7 +1031,7 @@ def _selftest_verify_500_broken() -> None:
     gmail = next(s for s in catalog.servers if s.name == "gmail")
     transport, sent = _selftest_make_transport({"initialize": (500, {}, b"oops")})
     v = verify_server(transport, gmail, allowlist, None)
-    _expect(v, Verdict("gmail", "broken", "500 from initialize"))
+    _expect(v, Verdict("gmail", "broken", "none", "500 from initialize"))
     _expect(len(sent), 1)
 
 
@@ -1047,7 +1047,7 @@ def _selftest_verify_200_no_message() -> None:
     })
     _expect(
         verify_server(transport, docs, allowlist, None),
-        Verdict("google-docs", "broken", "tools/list answered with no JSON-RPC message"),
+        Verdict("google-docs", "broken", "none", "tools/list answered with no JSON-RPC message"),
     )
 
 
@@ -1059,7 +1059,7 @@ def _selftest_verify_unreachable() -> None:
         {"initialize": OSError("connection refused")}
     )
     v = verify_server(transport, gmail, allowlist, None)
-    _expect(v, Verdict("gmail", "unreachable", "initialize: connection refused"))
+    _expect(v, Verdict("gmail", "unreachable", "none", "initialize: connection refused"))
     _expect(sent, [])
 
 
@@ -1091,7 +1091,7 @@ def _selftest_verify_sse() -> None:
         }
     )
     v = verify_server(transport, datadog, allowlist, None)
-    _expect(v, Verdict("datadog", "ok", "search_datadog_dashboards answered"))
+    _expect(v, Verdict("datadog", "ok", "none", "search_datadog_dashboards answered"))
     call_req = next(b for _, _, b in sent if b["method"] == "tools/call")
     _expect(call_req["params"]["arguments"], {"count": 1})
 
@@ -1121,6 +1121,7 @@ def _selftest_verify_no_tool_yet() -> None:
         Verdict(
             "google-docs",
             "needs-auth",
+            "none",
             "tools/list answered (2 tools) but sign-in could not be confirmed; "
             "no allowlisted read tool yet",
         ),
@@ -1150,7 +1151,7 @@ def _selftest_verify_tool_missing() -> None:
     v = verify_server(transport, jira, allowlist, None)
     _expect(
         v,
-        Verdict("jira", "broken", "allowlisted jira_get_current_user is not in tools/list"),
+        Verdict("jira", "broken", "none", "allowlisted jira_get_current_user is not in tools/list"),
     )
     _expect("tools/call" in [b["method"] for _, _, b in sent], False)
 
@@ -1240,7 +1241,7 @@ def _selftest_verify_token_redacted() -> None:
     _expect("sekret-123" in out, False)
     _expect(
         out.splitlines()[0],
-        "jira  broken  tools/list returned an error: bad bearer [redacted]",
+        "jira  broken  path: env-token  tools/list returned an error: bad bearer [redacted]",
     )
     _expect(sent[0][1].get("Authorization"), "Bearer sekret-123")
 
@@ -1635,30 +1636,30 @@ _HARNESS_GUARDED = (
     ".cursor/plugins/cache",
 )
 _HARNESS_SIGNED_IN = [
-    f"amplitude  needs-auth  {_HARNESS_TOOLLESS}",
-    "confluence  ok  confluence_list_all_spaces answered",
-    "datadog  ok  search_datadog_dashboards answered",
-    f"datadog-gov  needs-auth  {_HARNESS_TOOLLESS}",
-    "gmail  ok  list_labels answered",
-    "google-calendar  ok  list_calendars answered",
-    f"google-docs  needs-auth  {_HARNESS_TOOLLESS}",
-    "google-drive  ok  list_recent_files answered",
-    f"google-sheets  needs-auth  {_HARNESS_TOOLLESS}",
-    f"google-slides  needs-auth  {_HARNESS_TOOLLESS}",
-    "jira  ok  jira_get_current_user answered",
+    f"amplitude  needs-auth  path: none  {_HARNESS_TOOLLESS}",
+    "confluence  ok  path: none  confluence_list_all_spaces answered",
+    "datadog  ok  path: none  search_datadog_dashboards answered",
+    f"datadog-gov  needs-auth  path: none  {_HARNESS_TOOLLESS}",
+    "gmail  ok  path: none  list_labels answered",
+    "google-calendar  ok  path: none  list_calendars answered",
+    f"google-docs  needs-auth  path: none  {_HARNESS_TOOLLESS}",
+    "google-drive  ok  path: none  list_recent_files answered",
+    f"google-sheets  needs-auth  path: none  {_HARNESS_TOOLLESS}",
+    f"google-slides  needs-auth  path: none  {_HARNESS_TOOLLESS}",
+    "jira  ok  path: none  jira_get_current_user answered",
 ]
 _HARNESS_SIGNED_OUT = [
-    "amplitude  needs-auth  401 from initialize: not signed in yet",
-    "confluence  needs-auth  401 from initialize: not signed in yet",
-    "datadog  needs-auth  401 from initialize: not signed in yet",
-    "datadog-gov  needs-auth  401 from initialize: not signed in yet",
-    "gmail  needs-auth  401 from initialize: not signed in yet",
-    "google-calendar  needs-auth  401 from initialize: not signed in yet",
-    "google-docs  needs-auth  401 from initialize: not signed in yet",
-    "google-drive  needs-auth  401 from initialize: not signed in yet",
-    "google-sheets  needs-auth  401 from initialize: not signed in yet",
-    "google-slides  needs-auth  401 from initialize: not signed in yet",
-    "jira  needs-auth  401 from initialize: not signed in yet",
+    "amplitude  needs-auth  path: none  401 from initialize: not signed in yet",
+    "confluence  needs-auth  path: none  401 from initialize: not signed in yet",
+    "datadog  needs-auth  path: none  401 from initialize: not signed in yet",
+    "datadog-gov  needs-auth  path: none  401 from initialize: not signed in yet",
+    "gmail  needs-auth  path: none  401 from initialize: not signed in yet",
+    "google-calendar  needs-auth  path: none  401 from initialize: not signed in yet",
+    "google-docs  needs-auth  path: none  401 from initialize: not signed in yet",
+    "google-drive  needs-auth  path: none  401 from initialize: not signed in yet",
+    "google-sheets  needs-auth  path: none  401 from initialize: not signed in yet",
+    "google-slides  needs-auth  path: none  401 from initialize: not signed in yet",
+    "jira  needs-auth  path: none  401 from initialize: not signed in yet",
 ]
 
 _HARNESS_CURSOR_ONLY_JSON = """{
@@ -2162,17 +2163,17 @@ _HARNESS_BOTH_CONFLICT = {
         ".claude.json": _HARNESS_BOTH_CONFLICT_CLAUDE_JSON,
     },
     "verify": (1, [
-        f"amplitude  needs-auth  {_HARNESS_TOOLLESS}",
-        "confluence  ok  confluence_list_all_spaces answered",
-        "datadog  broken  500 from initialize",
-        f"datadog-gov  needs-auth  {_HARNESS_TOOLLESS}",
-        "gmail  unreachable  initialize: connection refused",
-        "google-calendar  ok  list_calendars answered",
-        f"google-docs  needs-auth  {_HARNESS_TOOLLESS}",
-        "google-drive  ok  list_recent_files answered",
-        f"google-sheets  needs-auth  {_HARNESS_TOOLLESS}",
-        f"google-slides  needs-auth  {_HARNESS_TOOLLESS}",
-        "jira  ok  jira_get_current_user answered",
+        f"amplitude  needs-auth  path: none  {_HARNESS_TOOLLESS}",
+        "confluence  ok  path: none  confluence_list_all_spaces answered",
+        "datadog  broken  path: none  500 from initialize",
+        f"datadog-gov  needs-auth  path: none  {_HARNESS_TOOLLESS}",
+        "gmail  unreachable  path: none  initialize: connection refused",
+        "google-calendar  ok  path: none  list_calendars answered",
+        f"google-docs  needs-auth  path: none  {_HARNESS_TOOLLESS}",
+        "google-drive  ok  path: none  list_recent_files answered",
+        f"google-sheets  needs-auth  path: none  {_HARNESS_TOOLLESS}",
+        f"google-slides  needs-auth  path: none  {_HARNESS_TOOLLESS}",
+        "jira  ok  path: none  jira_get_current_user answered",
     ]),
 }
 
@@ -2626,6 +2627,197 @@ def _selftest_lock_race_bite() -> None:
     print(f"bite caught: apply-lock-serializes-concurrent-applies fails without the inode check ({failures[0][1]})")
 
 
+_CLAUDE_JIRA_URL = "https://app.wdesk.com/s/mcp-proxy/jira/mcp"
+_CLAUDE_JIRA_TOOL = "mcp__jira__jira_get_current_user"
+
+
+def _selftest_claude_events(tool_name: str, tool_input: dict, is_error: bool, text: str) -> list[dict]:
+    return [
+        {"type": "system", "subtype": "init"},
+        {"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "id": "tu_1", "name": tool_name, "input": tool_input},
+        ]}},
+        {"type": "user", "message": {"content": [
+            {"type": "tool_result", "tool_use_id": "tu_1", "is_error": is_error,
+             "content": [{"type": "text", "text": text}]},
+        ]}},
+        {"type": "result", "subtype": "success", "is_error": False, "result": "done"},
+    ]
+
+
+def _selftest_fake_claude(events: list[dict], returncode: int = 0) -> tuple[Any, list[tuple[list[str], Any]]]:
+    calls: list[tuple[list[str], Any]] = []
+
+    def run(argv: list[str], env: Any) -> tuple[int, str]:
+        calls.append((list(argv), dict(env)))
+        return returncode, "".join(json.dumps(event) + "\n" for event in events)
+
+    return run, calls
+
+
+def _selftest_native(events: list[dict], returncode: int = 0) -> tuple[Verdict, list[Any], list[Any]]:
+    catalog = load(_SHIPPED)
+    allowlist = load_allowlist(_ALLOWLIST, catalog)
+    jira = next(s for s in catalog.servers if s.name == "jira")
+    run, calls = _selftest_fake_claude(events, returncode)
+    transport, sent = _selftest_make_transport({})
+    claude = _CONNECT.ClaudeCode(run, {}, {"jira": _CLAUDE_JIRA_URL})
+    return verify_server(transport, jira, allowlist, None, claude), calls, sent
+
+
+def _selftest_signed_in_jira_transport() -> tuple[Transport, list[tuple[str, dict[str, str], dict]]]:
+    json_h = {"Content-Type": "application/json"}
+    init_body = _selftest_json_rpc_result({"protocolVersion": "2025-06-18"})
+    list_body = json.dumps(
+        {"jsonrpc": "2.0", "id": 2, "result": {"tools": [{"name": "jira_get_current_user"}]}}
+    ).encode()
+    call_body = json.dumps({"jsonrpc": "2.0", "id": 3, "result": {"content": [], "isError": False}}).encode()
+    return _selftest_make_transport({
+        "initialize": (200, {**json_h, "Mcp-Session-Id": "s-1"}, init_body),
+        "notifications/initialized": (202, {}, b""),
+        "tools/list": (200, json_h, list_body),
+        "tools/call": (200, json_h, call_body),
+    })
+
+
+def _selftest_home_with_claude_jira(tmp: str, servers: dict[str, Any] | None = None) -> tuple[Path, dict[str, str]]:
+    home = Path(tmp)
+    mcp = {"jira": {"type": "http", "url": _CLAUDE_JIRA_URL}} if servers is None else servers
+    _selftest_write_json(home / ".claude.json", {"numStartups": 3, "mcpServers": mcp})
+    bin_dir = home / "bin"
+    bin_dir.mkdir()
+    _selftest_fake_exe(bin_dir, "claude")
+    return home, {"PATH": str(bin_dir), "HOME": str(home)}
+
+
+def _selftest_client_native_ok() -> None:
+    v, calls, sent = _selftest_native(_selftest_claude_events(_CLAUDE_JIRA_TOOL, {}, False, "{}"))
+    _expect(v, Verdict("jira", "ok", "client-native", "jira_get_current_user answered through Claude Code"))
+    _expect(sent, [])
+    argv = calls[0][0]
+    _expect(
+        (len(calls), argv[:2], argv[argv.index("--allowedTools") + 1],
+         argv[argv.index("--tools") + 1], argv[argv.index("--permission-prompts") + 1]),
+        (1, ["claude", "-p"], _CLAUDE_JIRA_TOOL, "", "none"),
+    )
+
+
+def _selftest_client_native_through_main() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        _, env = _selftest_home_with_claude_jira(tmp)
+        run, calls = _selftest_fake_claude(_selftest_claude_events(_CLAUDE_JIRA_TOOL, {}, False, "{}"))
+        transport, sent = _selftest_make_transport({})
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = main(["verify", "--server", "jira"], env, transport, run)
+        _expect((rc, buf.getvalue().splitlines(), sent, calls[0][1]),
+                (0, ["jira  ok  path: client-native  jira_get_current_user answered through Claude Code"], [], env))
+
+
+def _selftest_client_native_401_needs_auth() -> None:
+    v, _, _ = _selftest_native(_selftest_claude_events(_CLAUDE_JIRA_TOOL, {}, True, "Error: 401 Unauthorized"))
+    _expect(v, Verdict("jira", "needs-auth", "client-native",
+                       "jira_get_current_user needs sign-in in Claude Code: Error: 401 Unauthorized"))
+
+
+def _selftest_client_native_tool_error_broken() -> None:
+    v, _, _ = _selftest_native(_selftest_claude_events(_CLAUDE_JIRA_TOOL, {}, True, "Tool exploded"))
+    _expect(v, Verdict("jira", "broken", "client-native",
+                       "jira_get_current_user returned an error through Claude Code: Tool exploded"))
+
+
+def _selftest_client_native_not_logged_in_needs_auth() -> None:
+    events = [{"type": "result", "subtype": "success", "is_error": True, "result": "Not logged in · Please run /login"}]
+    v, _, _ = _selftest_native(events, returncode=1)
+    _expect(v, Verdict("jira", "needs-auth", "client-native",
+                       "Claude Code is not signed in: Not logged in · Please run /login"))
+
+
+def _selftest_client_native_cli_failure_unreachable() -> None:
+    events = [{"type": "result", "subtype": "success", "is_error": True, "result": "API Error: 500 upstream down"}]
+    v, _, _ = _selftest_native(events, returncode=1)
+    _expect(v, Verdict("jira", "unreachable", "client-native", "claude -p did not finish: API Error: 500 upstream down"))
+
+
+def _selftest_client_native_no_call_needs_auth() -> None:
+    events = [{"type": "result", "subtype": "success", "is_error": False, "result": "done"}]
+    v, _, _ = _selftest_native(events)
+    _expect(v, Verdict("jira", "needs-auth", "client-native",
+                       "claude -p did not call jira_get_current_user; check it is listed and signed in "
+                       "under /mcp in Claude Code, then verify again"))
+
+
+def _selftest_client_native_wrong_args_needs_auth() -> None:
+    v, _, _ = _selftest_native(_selftest_claude_events(_CLAUDE_JIRA_TOOL, {"x": 1}, False, "{}"))
+    _expect(v, Verdict("jira", "needs-auth", "client-native",
+                       "claude -p did not make the allowlisted call to jira_get_current_user; "
+                       "sign-in could not be confirmed"))
+
+
+def _selftest_client_native_run_error_unreachable() -> None:
+    catalog = load(_SHIPPED)
+    allowlist = load_allowlist(_ALLOWLIST, catalog)
+    jira = next(s for s in catalog.servers if s.name == "jira")
+
+    def run(argv: list[str], env: Any) -> tuple[int, str]:
+        raise OSError("claude: no such file")
+
+    transport, _ = _selftest_make_transport({})
+    claude = _CONNECT.ClaudeCode(run, {}, {"jira": _CLAUDE_JIRA_URL})
+    _expect(verify_server(transport, jira, allowlist, None, claude),
+            Verdict("jira", "unreachable", "client-native", "claude -p did not finish: claude: no such file"))
+
+
+def _selftest_env_token_overrides_client() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        _, env = _selftest_home_with_claude_jira(tmp)
+        env["CONNECT_MCP_TOKEN_JIRA"] = "sekret-123"
+        run, calls = _selftest_fake_claude(_selftest_claude_events(_CLAUDE_JIRA_TOOL, {}, False, "{}"))
+        transport, sent = _selftest_signed_in_jira_transport()
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = main(["verify", "--server", "jira"], env, transport, run)
+        _expect((rc, buf.getvalue().splitlines(), calls, sent[0][1].get("Authorization")),
+                (0, ["jira  ok  path: env-token  jira_get_current_user answered"], [], "Bearer sekret-123"))
+
+
+def _selftest_no_client_on_path_is_none() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        home, env = _selftest_home_with_claude_jira(tmp)
+        env["PATH"] = str(home / "empty-bin")
+        run, calls = _selftest_fake_claude(_selftest_claude_events(_CLAUDE_JIRA_TOOL, {}, False, "{}"))
+        transport, _ = _selftest_make_transport({"initialize": (401, {}, b"")})
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = main(["verify", "--server", "jira"], env, transport, run)
+        _expect((rc, buf.getvalue().splitlines()[:1], calls),
+                (0, ["jira  needs-auth  path: none  401 from initialize: not signed in yet"], []))
+
+
+def _selftest_no_client_flag_is_none() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        _, env = _selftest_home_with_claude_jira(tmp)
+        run, calls = _selftest_fake_claude(_selftest_claude_events(_CLAUDE_JIRA_TOOL, {}, False, "{}"))
+        transport, _ = _selftest_make_transport({"initialize": (401, {}, b"")})
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = main(["verify", "--server", "jira", "--no-client"], env, transport, run)
+        _expect((rc, buf.getvalue().splitlines()[:1], calls),
+                (0, ["jira  needs-auth  path: none  401 from initialize: not signed in yet"], []))
+
+
+def _selftest_client_native_needs_config_entry() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        _, env = _selftest_home_with_claude_jira(tmp, servers={})
+        run, calls = _selftest_fake_claude(_selftest_claude_events(_CLAUDE_JIRA_TOOL, {}, False, "{}"))
+        transport, _ = _selftest_make_transport({"initialize": (401, {}, b"")})
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = main(["verify", "--server", "jira"], env, transport, run)
+        _expect((rc, buf.getvalue().splitlines()[:1], calls),
+                (0, ["jira  needs-auth  path: none  401 from initialize: not signed in yet"], []))
+
+
 _SELFTEST_CASES = [
     ("shipped-inventory", _selftest_shipped_inventory),
     ("local-with-url-rejected", _selftest_local_with_url_rejected),
@@ -2731,6 +2923,19 @@ _SELFTEST_CASES = [
     ("apply-leaves-no-lock-file", _selftest_apply_leaves_no_lock_file),
     ("apply-lock-serializes-concurrent-applies", _selftest_lock_serializes),
     ("apply-lock-race-bite", _selftest_lock_race_bite),
+    ("verify-client-native-ok", _selftest_client_native_ok),
+    ("verify-client-native-through-main", _selftest_client_native_through_main),
+    ("verify-client-native-401-needs-auth", _selftest_client_native_401_needs_auth),
+    ("verify-client-native-tool-error-broken", _selftest_client_native_tool_error_broken),
+    ("verify-client-native-not-logged-in-needs-auth", _selftest_client_native_not_logged_in_needs_auth),
+    ("verify-client-native-cli-failure-unreachable", _selftest_client_native_cli_failure_unreachable),
+    ("verify-client-native-no-call-needs-auth", _selftest_client_native_no_call_needs_auth),
+    ("verify-client-native-wrong-args-needs-auth", _selftest_client_native_wrong_args_needs_auth),
+    ("verify-client-native-run-error-unreachable", _selftest_client_native_run_error_unreachable),
+    ("verify-env-token-overrides-client", _selftest_env_token_overrides_client),
+    ("verify-no-client-on-path-is-none", _selftest_no_client_on_path_is_none),
+    ("verify-no-client-flag-is-none", _selftest_no_client_flag_is_none),
+    ("verify-client-native-needs-config-entry", _selftest_client_native_needs_config_entry),
 ]
 
 

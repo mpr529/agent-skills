@@ -97,9 +97,9 @@ Run the verify command.
 python3 scripts/connect.py verify
 ```
 
-Verify prints one line for each hosted server. The line gives the server name, a status, and a detail. The next sections explain each status.
+Verify prints one line for each hosted server. The line gives the server name, a status, the path it took (`client-native`, `env-token`, or `none`), and a detail. The next sections explain each status.
 
-UNVERIFIED. A signed-in `ok` has not been seen. Without a token, verify reaches the live servers and gets the `needs-auth` answers you should expect before you sign in. No person with a signed-in account has run verify yet.
+UNVERIFIED. A signed-in `ok` through `client-native` has not been seen. The selftest cases prove the mapping from Claude Code's output to each status, not a live sign-in. Without a token, verify reaches the live servers and gets the `needs-auth` answers you should expect before you sign in. No person with a signed-in account has run verify yet.
 
 ## Click-through path for claude.ai
 

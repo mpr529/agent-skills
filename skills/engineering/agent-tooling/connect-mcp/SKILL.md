@@ -71,10 +71,16 @@ Then check the servers.
 python3 scripts/connect.py verify
 ```
 
-The script cannot read the sign-in a client stores. It uses a token only when one is set in
-`CONNECT_MCP_TOKEN_<NAME>`, for example `CONNECT_MCP_TOKEN_GOOGLE_DRIVE`, and it never
-prints one. Without a token it reports `needs-auth`, which is expected. The check from inside
-a signed-in client is the last section.
+Each line names the path the check took.
+
+| Path | What verify does |
+| --- | --- |
+| `client-native` | Claude Code runs the server's one allowlisted read tool through `claude -p`, so the sign-in Claude Code already holds is used. Verify reads the result and never the stored credential. It needs `claude` on PATH and the same server name and URL in `~/.claude.json`. Each such server costs one short model call. |
+| `env-token` | The override. Set `CONNECT_MCP_TOKEN_<NAME>`, for example `CONNECT_MCP_TOKEN_GOOGLE_DRIVE`, and verify calls the read tool with that token. It never prints one. |
+| `none` | No sign-in path. Verify makes an unauthenticated call, so it reports `needs-auth` unless the server answers without sign-in. Cursor desktop has no client-native path yet, and a server that an installed plugin supplies is also checked here. |
+
+`Connected` in `claude mcp list` does not prove a sign-in, and verify does not use it. Pass
+`--no-client` to skip the Claude Code path and its model calls.
 
 ## Click-through path for claude.ai
 

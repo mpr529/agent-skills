@@ -6,7 +6,7 @@
   python3 skills/engineering/agent-tooling/connect-mcp/scripts/connect.py detect [--home DIR]
   python3 skills/engineering/agent-tooling/connect-mcp/scripts/connect.py plan [--home DIR] [--file PATH] [--json]
   python3 skills/engineering/agent-tooling/connect-mcp/scripts/connect.py apply [--home DIR] [--file PATH]
-  python3 skills/engineering/agent-tooling/connect-mcp/scripts/connect.py verify [--file PATH] [--allowlist PATH] [--server NAME]
+  python3 skills/engineering/agent-tooling/connect-mcp/scripts/connect.py verify [--file PATH] [--allowlist PATH] [--server NAME] [--no-client]
   python3 skills/engineering/agent-tooling/connect-mcp/scripts/connect.py snapshot [--file PATH] [--allowlist PATH]
   python3 skills/engineering/agent-tooling/connect-mcp/scripts/connect.py reconcile [--file PATH] [--allowlist PATH] [--snapshot PATH]
 """
@@ -21,6 +21,7 @@ import os
 import re
 import shutil
 import stat
+import subprocess
 import sys
 import tempfile
 import time
@@ -63,6 +64,10 @@ _NEEDS_AUTH_NOTE = (
 
 Status = Literal["ok", "needs-auth", "broken", "unreachable"]
 Transport = Callable[[str, dict[str, str], bytes], tuple[int, dict[str, str], bytes]]
+ClientRun = Callable[[list[str], Mapping[str, str]], tuple[int, str]]
+PATH_ENV_TOKEN = "env-token"
+PATH_CLIENT = "client-native"
+PATH_NONE = "none"
 
 
 @dataclass(frozen=True)
@@ -118,6 +123,7 @@ class ReadTool:
 class Verdict:
     server: str
     status: Status
+    path: str
     detail: str
 
 
@@ -1101,11 +1107,150 @@ def _verify_steps(
     return "ok", f"{entry.tool} answered"
 
 
-def verify_server(
+@dataclass(frozen=True)
+class ClaudeCode:
+    run: ClientRun
+    env: Mapping[str, str]
+    configured: Mapping[str, str]
+
+
+_CLAUDE_TIMEOUT_S = 180
+_CLAUDE_BUDGET_USD = "0.50"
+_AUTH_WORDS = re.compile(
+    r"\b(?:401|403|unauthori[sz]ed|forbidden|sign[ -]?in|log[ -]?in|logged[ -]?in|"
+    r"authenticat\w*|authori[sz]ation|re-?authori[sz]e)\b|/login\b",
+    re.IGNORECASE,
+)
+
+
+def _run_claude(argv: list[str], env: Mapping[str, str]) -> tuple[int, str]:
+    with tempfile.TemporaryDirectory() as cwd:
+        done = subprocess.run(
+            argv,
+            cwd=cwd,
+            env=dict(env),
+            capture_output=True,
+            text=True,
+            timeout=_CLAUDE_TIMEOUT_S,
+            check=False,
+        )
+    return done.returncode, done.stdout
+
+
+def _claude_argv(tool_name: str, arguments: dict) -> list[str]:
+    prompt = (
+        f"Call the tool {tool_name} once with exactly this JSON as its arguments: "
+        f"{json.dumps(arguments, sort_keys=True)}. Call no other tool, then reply with the word done."
+    )
+    return [
+        "claude", "-p", prompt,
+        "--output-format", "stream-json", "--verbose",
+        "--tools", "",
+        "--allowedTools", tool_name,
+        "--permission-prompts", "none",
+        "--no-session-persistence",
+        "--max-budget-usd", _CLAUDE_BUDGET_USD,
+    ]
+
+
+def _claude_events(stdout: str) -> list[dict]:
+    events: list[dict] = []
+    for line in stdout.splitlines():
+        try:
+            msg = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(msg, dict):
+            events.append(msg)
+    return events
+
+
+def _message_blocks(event: dict) -> list[dict]:
+    message = event.get("message")
+    content = message.get("content") if isinstance(message, dict) else None
+    if not isinstance(content, list):
+        return []
+    return [block for block in content if isinstance(block, dict)]
+
+
+def _result_text(block: dict) -> str:
+    content = block.get("content")
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        return " ".join(
+            str(part.get("text", "")) for part in content if isinstance(part, dict)
+        )
+    return ""
+
+
+def _short(text: str) -> str:
+    line = next((part.strip() for part in text.splitlines() if part.strip()), "")
+    return line[:160]
+
+
+def _claude_outcome(
+    events: list[dict], returncode: int, server: str, tool: str, arguments: dict
+) -> tuple[Status, str]:
+    result = next((e for e in events if e.get("type") == "result"), None)
+    full_name = f"mcp__{server}__{tool}"
+    calls = [
+        b
+        for e in events
+        if e.get("type") == "assistant"
+        for b in _message_blocks(e)
+        if b.get("type") == "tool_use" and b.get("name") == full_name
+    ]
+    if not calls:
+        if result is None or result.get("is_error") or returncode != 0:
+            reason = _short(str(result.get("result", ""))) if result else f"exit {returncode}"
+            if _AUTH_WORDS.search(reason):
+                return "needs-auth", f"Claude Code is not signed in: {reason}"
+            return "unreachable", f"claude -p did not finish: {reason}"
+        return "needs-auth", (
+            f"claude -p did not call {tool}; check it is listed and signed in under /mcp "
+            "in Claude Code, then verify again"
+        )
+    call = calls[0]
+    if call.get("input") != arguments:
+        return "needs-auth", f"claude -p did not make the allowlisted call to {tool}; sign-in could not be confirmed"
+    results = [
+        b
+        for e in events
+        if e.get("type") == "user"
+        for b in _message_blocks(e)
+        if b.get("type") == "tool_result" and b.get("tool_use_id") == call.get("id")
+    ]
+    if not results:
+        return "needs-auth", f"claude -p gave no result for {tool}; sign-in could not be confirmed"
+    answer = results[0]
+    text = _result_text(answer)
+    if answer.get("is_error"):
+        if _AUTH_WORDS.search(text):
+            return "needs-auth", f"{tool} needs sign-in in Claude Code: {_short(text)}"
+        return "broken", f"{tool} returned an error through Claude Code: {_short(text)}"
+    return "ok", f"{tool} answered through Claude Code"
+
+
+def _claude_verdict(server: Hosted, entry: ReadTool, claude: ClaudeCode) -> Verdict:
+    tool = entry.tool or ""
+    argv = _claude_argv(f"mcp__{server.name}__{tool}", entry.arguments)
+    try:
+        returncode, stdout = claude.run(argv, claude.env)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return Verdict(server.name, "unreachable", PATH_CLIENT, f"claude -p did not finish: {exc}")
+    status, detail = _claude_outcome(
+        _claude_events(stdout), returncode, server.name, tool, entry.arguments
+    )
+    return Verdict(server.name, status, PATH_CLIENT, detail)
+
+
+def _http_verdict(
     transport: Transport,
     server: Hosted,
     allowlist: dict[str, ReadTool],
     token: str | None,
+    path: str,
 ) -> Verdict:
     headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
     if token:
@@ -1114,7 +1259,41 @@ def verify_server(
         status, detail = _verify_steps(transport, server, allowlist[server.name], allowlist, headers)
     except _Stop as stop:
         status, detail = stop.status, stop.detail
-    return Verdict(server.name, status, _redact_detail(detail, token))
+    return Verdict(server.name, status, path, _redact_detail(detail, token))
+
+
+def verify_server(
+    transport: Transport,
+    server: Hosted,
+    allowlist: dict[str, ReadTool],
+    token: str | None,
+    claude: ClaudeCode | None = None,
+) -> Verdict:
+    entry = allowlist[server.name]
+    if token:
+        return _http_verdict(transport, server, allowlist, token, PATH_ENV_TOKEN)
+    if claude is not None and entry.tool is not None and claude.configured.get(server.name) == server.url:
+        return _claude_verdict(server, entry, claude)
+    return _http_verdict(transport, server, allowlist, None, PATH_NONE)
+
+
+def _claude_code(env: Mapping[str, str], run: ClientRun | None) -> ClaudeCode | None:
+    path_env = env.get("PATH", "")
+    if run is None or not path_env or shutil.which("claude", path=path_env) is None:
+        return None
+    home = env.get("HOME")
+    if not home:
+        return None
+    client = next(c for c in CLIENTS if c.id == "claude-code")
+    entries, error = _read_mcp_servers(Path(home), client)
+    if error is not None or entries is None:
+        return None
+    configured = {
+        name: entry["url"]
+        for name, entry in entries.items()
+        if isinstance(entry, dict) and isinstance(entry.get("url"), str)
+    }
+    return ClaudeCode(run=run, env=env, configured=configured)
 
 
 def verify(
@@ -1123,7 +1302,9 @@ def verify(
     transport: Transport,
     env: Mapping[str, str],
     only: tuple[str, ...] = (),
+    client: ClientRun | None = None,
 ) -> tuple[Verdict, ...]:
+    claude = _claude_code(env, client)
     out: list[Verdict] = []
     for server in catalog.servers:
         if not isinstance(server, Hosted):
@@ -1131,7 +1312,7 @@ def verify(
         if only and server.name not in only:
             continue
         token = env.get(token_env(server.name)) or None
-        out.append(verify_server(transport, server, allowlist, token))
+        out.append(verify_server(transport, server, allowlist, token, claude))
     return tuple(out)
 
 
@@ -1274,13 +1455,14 @@ def _cmd_verify(args: argparse.Namespace) -> int:
             print(f'error: no hosted server named "{name}" in servers.json')
             return 1
     only = tuple(args.server)
-    verdicts = verify(catalog, allowlist, args.transport, args.env, only)
+    client = None if args.no_client else args.client
+    verdicts = verify(catalog, allowlist, args.transport, args.env, only, client)
     if not verdicts:
         print("error: no hosted servers in servers.json to verify")
         return 1
     rc = 0
     for v in verdicts:
-        print(f"{v.server}  {v.status}  {v.detail}")
+        print(f"{v.server}  {v.status}  path: {v.path}  {v.detail}")
         if v.status in ("broken", "unreachable"):
             rc = 1
     if any(v.status == "needs-auth" for v in verdicts):
@@ -1441,6 +1623,7 @@ def main(
     argv: list[str] | None = None,
     env: Mapping[str, str] | None = None,
     transport: Transport | None = None,
+    client: ClientRun | None = None,
 ) -> int:
     parser = argparse.ArgumentParser(description="Check the connect-mcp server list.")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -1448,10 +1631,11 @@ def main(
     val.add_argument("--file", default=str(_SHIPPED))
     val.add_argument("--allowlist", default=str(_ALLOWLIST))
     sub.add_parser("selftest", help="run the fixture cases")
-    vrf = sub.add_parser("verify", help="verify hosted MCP servers over HTTP")
+    vrf = sub.add_parser("verify", help="verify hosted MCP servers")
     vrf.add_argument("--file", default=str(_SHIPPED))
     vrf.add_argument("--allowlist", default=str(_ALLOWLIST))
     vrf.add_argument("--server", action="append", default=[])
+    vrf.add_argument("--no-client", action="store_true", help="skip the Claude Code path")
     snap = sub.add_parser("snapshot", help="print the expected state that reconcile compares against")
     snap.add_argument("--file", default=str(_SHIPPED))
     snap.add_argument("--allowlist", default=str(_ALLOWLIST))
@@ -1471,6 +1655,7 @@ def main(
     args = parser.parse_args(argv)
     args.env = os.environ if env is None else env
     args.transport = _http_transport if transport is None else transport
+    args.client = _run_claude if client is None else client
     if args.command == "validate":
         return _cmd_validate(args)
     if args.command == "detect":
