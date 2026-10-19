@@ -1,0 +1,36 @@
+{
+  "schema": 1,
+  "todo": [
+    "Local servers are not listed yet. The local catalog is the servers.json that wk-plugin-mcp embeds, and the session that drafted this file could not read that repo. Copy each local server's command, args, and env variable names from it."
+  ],
+  "routes": [
+    {
+      "id": "mcp-proxy",
+      "operator": "Workiva",
+      "match": {"host": "app.wdesk.com", "path_prefix": "/s/mcp-proxy/"}
+    },
+    {
+      "id": "google",
+      "operator": "Google",
+      "match": {"host_suffix": ".googleapis.com"}
+    },
+    {
+      "id": "amplitude",
+      "operator": "Amplitude",
+      "match": {"host": "mcp.amplitude.com"}
+    }
+  ],
+  "servers": [
+    {"name": "amplitude", "kind": "hosted", "url": "https://mcp.amplitude.com/mcp", "plugin": "wk-analytics"},
+    {"name": "confluence", "kind": "hosted", "url": "https://app.wdesk.com/s/mcp-proxy/confluence/mcp", "plugin": "mcp-confluence"},
+    {"name": "datadog", "kind": "hosted", "url": "https://app.wdesk.com/s/mcp-proxy/datadog/mcp", "plugin": "mcp-datadog"},
+    {"name": "datadog-gov", "kind": "hosted", "url": "https://app.wdesk.com/s/mcp-proxy/datadog-gov/mcp", "plugin": "mcp-datadog-gov"},
+    {"name": "gmail", "kind": "hosted", "url": "https://gmailmcp.googleapis.com/mcp/v1", "plugin": "mcp-gmail"},
+    {"name": "google-calendar", "kind": "hosted", "url": "https://calendarmcp.googleapis.com/mcp/v1", "plugin": "mcp-google-calendar"},
+    {"name": "google-docs", "kind": "hosted", "url": "https://docsmcp.googleapis.com/mcp/v1", "plugin": "mcp-google-docs"},
+    {"name": "google-drive", "kind": "hosted", "url": "https://drivemcp.googleapis.com/mcp/v1", "plugin": "mcp-google-drive"},
+    {"name": "google-sheets", "kind": "hosted", "url": "https://sheetsmcp.googleapis.com/mcp/v1", "plugin": "mcp-google-sheets"},
+    {"name": "google-slides", "kind": "hosted", "url": "https://slidesmcp.googleapis.com/mcp/v1", "plugin": "mcp-google-slides"},
+    {"name": "jira", "kind": "hosted", "url": "https://app.wdesk.com/s/mcp-proxy/jira/mcp", "plugin": "mcp-jira"}
+  ]
+}
