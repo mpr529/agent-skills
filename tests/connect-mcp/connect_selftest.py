@@ -10,7 +10,7 @@ import os
 import sys
 import tempfile
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 _CONNECT_PATH = Path(__file__).resolve().parents[2] / "skills/engineering/agent-tooling/connect-mcp/scripts/connect.py"
 _spec = importlib.util.spec_from_file_location("connect", _CONNECT_PATH)
@@ -18,21 +18,31 @@ _CONNECT = importlib.util.module_from_spec(_spec)
 sys.modules["connect"] = _CONNECT
 _spec.loader.exec_module(_CONNECT)
 
+CatalogError = _CONNECT.CatalogError
 Hosted = _CONNECT.Hosted
 Local = _CONNECT.Local
+Refused = _CONNECT.Refused
 Step = _CONNECT.Step
+Transport = _CONNECT.Transport
+Verdict = _CONNECT.Verdict
+_ALLOWLIST = _CONNECT._ALLOWLIST
+_NEEDS_AUTH_NOTE = _CONNECT._NEEDS_AUTH_NOTE
 _SHIPPED = _CONNECT._SHIPPED
 _expect = _CONNECT._expect
 _expect_errors = _CONNECT._expect_errors
+_looks_like_write = _CONNECT._looks_like_write
 _shipped_routes = _CONNECT._shipped_routes
 apply = _CONNECT.apply
+call_read_tool = _CONNECT.call_read_tool
 classify = _CONNECT.classify
 detect = _CONNECT.detect
 load = _CONNECT.load
+load_allowlist = _CONNECT.load_allowlist
 main = _CONNECT.main
 parse = _CONNECT.parse
 plan = _CONNECT.plan
 route_of = _CONNECT.route_of
+verify_server = _CONNECT.verify_server
 
 
 def _selftest_shipped_inventory() -> None:
@@ -767,6 +777,494 @@ def _selftest_apply_unread_cache_blocked() -> None:
         _expect({line.split("  ", 2)[2] for line in lines}, {f"skipped (blocked)  {_UNREAD}"})
 
 
+def _selftest_make_transport(
+    script: dict[str, tuple[int, dict[str, str], bytes] | BaseException],
+) -> tuple[Transport, list[tuple[str, dict[str, str], dict]]]:
+    sent: list[tuple[str, dict[str, str], dict]] = []
+
+    def transport(url: str, headers: dict[str, str], body: bytes) -> tuple[int, dict[str, str], bytes]:
+        parsed = json.loads(body.decode("utf-8"))
+        method = parsed["method"]
+        outcome = script[method]
+        if isinstance(outcome, BaseException):
+            raise outcome
+        sent.append((url, dict(headers), parsed))
+        return outcome
+
+    return transport, sent
+
+
+def _selftest_json_rpc_result(result: dict) -> bytes:
+    return json.dumps({"jsonrpc": "2.0", "id": 1, "result": result}).encode("utf-8")
+
+
+def _selftest_allowlist_shipped() -> None:
+    catalog = load(_SHIPPED)
+    al = load_allowlist(_ALLOWLIST, catalog)
+    hosted = sorted(s.name for s in catalog.servers if isinstance(s, Hosted))
+    _expect(sorted(al.keys()), hosted)
+    _expect({n: (e.tool, e.arguments) for n, e in al.items()}, {
+        "amplitude": (None, {}),
+        "confluence": ("confluence_list_all_spaces", {}),
+        "datadog": ("search_datadog_dashboards", {"count": 1}),
+        "datadog-gov": (None, {}),
+        "gmail": ("list_labels", {}),
+        "google-calendar": ("list_calendars", {}),
+        "google-docs": (None, {}),
+        "google-drive": ("list_recent_files", {}),
+        "google-sheets": (None, {}),
+        "google-slides": (None, {}),
+        "jira": ("jira_get_current_user", {}),
+    })
+    for name, entry in al.items():
+        _expect(entry.todo is not None and entry.todo.startswith(f"{name}: "), True)
+    raw = json.loads(_ALLOWLIST.read_text(encoding="utf-8"))["servers"]
+    _expect(
+        sorted(n for n, e in raw.items() if e.get("readonly") is True and e.get("source") and e.get("why")),
+        ["confluence", "datadog", "gmail", "google-calendar", "google-drive", "jira"],
+    )
+
+
+def _selftest_allowlist_refuses_write_tools() -> None:
+    catalog = load(_SHIPPED)
+    base = json.loads(_ALLOWLIST.read_text(encoding="utf-8"))
+    writes = [
+        "reply", "forward", "jira_transition_issue", "jira_assign_issues", "jira_add_comment",
+        "sendMessage", "archive-thread", "send_message", "create_draft", "trash_thread", "update_values", "delete_event",
+        "jira_create_issue", "remove_member", "modify_labels", "move_file", "share_file",
+        "post_comment", "copy_file", "respond_to_event", "write_file", "set_permissions",
+        "patch_page", "label_thread", "apply_sensitive_thread_label", "insert_dimension",
+    ]
+    refused = []
+    for tool in writes:
+        servers = dict(base["servers"])
+        servers["gmail"] = {
+            "tool": tool, "arguments": {}, "readonly": True, "source": "s", "why": "w", "todo": "gmail: x",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "allowlist.json"
+            path.write_text(json.dumps({"schema": 1, "status": "draft", "servers": servers}))
+            try:
+                load_allowlist(path, catalog)
+            except CatalogError as exc:
+                refused.extend(exc.errors)
+    _expect(refused, [
+        f"allowlist gmail: {t} looks like a write tool and cannot be allowlisted" for t in writes
+    ])
+    _expect(
+        [t for t in ("confluence_list_all_spaces", "search_datadog_dashboards", "list_labels",
+                     "list_calendars", "list_recent_files", "jira_get_current_user")
+         if _looks_like_write(t)],
+        [],
+    )
+
+
+def _selftest_allowlist_requires_attestation() -> None:
+    catalog = load(_SHIPPED)
+    base = json.loads(_ALLOWLIST.read_text(encoding="utf-8"))
+    attested = {"tool": "list_labels", "arguments": {}, "readonly": True, "source": "s", "why": "w"}
+    cases = [
+        ({k: v for k, v in attested.items() if k != "readonly"}, ["allowlist gmail: list_labels needs readonly: true"]),
+        ({**attested, "readonly": False}, ["allowlist gmail: list_labels needs readonly: true"]),
+        ({**attested, "readonly": "true"}, ["allowlist gmail: list_labels needs readonly: true"]),
+        ({k: v for k, v in attested.items() if k != "why"}, ["allowlist gmail: list_labels needs a why"]),
+        ({**attested, "source": "  "}, ["allowlist gmail: list_labels needs a source"]),
+    ]
+    got = []
+    for entry, _ in cases:
+        servers = {**base["servers"], "gmail": entry}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "allowlist.json"
+            path.write_text(json.dumps({"schema": 1, "status": "draft", "servers": servers}))
+            try:
+                load_allowlist(path, catalog)
+                got.append([])
+            except CatalogError as exc:
+                got.append(exc.errors)
+    _expect(got, [errors for _, errors in cases])
+
+
+def _selftest_allowlist_rejects() -> None:
+    catalog = load(_SHIPPED)
+    base = json.loads(_ALLOWLIST.read_text(encoding="utf-8"))
+    servers = dict(base["servers"])
+    del servers["gmail"]
+    servers["nope"] = {"tool": None, "arguments": {}, "todo": "nope: x"}
+    servers["jira"] = {"tool": None, "arguments": {}}
+    bad = {"schema": 1, "status": "draft", "servers": servers}
+    with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as fh:
+        json.dump(bad, fh)
+        path = Path(fh.name)
+    try:
+        try:
+            load_allowlist(path, catalog)
+        except CatalogError as exc:
+            _expect(
+                exc.errors,
+                [
+                    "allowlist jira: a server with no tool needs a todo",
+                    "allowlist: no entry for gmail",
+                    "allowlist: nope is not a hosted server",
+                ],
+            )
+        else:
+            raise AssertionError("expected CatalogError")
+    finally:
+        path.unlink()
+
+
+def _selftest_verify_200_ok() -> None:
+    catalog = load(_SHIPPED)
+    allowlist = load_allowlist(_ALLOWLIST, catalog)
+    jira = next(s for s in catalog.servers if s.name == "jira")
+    init_body = _selftest_json_rpc_result(
+        {"protocolVersion": "2025-06-18", "capabilities": {}}
+    )
+    list_body = json.dumps(
+        {
+            "jsonrpc": "2.0",
+            "id": 2,
+            "result": {
+                "tools": [
+                    {"name": "jira_get_current_user"},
+                    {"name": "jira_create_issue"},
+                ]
+            },
+        }
+    ).encode()
+    call_body = json.dumps(
+        {
+            "jsonrpc": "2.0",
+            "id": 3,
+            "result": {"content": [], "isError": False},
+        }
+    ).encode()
+    transport, sent = _selftest_make_transport(
+        {
+            "initialize": (
+                200,
+                {"Content-Type": "application/json", "Mcp-Session-Id": "s-1"},
+                init_body,
+            ),
+            "notifications/initialized": (202, {}, b""),
+            "tools/list": (200, {"Content-Type": "application/json"}, list_body),
+            "tools/call": (200, {"Content-Type": "application/json"}, call_body),
+        }
+    )
+    v = verify_server(transport, jira, allowlist, None)
+    _expect(v, Verdict("jira", "ok", "jira_get_current_user answered"))
+    _expect([b["method"] for _, _, b in sent], [
+        "initialize",
+        "notifications/initialized",
+        "tools/list",
+        "tools/call",
+    ])
+    call_req = next(b for _, _, b in sent if b["method"] == "tools/call")
+    _expect(call_req["params"], {"name": "jira_get_current_user", "arguments": {}})
+    for _, headers, body in sent[1:]:
+        _expect(headers.get("Mcp-Session-Id"), "s-1")
+
+
+def _selftest_verify_401_needs_auth() -> None:
+    catalog = load(_SHIPPED)
+    allowlist = load_allowlist(_ALLOWLIST, catalog)
+    gmail = next(s for s in catalog.servers if s.name == "gmail")
+    transport, sent = _selftest_make_transport({"initialize": (401, {}, b"")})
+    v = verify_server(transport, gmail, allowlist, None)
+    _expect(v, Verdict("gmail", "needs-auth", "401 from initialize: not signed in yet"))
+    _expect(len(sent), 1)
+
+
+def _selftest_verify_403_needs_auth() -> None:
+    catalog = load(_SHIPPED)
+    allowlist = load_allowlist(_ALLOWLIST, catalog)
+    gmail = next(s for s in catalog.servers if s.name == "gmail")
+    json_h = {"Content-Type": "application/json"}
+    transport, sent = _selftest_make_transport({
+        "initialize": (200, json_h, json.dumps({"jsonrpc": "2.0", "id": 1, "result": {}}).encode()),
+        "notifications/initialized": (202, {}, b""),
+        "tools/list": (200, json_h, json.dumps(
+            {"jsonrpc": "2.0", "id": 2, "result": {"tools": [{"name": "list_labels"}]}}
+        ).encode()),
+        "tools/call": (403, {}, b"forbidden"),
+    })
+    _expect(
+        verify_server(transport, gmail, allowlist, None),
+        Verdict("gmail", "needs-auth", "403 from list_labels: sign-in lacks access, re-authorize"),
+    )
+    _expect([b["method"] for _, _, b in sent][-1], "tools/call")
+
+
+def _selftest_verify_500_broken() -> None:
+    catalog = load(_SHIPPED)
+    allowlist = load_allowlist(_ALLOWLIST, catalog)
+    gmail = next(s for s in catalog.servers if s.name == "gmail")
+    transport, sent = _selftest_make_transport({"initialize": (500, {}, b"oops")})
+    v = verify_server(transport, gmail, allowlist, None)
+    _expect(v, Verdict("gmail", "broken", "500 from initialize"))
+    _expect(len(sent), 1)
+
+
+def _selftest_verify_200_no_message() -> None:
+    catalog = load(_SHIPPED)
+    allowlist = load_allowlist(_ALLOWLIST, catalog)
+    docs = next(s for s in catalog.servers if s.name == "google-docs")
+    json_h = {"Content-Type": "application/json"}
+    transport, _ = _selftest_make_transport({
+        "initialize": (200, json_h, json.dumps({"jsonrpc": "2.0", "id": 1, "result": {}}).encode()),
+        "notifications/initialized": (202, {}, b""),
+        "tools/list": (200, {"Content-Type": "text/html"}, b"<html>sign in</html>"),
+    })
+    _expect(
+        verify_server(transport, docs, allowlist, None),
+        Verdict("google-docs", "broken", "tools/list answered with no JSON-RPC message"),
+    )
+
+
+def _selftest_verify_unreachable() -> None:
+    catalog = load(_SHIPPED)
+    allowlist = load_allowlist(_ALLOWLIST, catalog)
+    gmail = next(s for s in catalog.servers if s.name == "gmail")
+    transport, sent = _selftest_make_transport(
+        {"initialize": OSError("connection refused")}
+    )
+    v = verify_server(transport, gmail, allowlist, None)
+    _expect(v, Verdict("gmail", "unreachable", "initialize: connection refused"))
+    _expect(sent, [])
+
+
+def _selftest_verify_sse() -> None:
+    catalog = load(_SHIPPED)
+    allowlist = load_allowlist(_ALLOWLIST, catalog)
+    datadog = next(s for s in catalog.servers if s.name == "datadog")
+    init_body = _selftest_json_rpc_result({"protocolVersion": "2025-06-18"})
+    sse = (
+        b"event: message\ndata: "
+        + json.dumps(
+            {
+                "jsonrpc": "2.0",
+                "id": 2,
+                "result": {"tools": [{"name": "search_datadog_dashboards"}]},
+            }
+        ).encode()
+        + b"\n\n"
+    )
+    call_body = json.dumps(
+        {"jsonrpc": "2.0", "id": 3, "result": {"content": [], "isError": False}}
+    ).encode()
+    transport, sent = _selftest_make_transport(
+        {
+            "initialize": (200, {"Content-Type": "application/json"}, init_body),
+            "notifications/initialized": (200, {}, b""),
+            "tools/list": (200, {"Content-Type": "text/event-stream"}, sse),
+            "tools/call": (200, {"Content-Type": "application/json"}, call_body),
+        }
+    )
+    v = verify_server(transport, datadog, allowlist, None)
+    _expect(v, Verdict("datadog", "ok", "search_datadog_dashboards answered"))
+    call_req = next(b for _, _, b in sent if b["method"] == "tools/call")
+    _expect(call_req["params"]["arguments"], {"count": 1})
+
+
+def _selftest_verify_no_tool_yet() -> None:
+    catalog = load(_SHIPPED)
+    allowlist = load_allowlist(_ALLOWLIST, catalog)
+    docs = next(s for s in catalog.servers if s.name == "google-docs")
+    init_body = _selftest_json_rpc_result({"protocolVersion": "2025-06-18"})
+    list_body = json.dumps(
+        {
+            "jsonrpc": "2.0",
+            "id": 2,
+            "result": {"tools": [{"name": "a"}, {"name": "b"}]},
+        }
+    ).encode()
+    transport, sent = _selftest_make_transport(
+        {
+            "initialize": (200, {"Content-Type": "application/json"}, init_body),
+            "notifications/initialized": (200, {}, b""),
+            "tools/list": (200, {"Content-Type": "application/json"}, list_body),
+        }
+    )
+    v = verify_server(transport, docs, allowlist, None)
+    _expect(
+        v,
+        Verdict(
+            "google-docs",
+            "needs-auth",
+            "tools/list answered (2 tools) but sign-in could not be confirmed; "
+            "no allowlisted read tool yet",
+        ),
+    )
+    _expect("tools/call" in [b["method"] for _, _, b in sent], False)
+
+
+def _selftest_verify_tool_missing() -> None:
+    catalog = load(_SHIPPED)
+    allowlist = load_allowlist(_ALLOWLIST, catalog)
+    jira = next(s for s in catalog.servers if s.name == "jira")
+    init_body = _selftest_json_rpc_result({"protocolVersion": "2025-06-18"})
+    list_body = json.dumps(
+        {
+            "jsonrpc": "2.0",
+            "id": 2,
+            "result": {"tools": [{"name": "jira_create_issue"}]},
+        }
+    ).encode()
+    transport, sent = _selftest_make_transport(
+        {
+            "initialize": (200, {"Content-Type": "application/json"}, init_body),
+            "notifications/initialized": (200, {}, b""),
+            "tools/list": (200, {"Content-Type": "application/json"}, list_body),
+        }
+    )
+    v = verify_server(transport, jira, allowlist, None)
+    _expect(
+        v,
+        Verdict("jira", "broken", "allowlisted jira_get_current_user is not in tools/list"),
+    )
+    _expect("tools/call" in [b["method"] for _, _, b in sent], False)
+
+
+def _selftest_allowlist_refuses_unlisted() -> None:
+    catalog = load(_SHIPPED)
+    allowlist = load_allowlist(_ALLOWLIST, catalog)
+    jira = next(s for s in catalog.servers if s.name == "jira")
+    transport, sent = _selftest_make_transport({})
+    try:
+        call_read_tool(
+            transport,
+            jira.url,
+            {},
+            allowlist,
+            "jira",
+            "jira_create_issue",
+            {},
+            1,
+        )
+    except Refused as exc:
+        _expect(str(exc), "jira_create_issue is not on the read-only allowlist for jira")
+    else:
+        raise AssertionError("expected Refused")
+    _expect(sent, [])
+    try:
+        call_read_tool(
+            transport,
+            jira.url,
+            {},
+            allowlist,
+            "jira",
+            "list_labels",
+            {},
+            1,
+        )
+    except Refused as exc:
+        _expect(str(exc), "list_labels is not on the read-only allowlist for jira")
+    else:
+        raise AssertionError("expected Refused")
+    _expect(sent, [])
+    try:
+        call_read_tool(
+            transport,
+            jira.url,
+            {},
+            allowlist,
+            "jira",
+            "jira_get_current_user",
+            {"x": 1},
+            1,
+        )
+    except Refused as exc:
+        _expect(
+            str(exc), "jira_get_current_user is not on the read-only allowlist for jira"
+        )
+    else:
+        raise AssertionError("expected Refused")
+    _expect(sent, [])
+
+
+def _selftest_verify_token_redacted() -> None:
+    catalog = load(_SHIPPED)
+    allowlist = load_allowlist(_ALLOWLIST, catalog)
+    jira = next(s for s in catalog.servers if s.name == "jira")
+    init_body = _selftest_json_rpc_result({"protocolVersion": "2025-06-18"})
+    list_body = json.dumps(
+        {
+            "jsonrpc": "2.0",
+            "id": 2,
+            "error": {"code": -32000, "message": "bad bearer sekret-123"},
+        }
+    ).encode()
+    transport, sent = _selftest_make_transport(
+        {
+            "initialize": (200, {"Content-Type": "application/json"}, init_body),
+            "notifications/initialized": (200, {}, b""),
+            "tools/list": (200, {"Content-Type": "application/json"}, list_body),
+        }
+    )
+    env = {"CONNECT_MCP_TOKEN_JIRA": "sekret-123"}
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        rc = main(["verify", "--server", "jira"], env, transport)
+    out = buf.getvalue()
+    _expect(rc, 1)
+    _expect("sekret-123" in out, False)
+    _expect(
+        out.splitlines()[0],
+        "jira  broken  tools/list returned an error: bad bearer [redacted]",
+    )
+    _expect(sent[0][1].get("Authorization"), "Bearer sekret-123")
+
+
+def _selftest_verify_cli_needs_auth_note() -> None:
+    transport, _sent = _selftest_make_transport({"initialize": (401, {}, b"")})
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        rc = main(["verify"], {}, transport)
+    lines = buf.getvalue().splitlines()
+    _expect(rc, 0)
+    _expect(len(lines), 12)
+    for line in lines[:11]:
+        parts = line.split("  ", 2)
+        _expect(parts[1], "needs-auth")
+    _expect(lines[-1], _NEEDS_AUTH_NOTE)
+
+
+def _selftest_verify_no_writes() -> None:
+    catalog = load(_SHIPPED)
+    allowlist = load_allowlist(_ALLOWLIST, catalog)
+    init_body = _selftest_json_rpc_result({"protocolVersion": "2025-06-18"})
+    list_body = json.dumps(
+        {"jsonrpc": "2.0", "id": 2, "result": {"tools": []}}
+    ).encode()
+    ok_script = {
+        "initialize": (200, {"Content-Type": "application/json"}, init_body),
+        "notifications/initialized": (200, {}, b""),
+        "tools/list": (200, {"Content-Type": "application/json"}, list_body),
+    }
+
+    def fake_ok(
+        script: dict[str, tuple[int, dict[str, str], bytes] | BaseException],
+    ) -> Transport:
+        transport, _ = _selftest_make_transport(script)
+        return transport
+
+    skill_dir = _CONNECT_PATH.parent.parent
+    old_cwd = Path.cwd()
+    with tempfile.TemporaryDirectory() as tmp:
+        home = Path(tmp)
+        os.chdir(home)
+        try:
+            before_home = _selftest_snapshot(home)
+            before_skill = _selftest_snapshot(skill_dir)
+            transport = fake_ok(ok_script)
+            with contextlib.redirect_stdout(io.StringIO()):
+                main(["verify"], {"HOME": str(home)}, transport)
+            _expect(_selftest_snapshot(home), before_home)
+            _expect(_selftest_snapshot(skill_dir), before_skill)
+        finally:
+            os.chdir(old_cwd)
+
+
 def _selftest_apply_symlink_kept() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         home = Path(tmp)
@@ -893,6 +1391,191 @@ def _selftest_apply_lock_held(fallback: bool) -> None:
                 holder.close()
 
 
+def _selftest_run(argv: list[str], env: dict[str, str] | None = None) -> tuple[int, str]:
+    buf = io.StringIO()
+    transport, _ = _selftest_make_transport({})
+    with contextlib.redirect_stdout(buf):
+        rc = main(argv, {} if env is None else env, transport)
+    return rc, buf.getvalue()
+
+
+def _selftest_reconcile_drift(mutate: Callable[[dict[str, Any]], Any]) -> list[Any]:
+    rc, out = _selftest_run(["snapshot"])
+    _expect(rc, 0)
+    state = json.loads(out)
+    mutate(state["servers"])
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "snapshot.json"
+        path.write_text(json.dumps(state), encoding="utf-8")
+        rc, out = _selftest_run(["reconcile", "--snapshot", str(path)])
+    _expect(rc, 1)
+    return json.loads(out)["drift"]
+
+
+def _selftest_reconcile_no_drift() -> None:
+    rc, out = _selftest_run(["snapshot"])
+    _expect(rc, 0)
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "snapshot.json"
+        path.write_text(out, encoding="utf-8")
+        rc, report = _selftest_run(["reconcile", "--snapshot", str(path)])
+    _expect((rc, json.loads(report)), (0, {"schema": 1, "drift": []}))
+
+
+def _selftest_reconcile_added() -> None:
+    drift = _selftest_reconcile_drift(lambda s: s.pop("amplitude"))
+    _expect(drift, [{
+        "server": "amplitude",
+        "kind": "added",
+        "expected": None,
+        "actual": {
+            "route": "amplitude",
+            "url": "https://mcp.amplitude.com/mcp",
+            "attestation": {"tool": None, "arguments": {}, "readonly": None, "source": None, "why": None},
+        },
+    }])
+
+
+def _selftest_reconcile_removed() -> None:
+    def add_old(servers: dict[str, Any]) -> None:
+        servers["old-thing"] = {"route": "amplitude", "url": "https://mcp.amplitude.com/old", "attestation": None}
+
+    drift = _selftest_reconcile_drift(add_old)
+    _expect(drift, [{
+        "server": "old-thing",
+        "kind": "removed",
+        "expected": {"route": "amplitude", "url": "https://mcp.amplitude.com/old", "attestation": None},
+        "actual": None,
+    }])
+
+
+def _selftest_reconcile_route_changed() -> None:
+    drift = _selftest_reconcile_drift(lambda s: s["amplitude"].update(route="google"))
+    _expect(drift, [{"server": "amplitude", "kind": "route-changed", "expected": "google", "actual": "amplitude"}])
+
+
+def _selftest_reconcile_url_changed() -> None:
+    drift = _selftest_reconcile_drift(lambda s: s["amplitude"].update(url="https://example.com/mcp"))
+    _expect(drift, [{
+        "server": "amplitude",
+        "kind": "url-changed",
+        "expected": "https://example.com/mcp",
+        "actual": "https://mcp.amplitude.com/mcp",
+    }])
+
+
+def _selftest_reconcile_attestation_changed() -> None:
+    drift = _selftest_reconcile_drift(lambda s: s["amplitude"]["attestation"].update(readonly=True))
+    _expect(drift, [{
+        "server": "amplitude",
+        "kind": "attestation-changed",
+        "expected": {"tool": None, "arguments": {}, "readonly": True, "source": None, "why": None},
+        "actual": {"tool": None, "arguments": {}, "readonly": None, "source": None, "why": None},
+    }])
+
+
+def _selftest_reconcile_write_tool_refused() -> None:
+    base = json.loads(_ALLOWLIST.read_text(encoding="utf-8"))
+    servers = {**base["servers"], "gmail": {**base["servers"]["gmail"], "tool": "modify_labels"}}
+    refusal = "error: allowlist gmail: modify_labels looks like a write tool and cannot be allowlisted\n"
+    with tempfile.TemporaryDirectory() as tmp:
+        allowlist = Path(tmp) / "allowlist.json"
+        allowlist.write_text(json.dumps({**base, "servers": servers}), encoding="utf-8")
+        rc, out = _selftest_run(["reconcile", "--allowlist", str(allowlist)])
+        snap_rc, snap_out = _selftest_run(["snapshot", "--allowlist", str(allowlist)])
+    _expect((rc, out), (2, refusal))
+    _expect((snap_rc, snap_out), (2, refusal))
+
+
+def _selftest_reconcile_new_entry_fails() -> None:
+    shipped = json.loads(_SHIPPED.read_text(encoding="utf-8"))
+    allow = json.loads(_ALLOWLIST.read_text(encoding="utf-8"))
+    new_server = {"name": "wk-new", "kind": "hosted", "url": "https://app.wdesk.com/s/mcp-proxy/wk-new/mcp"}
+    new_entry = {"tool": "list_things", "arguments": {}, "todo": "wk-new: confirm list_things reads."}
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        servers_path = root / "servers.json"
+        servers_path.write_text(
+            json.dumps({**shipped, "servers": [*shipped["servers"], new_server]}), encoding="utf-8"
+        )
+        allowlist_path = root / "allowlist.json"
+        allowlist_path.write_text(
+            json.dumps({**allow, "servers": {**allow["servers"], "wk-new": new_entry}}), encoding="utf-8"
+        )
+        snapshot_path = root / "snapshot.json"
+        _, snap = _selftest_run(["snapshot"])
+        snapshot_path.write_text(snap, encoding="utf-8")
+        rc, out = _selftest_run([
+            "reconcile",
+            "--file", str(servers_path),
+            "--allowlist", str(allowlist_path),
+            "--snapshot", str(snapshot_path),
+        ])
+    _expect((rc, out.splitlines()), (2, [
+        "error: allowlist wk-new: list_things needs readonly: true",
+        "error: allowlist wk-new: list_things needs a source",
+        "error: allowlist wk-new: list_things needs a why",
+    ]))
+
+
+def _selftest_reconcile_no_writes() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        home = root / "home"
+        _selftest_write_json(home / ".cursor/mcp.json", {"mcpServers": {}})
+        _selftest_write_json(home / ".claude.json", {"mcpServers": {}})
+        repo = root / "repo"
+        _selftest_write_json(repo / "servers.json", json.loads(_SHIPPED.read_text(encoding="utf-8")))
+        (repo / "allowlist.json").write_bytes(_ALLOWLIST.read_bytes())
+        _, out = _selftest_run(["snapshot"])
+        clean = repo / "snapshot.json"
+        clean.write_text(out, encoding="utf-8")
+        drifted_state = json.loads(out)
+        drifted_state["servers"]["amplitude"]["route"] = "google"
+        drifted = repo / "drifted.json"
+        drifted.write_text(json.dumps(drifted_state), encoding="utf-8")
+        before_home = _selftest_snapshot(home)
+        before_repo = _selftest_snapshot(repo)
+        env = {"HOME": str(home)}
+        args = ["--file", str(repo / "servers.json"), "--allowlist", str(repo / "allowlist.json")]
+        rc_clean, _ = _selftest_run(["reconcile", *args, "--snapshot", str(clean)], env)
+        rc_drift, _ = _selftest_run(["reconcile", *args, "--snapshot", str(drifted)], env)
+        _expect((rc_clean, rc_drift), (0, 1))
+        _expect(_selftest_snapshot(home), before_home)
+        _expect(_selftest_snapshot(repo), before_repo)
+
+
+def _selftest_reconcile_bad_record(mutate: Callable[[dict[str, Any]], Any]) -> tuple[int, list[str]]:
+    rc, out = _selftest_run(["snapshot"])
+    _expect(rc, 0)
+    state = json.loads(out)
+    mutate(state["servers"]["amplitude"])
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "snapshot.json"
+        path.write_text(json.dumps(state), encoding="utf-8")
+        rc, out = _selftest_run(["reconcile", "--snapshot", str(path)])
+    return rc, out.splitlines()
+
+
+def _selftest_reconcile_empty_record_refused() -> None:
+    rc, lines = _selftest_reconcile_bad_record(lambda r: r.clear())
+    _expect((rc, lines), (2, [
+        "error: snapshot server amplitude: missing route",
+        "error: snapshot server amplitude: missing url",
+        "error: snapshot server amplitude: missing attestation",
+    ]))
+
+
+def _selftest_reconcile_missing_field_refused() -> None:
+    rc, lines = _selftest_reconcile_bad_record(lambda r: r.pop("attestation"))
+    _expect((rc, lines), (2, ["error: snapshot server amplitude: missing attestation"]))
+
+
+def _selftest_reconcile_wrong_type_refused() -> None:
+    rc, lines = _selftest_reconcile_bad_record(lambda r: r["attestation"].update(readonly="yes"))
+    _expect((rc, lines), (2, ["error: snapshot server amplitude: attestation readonly must be true, false, or null"]))
+
+
 def _selftest_apply_stale_plan_conflict() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         home = Path(tmp)
@@ -994,6 +1677,35 @@ _SELFTEST_CASES = [
     ("apply-lock-held-refused", lambda: _selftest_apply_lock_held(False)),
     ("apply-lock-held-refused-fallback", lambda: _selftest_apply_lock_held(True)),
     ("apply-stale-plan-conflict", _selftest_apply_stale_plan_conflict),
+    ("allowlist-shipped", _selftest_allowlist_shipped),
+    ("allowlist-refuses-write-tools", _selftest_allowlist_refuses_write_tools),
+    ("allowlist-requires-attestation", _selftest_allowlist_requires_attestation),
+    ("allowlist-rejects", _selftest_allowlist_rejects),
+    ("verify-200-ok", _selftest_verify_200_ok),
+    ("verify-401-needs-auth", _selftest_verify_401_needs_auth),
+    ("verify-403-needs-auth", _selftest_verify_403_needs_auth),
+    ("verify-500-broken", _selftest_verify_500_broken),
+    ("verify-200-no-message", _selftest_verify_200_no_message),
+    ("verify-unreachable", _selftest_verify_unreachable),
+    ("verify-sse", _selftest_verify_sse),
+    ("verify-no-tool-needs-auth", _selftest_verify_no_tool_yet),
+    ("verify-tool-missing", _selftest_verify_tool_missing),
+    ("allowlist-refuses-unlisted", _selftest_allowlist_refuses_unlisted),
+    ("verify-token-redacted", _selftest_verify_token_redacted),
+    ("verify-cli-needs-auth-note", _selftest_verify_cli_needs_auth_note),
+    ("verify-no-writes", _selftest_verify_no_writes),
+    ("reconcile-no-drift", _selftest_reconcile_no_drift),
+    ("reconcile-added", _selftest_reconcile_added),
+    ("reconcile-removed", _selftest_reconcile_removed),
+    ("reconcile-route-changed", _selftest_reconcile_route_changed),
+    ("reconcile-url-changed", _selftest_reconcile_url_changed),
+    ("reconcile-attestation-changed", _selftest_reconcile_attestation_changed),
+    ("reconcile-write-tool-refused", _selftest_reconcile_write_tool_refused),
+    ("reconcile-new-entry-fails", _selftest_reconcile_new_entry_fails),
+    ("reconcile-no-writes", _selftest_reconcile_no_writes),
+    ("reconcile-empty-record-refused", _selftest_reconcile_empty_record_refused),
+    ("reconcile-missing-field-refused", _selftest_reconcile_missing_field_refused),
+    ("reconcile-wrong-type-refused", _selftest_reconcile_wrong_type_refused),
 ]
 
 

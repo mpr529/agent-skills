@@ -1,0 +1,81 @@
+{
+  "schema": 1,
+  "status": "draft",
+  "servers": {
+    "amplitude": {
+      "tool": null,
+      "arguments": {},
+      "todo": "amplitude: sign in to https://mcp.amplitude.com/mcp with a real token, run tools/list, and pick one tool that only reads the signed-in user's own metadata and has no required arguments. Record its name and arguments here."
+    },
+    "confluence": {
+      "tool": "confluence_list_all_spaces",
+      "arguments": {},
+      "readonly": true,
+      "source": "Name seen in a Cloud Agent session's Confluence tool catalog on 2026-10-17. Not read from this URL, and its schema was not read. Attested by the drafting agent, not yet by a person with a token.",
+      "why": "The name says it lists spaces, and listing spaces changes nothing.",
+      "todo": "confluence: sign in to https://app.wdesk.com/s/mcp-proxy/confluence/mcp with a real token, run tools/list, and confirm confluence_list_all_spaces is listed, has no required arguments, and only lists spaces. The name was seen in a Cloud Agent tool catalog, not read from this URL. Add a page-size argument if its schema has one."
+    },
+    "datadog": {
+      "tool": "search_datadog_dashboards",
+      "arguments": {
+        "count": 1
+      },
+      "readonly": true,
+      "source": "Schema read from a Cloud Agent session's Datadog tool catalog on 2026-10-17, which says it wraps GET /api/v1/dashboard. Not read from this URL. Attested by the drafting agent, not yet by a person with a token.",
+      "why": "A GET that lists dashboards, capped at one by count.",
+      "todo": "datadog: sign in to https://app.wdesk.com/s/mcp-proxy/datadog/mcp with a real token, run tools/list, and confirm search_datadog_dashboards is listed with an optional integer count. Its schema was read from a Cloud Agent tool catalog, not from this URL."
+    },
+    "datadog-gov": {
+      "tool": null,
+      "arguments": {},
+      "todo": "datadog-gov: sign in to https://app.wdesk.com/s/mcp-proxy/datadog-gov/mcp with a real token, run tools/list, and confirm whether search_datadog_dashboards is listed. If it is, copy the datadog entry here."
+    },
+    "gmail": {
+      "tool": "list_labels",
+      "arguments": {},
+      "readonly": true,
+      "source": "Unauthenticated tools/list at https://gmailmcp.googleapis.com/mcp/v1 on 2026-10-17: readOnlyHint true, destructiveHint false, no required arguments. Attested by the drafting agent, not yet by a person with a token.",
+      "why": "Lists the signed-in user's labels. The server's own annotation marks it read-only.",
+      "todo": "gmail: sign in to https://gmailmcp.googleapis.com/mcp/v1 with a real token and confirm list_labels answers without isError. It is listed at this URL with readOnlyHint true and no required arguments, read from an unauthenticated tools/list on 2026-10-17. Without a token the call returns 401."
+    },
+    "google-calendar": {
+      "tool": "list_calendars",
+      "arguments": {},
+      "readonly": true,
+      "source": "Unauthenticated tools/list at https://calendarmcp.googleapis.com/mcp/v1 on 2026-10-17: readOnlyHint true, destructiveHint false, no required arguments. Attested by the drafting agent, not yet by a person with a token.",
+      "why": "Lists the signed-in user's calendars. The server's own annotation marks it read-only.",
+      "todo": "google-calendar: sign in to https://calendarmcp.googleapis.com/mcp/v1 with a real token and confirm list_calendars answers without isError. It is listed at this URL with readOnlyHint true and no required arguments, read from an unauthenticated tools/list on 2026-10-17."
+    },
+    "google-docs": {
+      "tool": null,
+      "arguments": {},
+      "todo": "google-docs: every read tool at https://docsmcp.googleapis.com/mcp/v1 requires an argument; read_doc requires documentId. With a real token, decide whether to allowlist read_doc against one document the team owns, or leave it reporting needs-auth, which verify gives when sign-in cannot be confirmed. tools/list here answers without sign-in, so it cannot prove sign-in on its own."
+    },
+    "google-drive": {
+      "tool": "list_recent_files",
+      "arguments": {},
+      "readonly": true,
+      "source": "Unauthenticated tools/list at https://drivemcp.googleapis.com/mcp/v1 on 2026-10-17: readOnlyHint true, destructiveHint false, no required arguments. Attested by the drafting agent, not yet by a person with a token.",
+      "why": "Lists the signed-in user's recent files. The server's own annotation marks it read-only.",
+      "todo": "google-drive: sign in to https://drivemcp.googleapis.com/mcp/v1 with a real token and confirm list_recent_files answers without isError. It is listed at this URL with readOnlyHint true and no required arguments, read from an unauthenticated tools/list on 2026-10-17. Add a page-size argument if its schema has one."
+    },
+    "google-sheets": {
+      "tool": null,
+      "arguments": {},
+      "todo": "google-sheets: every read tool at https://sheetsmcp.googleapis.com/mcp/v1 requires an argument; get_spreadsheet requires spreadsheetId. With a real token, decide whether to allowlist get_spreadsheet against one document the team owns, or leave it reporting needs-auth, which verify gives when sign-in cannot be confirmed. tools/list here answers without sign-in, so it cannot prove sign-in on its own."
+    },
+    "google-slides": {
+      "tool": null,
+      "arguments": {},
+      "todo": "google-slides: every read tool at https://slidesmcp.googleapis.com/mcp/v1 requires an argument; read_presentation requires presentationId. With a real token, decide whether to allowlist read_presentation against one document the team owns, or leave it reporting needs-auth, which verify gives when sign-in cannot be confirmed. tools/list here answers without sign-in, so it cannot prove sign-in on its own."
+    },
+    "jira": {
+      "tool": "jira_get_current_user",
+      "arguments": {},
+      "readonly": true,
+      "source": "Name seen in a Cloud Agent session's Jira tool catalog on 2026-10-17. Not read from this URL, and its schema was not read. Attested by the drafting agent, not yet by a person with a token.",
+      "why": "The name says it returns the signed-in user, and it takes no input that could name something to change.",
+      "todo": "jira: sign in to https://app.wdesk.com/s/mcp-proxy/jira/mcp with a real token, run tools/list, and confirm jira_get_current_user is listed, has no required arguments, and only reads the signed-in user. The name was seen in a Cloud Agent tool catalog, not read from this URL."
+    }
+  }
+}

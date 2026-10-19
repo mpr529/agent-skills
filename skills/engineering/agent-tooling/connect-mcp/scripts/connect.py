@@ -20,10 +20,12 @@ import stat
 import sys
 import tempfile
 import time
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any, Literal
+from urllib import error as urllib_error
+from urllib import request as urllib_request
 from urllib.parse import urlparse
 
 try:
@@ -43,7 +45,19 @@ _LOCAL_URL_ERROR = (
     "so make it hosted or drop the url"
 )
 _SHIPPED = Path(__file__).resolve().parent.parent / "references" / "servers.json"
+_ALLOWLIST = Path(__file__).resolve().parent.parent / "references" / "read-only-allowlist.json"
+_SNAPSHOT = Path(__file__).resolve().parent.parent / "references" / "reconcile-snapshot.json"
+_ALLOWLIST_TOP_KEYS = frozenset({"schema", "status", "servers"})
+_ALLOWLIST_ENTRY_KEYS = frozenset({"tool", "arguments", "todo", "readonly", "source", "why"})
 _LOCK_TIMEOUT_S = 5.0
+_NEEDS_AUTH_NOTE = (
+    "needs-auth means sign in or re-authorize in your client, then run verify again. A 401 or "
+    "403 before sign-in is expected, not broken. So is a server that answers tools/list with no "
+    "allowlisted read tool, because sign-in could not be confirmed there."
+)
+
+Status = Literal["ok", "needs-auth", "broken", "unreachable"]
+Transport = Callable[[str, dict[str, str], bytes], tuple[int, dict[str, str], bytes]]
 
 
 @dataclass(frozen=True)
@@ -85,6 +99,21 @@ class CatalogError(Exception):
 
 class Refused(Exception):
     pass
+
+
+@dataclass(frozen=True)
+class ReadTool:
+    server: str
+    tool: str | None
+    arguments: dict
+    todo: str | None
+
+
+@dataclass(frozen=True)
+class Verdict:
+    server: str
+    status: Status
+    detail: str
 
 
 @dataclass(frozen=True)
@@ -749,6 +778,330 @@ def parse(data: dict) -> Catalog:
     return Catalog(routes=routes, servers=servers, todo=todo)
 
 
+# A backstop, not the guarantee. The guarantee is the attestation load_allowlist requires on every
+# entry that names a tool: readonly true plus a source and a why that a person wrote. A verb list
+# can never name every mutator, so this only catches an attested entry whose name still reads as a
+# write. It matches whole words, split on underscores, hyphens and camelCase, so jira_add_comment and
+# jira_transition_issue are caught by add and transition.
+_WRITE_WORDS_BACKSTOP = frozenset({
+    "reply", "forward", "send", "add", "create", "update", "delete", "remove", "set", "patch",
+    "put", "write", "assign", "transition", "move", "archive", "trash", "label", "share", "grant",
+    "revoke", "enable", "disable", "cancel", "merge", "close", "approve", "modify", "post",
+    "untrash", "unlabel", "mark", "unmark", "apply", "insert", "copy", "respond",
+})
+
+
+def _looks_like_write(tool: str) -> bool:
+    words = re.findall(r"[a-z]+", re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", tool).lower())
+    return bool(_WRITE_WORDS_BACKSTOP & set(words))
+
+
+def load_allowlist(path: Path, catalog: Catalog) -> dict[str, ReadTool]:
+    try:
+        raw = path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise CatalogError([str(exc)]) from exc
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise CatalogError([str(exc)]) from exc
+    if not isinstance(data, dict):
+        raise CatalogError(["top level must be a JSON object"])
+    errors: list[str] = []
+    for key in data:
+        if key not in _ALLOWLIST_TOP_KEYS:
+            errors.append(f"allowlist: unknown key {key}")
+    for key in _ALLOWLIST_TOP_KEYS:
+        if key not in data:
+            errors.append(f"allowlist: missing {key}")
+    if data.get("schema") != 1:
+        errors.append("allowlist: schema must be 1")
+    raw_servers = data.get("servers")
+    if raw_servers is not None and not isinstance(raw_servers, dict):
+        errors.append("allowlist: servers must be an object")
+    hosted = {s.name for s in catalog.servers if isinstance(s, Hosted)}
+    entries: dict[str, ReadTool] = {}
+    if isinstance(raw_servers, dict):
+        for name in sorted(raw_servers.keys()):
+            if name not in hosted:
+                continue
+            entry = raw_servers[name]
+            if not isinstance(entry, dict):
+                errors.append(f"allowlist {name}: arguments must be an object")
+                continue
+            for key in entry:
+                if key not in _ALLOWLIST_ENTRY_KEYS:
+                    errors.append(f"allowlist {name}: unknown key {key}")
+            tool_raw = entry.get("tool")
+            if tool_raw is not None and (not isinstance(tool_raw, str) or not tool_raw):
+                errors.append(f"allowlist {name}: tool must be a string or null")
+            tool = tool_raw if isinstance(tool_raw, str) else None
+            if tool:
+                if entry.get("readonly") is not True:
+                    errors.append(f"allowlist {name}: {tool} needs readonly: true")
+                for note in ("source", "why"):
+                    value = entry.get(note)
+                    if not isinstance(value, str) or not value.strip():
+                        errors.append(f"allowlist {name}: {tool} needs a {note}")
+                if _looks_like_write(tool):
+                    errors.append(f"allowlist {name}: {tool} looks like a write tool and cannot be allowlisted")
+            args_raw = entry.get("arguments", {})
+            if not isinstance(args_raw, dict):
+                errors.append(f"allowlist {name}: arguments must be an object")
+                args_raw = {}
+            todo_raw = entry.get("todo")
+            todo: str | None = None
+            if "todo" in entry:
+                if not isinstance(todo_raw, str):
+                    errors.append(f"allowlist {name}: todo must start with '{name}: '")
+                elif not todo_raw.startswith(f"{name}: "):
+                    errors.append(f"allowlist {name}: todo must start with '{name}: '")
+                else:
+                    todo = todo_raw
+            if tool is None and todo is None:
+                errors.append(f"allowlist {name}: a server with no tool needs a todo")
+            entries[name] = ReadTool(
+                server=name, tool=tool, arguments=dict(args_raw), todo=todo
+            )
+        for name in sorted(hosted - raw_servers.keys()):
+            errors.append(f"allowlist: no entry for {name}")
+        for name in sorted(raw_servers.keys()):
+            if name not in hosted:
+                errors.append(f"allowlist: {name} is not a hosted server")
+    elif hosted:
+        for name in sorted(hosted):
+            errors.append(f"allowlist: no entry for {name}")
+    if errors:
+        raise CatalogError(errors)
+    return entries
+
+
+def _header(headers: dict[str, str], name: str) -> str | None:
+    lower = name.lower()
+    for key, value in headers.items():
+        if key.lower() == lower:
+            return value
+    return None
+
+
+def _http_transport(url: str, headers: dict[str, str], body: bytes) -> tuple[int, dict[str, str], bytes]:
+    req = urllib_request.Request(url, data=body, headers=headers, method="POST")
+    try:
+        with urllib_request.urlopen(req, timeout=15) as resp:
+            rh = dict(resp.headers.items())
+            return resp.status, rh, resp.read()
+    except urllib_error.HTTPError as exc:
+        return exc.code, dict(exc.headers or {}), exc.read() or b""
+    except (urllib_error.URLError, TimeoutError) as exc:
+        raise OSError(str(exc)) from exc
+
+
+def _parse_rpc_body(
+    status: int, headers: dict[str, str], body: bytes, msg_id: int | None
+) -> dict | None:
+    if status < 200 or status >= 300:
+        return None
+    ctype = _header(headers, "Content-Type") or ""
+    if "text/event-stream" in ctype.lower():
+        for line in body.decode("utf-8", errors="replace").splitlines():
+            if not line.startswith("data:"):
+                continue
+            payload = line[5:].lstrip()
+            if not payload:
+                continue
+            try:
+                msg = json.loads(payload)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(msg, dict) and msg.get("id") == msg_id:
+                return msg
+        return None
+    try:
+        msg = json.loads(body)
+    except json.JSONDecodeError:
+        return None
+    return msg if isinstance(msg, dict) else None
+
+
+def _rpc(
+    transport: Transport,
+    url: str,
+    headers: dict[str, str],
+    method: str,
+    params: dict,
+    msg_id: int | None,
+) -> tuple[int, dict[str, str], dict | None]:
+    body_obj: dict[str, Any] = {"jsonrpc": "2.0", "method": method, "params": params}
+    if msg_id is not None:
+        body_obj["id"] = msg_id
+    body = json.dumps(body_obj).encode("utf-8")
+    status, resp_headers, resp_body = transport(url, dict(headers), body)
+    if msg_id is None:
+        return status, resp_headers, None
+    return status, resp_headers, _parse_rpc_body(status, resp_headers, resp_body, msg_id)
+
+
+def _http_status(code: int, step: str) -> tuple[Status, str]:
+    # verify runs after sign-in; an unauthenticated probe gets 401 from every hosted server,
+    # so 401 means not signed in yet, never broken. 403 means the sign-in lacks access, which
+    # re-authorizing fixes, so it is needs-auth too.
+    if code == 401:
+        return "needs-auth", f"401 from {step}: not signed in yet"
+    if code == 403:
+        return "needs-auth", f"403 from {step}: sign-in lacks access, re-authorize"
+    return "broken", f"{code} from {step}"
+
+
+def _redact_detail(detail: str, token: str | None) -> str:
+    if token:
+        return detail.replace(token, "[redacted]")
+    return detail
+
+
+def _rpc_error_message(msg: dict | None) -> str:
+    if not isinstance(msg, dict):
+        return "unknown error"
+    err = msg.get("error")
+    if isinstance(err, dict) and isinstance(err.get("message"), str):
+        return err["message"]
+    return "unknown error"
+
+
+def call_read_tool(
+    transport: Transport,
+    url: str,
+    headers: dict[str, str],
+    allowlist: dict[str, ReadTool],
+    server: str,
+    tool: str,
+    arguments: dict,
+    msg_id: int,
+) -> tuple[int, dict[str, str], dict | None]:
+    entry = allowlist.get(server)
+    if (
+        entry is None
+        or entry.tool is None
+        or entry.tool != tool
+        or arguments != entry.arguments
+    ):
+        raise Refused(f"{tool} is not on the read-only allowlist for {server}")
+    return _rpc(
+        transport,
+        url,
+        headers,
+        "tools/call",
+        {"name": tool, "arguments": arguments},
+        msg_id,
+    )
+
+
+def token_env(server_name: str) -> str:
+    return "CONNECT_MCP_TOKEN_" + server_name.upper().replace("-", "_")
+
+
+class _Stop(Exception):
+    def __init__(self, status: Status, detail: str) -> None:
+        self.status = status
+        self.detail = detail
+
+
+def _checked(step: str, send: Callable[[], tuple[int, dict[str, str], dict | None]], want_message: bool) -> tuple[dict[str, str], dict]:
+    try:
+        status, headers, msg = send()
+    except OSError as exc:
+        raise _Stop("unreachable", f"{step}: {exc}") from exc
+    if not 200 <= status < 300:
+        raise _Stop(*_http_status(status, step))
+    if not want_message:
+        return headers, {}
+    if msg is None:
+        raise _Stop("broken", f"{step} answered with no JSON-RPC message")
+    if "error" in msg:
+        raise _Stop("broken", f"{step} returned an error: {_rpc_error_message(msg)}")
+    result = msg.get("result")
+    return headers, result if isinstance(result, dict) else {}
+
+
+def _verify_steps(
+    transport: Transport, server: Hosted, entry: ReadTool, allowlist: dict[str, ReadTool], headers: dict[str, str]
+) -> tuple[Status, str]:
+    init = {
+        "protocolVersion": "2025-06-18",
+        "clientInfo": {"name": "connect-mcp", "version": "0"},
+        "capabilities": {},
+    }
+    resp_headers, _ = _checked(
+        "initialize", lambda: _rpc(transport, server.url, headers, "initialize", init, 1), True
+    )
+    session = _header(resp_headers, "Mcp-Session-Id")
+    if session:
+        headers["Mcp-Session-Id"] = session
+    _checked(
+        "notifications/initialized",
+        lambda: _rpc(transport, server.url, headers, "notifications/initialized", {}, None),
+        False,
+    )
+    _, listed = _checked(
+        "tools/list", lambda: _rpc(transport, server.url, headers, "tools/list", {}, 2), True
+    )
+    tools = listed.get("tools") if isinstance(listed.get("tools"), list) else []
+    # Some hosted servers answer tools/list without sign-in, so only an allowlisted read tool
+    # can prove sign-in. A server with none is needs-auth, never ok.
+    if entry.tool is None:
+        return (
+            "needs-auth",
+            f"tools/list answered ({len(tools)} tools) but sign-in could not be confirmed; "
+            "no allowlisted read tool yet",
+        )
+    names = {t.get("name") for t in tools if isinstance(t, dict)}
+    if entry.tool not in names:
+        return "broken", f"allowlisted {entry.tool} is not in tools/list"
+    _, called = _checked(
+        entry.tool,
+        lambda: call_read_tool(
+            transport, server.url, headers, allowlist, server.name, entry.tool, entry.arguments, 3
+        ),
+        True,
+    )
+    if called.get("isError"):
+        return "broken", f"{entry.tool} returned an error: isError"
+    return "ok", f"{entry.tool} answered"
+
+
+def verify_server(
+    transport: Transport,
+    server: Hosted,
+    allowlist: dict[str, ReadTool],
+    token: str | None,
+) -> Verdict:
+    headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    try:
+        status, detail = _verify_steps(transport, server, allowlist[server.name], allowlist, headers)
+    except _Stop as stop:
+        status, detail = stop.status, stop.detail
+    return Verdict(server.name, status, _redact_detail(detail, token))
+
+
+def verify(
+    catalog: Catalog,
+    allowlist: dict[str, ReadTool],
+    transport: Transport,
+    env: Mapping[str, str],
+    only: tuple[str, ...] = (),
+) -> tuple[Verdict, ...]:
+    out: list[Verdict] = []
+    for server in catalog.servers:
+        if not isinstance(server, Hosted):
+            continue
+        if only and server.name not in only:
+            continue
+        token = env.get(token_env(server.name)) or None
+        out.append(verify_server(transport, server, allowlist, token))
+    return tuple(out)
+
+
 def _shipped_routes() -> list[Any]:
     return json.loads(_SHIPPED.read_text(encoding="utf-8"))["routes"]
 
@@ -848,13 +1201,186 @@ def _cmd_validate(args: argparse.Namespace) -> int:
         for err in exc.errors:
             print(f"error: {err}")
         return 1
+    try:
+        allowlist = load_allowlist(Path(args.allowlist), catalog)
+    except CatalogError as exc:
+        for err in exc.errors:
+            print(f"error: {err}")
+        return 1
     hosted = sum(1 for s in catalog.servers if isinstance(s, Hosted))
     local = len(catalog.servers) - hosted
+    with_tool = sum(1 for e in allowlist.values() if e.tool)
+    with_todo = sum(1 for e in allowlist.values() if e.todo)
     print(
         f"ok: {len(catalog.servers)} servers ({hosted} hosted, {local} local), "
         f"{len(catalog.routes)} routes"
     )
+    print(
+        f"ok: allowlist covers {len(allowlist)} hosted servers, "
+        f"{with_tool} with a read tool, {with_todo} with a todo"
+    )
     return 0
+
+
+def _cmd_verify(args: argparse.Namespace) -> int:
+    try:
+        catalog = load(Path(args.file))
+    except CatalogError as exc:
+        for err in exc.errors:
+            print(f"error: {err}")
+        return 1
+    try:
+        allowlist = load_allowlist(Path(args.allowlist), catalog)
+    except CatalogError as exc:
+        for err in exc.errors:
+            print(f"error: {err}")
+        return 1
+    only = tuple(args.server)
+    verdicts = verify(catalog, allowlist, args.transport, args.env, only)
+    rc = 0
+    for v in verdicts:
+        print(f"{v.server}  {v.status}  {v.detail}")
+        if v.status in ("broken", "unreachable"):
+            rc = 1
+    if any(v.status == "needs-auth" for v in verdicts):
+        print(_NEEDS_AUTH_NOTE)
+    return rc
+
+
+# The snapshot is a committed copy of the expected state, not a live probe, so reconcile needs no
+# network and no token and a scheduled Automation can run it anywhere. Only `snapshot` writes this
+# shape, and a reviewed redirect into references/reconcile-snapshot.json is the one way it changes.
+def _state_of(catalog: Catalog, allowlist_path: Path) -> dict[str, Any]:
+    allowlist = load_allowlist(allowlist_path, catalog)
+    raw = json.loads(allowlist_path.read_text(encoding="utf-8"))["servers"]
+    servers: dict[str, Any] = {}
+    for server in catalog.servers:
+        if isinstance(server, Hosted):
+            tool = allowlist[server.name]
+            entry = raw[server.name]
+            servers[server.name] = {
+                "route": route_of(catalog, server),
+                "url": server.url,
+                "attestation": {
+                    "tool": tool.tool,
+                    "arguments": tool.arguments,
+                    "readonly": entry.get("readonly"),
+                    "source": entry.get("source"),
+                    "why": entry.get("why"),
+                },
+            }
+        else:
+            servers[server.name] = {"route": None, "url": None, "attestation": None}
+    return {"schema": 1, "servers": servers}
+
+
+_SNAPSHOT_RECORD_KEYS = ("route", "url", "attestation")
+_ATTESTATION_KEYS = _ALLOWLIST_ENTRY_KEYS - {"todo"}
+
+
+def _nullable(value: Any, kind: type) -> bool:
+    return value is None or isinstance(value, kind)
+
+
+def _snapshot_record_errors(name: str, record: Any) -> list[str]:
+    where = f"snapshot server {name}"
+    if not isinstance(record, dict):
+        return [f"{where}: record must be an object"]
+    errors = [f"{where}: unknown key {key}" for key in record if key not in _SNAPSHOT_RECORD_KEYS]
+    errors += [f"{where}: missing {key}" for key in _SNAPSHOT_RECORD_KEYS if key not in record]
+    if "route" in record and not _nullable(record["route"], str):
+        errors.append(f"{where}: route must be a string or null")
+    if "url" in record and not _nullable(record["url"], str):
+        errors.append(f"{where}: url must be a string or null")
+    if "attestation" not in record or record["attestation"] is None:
+        return errors
+    att = record["attestation"]
+    if not isinstance(att, dict):
+        errors.append(f"{where}: attestation must be an object or null")
+        return errors
+    errors += [f"{where}: attestation unknown key {key}" for key in att if key not in _ATTESTATION_KEYS]
+    errors += [f"{where}: attestation missing {key}" for key in sorted(_ATTESTATION_KEYS) if key not in att]
+    checks = (
+        ("tool", "tool must be a string or null", lambda v: _nullable(v, str)),
+        ("arguments", "arguments must be an object", lambda v: isinstance(v, dict)),
+        ("readonly", "readonly must be true, false, or null", lambda v: _nullable(v, bool)),
+        ("source", "source must be a string or null", lambda v: _nullable(v, str)),
+        ("why", "why must be a string or null", lambda v: _nullable(v, str)),
+    )
+    for key, message, ok in checks:
+        if key in att and not ok(att[key]):
+            errors.append(f"{where}: attestation {message}")
+    return errors
+
+
+def _read_snapshot(path: Path) -> dict[str, Any]:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise CatalogError([f"cannot read snapshot: {exc}"]) from exc
+    if not isinstance(data, dict) or data.get("schema") != 1 or not isinstance(data.get("servers"), dict):
+        raise CatalogError(["snapshot must be a schema 1 object with a servers object"])
+    errors: list[str] = []
+    for name, record in data["servers"].items():
+        errors.extend(_snapshot_record_errors(name, record))
+    if errors:
+        raise CatalogError(errors)
+    return data
+
+
+_DRIFT_FIELDS = (
+    ("route", "route-changed"),
+    ("url", "url-changed"),
+    ("attestation", "attestation-changed"),
+)
+
+
+def _drift(expected: dict[str, Any], actual: dict[str, Any]) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for name in sorted(expected.keys() | actual.keys()):
+        old = expected.get(name)
+        new = actual.get(name)
+        if old is None:
+            out.append({"server": name, "kind": "added", "expected": None, "actual": new})
+        elif new is None:
+            out.append({"server": name, "kind": "removed", "expected": old, "actual": None})
+        else:
+            for field, kind in _DRIFT_FIELDS:
+                if old.get(field) != new.get(field):
+                    out.append({
+                        "server": name,
+                        "kind": kind,
+                        "expected": old.get(field),
+                        "actual": new.get(field),
+                    })
+    return out
+
+
+def _cmd_snapshot(args: argparse.Namespace) -> int:
+    try:
+        state = _state_of(load(Path(args.file)), Path(args.allowlist))
+    except CatalogError as exc:
+        for err in exc.errors:
+            print(f"error: {err}")
+        return 2
+    print(json.dumps(state, indent=2))
+    return 0
+
+
+# Exit 0 means no drift. Exit 1 means drift, with the report on stdout for the Automation to turn
+# into a PR. Exit 2 means the shipped files or the snapshot do not validate, which is a failed run
+# and never a PR, so a write-tool or unattested entry cannot reach a drift report.
+def _cmd_reconcile(args: argparse.Namespace) -> int:
+    try:
+        shipped = _state_of(load(Path(args.file)), Path(args.allowlist))
+        snapshot = _read_snapshot(Path(args.snapshot))
+    except CatalogError as exc:
+        for err in exc.errors:
+            print(f"error: {err}")
+        return 2
+    drift = _drift(snapshot["servers"], shipped["servers"])
+    print(json.dumps({"schema": 1, "drift": drift}, indent=2))
+    return 1 if drift else 0
 
 
 _SELFTEST_HARNESS = Path(__file__).resolve().parents[5] / "tests" / "connect-mcp" / "connect_selftest.py"
@@ -873,12 +1399,25 @@ def _cmd_selftest(_args: argparse.Namespace) -> int:
 def main(
     argv: list[str] | None = None,
     env: Mapping[str, str] | None = None,
+    transport: Transport | None = None,
 ) -> int:
     parser = argparse.ArgumentParser(description="Check the connect-mcp server list.")
     sub = parser.add_subparsers(dest="command", required=True)
     val = sub.add_parser("validate", help="validate servers.json")
     val.add_argument("--file", default=str(_SHIPPED))
+    val.add_argument("--allowlist", default=str(_ALLOWLIST))
     sub.add_parser("selftest", help="run the fixture cases")
+    vrf = sub.add_parser("verify", help="verify hosted MCP servers over HTTP")
+    vrf.add_argument("--file", default=str(_SHIPPED))
+    vrf.add_argument("--allowlist", default=str(_ALLOWLIST))
+    vrf.add_argument("--server", action="append", default=[])
+    snap = sub.add_parser("snapshot", help="print the expected state that reconcile compares against")
+    snap.add_argument("--file", default=str(_SHIPPED))
+    snap.add_argument("--allowlist", default=str(_ALLOWLIST))
+    rec = sub.add_parser("reconcile", help="report drift between the shipped files and the snapshot")
+    rec.add_argument("--file", default=str(_SHIPPED))
+    rec.add_argument("--allowlist", default=str(_ALLOWLIST))
+    rec.add_argument("--snapshot", default=str(_SNAPSHOT))
     det = sub.add_parser("detect", help="detect MCP-capable desktop clients")
     det.add_argument("--home", default=str(Path.home()))
     pln = sub.add_parser("plan", help="plan MCP server steps per client")
@@ -890,6 +1429,7 @@ def main(
     apl.add_argument("--file", default=str(_SHIPPED))
     args = parser.parse_args(argv)
     args.env = os.environ if env is None else env
+    args.transport = _http_transport if transport is None else transport
     if args.command == "validate":
         return _cmd_validate(args)
     if args.command == "detect":
@@ -898,11 +1438,13 @@ def main(
         return _cmd_plan(args)
     if args.command == "apply":
         return _cmd_apply(args)
+    if args.command == "verify":
+        return _cmd_verify(args)
+    if args.command == "snapshot":
+        return _cmd_snapshot(args)
+    if args.command == "reconcile":
+        return _cmd_reconcile(args)
     return _cmd_selftest(args)
-
-
-if __name__ == "__main__":
-    sys.exit(main())
 
 
 if __name__ == "__main__":
