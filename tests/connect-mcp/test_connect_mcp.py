@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-CONNECT = ROOT / "skills/connect-mcp/scripts/connect.py"
+CONNECT = ROOT / "skills/devex/local-development/connect-mcp/scripts/connect.py"
 QUICKSTART_CHECK = Path(__file__).resolve().parent / "quickstart_check.py"
 
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Gates skills/connect-mcp/quickstart.md on verify statuses and on what the text must not paste.
+"""Gates skills/devex/local-development/connect-mcp/quickstart.md on verify statuses and on what the text must not paste.
 
 Usage: python3 tests/connect-mcp/quickstart_check.py [selftest]
 """
@@ -12,11 +12,11 @@ from typing import Any, get_args
 from urllib.parse import urlparse
 
 REPO = Path(__file__).resolve().parents[2]
-QUICKSTART = REPO / "skills/connect-mcp/quickstart.md"
-CONNECT = REPO / "skills/connect-mcp/scripts/connect.py"
-SERVERS = REPO / "skills/connect-mcp/references/servers.json"
+QUICKSTART = REPO / "skills/devex/local-development/connect-mcp/quickstart.md"
+CONNECT = REPO / "skills/devex/local-development/connect-mcp/scripts/connect.py"
+SERVERS = REPO / "skills/devex/local-development/connect-mcp/references/servers.json"
 
-MISSING = "quickstart: missing skills/connect-mcp/quickstart.md"
+MISSING = "quickstart: missing skills/devex/local-development/connect-mcp/quickstart.md"
 STATUS_HEADING = "## How to read each verify status"
 BULLET_RE = re.compile(r"- `([^`]+)` means\b")
 PHRASE_RE = re.compile(r"\bstatus(?:[ \t]+(?:is|means))?[ \t]+`([^`\s]+)`", re.IGNORECASE)

@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Validate and classify MCP server entries in servers.json.
 
-  python3 skills/connect-mcp/scripts/connect.py validate
-  python3 skills/connect-mcp/scripts/connect.py selftest
-  python3 skills/connect-mcp/scripts/connect.py detect [--home DIR]
-  python3 skills/connect-mcp/scripts/connect.py plan [--home DIR] [--file PATH] [--json]
-  python3 skills/connect-mcp/scripts/connect.py apply [--home DIR] [--file PATH]
-  python3 skills/connect-mcp/scripts/connect.py verify [--file PATH] [--allowlist PATH] [--server NAME]
-  python3 skills/connect-mcp/scripts/connect.py snapshot [--file PATH] [--allowlist PATH]
-  python3 skills/connect-mcp/scripts/connect.py reconcile [--file PATH] [--allowlist PATH] [--snapshot PATH]
+  python3 skills/devex/local-development/connect-mcp/scripts/connect.py validate
+  python3 skills/devex/local-development/connect-mcp/scripts/connect.py selftest
+  python3 skills/devex/local-development/connect-mcp/scripts/connect.py detect [--home DIR]
+  python3 skills/devex/local-development/connect-mcp/scripts/connect.py plan [--home DIR] [--file PATH] [--json]
+  python3 skills/devex/local-development/connect-mcp/scripts/connect.py apply [--home DIR] [--file PATH]
+  python3 skills/devex/local-development/connect-mcp/scripts/connect.py verify [--file PATH] [--allowlist PATH] [--server NAME]
+  python3 skills/devex/local-development/connect-mcp/scripts/connect.py snapshot [--file PATH] [--allowlist PATH]
+  python3 skills/devex/local-development/connect-mcp/scripts/connect.py reconcile [--file PATH] [--allowlist PATH] [--snapshot PATH]
 """
 
 from __future__ import annotations
