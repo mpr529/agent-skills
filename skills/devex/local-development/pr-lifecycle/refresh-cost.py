@@ -20,7 +20,7 @@ Usage:
 It is idempotent and cumulative: 09-cost keeps a per-session ledger, each --session is repriced and replaces only its
 own entry (never with a lower figure), sessions not given keep their recorded figure, a 09-cost without a ledger
 contributes its README Total as a floor, and a refresh that cannot price anything (unknown / Cursor) keeps the recorded
-figure instead of overwriting it (--allow-decrease starts over). 09-cost and the README are otherwise overwrites, and
+figure instead of overwriting it (--allow-decrease starts over; --drop-session ID removes one wrongly recorded session). 09-cost and the README are otherwise overwrites, and
 it never fails a step: on any error it exits 0 after printing `Cost: unknown (reason)`. The LAST line printed
 is always the `Cost:` line. The API keys are read from files and sent only in request headers; they are never
 placed on a command line or printed.
@@ -710,14 +710,31 @@ def parse_ledger(cost_md, readme):
 
 def merge_ledger(prior, new):
     """Cost never regresses: a session keeps the higher of its recorded and newly priced figure, sessions not priced
-    this run keep their recorded figure, and the total is never below the legacy floor. -> (sessions, total)."""
+    this run keep their recorded figure, and the total is never below the legacy floor. A bare-stem entry whose stem now
+    collides is one of the new pair but can't be told which, so its figure moves into the floor instead of vanishing.
+    -> (sessions, total, legacy)."""
     sessions = dict(prior["sessions"])
+    legacy = prior["legacy"]
     for sid in new:
         if "@" in sid and sid.split("@", 1)[0] not in new:
-            sessions.pop(sid.split("@", 1)[0], None)  # bare-stem entry recorded before this stem collided: one of the pair, re-priced below
+            bare = sessions.pop(sid.split("@", 1)[0], None)  # recorded before this stem collided: re-priced below under its hashed key
+            if bare is not None:
+                legacy = max(legacy or 0.0, bare)
     for sid, c in new.items():
         sessions[sid] = max(c, sessions.get(sid, 0.0))
-    return sessions, max(sum(sessions.values()), prior["legacy"] or 0.0)
+    return sessions, max(sum(sessions.values()), legacy or 0.0), legacy
+
+
+def drop_sessions(recorded, ids):
+    """Recorded ledger without the given sessions. An id is a ledger key, or a bare stem that names exactly one entry.
+    The legacy floor stays: its sessions are unknown. Raises ValueError for an id that matches nothing or several."""
+    sessions = dict(recorded["sessions"])
+    for i in ids:
+        hits = [k for k in sessions if k == i] or [k for k in sessions if k.split("@", 1)[0] == i]
+        if len(hits) != 1:
+            raise ValueError("--drop-session %s: %s (recorded: %s)" % (i, "matches several sessions, use the full key" if hits else "no such session", ", ".join(sorted(sessions)) or "none"))
+        del sessions[hits[0]]
+    return {"sessions": sessions, "legacy": recorded["legacy"]}
 
 
 def ledger_md(md, sessions, legacy, total):
@@ -756,10 +773,14 @@ def do_refresh(args):
     cfg, svc = setup(args)
     existing, readme = svc.get("09-cost"), svc.get("README")
     recorded = parse_ledger(existing, readme)
+    if args.drop_session:
+        recorded = drop_sessions(recorded, args.drop_session)
     outs = compute_all(args, cfg, svc, known=recorded["sessions"])
     out = outs[0]
     floor = max(sum(recorded["sessions"].values()), recorded["legacy"] or 0.0)
     prior = {"sessions": {}, "legacy": None} if args.allow_decrease else recorded
+    if args.drop_session and not any(o["kind"] == "transcript" and o.get("cost") is not None for o in outs):
+        raise ValueError("--drop-session needs a priced session in the same run to rewrite 09-cost; pass --session <good transcript>")
     priced = {o["session"]: o["cost"] for o in outs if o["kind"] == "transcript" and o.get("cost") is not None}
     kept = ""
     if not priced:
@@ -772,13 +793,13 @@ def do_refresh(args):
                 svc.post("09-cost", existing)
             kept = " (kept: this refresh gave %s; pass --allow-decrease to overwrite)" % gave
     else:
-        sessions, total = merge_ledger(prior, priced)
+        sessions, total, legacy = merge_ledger(prior, priced)
         if total > sum(priced.values()) + 0.005:
             kept = " (kept: recorded ~$%.2f from sessions not priced this run)" % (total - sum(priced.values()))
         out = dict(outs[0] if outs[0].get("cost") is not None else next(o for o in outs if o.get("cost") is not None))
         out["body"] = re.sub(r"^~\$[\d,]*\.?\d+", "~$%.2f" % total, out["body"])
-        out["md"] = ledger_md(out["md"], sessions, prior["legacy"], total)
-        out["grow_only"] = bool(kept) or len(sessions) > 1   # the rows price the primary session only: they must not fall below a recorded figure covering several
+        out["md"] = ledger_md(out["md"], sessions, legacy, total)
+        out["grow_only"] = not args.drop_session and (bool(kept) or len(sessions) > 1)   # the rows price the primary session only: they must not fall below a recorded figure covering several
     if out["kind"] != "kept":
         svc.post("09-cost", out["md"])
     if readme is None:
@@ -846,6 +867,7 @@ def build_parser():
     ap.add_argument("--overrides", default="", help="stages overrides JSON (default: $COST_OVERRIDES)")
     ap.add_argument("--session", action="append", default=[], help="Claude Code session .jsonl; repeat for each session that worked on the PR (default: newest transcript that mentions this PR, see find_session)")
     ap.add_argument("--allow-decrease", action="store_true", help="ignore the recorded cumulative total and start over from the sessions given")
+    ap.add_argument("--drop-session", action="append", default=[], metavar="ID", help="remove a wrongly recorded session from the ledger (its key, or its file stem if unambiguous) and lower the total accordingly; the run must still price a --session. The legacy floor stays")
     ap.add_argument("--projects-dir", default="", help=argparse.SUPPRESS)
     ap.add_argument("--since", default="", help="Cursor local window start (default: $CURSOR_SINCE, else the branch's first commit)")
     ap.add_argument("--default-branch", default="")

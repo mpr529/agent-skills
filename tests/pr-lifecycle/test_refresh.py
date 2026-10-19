@@ -576,8 +576,72 @@ class CumulativeCost(Base):
         self.assertIn("Cost: unknown", out)
 
     def test_merge_ledger(self):
-        s, t = rc.merge_ledger({"sessions": {"a": 5.0}, "legacy": 20.0}, {"a": 4.0, "b": 3.0})
-        self.assertEqual((s, t), ({"a": 5.0, "b": 3.0}, 20.0))
+        s, t, leg = rc.merge_ledger({"sessions": {"a": 5.0}, "legacy": 20.0}, {"a": 4.0, "b": 3.0})
+        self.assertEqual((s, t, leg), ({"a": 5.0, "b": 3.0}, 20.0, 20.0))
+
+    def test_merge_ledger_collision_never_lowers_the_total(self):
+        prior = {"sessions": {"S": 10.0}, "legacy": None}
+        s, t, leg = rc.merge_ledger(prior, {"S@aaaa": 1.0, "S@bbbb": 1.0})
+        self.assertEqual((t, leg), (10.0, 10.0))       # the bare $10 can't be assigned to one of the pair: it becomes the floor
+        self.assertNotIn("S", s)
+        s, t, _ = rc.merge_ledger(prior, {"S@aaaa": 4.0, "S@bbbb": 1.0})
+        self.assertEqual(t, 10.0)
+        s, t, _ = rc.merge_ledger(prior, {"S@aaaa": 8.0, "S@bbbb": 7.0})
+        self.assertEqual(t, 15.0)                      # real growth past the floor still counts, once
+
+    def test_drop_sessions(self):
+        rec = {"sessions": {"good": 1.0, "other": 2.0, "S@aa": 3.0, "S@bb": 4.0}, "legacy": 9.0}
+        self.assertEqual(rc.drop_sessions(rec, ["other"])["sessions"], {"good": 1.0, "S@aa": 3.0, "S@bb": 4.0})
+        self.assertEqual(rc.drop_sessions(rec, ["S@aa"])["legacy"], 9.0)          # the floor stays
+        self.assertEqual(rec["sessions"]["other"], 2.0)                           # input untouched
+        for bad in ("nope", "S"):                                                 # unknown; ambiguous stem
+            with self.assertRaises(ValueError):
+                rc.drop_sessions(rec, [bad])
+
+    def ledger(self):
+        return json.loads(re.search(r"cost-ledger: (\{.*?\})\s*-->", self.svc.stage("09-cost")).group(1))
+
+    def test_collision_after_a_big_bare_entry_does_not_lower_the_total(self):
+        s2 = self.second_session()
+        a = os.path.join(self.d.name, "a", os.path.basename(self.session))
+        os.makedirs(os.path.dirname(a))
+        shutil.copy(s2, a)                              # the big one, recorded bare
+        self.refresh("--session", a, session=False)
+        big = self.total_usd()
+        b = os.path.join(self.d.name, "b", os.path.basename(self.session))
+        c = os.path.join(self.d.name, "c", os.path.basename(self.session))
+        for x in (b, c):
+            os.makedirs(os.path.dirname(x))
+            shutil.copy(self.session, x)                # two small sessions now collide with it
+        self.refresh("--session", b, "--session", c, session=False)
+        self.assertGreaterEqual(self.total_usd(), big)
+        self.assertEqual(len([k for k in self.ledger()["sessions"] if "@" in k]), 2)
+
+    def test_drop_session_removes_only_that_session(self):
+        s2 = self.second_session()
+        self.refresh("--session", s2, session=True)     # good + other-session
+        both = self.total_usd()
+        code, out, _ = self.refresh("--drop-session", "other-session", session=True)
+        sessions = self.ledger()["sessions"]
+        self.assertNotIn("other-session", sessions)
+        self.assertEqual(len(sessions), 1)
+        self.assertLess(self.total_usd(), both)
+        self.assertEqual(self.total_usd(), round(sum(sessions.values()), 2))
+
+    def test_drop_session_unknown_id_changes_nothing(self):
+        self.refresh()
+        md, n = self.svc.stage("09-cost"), len(self.svc.posts("09-cost"))
+        code, out, _ = self.refresh("--drop-session", "nope", session=True)
+        self.assertIn("no such session", out)
+        self.assertEqual((self.svc.stage("09-cost"), len(self.svc.posts("09-cost"))), (md, n))
+
+    def test_drop_session_needs_a_priced_session(self):
+        s2 = self.second_session()
+        self.refresh("--session", s2, session=True)
+        md = self.svc.stage("09-cost")
+        code, out, _ = self.refresh("--drop-session", "other-session", "--session", "/no/such.jsonl", session=False)
+        self.assertIn("needs a priced session", out)
+        self.assertEqual(self.svc.stage("09-cost"), md)
 
 
 class NeverFails(Base):
