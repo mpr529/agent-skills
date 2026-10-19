@@ -1,0 +1,9 @@
+This skill is derived from:
+
+LaunchDarkly Agent Skills (launchdarkly/ai-tooling)
+https://github.com/launchdarkly/ai-tooling/tree/01bc9468b8860b91f2ca340047a83e5a418340fe/skills/metrics/launchdarkly-metric-instrument
+Commit 01bc9468b8860b91f2ca340047a83e5a418340fe
+Copyright 2026 LaunchDarkly, Inc.
+Licensed under the Apache License, Version 2.0 (see LICENSE.txt).
+
+Changes made by Workiva: points the skill at the launchdarkly MCP server at https://app.wdesk.com/s/mcp-proxy/launchdarkly/mcp, limits MCP tool use to the approved tool list, removes public install, sign-up, and API-token instructions, and adapts links to skills shipped in this repository.
