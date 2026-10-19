@@ -9,7 +9,7 @@
         "!skills/**/evals/**",
         "!skills/**/__pycache__/**",
         "!skills/**/*.pyc",
-        "!skills/devex/local-development/connect-mcp/quickstart.md"
+        "!skills/engineering/agent-tooling/connect-mcp/quickstart.md"
     ],
     "scripts": {
         "validate:skills": "find . -name 'SKILL.md' -not -path '*/node_modules/*' -exec dirname {} \\; | xargs -I{} pnpm exec skills-ref validate {}",

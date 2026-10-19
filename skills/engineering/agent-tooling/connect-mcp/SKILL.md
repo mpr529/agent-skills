@@ -6,6 +6,8 @@ description: >
   click-through steps for claude.ai, Claude Desktop, and Cloud Agents. Use when
   someone asks to set up, connect, or check their MCP servers.
 disable-model-invocation: true
+metadata:
+  owner: ai-enablement
 ---
 
 # Connect MCP servers
