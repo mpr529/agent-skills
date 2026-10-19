@@ -1,30 +1,30 @@
-# connect-mcp stack, slice 3: apply
+# connect-mcp stack, slice 3: apply (revised for the stale-plan race)
 
-Slice 3 of the connect-mcp stack, based on slice 2 (PR #206). It adds apply with atomic write, the config lock, the re-read before rename, indent and trailing-newline preservation, and fail-closed behavior. It adds 17 selftest cases; the selftest now runs 39.
+Slice 3 of the connect-mcp stack, based on slice 2 (PR #206). This record covers the head that fixes the stale-plan race reviewers found on #207. The previous head was 543d6ac. apply now plans each client under the config lock from the same read it writes from. The selftest runs 40 cases, one of them the race case.
 
 This repo has no evidence convention. This file is a record of the checks run at this PR's head, not a gate.
 
-Locally unit-test-verified: the selftests ran, and the two mutations fail the cases they target. Verifier-blocked for pnpm, which needs registry credentials. The skill-scan job is red on the three known findings only.
+Locally unit-test-verified: selftests, mutations, and the race case ran, and the race case fails on the previous head. Verifier-blocked for pnpm. The skill-scan job is red on the three known findings only.
 
 ## Commit under test
 
 Command:
 
 ````bash
-git rev-parse HEAD && git log --oneline master..HEAD && git diff --stat cursor/ptai-877-server-list-c5d3..HEAD
+git rev-parse HEAD && git log --oneline cursor/ptai-877-server-list-c5d3..HEAD && git diff --stat cursor/ptai-877-server-list-c5d3..HEAD
 ````
 
 Output:
 
 ````text
-898271cb53973d6c689ab1c188e0916c1288a9df
+aa027c3b668c73ce7af7c1e55322d7a16ee868ac
+aa027c3 Plan apply under the config lock, not before it
+543d6ac Record slice 3 checks, including write-path mutations
 898271c Add connect-mcp apply with atomic write, lock and re-read
-383075a Record slice 2 checks at the stub head
-52a97ce Add connect-mcp SKILL.md stub and keep the skill out of the package
-0dcae4c Record slice 2 checks, including the blocking skill-scan result
-ba75ede Add connect-mcp server list, validator, detect and plan
-a312bd4 Record slice 1 checks at the patch head
-c72f851 Patch skills-ref 0.1.5 for environments and disable-model-invocation
+ docs/evidence/connect-mcp-slice-3-apply.md         | 477 +++++++++++++++++++++
+ .../agent-tooling/connect-mcp/scripts/connect.py   | 215 +++++++++-
+ tests/connect-mcp/connect_selftest.py              | 476 ++++++++++++++++++++
+ 3 files changed, 1166 insertions(+), 2 deletions(-)
 ````
 
 Exit code: 0
@@ -57,7 +57,7 @@ python3 skills/engineering/agent-tooling/connect-mcp/scripts/connect.py selftest
 Output:
 
 ````text
-selftest: ok (39 cases)
+selftest: ok (40 cases)
 ````
 
 Exit code: 0
@@ -73,7 +73,7 @@ python3 -O skills/engineering/agent-tooling/connect-mcp/scripts/connect.py selft
 Output:
 
 ````text
-selftest: ok (39 cases)
+selftest: ok (40 cases)
 ````
 
 Exit code: 0
@@ -94,7 +94,62 @@ ok: 11 servers (11 hosted, 0 local), 3 routes
 
 Exit code: 0
 
-## Mutation 1: wrong client label in _tilde, selftest must fail
+## New case on the previous head (543d6ac connect.py with the new harness): must fail by name
+
+Exit 1 is the expected result. The case apply-stale-plan-conflict fails by name on the previous head.
+
+Command:
+
+````bash
+rm -rf /tmp/oldhead && mkdir -p /tmp/oldhead/skills/engineering/agent-tooling/connect-mcp/scripts /tmp/oldhead/skills/engineering/agent-tooling/connect-mcp/references /tmp/oldhead/tests/connect-mcp && git show 543d6aca05689eb9eaf203f280952d2240986ba1:skills/engineering/agent-tooling/connect-mcp/scripts/connect.py > /tmp/oldhead/skills/engineering/agent-tooling/connect-mcp/scripts/connect.py && cp skills/engineering/agent-tooling/connect-mcp/references/servers.json /tmp/oldhead/skills/engineering/agent-tooling/connect-mcp/references/ && cp tests/connect-mcp/connect_selftest.py /tmp/oldhead/tests/connect-mcp/ && python3 /tmp/oldhead/skills/engineering/agent-tooling/connect-mcp/scripts/connect.py selftest; rc=$?; echo selftest-exit=$rc; exit $rc
+````
+
+Output:
+
+````text
+FAIL apply-stale-plan-conflict: got False, want True
+selftest-exit=1
+````
+
+Exit code: 1
+
+## Bite test: fixed head with the previous apply() restored, selftest must fail
+
+Exit 1 is the expected result: the new case catches the reverted fix by name.
+
+Command:
+
+````bash
+python3 /tmp/bite_apply.py 543d6aca05689eb9eaf203f280952d2240986ba1; rc=$?; echo bite-exit=$rc; exit $rc
+````
+
+Output:
+
+````text
+FAIL apply-stale-plan-conflict: got False, want True
+bite-exit=1
+````
+
+Exit code: 1
+
+## Restored: fixed head selftest passes all cases
+
+Command:
+
+````bash
+python3 skills/engineering/agent-tooling/connect-mcp/scripts/connect.py selftest; echo restored-exit=$?
+````
+
+Output:
+
+````text
+selftest: ok (40 cases)
+restored-exit=0
+````
+
+Exit code: 0
+
+## Mutation: wrong client label in _tilde, selftest must fail
 
 Exit 1 is the expected result.
 
@@ -108,21 +163,20 @@ old='    return "~/" + rel.as_posix()'
 assert s.count(old)==1
 open(p,'w').write(s.replace(old,'    return "~/x/" + rel.as_posix()'))
 PY
-python3 skills/engineering/agent-tooling/connect-mcp/scripts/connect.py selftest > /tmp/bite-s3.log 2>&1; rc=$?; tail -2 /tmp/bite-s3.log | cut -c1-150; cd /workspace && rm -rf /tmp/bite-s3; exit $rc
+python3 skills/engineering/agent-tooling/connect-mcp/scripts/connect.py selftest > /tmp/bite-s3.log 2>&1; rc=$?; tail -1 /tmp/bite-s3.log | cut -c1-150; cd /workspace && rm -rf /tmp/bite-s3; exit $rc
 ````
 
 Output:
 
 ````text
-FAIL cursor-app-dir-fresh: got ('~/x/.config/Cursor',), want ('~/.config/Cursor',)
 FAIL claude-json-config: got ('~/x/.claude.json',), want ('~/.claude.json',)
 ````
 
 Exit code: 1
 
-## Mutation 2: apply writes even when nothing is added, selftest must fail
+## Mutation: apply writes even when nothing is added, selftest must fail
 
-Exit 1 is the expected result: the no-write-on-no-adds case must catch it.
+Exit 1 is the expected result: the no-write-on-no-adds case catches it. The command exits 9 if the mutation was not applied.
 
 Command:
 
@@ -130,17 +184,17 @@ Command:
 rm -rf /tmp/bite-s3 && mkdir -p /tmp/bite-s3 && cp -r skills tests /tmp/bite-s3/ && cd /tmp/bite-s3 && python3 - <<'PY'
 p='skills/engineering/agent-tooling/connect-mcp/scripts/connect.py'
 s=open(p).read()
-old='        if not adds:\n            continue\n'
+old='            if adds:\n                for step in adds:'
 assert s.count(old)==1, s.count(old)
-open(p,'w').write(s.replace(old,'        if False:\n            continue\n'))
+open(p,'w').write(s.replace(old,'            if True:\n                for step in adds:'))
 PY
-python3 skills/engineering/agent-tooling/connect-mcp/scripts/connect.py selftest > /tmp/bite-s3.log 2>&1; rc=$?; tail -2 /tmp/bite-s3.log | cut -c1-200; cd /workspace && rm -rf /tmp/bite-s3; exit $rc
+grep -q 'if True:' skills/engineering/agent-tooling/connect-mcp/scripts/connect.py || { echo MUTATION-NOT-APPLIED; cd /workspace; rm -rf /tmp/bite-s3; exit 9; }
+python3 skills/engineering/agent-tooling/connect-mcp/scripts/connect.py selftest > /tmp/bite-s3.log 2>&1; rc=$?; tail -1 /tmp/bite-s3.log | cut -c1-150; cd /workspace && rm -rf /tmp/bite-s3; exit $rc
 ````
 
 Output:
 
 ````text
-FAIL apply-present-only-no-write: got (0, [('_write_atomic', (PosixPath('/tmp/tmpgqfwy51q/.cursor/mcp.json'), '{\n  "keep": 1,\n  "mcpServers": {\n    "amplitude": {\n      "type": "http",\n      "url
 FAIL apply-unread-cache-blocked: got b'{\n  "mcpServers": {}\n}', want b'{"mcpServers": {}}'
 ````
 
@@ -162,7 +216,7 @@ test_selftest_optimized (test_connect_mcp.ConnectMcp.test_selftest_optimized) ..
 test_validate (test_connect_mcp.ConnectMcp.test_validate) ... ok
 
 ----------------------------------------------------------------------
-Ran 3 tests in 1.242s
+Ran 3 tests in 1.294s
 
 OK
 test_bad_cards_rejected (test_cost.CardChecks.test_bad_cards_rejected) ... ok
@@ -196,11 +250,11 @@ test_reason_whitespace_collapsed (test_cost.UnknownReport.test_reason_whitespace
 test_bad_cents_ignored (test_cursor.CursorReport.test_bad_cents_ignored) ... ok
 test_bare_cloud_response_accepted (test_cursor.CursorReport.test_bare_cloud_response_accepted) ... ok
 test_claude_mode_unchanged_default (test_cursor.CursorReport.test_claude_mode_unchanged_default) ... ok
-test_cli_bad_file_exits_nonzero (test_cursor.CursorReport.test_cli_bad_file_exits_nonzero) ... /workspace/tests/pr-lifecycle/test_cursor.py:132: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmpq6cff1e3/u.json' mode='w' encoding='UTF-8'>
+test_cli_bad_file_exits_nonzero (test_cursor.CursorReport.test_cli_bad_file_exits_nonzero) ... /workspace/tests/pr-lifecycle/test_cursor.py:132: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmpartffqqa/u.json' mode='w' encoding='UTF-8'>
   p = os.path.join(d, "u.json"); open(p, "w").write("not json")
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
 ok
-test_cli_cursor_mode_needs_no_session_or_rates (test_cursor.CursorReport.test_cli_cursor_mode_needs_no_session_or_rates) ... /workspace/tests/pr-lifecycle/test_cursor.py:46: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmpvas8ptyk/u.json' mode='w' encoding='UTF-8'>
+test_cli_cursor_mode_needs_no_session_or_rates (test_cursor.CursorReport.test_cli_cursor_mode_needs_no_session_or_rates) ... /workspace/tests/pr-lifecycle/test_cursor.py:46: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmpvbwwjjkz/u.json' mode='w' encoding='UTF-8'>
   json.dump(data, open(p, "w"))
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
 ok
@@ -213,31 +267,31 @@ test_local_uses_charged_cents_and_labels (test_cursor.CursorReport.test_local_us
 test_markdown_labels_each_basis_and_has_no_list_price (test_cursor.CursorReport.test_markdown_labels_each_basis_and_has_no_list_price) ... ok
 test_never_sums_across_bases (test_cursor.CursorReport.test_never_sums_across_bases) ... ok
 test_partial_pricing_is_disclosed (test_cursor.CursorReport.test_partial_pricing_is_disclosed) ... ok
-test_refresh_twice_is_identical (test_cursor.CursorReport.test_refresh_twice_is_identical) ... /workspace/tests/pr-lifecycle/test_cursor.py:46: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmp3nr4rbp9/u.json' mode='w' encoding='UTF-8'>
+test_refresh_twice_is_identical (test_cursor.CursorReport.test_refresh_twice_is_identical) ... /workspace/tests/pr-lifecycle/test_cursor.py:46: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmp15t75kq0/u.json' mode='w' encoding='UTF-8'>
   json.dump(data, open(p, "w"))
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
-/workspace/tests/pr-lifecycle/test_cursor.py:46: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmpfsoiczvx/u.json' mode='w' encoding='UTF-8'>
+/workspace/tests/pr-lifecycle/test_cursor.py:46: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmp_1ozs7xv/u.json' mode='w' encoding='UTF-8'>
   json.dump(data, open(p, "w"))
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
 ok
 test_window_excludes_outside_events (test_cursor.CursorReport.test_window_excludes_outside_events) ... ok
 test_agent_id_validated (test_cursor.Fetch.test_agent_id_validated) ... ok
-test_api_error_is_specific (test_cursor.Fetch.test_api_error_is_specific) ... /workspace/tests/pr-lifecycle/test_cursor.py:233: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmpwb14a5q2/k' mode='w' encoding='UTF-8'>
+test_api_error_is_specific (test_cursor.Fetch.test_api_error_is_specific) ... /workspace/tests/pr-lifecycle/test_cursor.py:233: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmpfvqoubxk/k' mode='w' encoding='UTF-8'>
   kf = os.path.join(d, "k"); open(kf, "w").write("CURSOR_API_KEY=sekret\n")
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
 ok
 test_cloud_fetch (test_cursor.Fetch.test_cloud_fetch) ... ok
 test_events_paginate_and_filter (test_cursor.Fetch.test_events_paginate_and_filter) ... ok
-test_key_never_missing_silently (test_cursor.Fetch.test_key_never_missing_silently) ... /workspace/tests/pr-lifecycle/test_cursor.py:192: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmpov01mwyl/k' mode='w' encoding='UTF-8'>
+test_key_never_missing_silently (test_cursor.Fetch.test_key_never_missing_silently) ... /workspace/tests/pr-lifecycle/test_cursor.py:192: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmpzv7s52jl/k' mode='w' encoding='UTF-8'>
   open(p, "w").write("# c\nCURSOR_API_KEY='sekret'\n")
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
-/workspace/tests/pr-lifecycle/test_cursor.py:194: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmpov01mwyl/k' mode='w' encoding='UTF-8'>
+/workspace/tests/pr-lifecycle/test_cursor.py:194: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmpzv7s52jl/k' mode='w' encoding='UTF-8'>
   open(p, "w").write("OTHER=1\n")
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
 ok
 test_key_not_a_cli_argument (test_cursor.Fetch.test_key_not_a_cli_argument) ... ok
 test_main_without_key_exits_3 (test_cursor.Fetch.test_main_without_key_exits_3) ... ok
-test_main_writes_normalized_json_that_report_reads (test_cursor.Fetch.test_main_writes_normalized_json_that_report_reads) ... /workspace/tests/pr-lifecycle/test_cursor.py:218: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmple9cvjw9/k' mode='w' encoding='UTF-8'>
+test_main_writes_normalized_json_that_report_reads (test_cursor.Fetch.test_main_writes_normalized_json_that_report_reads) ... /workspace/tests/pr-lifecycle/test_cursor.py:218: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmp4kjk1fh3/k' mode='w' encoding='UTF-8'>
   kf = os.path.join(d, "k"); open(kf, "w").write("CURSOR_API_KEY=sekret\n")
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
 ok
@@ -311,7 +365,7 @@ test_round_one_starts_after_earlier_stages (test_refresh.ReviewStages.test_round
 test_windows_are_contiguous_and_skip_agent_prompts (test_refresh.ReviewStages.test_windows_are_contiguous_and_skip_agent_prompts) ... ok
 
 ----------------------------------------------------------------------
-Ran 117 tests in 2.980s
+Ran 117 tests in 3.199s
 
 OK
 test_referenced_files_exist (test_cross_skill_refs.CrossSkillRefs.test_referenced_files_exist) ... ok
@@ -319,7 +373,7 @@ test_references_are_found (test_cross_skill_refs.CrossSkillRefs.test_references_
 test_skill_names_are_unique (test_cross_skill_refs.CrossSkillRefs.test_skill_names_are_unique) ... ok
 
 ----------------------------------------------------------------------
-Ran 3 tests in 0.045s
+Ran 3 tests in 0.029s
 
 OK
 ````
@@ -348,7 +402,7 @@ Exit code: 0
 Command:
 
 ````bash
-total=0; fail=0; for d in $(git ls-files --cached '*SKILL.md' | xargs -n1 dirname); do total=$((total+1)); node /tmp/s1/check/package/dist/cli.js validate "/workspace/$d" > /tmp/s3-v.out 2>&1 || { fail=$((fail+1)); cat /tmp/s3-v.out; }; done; echo total=$total fail=$fail; exit $fail
+total=0; fail=0; for d in $(git ls-files --cached '*SKILL.md' | xargs -n1 dirname); do total=$((total+1)); node /tmp/s1/check/package/dist/cli.js validate "/workspace/$d" > /tmp/s3f-v.out 2>&1 || { fail=$((fail+1)); cat /tmp/s3f-v.out; }; done; echo total=$total fail=$fail; exit $fail
 ````
 
 Output:
@@ -402,7 +456,7 @@ Not runnable locally: registry credentials are missing. CI is the gate.
 Command:
 
 ````bash
-timeout 200 pnpm validate:skills > /tmp/s3-pvs.log 2>&1; rc=$?; head -8 /tmp/s3-pvs.log; rm -rf node_modules; exit $rc
+timeout 200 pnpm validate:skills > /tmp/s3f-pvs.log 2>&1; rc=$?; head -8 /tmp/s3f-pvs.log; rm -rf node_modules; exit $rc
 ````
 
 Output:
@@ -414,20 +468,20 @@ Lockfile is up to date, resolution step is skipped
 Progress: resolved 1, reused 0, downloaded 0, added 0
 Packages: +4
 ++++
-✗ Lockfile failed supply-chain policy check (4 entries in 129ms)
-[ERR_PNPM_FETCH_401] GET https://workivaeast.jfrog.io/workivaeast/api/npm/npm-prod/argparse:  - 401
+✗ Lockfile failed supply-chain policy check (4 entries in 57ms)
+[ERR_PNPM_FETCH_401] GET https://workivaeast.jfrog.io/workivaeast/api/npm/npm-prod/commander:  - 401
 ````
 
 Exit code: 1
 
 ## CI skill-scan wrapper against slice 2 (the same command as the skill-scan job)
 
-The wrapper exits 0 by design. Its report lists the blocking findings. The only blocking findings are the three known intentional config-path findings: connect.py lines 161, 167, and 234 in this slice. Not suppressed, not renamed.
+The wrapper exits 0 by design. Its report lists the blocking findings: the three known intentional config-path findings at connect.py lines 161, 167, and 234. Not suppressed, not renamed.
 
 Command:
 
 ````bash
-python3 .github/scripts/skill-scanner/run_skill_scan.py --base 383075a0008407f020d5887a39f529db091efaf0 > /tmp/s3-wrap.out 2>&1; rc=$?; cat skill-scan-report.md; rm -f skill-scan-report.md; echo wrapper-exit=$rc
+python3 .github/scripts/skill-scanner/run_skill_scan.py --base 383075a0008407f020d5887a39f529db091efaf0 > /tmp/s3f-wrap.out 2>&1; rc=$?; cat skill-scan-report.md; rm -f skill-scan-report.md; echo wrapper-exit=$rc
 ````
 
 Output:
