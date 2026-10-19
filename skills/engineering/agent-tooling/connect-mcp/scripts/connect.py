@@ -10,18 +10,26 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import importlib.util
 import json
 import os
 import re
 import shutil
+import stat
 import sys
-from collections.abc import Mapping
+import tempfile
+import time
+from collections.abc import Iterator, Mapping
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import urlparse
 
+try:
+    import fcntl
+except ImportError:
+    fcntl = None
 
 _KEBAB = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 _ENV_NAME = re.compile(r"^[A-Z][A-Z0-9_]*$")
@@ -35,6 +43,7 @@ _LOCAL_URL_ERROR = (
     "so make it hosted or drop the url"
 )
 _SHIPPED = Path(__file__).resolve().parent.parent / "references" / "servers.json"
+_LOCK_TIMEOUT_S = 5.0
 
 
 @dataclass(frozen=True)
@@ -72,6 +81,10 @@ class CatalogError(Exception):
     def __init__(self, errors: list[str]) -> None:
         self.errors = errors
         super().__init__("\n".join(errors))
+
+
+class Refused(Exception):
+    pass
 
 
 @dataclass(frozen=True)
@@ -303,6 +316,157 @@ def plan(
                 detail = f"{det.client.id} plugins unread; cannot rule out plugin-supplied server"
             steps.append(Step(det.client.id, server.name, route, action, detail))
     return tuple(steps)
+
+
+def _entry(server: Hosted | Local) -> dict[str, Any]:
+    if isinstance(server, Hosted):
+        return {"type": "http", "url": server.url}
+    return {
+        "type": "stdio",
+        "command": server.command,
+        "args": list(server.args),
+    }
+
+
+def _target(path: Path) -> Path:
+    return path.resolve() if path.is_symlink() else path
+
+
+def _current_text(config: Path) -> str | None:
+    return config.read_text(encoding="utf-8") if config.is_file() else None
+
+
+def _indent_unit(raw: str | None) -> int | str:
+    for line in (raw or "").splitlines():
+        body = line.lstrip(" \t")
+        if body and body != line:
+            lead = line[: len(line) - len(body)]
+            return "\t" if lead.startswith("\t") else len(lead)
+    return 2
+
+
+def _render(data: dict, raw: str | None) -> str:
+    text = json.dumps(data, indent=_indent_unit(raw))
+    return text + "\n" if raw is None or raw.endswith("\n") else text
+
+
+def _write_atomic(path: Path, text: str, expect: str | None, label: str) -> None:
+    target = _target(path)
+    tmp: str | None = None
+    try:
+        fd, tmp = tempfile.mkstemp(
+            dir=target.parent,
+            prefix="." + target.name + ".",
+            suffix=".tmp",
+        )
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(text)
+            fh.flush()
+            os.fsync(fh.fileno())
+        if target.exists():
+            os.chmod(tmp, stat.S_IMODE(target.stat().st_mode))
+        # Claude Code writes this file without our lock, so the target can change
+        # while we merge.
+        if _current_text(target) != expect:
+            raise Refused(
+                f"{label} changed while apply was running; nothing written to it, run apply again"
+            )
+        # os.replace is atomic on one filesystem; a crash leaves the old or new file intact.
+        os.replace(tmp, target)
+        tmp = None
+    except Exception:
+        if tmp is not None and os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
+
+
+def _wait_or_refuse(deadline: float, refusal: str) -> None:
+    if time.monotonic() >= deadline:
+        raise Refused(refusal)
+    time.sleep(0.05)
+
+
+@contextlib.contextmanager
+def _config_lock(config: Path, label: str) -> Iterator[None]:
+    target = _target(config)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    # A sibling, not the target: os.replace swaps the target's inode, so a lock
+    # held on the target would stop guarding it after the first write.
+    lock = target.with_name(target.name + ".lock")
+    refusal = f"{label} is locked by another apply ({lock.name}); nothing written, run apply again"
+    deadline = time.monotonic() + _LOCK_TIMEOUT_S
+    if fcntl is None:
+        while True:
+            try:
+                os.close(os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+                break
+            except FileExistsError:
+                _wait_or_refuse(deadline, refusal)
+        try:
+            yield
+        finally:
+            lock.unlink()
+        return
+    with open(lock, "a", encoding="utf-8") as handle:
+        while True:
+            try:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                _wait_or_refuse(deadline, refusal)
+        yield
+
+
+def _read_config_object(config: Path, label: str) -> tuple[dict[str, Any], str | None]:
+    if not config.is_file():
+        return {}, None
+    try:
+        raw = config.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise CatalogError([f"cannot read {label}"]) from exc
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise CatalogError([f"cannot read {label}"]) from exc
+    if not isinstance(data, dict):
+        raise CatalogError([f"cannot read {label}"])
+    return data, raw
+
+
+def apply(
+    catalog: Catalog, home: Path, env: Mapping[str, str]
+) -> tuple[Step, ...]:
+    detected = detect(home, env)
+    steps = plan(catalog, detected, env)
+    by_name = {s.name: s for s in catalog.servers}
+    for det in detected:
+        if not det.found or det.entries is None:
+            continue
+        adds = [s for s in steps if s.client == det.client.id and s.action == "add"]
+        if not adds:
+            continue
+        label = _config_label(det.client)
+        with _config_lock(det.config, label):
+            data, raw = _read_config_object(det.config, label)
+            mcp = data.setdefault("mcpServers", {})
+            if not isinstance(mcp, dict):
+                raise CatalogError([f"cannot read {label}"])
+            for step in adds:
+                mcp.setdefault(step.server, _entry(by_name[step.server]))
+            try:
+                _write_atomic(det.config, _render(data, raw), raw, label)
+            except OSError as exc:
+                raise OSError(f"cannot write {_target(det.config)}: {exc}") from exc
+    return steps
+
+
+def _apply_line(step: Step) -> str:
+    if step.action in ("add", "present"):
+        return f"{step.client}  {step.server}  configured"
+    detail = step.detail.rstrip()
+    if detail:
+        return f"{step.client}  {step.server}  skipped ({step.action})  {detail}"
+    return f"{step.client}  {step.server}  skipped ({step.action})"
 
 
 def load(path: Path) -> Catalog:
@@ -635,6 +799,38 @@ def _cmd_plan(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_apply(args: argparse.Namespace) -> int:
+    home = Path(args.home)
+    try:
+        catalog = load(Path(args.file))
+    except CatalogError as exc:
+        for err in exc.errors:
+            print(f"error: {err}")
+        return 1
+    detected = detect(home, args.env)
+    if not any(d.found for d in detected):
+        print(
+            "no supported client found; claude.ai, Claude Desktop and Cloud Agents "
+            "take the steps in SKILL.md"
+        )
+        return 0
+    try:
+        steps = apply(catalog, home, args.env)
+    except OSError as exc:
+        print(f"error: {exc}")
+        return 1
+    except CatalogError as exc:
+        for err in exc.errors:
+            print(f"error: {err}")
+        return 1
+    except Refused as exc:
+        print(f"error: {exc}")
+        return 2
+    for step in steps:
+        print(_apply_line(step))
+    return 0
+
+
 def _cmd_validate(args: argparse.Namespace) -> int:
     try:
         catalog = load(Path(args.file))
@@ -679,6 +875,9 @@ def main(
     pln.add_argument("--home", default=str(Path.home()))
     pln.add_argument("--file", default=str(_SHIPPED))
     pln.add_argument("--json", action="store_true")
+    apl = sub.add_parser("apply", help="write add steps into client MCP configs")
+    apl.add_argument("--home", default=str(Path.home()))
+    apl.add_argument("--file", default=str(_SHIPPED))
     args = parser.parse_args(argv)
     args.env = os.environ if env is None else env
     if args.command == "validate":
@@ -687,6 +886,8 @@ def main(
         return _cmd_detect(args)
     if args.command == "plan":
         return _cmd_plan(args)
+    if args.command == "apply":
+        return _cmd_apply(args)
     return _cmd_selftest(args)
 
 
