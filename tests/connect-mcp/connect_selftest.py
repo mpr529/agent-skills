@@ -3076,6 +3076,34 @@ def _selftest_no_call_event_missing_unreachable() -> None:
                        "claude -p did not finish: subtype none: no result event"))
 
 
+def _selftest_no_call_missing_subtype_auth_text_unreachable() -> None:
+    v = _selftest_result_without_call({"type": "result", "is_error": True, "result": "Not logged in · Please run /login"}, returncode=1)
+    _expect(v, Verdict("jira", "unreachable", "client-native",
+                       "claude -p did not finish: Not logged in · Please run /login; "
+                       "subtype none: result has no subtype, is_error true, exit 1"))
+
+
+def _selftest_no_call_unknown_subtype_auth_text_unreachable() -> None:
+    v = _selftest_result_without_call({"type": "result", "subtype": "rate_limited_v9", "is_error": True,
+                                       "result": "Please sign in to continue"}, returncode=1)
+    _expect(v, Verdict("jira", "unreachable", "client-native",
+                       "claude -p did not finish: Please sign in to continue; "
+                       "subtype rate_limited_v9: unknown subtype, is_error true, exit 1"))
+
+
+def _selftest_no_call_missing_subtype_no_error_auth_text_unreachable() -> None:
+    v = _selftest_result_without_call({"type": "result", "result": "You're not logged in"})
+    _expect(v, Verdict("jira", "unreachable", "client-native",
+                       "claude -p did not finish: You're not logged in; subtype none: result has no subtype"))
+
+
+def _selftest_result_missing_subtype_auth_text_unreachable() -> None:
+    v = _selftest_result_after_tool_use({"type": "result", "is_error": True, "result": "Not logged in"}, returncode=1)
+    _expect(v, Verdict("jira", "unreachable", "client-native",
+                       "claude -p ended before jira_get_current_user returned a result "
+                       "(subtype none: result has no subtype, is_error true, exit 1, 0 permission denial(s))"))
+
+
 _SELFTEST_CASES = [
     ("shipped-inventory", _selftest_shipped_inventory),
     ("local-with-url-rejected", _selftest_local_with_url_rejected),
@@ -3217,6 +3245,11 @@ _SELFTEST_CASES = [
     ("verify-no-call-unknown-subtype-unreachable", _selftest_no_call_unknown_subtype_unreachable),
     ("verify-no-call-budget-stop-unreachable", _selftest_no_call_budget_stop_unreachable),
     ("verify-no-call-event-missing-unreachable", _selftest_no_call_event_missing_unreachable),
+    ("verify-no-call-missing-subtype-auth-text-unreachable", _selftest_no_call_missing_subtype_auth_text_unreachable),
+    ("verify-no-call-unknown-subtype-auth-text-unreachable", _selftest_no_call_unknown_subtype_auth_text_unreachable),
+    ("verify-no-call-missing-subtype-no-error-auth-text-unreachable",
+     _selftest_no_call_missing_subtype_no_error_auth_text_unreachable),
+    ("verify-result-missing-subtype-auth-text-unreachable", _selftest_result_missing_subtype_auth_text_unreachable),
 ]
 
 

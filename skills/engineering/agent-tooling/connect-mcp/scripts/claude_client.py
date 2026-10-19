@@ -136,6 +136,10 @@ class TerminalResult:
     def clean(self) -> bool:
         return self.known_success and not self.is_error and self.returncode == 0
 
+    @property
+    def sign_in_text(self) -> bool:
+        return self.known_success and bool(self.text) and _AUTH_WORDS.search(self.text) is not None
+
     def label(self) -> str:
         if not self.present:
             base = "subtype none: no result event"
@@ -152,6 +156,11 @@ class TerminalResult:
         return base
 
 
+def _unfinished(terminal: TerminalResult) -> str:
+    text = terminal.text
+    return f"claude -p did not finish: {text + '; ' if text else ''}{terminal.label()}"
+
+
 def _claude_outcome(
     events: list[dict], returncode: int, server: str, tool: str, arguments: dict
 ) -> tuple[Status, str]:
@@ -165,15 +174,16 @@ def _claude_outcome(
         if b.get("type") == "tool_use" and b.get("name") == full_name
     ]
     if not calls:
+        if not terminal.known_success:
+            return "unreachable", _unfinished(terminal)
         if terminal.clean:
             return "needs-auth", (
                 f"claude -p did not call {tool} ({terminal.label()}); check it is "
                 "listed and signed in under /mcp in Claude Code, then verify again"
             )
-        if terminal.text and _AUTH_WORDS.search(terminal.text):
+        if terminal.sign_in_text:
             return "needs-auth", f"Claude Code is not signed in: {terminal.text}"
-        text = terminal.text
-        return "unreachable", f"claude -p did not finish: {text + '; ' if text else ''}{terminal.label()}"
+        return "unreachable", _unfinished(terminal)
     call = calls[0]
     if call.get("input") != arguments:
         return "needs-auth", f"claude -p did not make the allowlisted call to {tool}; sign-in could not be confirmed"
