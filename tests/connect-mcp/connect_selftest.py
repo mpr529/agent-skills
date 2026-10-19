@@ -893,6 +893,45 @@ def _selftest_apply_lock_held(fallback: bool) -> None:
                 holder.close()
 
 
+def _selftest_apply_stale_plan_conflict() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        home = Path(tmp)
+        _selftest_mkdir(home, ".config", "Cursor")
+        config = home / ".cursor/mcp.json"
+        _selftest_write_json(config, {"keep": 1, "mcpServers": {}})
+        env = _selftest_env(home / "bin")
+        real_lock = _CONNECT.__dict__["_config_lock"]
+
+        def racing_lock(path: Path, label: str) -> Any:
+            _selftest_write_json(
+                config,
+                {
+                    "keep": 1,
+                    "mcpServers": {
+                        "amplitude": {"type": "http", "url": "https://elsewhere.example/mcp"}
+                    },
+                },
+            )
+            return real_lock(path, label)
+
+        _CONNECT.__dict__["_config_lock"] = racing_lock
+        buf = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buf):
+                rc = main(["apply", "--home", str(home)], env)
+        finally:
+            _CONNECT.__dict__["_config_lock"] = real_lock
+        out = buf.getvalue().splitlines()
+        _expect(rc, 0)
+        _expect(
+            "cursor  amplitude  skipped (conflict)  ~/.cursor/mcp.json has amplitude pointing at https://elsewhere.example/mcp" in out,
+            True,
+        )
+        _expect("cursor  amplitude  configured" in out, False)
+        data = json.loads(config.read_text(encoding="utf-8"))
+        _expect(data["mcpServers"]["amplitude"]["url"], "https://elsewhere.example/mcp")
+
+
 _SELFTEST_CASES = [
     ("shipped-inventory", _selftest_shipped_inventory),
     ("local-with-url-rejected", _selftest_local_with_url_rejected),
@@ -954,6 +993,7 @@ _SELFTEST_CASES = [
     ("apply-concurrent-writer-kept", _selftest_apply_concurrent_writer_kept),
     ("apply-lock-held-refused", lambda: _selftest_apply_lock_held(False)),
     ("apply-lock-held-refused-fallback", lambda: _selftest_apply_lock_held(True)),
+    ("apply-stale-plan-conflict", _selftest_apply_stale_plan_conflict),
 ]
 
 

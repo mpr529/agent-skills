@@ -21,7 +21,7 @@ import sys
 import tempfile
 import time
 from collections.abc import Iterator, Mapping
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import urlparse
@@ -437,27 +437,37 @@ def apply(
     catalog: Catalog, home: Path, env: Mapping[str, str]
 ) -> tuple[Step, ...]:
     detected = detect(home, env)
-    steps = plan(catalog, detected, env)
     by_name = {s.name: s for s in catalog.servers}
+    steps: list[Step] = []
     for det in detected:
-        if not det.found or det.entries is None:
+        if not det.found:
             continue
-        adds = [s for s in steps if s.client == det.client.id and s.action == "add"]
-        if not adds:
+        if det.entries is None:
+            steps.extend(plan(catalog, (det,), env))
             continue
         label = _config_label(det.client)
+        if not det.config.is_file() and not any(
+            s.action == "add" for s in plan(catalog, (det,), env)
+        ):
+            steps.extend(plan(catalog, (det,), env))
+            continue
         with _config_lock(det.config, label):
             data, raw = _read_config_object(det.config, label)
             mcp = data.setdefault("mcpServers", {})
             if not isinstance(mcp, dict):
                 raise CatalogError([f"cannot read {label}"])
-            for step in adds:
-                mcp.setdefault(step.server, _entry(by_name[step.server]))
-            try:
-                _write_atomic(det.config, _render(data, raw), raw, label)
-            except OSError as exc:
-                raise OSError(f"cannot write {_target(det.config)}: {exc}") from exc
-    return steps
+            fresh = replace(det, entries=dict(mcp), error=None)
+            client_steps = plan(catalog, (fresh,), env)
+            adds = [s for s in client_steps if s.action == "add"]
+            if adds:
+                for step in adds:
+                    mcp.setdefault(step.server, _entry(by_name[step.server]))
+                try:
+                    _write_atomic(det.config, _render(data, raw), raw, label)
+                except OSError as exc:
+                    raise OSError(f"cannot write {_target(det.config)}: {exc}") from exc
+        steps.extend(client_steps)
+    return tuple(steps)
 
 
 def _apply_line(step: Step) -> str:
