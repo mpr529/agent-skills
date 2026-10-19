@@ -29,3 +29,15 @@ plugins:
 
     skills:
       - engineering/operations/workiva-pt-taxonomy
+
+  dart-to-typescript-migration:
+    name: Dart to TypeScript Migration
+    description: "Opt-in Dart-to-TypeScript migration campaign: methodology skill, playbooks, plan-review and worker/reviewer agents, campaign templates, and the repo settings contract."
+
+    skills:
+      - engineering/frontend/dart-to-ts-migration
+
+    agents:
+      - engineering/frontend/dart-to-ts-migration/agents/dart-to-ts-migration-reviewer.md
+      - engineering/frontend/dart-to-ts-migration/agents/dart-to-ts-migration-worker.md
+      - engineering/frontend/dart-to-ts-migration/agents/dart-to-ts-plan-reviewer.md
