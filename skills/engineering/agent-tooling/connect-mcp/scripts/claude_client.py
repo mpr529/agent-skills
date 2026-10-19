@@ -102,39 +102,58 @@ _SUBTYPE_REASONS = {
 }
 
 
-def _terminal_label(result: dict | None, returncode: int) -> str:
-    if result is None:
-        label = "subtype none: no result event"
-    else:
-        subtype = result.get("subtype")
-        if subtype is None or subtype == "":
-            label = "subtype none: result has no subtype"
-        elif subtype == "success":
-            label = "subtype success"
+@dataclass(frozen=True)
+class TerminalResult:
+    present: bool
+    subtype: str | None
+    is_error: bool
+    text: str
+    denials: int
+    returncode: int
+
+    @classmethod
+    def of(cls, result: dict | None, returncode: int) -> TerminalResult:
+        if result is None:
+            return cls(False, None, False, "", 0, returncode)
+        raw = result.get("subtype")
+        denials = result.get("permission_denials")
+        return cls(
+            present=True,
+            subtype=None if raw is None or raw == "" else str(raw),
+            is_error=result.get("is_error") is True,
+            text=_short(str(result.get("result") or "")),
+            denials=len(denials) if isinstance(denials, list) else 0,
+            returncode=returncode,
+        )
+
+    @property
+    def known_success(self) -> bool:
+        return self.subtype == "success"
+
+    @property
+    def clean(self) -> bool:
+        return self.known_success and not self.is_error and self.returncode == 0
+
+    def label(self) -> str:
+        if not self.present:
+            base = "subtype none: no result event"
+        elif self.subtype is None:
+            base = "subtype none: result has no subtype"
+        elif self.subtype == "success":
+            base = "subtype success"
         else:
-            label = f"subtype {subtype}: {_SUBTYPE_REASONS.get(str(subtype), 'unknown subtype')}"
-    if result is not None and result.get("is_error") is True:
-        label += ", is_error true"
-    if returncode != 0:
-        label += f", exit {returncode}"
-    return label
-
-
-def _denied_count(result: dict | None) -> int:
-    denials = result.get("permission_denials") if result else None
-    return len(denials) if isinstance(denials, list) else 0
+            base = f"subtype {self.subtype}: {_SUBTYPE_REASONS.get(self.subtype, 'unknown subtype')}"
+        if self.is_error:
+            base += ", is_error true"
+        if self.returncode != 0:
+            base += f", exit {self.returncode}"
+        return base
 
 
 def _claude_outcome(
     events: list[dict], returncode: int, server: str, tool: str, arguments: dict
 ) -> tuple[Status, str]:
-    result = next((e for e in events if e.get("type") == "result"), None)
-    clean = (
-        result is not None
-        and result.get("subtype") == "success"
-        and result.get("is_error") is not True
-        and returncode == 0
-    )
+    terminal = TerminalResult.of(next((e for e in events if e.get("type") == "result"), None), returncode)
     full_name = f"mcp__{server}__{tool}"
     calls = [
         b
@@ -144,16 +163,15 @@ def _claude_outcome(
         if b.get("type") == "tool_use" and b.get("name") == full_name
     ]
     if not calls:
-        if clean:
+        if terminal.clean:
             return "needs-auth", (
-                f"claude -p did not call {tool} ({_terminal_label(result, returncode)}); check it is "
+                f"claude -p did not call {tool} ({terminal.label()}); check it is "
                 "listed and signed in under /mcp in Claude Code, then verify again"
             )
-        text = _short(str(result.get("result") or "")) if result else ""
-        if text and _AUTH_WORDS.search(text):
-            return "needs-auth", f"Claude Code is not signed in: {text}"
-        label = _terminal_label(result, returncode)
-        return "unreachable", f"claude -p did not finish: {text + '; ' if text else ''}{label}"
+        if terminal.text and _AUTH_WORDS.search(terminal.text):
+            return "needs-auth", f"Claude Code is not signed in: {terminal.text}"
+        text = terminal.text
+        return "unreachable", f"claude -p did not finish: {text + '; ' if text else ''}{terminal.label()}"
     call = calls[0]
     if call.get("input") != arguments:
         return "needs-auth", f"claude -p did not make the allowlisted call to {tool}; sign-in could not be confirmed"
@@ -165,15 +183,14 @@ def _claude_outcome(
         if b.get("type") == "tool_result" and b.get("tool_use_id") == call.get("id")
     ]
     if not results:
-        denied = _denied_count(result)
-        if clean:
+        if terminal.clean:
             return "needs-auth", (
-                f"claude -p gave no result for {tool} ({_terminal_label(result, returncode)}, "
-                f"{denied} permission denial(s)); sign-in could not be confirmed"
+                f"claude -p gave no result for {tool} ({terminal.label()}, "
+                f"{terminal.denials} permission denial(s)); sign-in could not be confirmed"
             )
         return "unreachable", (
             f"claude -p ended before {tool} returned a result "
-            f"({_terminal_label(result, returncode)}, {denied} permission denial(s))"
+            f"({terminal.label()}, {terminal.denials} permission denial(s))"
         )
     answer = results[0]
     text = _result_text(answer)
