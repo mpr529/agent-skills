@@ -4,13 +4,16 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+patchedDependencies:
+  skills-ref@0.1.5: 2c9a2363ac126e6a2a60f6127c2ff7af70b8b3ff5d529c97ba532c3344f1b354
+
 importers:
 
   .:
     devDependencies:
       skills-ref:
         specifier: 0.1.5
-        version: 0.1.5
+        version: 0.1.5(patch_hash=2c9a2363ac126e6a2a60f6127c2ff7af70b8b3ff5d529c97ba532c3344f1b354)
 
 packages:
 
@@ -40,7 +43,7 @@ snapshots:
     dependencies:
       argparse: 2.0.1
 
-  skills-ref@0.1.5:
+  skills-ref@0.1.5(patch_hash=2c9a2363ac126e6a2a60f6127c2ff7af70b8b3ff5d529c97ba532c3344f1b354):
     dependencies:
       commander: 12.1.0
       js-yaml: 4.3.0
