@@ -1615,6 +1615,33 @@ def _selftest_apply_stale_plan_conflict() -> None:
         _expect(data["mcpServers"]["amplitude"]["url"], "https://elsewhere.example/mcp")
 
 
+def _selftest_verify_unknown_server_fails() -> None:
+    transport, sent = _selftest_make_transport({})
+    for name in ("does-not-exist", ""):
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = main(["verify", "--server", name], {}, transport)
+        _expect(rc, 1)
+        _expect(buf.getvalue(), f'error: no hosted server named "{name}" in servers.json\n')
+    _expect(sent, [])
+
+
+def _selftest_verify_no_hosted_servers_fails() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        home = Path(tmp)
+        servers = home / "servers.json"
+        servers.write_text(json.dumps({"schema": 1, "todo": [], "routes": [], "servers": []}), encoding="utf-8")
+        allowlist = home / "allowlist.json"
+        allowlist.write_text(json.dumps({"schema": 1, "status": "draft", "servers": {}}), encoding="utf-8")
+        transport, sent = _selftest_make_transport({})
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = main(["verify", "--file", str(servers), "--allowlist", str(allowlist)], {}, transport)
+        _expect(rc, 1)
+        _expect(buf.getvalue(), "error: no hosted servers in servers.json to verify\n")
+        _expect(sent, [])
+
+
 _SELFTEST_CASES = [
     ("shipped-inventory", _selftest_shipped_inventory),
     ("local-with-url-rejected", _selftest_local_with_url_rejected),
@@ -1694,6 +1721,8 @@ _SELFTEST_CASES = [
     ("verify-token-redacted", _selftest_verify_token_redacted),
     ("verify-cli-needs-auth-note", _selftest_verify_cli_needs_auth_note),
     ("verify-no-writes", _selftest_verify_no_writes),
+    ("verify-unknown-server-fails", _selftest_verify_unknown_server_fails),
+    ("verify-no-hosted-servers-fails", _selftest_verify_no_hosted_servers_fails),
     ("reconcile-no-drift", _selftest_reconcile_no_drift),
     ("reconcile-added", _selftest_reconcile_added),
     ("reconcile-removed", _selftest_reconcile_removed),

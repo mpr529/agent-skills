@@ -1235,8 +1235,16 @@ def _cmd_verify(args: argparse.Namespace) -> int:
         for err in exc.errors:
             print(f"error: {err}")
         return 1
+    hosted_names = {s.name for s in catalog.servers if isinstance(s, Hosted)}
+    for name in args.server:
+        if name not in hosted_names:
+            print(f'error: no hosted server named "{name}" in servers.json')
+            return 1
     only = tuple(args.server)
     verdicts = verify(catalog, allowlist, args.transport, args.env, only)
+    if not verdicts:
+        print("error: no hosted servers in servers.json to verify")
+        return 1
     rc = 0
     for v in verdicts:
         print(f"{v.server}  {v.status}  {v.detail}")
