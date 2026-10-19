@@ -4,7 +4,7 @@ description: Look up Workiva Product & Technology team ownership in the P&T Taxo
 metadata:
   owner: thianpengter-wf
   domain: operations
-  version: "1.1.0"
+  version: "1.2.0"
 ---
 
 # Workiva P&T Taxonomy
@@ -44,6 +44,7 @@ If the sheet will not open, the user needs view access. They can ask Engineering
 - `tier`, `pillar`, `team`, `location`, `github_login`.
 - `worker_type`: `Employee`, `Contractor`, or `Intern`.
 - `department`: the Workday department, like `Engineering Products`. It is an HR grouping and often differs from the taxonomy pillar.
+- `photo_url`: the person's Slack profile photo, a public image link. Blank when they have not uploaded a photo.
 
 **Jira Projects**: one row per Jira project tracked in the Taxonomy Editor.
 - `project_key`, `project_name`, `jira_url`.
@@ -70,6 +71,7 @@ If the sheet will not open, the user needs view access. They can ask Engineering
 - **What team is this person on?** Search the People tab by name or email. Report every row.
 - **Is this person a contractor or intern?** Use `worker_type`. To count contractors or interns on a team or pillar, filter People rows by `team` or `pillar` and count each `email` once.
 - **Which department is this person in?** Use `department`. For questions about the team someone works on, use `team` and `pillar` instead.
+- **Show this person's photo.** Use `photo_url`. If it is blank, say they have not uploaded a Slack photo.
 - **Who is on this team?** Use `roster_by_role`.
 - **Who leads this pillar or tier?** Use `pillar_leads`, or People rows where `level` is `pillar` or `tier`.
 
