@@ -1,0 +1,128 @@
+# Diffs between the runs above, normalized only for temporary paths and test timings
+# Commit: 2accd3b52f810064c8fac711beb5c07e897351e8
+# Verbatim output. Only this header is added. Temporary paths and test timings are normalized in the diff files, not here.
+# Allowed differences for the split alone (A): file paths and import lines. Pack file count and scanner location are file-path consequences. Everything else in A is identical.
+
+===== A. Split only: before 31831865 vs split 9c5206c
+$ diff bundle-31831865.txt bundle-9c5206c.txt
+187c187
+< Pack verification passed: workiva-agent-skills-0.0.42.tgz has 76 files, no development-only paths, and all 4 marketplace skills.
+---
+> Pack verification passed: workiva-agent-skills-0.0.42.tgz has 84 files, no development-only paths, and all 4 marketplace skills.
+347,349c347,349
+< | high | Dangerous Code Pattern | <code>scripts/connect.py:201</code> | Sensitive directory access<br><code>return f&quot;~/{client.config_rel}&quot;</code> |
+< | high | Dangerous Code Pattern | <code>scripts/connect.py:207</code> | Sensitive directory access<br><code>config_path = home / client.config_rel</code> |
+< | high | Dangerous Code Pattern | <code>scripts/connect.py:274</code> | Sensitive directory access<br><code>config = home / client.config_rel</code> |
+---
+> | high | Dangerous Code Pattern | <code>scripts/clients.py:88</code> | Sensitive directory access<br><code>return f&quot;~/{client.config_rel}&quot;</code> |
+> | high | Dangerous Code Pattern | <code>scripts/clients.py:94</code> | Sensitive directory access<br><code>config_path = home / client.config_rel</code> |
+> | high | Dangerous Code Pattern | <code>scripts/clients.py:161</code> | Sensitive directory access<br><code>config = home / client.config_rel</code> |
+
+===== B. Whole change: before 31831865 vs final 2accd3b
+$ diff bundle-31831865.txt bundle-2accd3b.txt
+3,4c3,4
+< bite caught: verify-signed-in-stream-ok fails with the budget cap restored (got (1, ['jira  unreachable  path: client-native  claude -p ended before jira_get_current_user returned a result (subtype error_max_budget_usd: budget cap reached, is_error true, exit 1, 0 permission denial(s))'], [], [True]), want (0, ['jira  ok  path: client-native  jira_get_current_user answered through Claude Code'], [], [False]))
+< selftest: ok (118 cases)
+---
+> bite caught: verify-signed-in-stream-ok fails with a cap below the first turn's cost (got (1, ['jira  unreachable  path: client-native  claude -p ended before jira_get_current_user returned a result (subtype error_max_budget_usd: budget cap reached, is_error true, exit 1, 0 permission denial(s))'], [], ['0.001']), want (0, ['jira  ok  path: client-native  jira_get_current_user answered through Claude Code'], [], ['2']))
+> selftest: ok (123 cases)
+8,9c8,9
+< bite caught: verify-signed-in-stream-ok fails with the budget cap restored (got (1, ['jira  unreachable  path: client-native  claude -p ended before jira_get_current_user returned a result (subtype error_max_budget_usd: budget cap reached, is_error true, exit 1, 0 permission denial(s))'], [], [True]), want (0, ['jira  ok  path: client-native  jira_get_current_user answered through Claude Code'], [], [False]))
+< selftest: ok (118 cases)
+---
+> bite caught: verify-signed-in-stream-ok fails with a cap below the first turn's cost (got (1, ['jira  unreachable  path: client-native  claude -p ended before jira_get_current_user returned a result (subtype error_max_budget_usd: budget cap reached, is_error true, exit 1, 0 permission denial(s))'], [], ['0.001']), want (0, ['jira  ok  path: client-native  jira_get_current_user answered through Claude Code'], [], ['2']))
+> selftest: ok (123 cases)
+187c187
+< Pack verification passed: workiva-agent-skills-0.0.42.tgz has 76 files, no development-only paths, and all 4 marketplace skills.
+---
+> Pack verification passed: workiva-agent-skills-0.0.42.tgz has 84 files, no development-only paths, and all 4 marketplace skills.
+347,349c347,349
+< | high | Dangerous Code Pattern | <code>scripts/connect.py:201</code> | Sensitive directory access<br><code>return f&quot;~/{client.config_rel}&quot;</code> |
+< | high | Dangerous Code Pattern | <code>scripts/connect.py:207</code> | Sensitive directory access<br><code>config_path = home / client.config_rel</code> |
+< | high | Dangerous Code Pattern | <code>scripts/connect.py:274</code> | Sensitive directory access<br><code>config = home / client.config_rel</code> |
+---
+> | high | Dangerous Code Pattern | <code>scripts/clients.py:88</code> | Sensitive directory access<br><code>return f&quot;~/{client.config_rel}&quot;</code> |
+> | high | Dangerous Code Pattern | <code>scripts/clients.py:94</code> | Sensitive directory access<br><code>config_path = home / client.config_rel</code> |
+> | high | Dangerous Code Pattern | <code>scripts/clients.py:161</code> | Sensitive directory access<br><code>config = home / client.config_rel</code> |
+
+===== C. Before the auth-text fix (381e3e9 + new tests) vs final 2accd3b
+$ diff bundle-prefix.txt bundle-2accd3b.txt
+4,7c4,5
+< FAIL verify-no-call-missing-subtype-auth-text-unreachable: got Verdict(server='jira', status='needs-auth', path='client-native', detail='Claude Code is not signed in: Not logged in · Please run /login'), want Verdict(server='jira', status='unreachable', path='client-native', detail='claude -p did not finish: Not logged in · Please run /login; subtype none: result has no subtype, is_error true, exit 1')
+< FAIL verify-no-call-unknown-subtype-auth-text-unreachable: got Verdict(server='jira', status='needs-auth', path='client-native', detail='Claude Code is not signed in: Please sign in to continue'), want Verdict(server='jira', status='unreachable', path='client-native', detail='claude -p did not finish: Please sign in to continue; subtype rate_limited_v9: unknown subtype, is_error true, exit 1')
+< FAIL verify-no-call-missing-subtype-no-error-auth-text-unreachable: got Verdict(server='jira', status='needs-auth', path='client-native', detail="Claude Code is not signed in: You're not logged in"), want Verdict(server='jira', status='unreachable', path='client-native', detail="claude -p did not finish: You're not logged in; subtype none: result has no subtype")
+< exit=1
+---
+> selftest: ok (123 cases)
+> exit=0
+11,14c9,10
+< FAIL verify-no-call-missing-subtype-auth-text-unreachable: got Verdict(server='jira', status='needs-auth', path='client-native', detail='Claude Code is not signed in: Not logged in · Please run /login'), want Verdict(server='jira', status='unreachable', path='client-native', detail='claude -p did not finish: Not logged in · Please run /login; subtype none: result has no subtype, is_error true, exit 1')
+< FAIL verify-no-call-unknown-subtype-auth-text-unreachable: got Verdict(server='jira', status='needs-auth', path='client-native', detail='Claude Code is not signed in: Please sign in to continue'), want Verdict(server='jira', status='unreachable', path='client-native', detail='claude -p did not finish: Please sign in to continue; subtype rate_limited_v9: unknown subtype, is_error true, exit 1')
+< FAIL verify-no-call-missing-subtype-no-error-auth-text-unreachable: got Verdict(server='jira', status='needs-auth', path='client-native', detail="Claude Code is not signed in: You're not logged in"), want Verdict(server='jira', status='unreachable', path='client-native', detail="claude -p did not finish: You're not logged in; subtype none: result has no subtype")
+< exit=1
+---
+> selftest: ok (123 cases)
+> exit=0
+21,22c17,18
+< test_selftest (test_connect_mcp.ConnectMcp.test_selftest) ... FAIL
+< test_selftest_optimized (test_connect_mcp.ConnectMcp.test_selftest_optimized) ... FAIL
+---
+> test_selftest (test_connect_mcp.ConnectMcp.test_selftest) ... ok
+> test_selftest_optimized (test_connect_mcp.ConnectMcp.test_selftest_optimized) ... ok
+26,57d21
+< ======================================================================
+< FAIL: test_selftest (test_connect_mcp.ConnectMcp.test_selftest)
+< ----------------------------------------------------------------------
+< Traceback (most recent call last):
+<   File "/tmp/REPO/tests/connect-mcp/test_connect_mcp.py", line 30, in test_selftest
+<     assert_passes(self, run(str(CONNECT), "selftest"), "connect.py selftest")
+<   File "/tmp/REPO/tests/connect-mcp/test_connect_mcp.py", line 18, in assert_passes
+<     case.assertEqual(
+< AssertionError: 1 != 0 : connect.py selftest exited 1:
+< bite caught: apply-lock-serializes-concurrent-applies fails without the inode check (got (2, ["[Errno 2] No such file or directory: '/tmp/tmpRAND/.claude.json.lock'"]), want (1, []))
+< bite caught: verify-signed-in-stream-ok fails with a cap below the first turn's cost (got (1, ['jira  unreachable  path: client-native  claude -p ended before jira_get_current_user returned a result (subtype error_max_budget_usd: budget cap reached, is_error true, exit 1, 0 permission denial(s))'], [], ['0.001']), want (0, ['jira  ok  path: client-native  jira_get_current_user answered through Claude Code'], [], ['2']))
+< FAIL verify-no-call-missing-subtype-auth-text-unreachable: got Verdict(server='jira', status='needs-auth', path='client-native', detail='Claude Code is not signed in: Not logged in · Please run /login'), want Verdict(server='jira', status='unreachable', path='client-native', detail='claude -p did not finish: Not logged in · Please run /login; subtype none: result has no subtype, is_error true, exit 1')
+< FAIL verify-no-call-unknown-subtype-auth-text-unreachable: got Verdict(server='jira', status='needs-auth', path='client-native', detail='Claude Code is not signed in: Please sign in to continue'), want Verdict(server='jira', status='unreachable', path='client-native', detail='claude -p did not finish: Please sign in to continue; subtype rate_limited_v9: unknown subtype, is_error true, exit 1')
+< FAIL verify-no-call-missing-subtype-no-error-auth-text-unreachable: got Verdict(server='jira', status='needs-auth', path='client-native', detail="Claude Code is not signed in: You're not logged in"), want Verdict(server='jira', status='unreachable', path='client-native', detail="claude -p did not finish: You're not logged in; subtype none: result has no subtype")
+< 
+< 
+< ======================================================================
+< FAIL: test_selftest_optimized (test_connect_mcp.ConnectMcp.test_selftest_optimized)
+< ----------------------------------------------------------------------
+< Traceback (most recent call last):
+<   File "/tmp/REPO/tests/connect-mcp/test_connect_mcp.py", line 33, in test_selftest_optimized
+<     assert_passes(self, run("-O", str(CONNECT), "selftest"), "connect.py -O selftest")
+<   File "/tmp/REPO/tests/connect-mcp/test_connect_mcp.py", line 18, in assert_passes
+<     case.assertEqual(
+< AssertionError: 1 != 0 : connect.py -O selftest exited 1:
+< bite caught: apply-lock-serializes-concurrent-applies fails without the inode check (got (2, ["[Errno 2] No such file or directory: '/tmp/tmpRAND/.claude.json.lock'"]), want (1, []))
+< bite caught: verify-signed-in-stream-ok fails with a cap below the first turn's cost (got (1, ['jira  unreachable  path: client-native  claude -p ended before jira_get_current_user returned a result (subtype error_max_budget_usd: budget cap reached, is_error true, exit 1, 0 permission denial(s))'], [], ['0.001']), want (0, ['jira  ok  path: client-native  jira_get_current_user answered through Claude Code'], [], ['2']))
+< FAIL verify-no-call-missing-subtype-auth-text-unreachable: got Verdict(server='jira', status='needs-auth', path='client-native', detail='Claude Code is not signed in: Not logged in · Please run /login'), want Verdict(server='jira', status='unreachable', path='client-native', detail='claude -p did not finish: Not logged in · Please run /login; subtype none: result has no subtype, is_error true, exit 1')
+< FAIL verify-no-call-unknown-subtype-auth-text-unreachable: got Verdict(server='jira', status='needs-auth', path='client-native', detail='Claude Code is not signed in: Please sign in to continue'), want Verdict(server='jira', status='unreachable', path='client-native', detail='claude -p did not finish: Please sign in to continue; subtype rate_limited_v9: unknown subtype, is_error true, exit 1')
+< FAIL verify-no-call-missing-subtype-no-error-auth-text-unreachable: got Verdict(server='jira', status='needs-auth', path='client-native', detail="Claude Code is not signed in: You're not logged in"), want Verdict(server='jira', status='unreachable', path='client-native', detail="claude -p did not finish: You're not logged in; subtype none: result has no subtype")
+< 
+< 
+61c25
+< FAILED (failures=2)
+---
+> OK
+221c185
+< loop exit=1
+---
+> loop exit=0
+
+===== D. Verdict matrix: before 31831865 vs final 2accd3b
+$ diff matrix-31831865.txt matrix-2accd3b.txt
+13,15c13,15
+< M no tool call, missing subtype, sign-in text needs-auth   rc=1  Claude Code is not signed in: Not logged in · Please run /login
+< N no tool call, unknown subtype, sign-in text needs-auth   rc=1  Claude Code is not signed in: Please sign in to continue
+< O no tool call, missing subtype, sign-in text, no is_error needs-auth   rc=0  Claude Code is not signed in: You're not logged in
+---
+> M no tool call, missing subtype, sign-in text unreachable  rc=1  claude -p did not finish: Not logged in · Please run /login; subtype none: result has no subtype, is_error true, exit 1
+> N no tool call, unknown subtype, sign-in text unreachable  rc=1  claude -p did not finish: Please sign in to continue; subtype rate_limited_v9: unknown subtype, is_error true, exit 1
+> O no tool call, missing subtype, sign-in text, no is_error unreachable  rc=0  claude -p did not finish: You're not logged in; subtype none: result has no subtype
+
+
+===== E. Typed model: split 9c5206c vs typed model f0a0018
+$ diff bundle-9c5206c.txt bundle-typed.txt
+(no differences)
