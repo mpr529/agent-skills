@@ -530,8 +530,11 @@ def apply(
 
 
 def _apply_line(step: Step) -> str:
-    if step.action in ("add", "present"):
+    if step.action == "add":
         return f"{step.client}  {step.server}  configured"
+    if step.action == "present":
+        detail = step.detail.rstrip()
+        return f"{step.client}  {step.server}  present  {detail}".rstrip()
     detail = step.detail.rstrip()
     if detail:
         return f"{step.client}  {step.server}  skipped ({step.action})  {detail}"

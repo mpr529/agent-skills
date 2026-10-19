@@ -540,7 +540,8 @@ def _selftest_apply_twice_identical() -> None:
         b2_claude = (home / ".claude.json").read_bytes()
         _expect(rc1, 0)
         _expect(rc2, 0)
-        _expect(out2, out1)
+        _expect(out2.splitlines(), [line.replace("  configured", "  present") for line in out1.splitlines()])
+        _expect("configured" in out2, False)
         _expect(b2_cursor, b1_cursor)
         _expect(b2_claude, b1_claude)
         cursor_data = json.loads(b1_cursor.decode("utf-8"))
@@ -2229,7 +2230,7 @@ _HARNESS_BOTH_IDENTICAL = {
         "cursor  google-drive  configured",
         "cursor  google-sheets  configured",
         "cursor  google-slides  configured",
-        "cursor  jira  configured",
+        "cursor  jira  present",
         "claude-code  amplitude  configured",
         "claude-code  confluence  configured",
         "claude-code  datadog  configured",
@@ -2240,7 +2241,7 @@ _HARNESS_BOTH_IDENTICAL = {
         "claude-code  google-drive  configured",
         "claude-code  google-sheets  configured",
         "claude-code  google-slides  configured",
-        "claude-code  jira  configured",
+        "claude-code  jira  present",
     ],
     "tree": [".claude.json", ".cursor/mcp.json"],
     "configs": {
@@ -2418,7 +2419,7 @@ def _harness_case(fixture: dict[str, Any]) -> None:
         finally:
             restore()
         _harness_expect("second apply writes", calls, [])
-        _harness_expect("second apply", again, (0, fixture["apply"]))
+        _harness_expect("second apply", again, (0, _second_apply(fixture["apply"])))
 
         calls, restore = _selftest_trap_writes()
         try:
@@ -2494,6 +2495,56 @@ def _selftest_verify_no_hosted_servers_fails() -> None:
         _expect(rc, 1)
         _expect(buf.getvalue(), "error: no hosted servers in servers.json to verify\n")
         _expect(sent, [])
+
+
+def _second_apply(lines: list[str]) -> list[str]:
+    return [line.replace("  configured", "  present") for line in lines]
+
+
+def _file_state(home: Path) -> dict[str, tuple[bytes, int]]:
+    return {
+        p.relative_to(home).as_posix(): (p.read_bytes(), p.stat().st_mtime_ns)
+        for p in home.rglob("*")
+        if p.is_file()
+    }
+
+
+def _selftest_apply_present_prints_present() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        home = Path(tmp)
+        _selftest_mkdir(home, ".config", "Cursor")
+        _selftest_write_json(home / ".cursor/mcp.json", {"mcpServers": {
+            "jira": {"type": "http", "url": "https://app.wdesk.com/s/mcp-proxy/jira/mcp"},
+        }})
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = main(["apply", "--home", str(home)], _selftest_env(home / "bin"))
+        lines = buf.getvalue().splitlines()
+        _expect((rc, lines[0], lines[-1], "cursor  jira  configured" in lines),
+                (0, "cursor  amplitude  configured", "cursor  jira  present", False))
+
+
+def _selftest_apply_second_run_silent() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        home = Path(tmp)
+        _selftest_mkdir(home, ".config", "Cursor")
+        env = _selftest_env(home / "bin")
+        with contextlib.redirect_stdout(io.StringIO()):
+            main(["apply", "--home", str(home)], env)
+        before = _file_state(home)
+        calls, restore = _selftest_trap_writes()
+        buf = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buf):
+                rc = main(["apply", "--home", str(home)], env)
+        finally:
+            restore()
+        lines = buf.getvalue().splitlines()
+        _expect((rc, calls, _file_state(home) == before), (0, [], True))
+        _expect(lines[0], "cursor  amplitude  present")
+        _expect(lines[-1], "cursor  jira  present")
+        _expect([line for line in lines if line.endswith("  configured")], [])
+        _expect(len(lines), 11)
 
 
 def _selftest_apply_leaves_no_lock_file() -> None:
@@ -2675,6 +2726,8 @@ _SELFTEST_CASES = [
     ("harness-both-conflict", lambda: _harness_case(_HARNESS_BOTH_CONFLICT)),
     ("harness-both-identical", lambda: _harness_case(_HARNESS_BOTH_IDENTICAL)),
     ("harness-plugin-supplied", lambda: _harness_case(_HARNESS_PLUGIN_SUPPLIED)),
+    ("apply-present-prints-present", _selftest_apply_present_prints_present),
+    ("apply-second-run-silent", _selftest_apply_second_run_silent),
     ("apply-leaves-no-lock-file", _selftest_apply_leaves_no_lock_file),
     ("apply-lock-serializes-concurrent-applies", _selftest_lock_serializes),
     ("apply-lock-race-bite", _selftest_lock_race_bite),
