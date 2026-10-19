@@ -1,6 +1,6 @@
 # connect-mcp stack, slice 5: final SKILL.md, quickstart gate, dry-run harness, pack rules
 
-Slice 5 of the connect-mcp stack, based on slice 4 (PR #208). It completes SKILL.md, adds the quickstart and its gate, restores the quickstart exclusion in place of the folder exclusion, and adds the verifier check that the quickstart is not in the tarball. The selftest now runs 75 cases. The skill, test, and package files match PR #204 at 22658ec.
+Slice 5 of the connect-mcp stack, restacked onto the fixed slice 4 head (27c2fd9). It completes SKILL.md, adds the quickstart and its gate, restores the quickstart exclusion in place of the folder exclusion, and adds the verifier check that the quickstart is not in the tarball. It carries the apply race fix and the verify unknown-server fix from the restack. The selftest now runs 78 cases.
 
 This repo has no evidence convention. This file is a record of the checks run at this PR's head, not a gate.
 
@@ -19,10 +19,15 @@ git rev-parse HEAD && git log --oneline master..HEAD && git diff --name-only 226
 Output:
 
 ````text
-d53af6f260676190218bc181262f554afbc0a409
-d53af6f Complete connect-mcp: SKILL.md, quickstart gate, dry-run harness, pack rules
-f91ff48 Record slice 4 checks, including denylist and drift mutations
-63fb600 Add connect-mcp verify, read-only allowlist, and snapshot reconcile
+a4faae8a96715f6560ae997edb8313a72954e79e
+a4faae8 Record slice 5 checks, including the negative pack test
+4ec0237 Complete connect-mcp: SKILL.md, quickstart gate, dry-run harness, pack rules
+27c2fd9 Record slice 4 checks at the unknown-server fix head
+66a94c7 Make verify fail for an unknown or empty server name
+12be3d9 Record slice 4 checks, including denylist and drift mutations
+2a4f2c1 Add connect-mcp verify, read-only allowlist, and snapshot reconcile
+4f843d3 Record slice 3 checks at the stale-plan fix head
+aa027c3 Plan apply under the config lock, not before it
 543d6ac Record slice 3 checks, including write-path mutations
 898271c Add connect-mcp apply with atomic write, lock and re-read
 383075a Record slice 2 checks at the stub head
@@ -32,6 +37,8 @@ ba75ede Add connect-mcp server list, validator, detect and plan
 a312bd4 Record slice 1 checks at the patch head
 c72f851 Patch skills-ref 0.1.5 for environments and disable-model-invocation
 .github/scripts/verify-pack-contents.mjs
+skills/engineering/agent-tooling/connect-mcp/scripts/connect.py
+tests/connect-mcp/connect_selftest.py
 ````
 
 Exit code: 0
@@ -69,7 +76,7 @@ python3 skills/engineering/agent-tooling/connect-mcp/scripts/connect.py selftest
 Output:
 
 ````text
-selftest: ok (75 cases)
+selftest: ok (78 cases)
 ````
 
 Exit code: 0
@@ -85,7 +92,7 @@ python3 -O skills/engineering/agent-tooling/connect-mcp/scripts/connect.py selft
 Output:
 
 ````text
-selftest: ok (75 cases)
+selftest: ok (78 cases)
 ````
 
 Exit code: 0
@@ -174,7 +181,7 @@ test_validate (test_connect_mcp.ConnectMcp.test_validate) ... ok
 test_selftest (test_connect_mcp.QuickstartGate.test_selftest) ... ok
 
 ----------------------------------------------------------------------
-Ran 4 tests in 1.748s
+Ran 4 tests in 1.702s
 
 OK
 test_bad_cards_rejected (test_cost.CardChecks.test_bad_cards_rejected) ... ok
@@ -208,11 +215,11 @@ test_reason_whitespace_collapsed (test_cost.UnknownReport.test_reason_whitespace
 test_bad_cents_ignored (test_cursor.CursorReport.test_bad_cents_ignored) ... ok
 test_bare_cloud_response_accepted (test_cursor.CursorReport.test_bare_cloud_response_accepted) ... ok
 test_claude_mode_unchanged_default (test_cursor.CursorReport.test_claude_mode_unchanged_default) ... ok
-test_cli_bad_file_exits_nonzero (test_cursor.CursorReport.test_cli_bad_file_exits_nonzero) ... /workspace/tests/pr-lifecycle/test_cursor.py:132: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmp4oitx96h/u.json' mode='w' encoding='UTF-8'>
+test_cli_bad_file_exits_nonzero (test_cursor.CursorReport.test_cli_bad_file_exits_nonzero) ... /workspace/tests/pr-lifecycle/test_cursor.py:132: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmpy44vd4x3/u.json' mode='w' encoding='UTF-8'>
   p = os.path.join(d, "u.json"); open(p, "w").write("not json")
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
 ok
-test_cli_cursor_mode_needs_no_session_or_rates (test_cursor.CursorReport.test_cli_cursor_mode_needs_no_session_or_rates) ... /workspace/tests/pr-lifecycle/test_cursor.py:46: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmpxknyk7lx/u.json' mode='w' encoding='UTF-8'>
+test_cli_cursor_mode_needs_no_session_or_rates (test_cursor.CursorReport.test_cli_cursor_mode_needs_no_session_or_rates) ... /workspace/tests/pr-lifecycle/test_cursor.py:46: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmp6ixxalks/u.json' mode='w' encoding='UTF-8'>
   json.dump(data, open(p, "w"))
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
 ok
@@ -225,31 +232,31 @@ test_local_uses_charged_cents_and_labels (test_cursor.CursorReport.test_local_us
 test_markdown_labels_each_basis_and_has_no_list_price (test_cursor.CursorReport.test_markdown_labels_each_basis_and_has_no_list_price) ... ok
 test_never_sums_across_bases (test_cursor.CursorReport.test_never_sums_across_bases) ... ok
 test_partial_pricing_is_disclosed (test_cursor.CursorReport.test_partial_pricing_is_disclosed) ... ok
-test_refresh_twice_is_identical (test_cursor.CursorReport.test_refresh_twice_is_identical) ... /workspace/tests/pr-lifecycle/test_cursor.py:46: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmpcr6ekqha/u.json' mode='w' encoding='UTF-8'>
+test_refresh_twice_is_identical (test_cursor.CursorReport.test_refresh_twice_is_identical) ... /workspace/tests/pr-lifecycle/test_cursor.py:46: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmpju4gjb_a/u.json' mode='w' encoding='UTF-8'>
   json.dump(data, open(p, "w"))
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
-/workspace/tests/pr-lifecycle/test_cursor.py:46: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmpfywvzvdo/u.json' mode='w' encoding='UTF-8'>
+/workspace/tests/pr-lifecycle/test_cursor.py:46: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmpsb77rkk5/u.json' mode='w' encoding='UTF-8'>
   json.dump(data, open(p, "w"))
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
 ok
 test_window_excludes_outside_events (test_cursor.CursorReport.test_window_excludes_outside_events) ... ok
 test_agent_id_validated (test_cursor.Fetch.test_agent_id_validated) ... ok
-test_api_error_is_specific (test_cursor.Fetch.test_api_error_is_specific) ... /workspace/tests/pr-lifecycle/test_cursor.py:233: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmpm8zfvq4c/k' mode='w' encoding='UTF-8'>
+test_api_error_is_specific (test_cursor.Fetch.test_api_error_is_specific) ... /workspace/tests/pr-lifecycle/test_cursor.py:233: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmpmmmst8k_/k' mode='w' encoding='UTF-8'>
   kf = os.path.join(d, "k"); open(kf, "w").write("CURSOR_API_KEY=sekret\n")
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
 ok
 test_cloud_fetch (test_cursor.Fetch.test_cloud_fetch) ... ok
 test_events_paginate_and_filter (test_cursor.Fetch.test_events_paginate_and_filter) ... ok
-test_key_never_missing_silently (test_cursor.Fetch.test_key_never_missing_silently) ... /workspace/tests/pr-lifecycle/test_cursor.py:192: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmp4sno72oz/k' mode='w' encoding='UTF-8'>
+test_key_never_missing_silently (test_cursor.Fetch.test_key_never_missing_silently) ... /workspace/tests/pr-lifecycle/test_cursor.py:192: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmpopb1us24/k' mode='w' encoding='UTF-8'>
   open(p, "w").write("# c\nCURSOR_API_KEY='sekret'\n")
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
-/workspace/tests/pr-lifecycle/test_cursor.py:194: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmp4sno72oz/k' mode='w' encoding='UTF-8'>
+/workspace/tests/pr-lifecycle/test_cursor.py:194: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmpopb1us24/k' mode='w' encoding='UTF-8'>
   open(p, "w").write("OTHER=1\n")
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
 ok
 test_key_not_a_cli_argument (test_cursor.Fetch.test_key_not_a_cli_argument) ... ok
 test_main_without_key_exits_3 (test_cursor.Fetch.test_main_without_key_exits_3) ... ok
-test_main_writes_normalized_json_that_report_reads (test_cursor.Fetch.test_main_writes_normalized_json_that_report_reads) ... /workspace/tests/pr-lifecycle/test_cursor.py:218: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmp1wustsql/k' mode='w' encoding='UTF-8'>
+test_main_writes_normalized_json_that_report_reads (test_cursor.Fetch.test_main_writes_normalized_json_that_report_reads) ... /workspace/tests/pr-lifecycle/test_cursor.py:218: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmpee0fawao/k' mode='w' encoding='UTF-8'>
   kf = os.path.join(d, "k"); open(kf, "w").write("CURSOR_API_KEY=sekret\n")
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
 ok
@@ -323,7 +330,7 @@ test_round_one_starts_after_earlier_stages (test_refresh.ReviewStages.test_round
 test_windows_are_contiguous_and_skip_agent_prompts (test_refresh.ReviewStages.test_windows_are_contiguous_and_skip_agent_prompts) ... ok
 
 ----------------------------------------------------------------------
-Ran 117 tests in 2.873s
+Ran 117 tests in 2.650s
 
 OK
 test_referenced_files_exist (test_cross_skill_refs.CrossSkillRefs.test_referenced_files_exist) ... ok
@@ -441,8 +448,8 @@ Lockfile is up to date, resolution step is skipped
 Progress: resolved 1, reused 0, downloaded 0, added 0
 Packages: +4
 ++++
-✗ Lockfile failed supply-chain policy check (4 entries in 55ms)
-[ERR_PNPM_FETCH_401] GET https://workivaeast.jfrog.io/workivaeast/api/npm/npm-prod/argparse:  - 401
+✗ Lockfile failed supply-chain policy check (4 entries in 52ms)
+[ERR_PNPM_FETCH_401] GET https://workivaeast.jfrog.io/workivaeast/api/npm/npm-prod/skills-ref:  - 401
 ````
 
 Exit code: 1
@@ -466,8 +473,8 @@ Lockfile is up to date, resolution step is skipped
 Progress: resolved 1, reused 0, downloaded 0, added 0
 Packages: +4
 ++++
-✗ Lockfile failed supply-chain policy check (4 entries in 69ms)
-[ERR_PNPM_FETCH_401] GET https://workivaeast.jfrog.io/workivaeast/api/npm/npm-prod/argparse:  - 401
+✗ Lockfile failed supply-chain policy check (4 entries in 73ms)
+[ERR_PNPM_FETCH_401] GET https://workivaeast.jfrog.io/workivaeast/api/npm/npm-prod/commander:  - 401
 ````
 
 Exit code: 1
@@ -479,7 +486,7 @@ The wrapper exits 0 by design. Its report lists the blocking findings. They are 
 Command:
 
 ````bash
-python3 .github/scripts/skill-scanner/run_skill_scan.py --base f91ff484dfdb43ce249a61aadd0e67ffe2eb3b4f > /tmp/s5-wrap.out 2>&1; rc=$?; cat skill-scan-report.md; rm -f skill-scan-report.md; echo wrapper-exit=$rc
+python3 .github/scripts/skill-scanner/run_skill_scan.py --base 27c2fd9be315135ea28f4de1e6a26579942b4926 > /tmp/s5-wrap.out 2>&1; rc=$?; cat skill-scan-report.md; rm -f skill-scan-report.md; echo wrapper-exit=$rc
 ````
 
 Output:
