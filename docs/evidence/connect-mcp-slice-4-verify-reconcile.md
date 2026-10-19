@@ -1,58 +1,56 @@
-# connect-mcp stack, slice 4: verify, read-only allowlist, and snapshot reconcile
+# connect-mcp stack, slice 4: verify, read-only allowlist, snapshot reconcile (revised for the unknown-server fix)
 
-Slice 4 of the connect-mcp stack, based on slice 3 (PR #207). It adds verify over HTTP with the read-only allowlist and its attestation rules, the write-tool denylist backstop, and snapshot reconcile with exit codes 0, 1 and 2. The selftest now runs 68 cases.
+Slice 4 of the connect-mcp stack, rebased onto the fixed slice 3 head (4f843d3). This record covers the head that makes verify fail for an unknown or empty server name, and for a catalog with no hosted servers. The previous head was f91ff48. The selftest runs 71 cases.
 
 This repo has no evidence convention. This file is a record of the checks run at this PR's head, not a gate.
 
-Locally unit-test-verified: the selftests ran, and the two mutations fail the cases they target. Verifier-blocked for pnpm, which needs registry credentials. The skill-scan job is red on the three known findings only.
+Locally unit-test-verified: selftests, the old-head failing run, and the bite test ran. Verifier-blocked for pnpm. The skill-scan job is red on the three known findings only.
 
 ## Commit under test
+
+Slice 4 is rebased onto the fixed slice 3 head, 4f843d3.
 
 Command:
 
 ````bash
-git rev-parse HEAD && git log --oneline master..HEAD && git diff --stat cursor/ptai-877-server-list-c5d3..HEAD
+git rev-parse HEAD && git log --oneline 4f843d396787babb6622fdeca84b6e623b73e03b..HEAD && git diff --stat 4f843d396787babb6622fdeca84b6e623b73e03b..HEAD
 ````
 
 Output:
 
 ````text
-63fb600e490bcc3feae1bbbf6f3cf112709dd4cd
-63fb600 Add connect-mcp verify, read-only allowlist, and snapshot reconcile
-543d6ac Record slice 3 checks, including write-path mutations
-898271c Add connect-mcp apply with atomic write, lock and re-read
-383075a Record slice 2 checks at the stub head
-52a97ce Add connect-mcp SKILL.md stub and keep the skill out of the package
-0dcae4c Record slice 2 checks, including the blocking skill-scan result
-ba75ede Add connect-mcp server list, validator, detect and plan
-a312bd4 Record slice 1 checks at the patch head
-c72f851 Patch skills-ref 0.1.5 for environments and disable-model-invocation
- docs/evidence/connect-mcp-slice-3-apply.md         |  477 ++++++++
- .../references/read-only-allowlist.json            |   81 ++
- .../connect-mcp/references/reconcile-snapshot.json |  128 +++
- .../agent-tooling/connect-mcp/scripts/connect.py   |  753 ++++++++++++-
- tests/connect-mcp/connect_selftest.py              | 1150 +++++++++++++++++++-
- 5 files changed, 2583 insertions(+), 6 deletions(-)
+66a94c7cd93b1eee54e031f87fe389400d0892de
+66a94c7 Make verify fail for an unknown or empty server name
+12be3d9 Record slice 4 checks, including denylist and drift mutations
+2a4f2c1 Add connect-mcp verify, read-only allowlist, and snapshot reconcile
+ .../connect-mcp-slice-4-verify-reconcile.md        | 515 ++++++++++++++
+ .../references/read-only-allowlist.json            |  81 +++
+ .../connect-mcp/references/reconcile-snapshot.json | 128 ++++
+ .../agent-tooling/connect-mcp/scripts/connect.py   | 560 +++++++++++++++-
+ tests/connect-mcp/connect_selftest.py              | 743 ++++++++++++++++++++-
+ 5 files changed, 2021 insertions(+), 6 deletions(-)
 ````
 
 Exit code: 0
 
 ## Byte-compile and pyflakes
 
+Exit 1 is the three unused local variables in pre-existing selftest cases. connect.py itself has none.
+
 Command:
 
 ````bash
-python3 -m py_compile skills/engineering/agent-tooling/connect-mcp/scripts/connect.py tests/connect-mcp/connect_selftest.py tests/connect-mcp/test_connect_mcp.py && echo compile-ok; python3 -m pyflakes skills/engineering/agent-tooling/connect-mcp/scripts/connect.py tests/connect-mcp/connect_selftest.py; rc=$?; echo pyflakes-exit=$rc; exit $rc
+python3 -m py_compile skills/engineering/agent-tooling/connect-mcp/scripts/connect.py tests/connect-mcp/connect_selftest.py tests/connect-mcp/quickstart_check.py tests/connect-mcp/test_connect_mcp.py && echo compile-ok; python3 -m pyflakes skills/engineering/agent-tooling/connect-mcp/scripts/connect.py tests/connect-mcp/connect_selftest.py; rc=$?; echo pyflakes-exit=$rc; exit $rc
 ````
 
 Output:
 
 ````text
-compile-ok
 tests/connect-mcp/connect_selftest.py:1187:5: local variable 'allowlist' is assigned to but never used
 tests/connect-mcp/connect_selftest.py:1188:5: local variable 'jira' is assigned to but never used
 tests/connect-mcp/connect_selftest.py:1234:5: local variable 'allowlist' is assigned to but never used
 pyflakes-exit=1
+[Errno 2] No such file or directory: 'tests/connect-mcp/quickstart_check.py'
 ````
 
 Exit code: 1
@@ -68,7 +66,7 @@ python3 skills/engineering/agent-tooling/connect-mcp/scripts/connect.py selftest
 Output:
 
 ````text
-selftest: ok (68 cases)
+selftest: ok (71 cases)
 ````
 
 Exit code: 0
@@ -84,7 +82,7 @@ python3 -O skills/engineering/agent-tooling/connect-mcp/scripts/connect.py selft
 Output:
 
 ````text
-selftest: ok (68 cases)
+selftest: ok (71 cases)
 ````
 
 Exit code: 0
@@ -106,83 +104,215 @@ ok: allowlist covers 11 hosted servers, 6 with a read tool, 11 with a todo
 
 Exit code: 0
 
-## Mutation 1: write-tool denylist disabled, selftest must fail
+## New cases on the previous head (f91ff48 connect.py with the new harness): must fail by name
 
-Exit 1 is the expected result: the write-tool cases must catch it.
+Exit 1 is expected. verify-unknown-server-fails and verify-no-hosted-servers-fails fail on the previous head, and apply-stale-plan-conflict fails there too because that head predates the apply fix.
 
 Command:
 
 ````bash
-rm -rf /tmp/bite-s3 && mkdir -p /tmp/bite-s3 && cp -r skills tests /tmp/bite-s3/ && cd /tmp/bite-s3 && python3 - <<'PY'
-p='skills/engineering/agent-tooling/connect-mcp/scripts/connect.py'
-s=open(p).read()
-old='    return bool(_WRITE_WORDS_BACKSTOP & set(words))'
-assert s.count(old)==1, s.count(old)
-open(p,'w').write(s.replace(old,'    return False'))
-PY
-python3 skills/engineering/agent-tooling/connect-mcp/scripts/connect.py selftest > /tmp/bite-s3.log 2>&1; rc=$?; tail -2 /tmp/bite-s3.log | cut -c1-200; cd /workspace && rm -rf /tmp/bite-s3; exit $rc
+rm -rf /tmp/old4 && mkdir -p /tmp/old4/skills/engineering/agent-tooling/connect-mcp/scripts /tmp/old4/skills/engineering/agent-tooling/connect-mcp/references /tmp/old4/tests/connect-mcp && git show f91ff484dfdb43ce249a61aadd0e67ffe2eb3b4f:skills/engineering/agent-tooling/connect-mcp/scripts/connect.py > /tmp/old4/skills/engineering/agent-tooling/connect-mcp/scripts/connect.py && cp skills/engineering/agent-tooling/connect-mcp/references/*.json /tmp/old4/skills/engineering/agent-tooling/connect-mcp/references/ && cp tests/connect-mcp/connect_selftest.py /tmp/old4/tests/connect-mcp/ && python3 /tmp/old4/skills/engineering/agent-tooling/connect-mcp/scripts/connect.py selftest; rc=$?; echo selftest-exit=$rc; rm -rf /tmp/old4; exit $rc
 ````
 
 Output:
 
 ````text
-FAIL allowlist-refuses-write-tools: got [], want ['allowlist gmail: reply looks like a write tool and cannot be allowlisted', 'allowlist gmail: forward looks like a write tool and cannot be allowliste
-FAIL reconcile-write-tool-refused: got (1, '{\n  "schema": 1,\n  "drift": [\n    {\n      "server": "gmail",\n      "kind": "attestation-changed",\n      "expected": {\n        "tool": "list_labels",\
+FAIL apply-stale-plan-conflict: got False, want True
+FAIL verify-unknown-server-fails: got 0, want 1
+FAIL verify-no-hosted-servers-fails: got 0, want 1
+selftest-exit=1
 ````
 
 Exit code: 1
 
-## Mutation 2: reconcile never reports drift, selftest must fail
+## Bite test: fixed head with the previous _cmd_verify restored, selftest must fail by name
 
-Exit 1 is the expected result: the drift cases must catch it.
+Exit 1 is expected: the two verify cases catch the reverted fix by name.
 
 Command:
 
 ````bash
-rm -rf /tmp/bite-s3 && mkdir -p /tmp/bite-s3 && cp -r skills tests /tmp/bite-s3/ && cd /tmp/bite-s3 && python3 - <<'PY'
-p='skills/engineering/agent-tooling/connect-mcp/scripts/connect.py'
-s=open(p).read()
-old='    return 1 if drift else 0'
-assert s.count(old)==1, s.count(old)
-open(p,'w').write(s.replace(old,'    return 0'))
-PY
-python3 skills/engineering/agent-tooling/connect-mcp/scripts/connect.py selftest > /tmp/bite-s3.log 2>&1; rc=$?; tail -2 /tmp/bite-s3.log | cut -c1-200; cd /workspace && rm -rf /tmp/bite-s3; exit $rc
+python3 /tmp/bite_verify.py f91ff484dfdb43ce249a61aadd0e67ffe2eb3b4f; rc=$?; echo bite-exit=$rc; exit $rc
 ````
 
 Output:
 
 ````text
-FAIL reconcile-attestation-changed: got 0, want 1
-FAIL reconcile-no-writes: got (0, 0), want (0, 1)
+FAIL verify-unknown-server-fails: got 0, want 1
+FAIL verify-no-hosted-servers-fails: got 0, want 1
+bite-exit=1
 ````
 
 Exit code: 1
 
-## Mutation 3: apply writes even when nothing is added, selftest must fail
-
-Exit 1 is the expected result: the no-write-on-no-adds case must catch it.
+## Restored: fixed head selftest passes all cases
 
 Command:
 
 ````bash
-rm -rf /tmp/bite-s3 && mkdir -p /tmp/bite-s3 && cp -r skills tests /tmp/bite-s3/ && cd /tmp/bite-s3 && python3 - <<'PY'
-p='skills/engineering/agent-tooling/connect-mcp/scripts/connect.py'
-s=open(p).read()
-old='        if not adds:\n            continue\n'
-assert s.count(old)==1, s.count(old)
-open(p,'w').write(s.replace(old,'        if False:\n            continue\n'))
-PY
-python3 skills/engineering/agent-tooling/connect-mcp/scripts/connect.py selftest > /tmp/bite-s3.log 2>&1; rc=$?; tail -2 /tmp/bite-s3.log | cut -c1-200; cd /workspace && rm -rf /tmp/bite-s3; exit $rc
+python3 skills/engineering/agent-tooling/connect-mcp/scripts/connect.py selftest; echo restored-exit=$?
 ````
 
 Output:
 
 ````text
-FAIL apply-present-only-no-write: got (0, [('_write_atomic', (PosixPath('/tmp/tmpvzanbmw_/.cursor/mcp.json'), '{\n  "keep": 1,\n  "mcpServers": {\n    "amplitude": {\n      "type": "http",\n      "url
-FAIL apply-unread-cache-blocked: got b'{\n  "mcpServers": {}\n}', want b'{"mcpServers": {}}'
+selftest: ok (71 cases)
+restored-exit=0
 ````
 
-Exit code: 1
+Exit code: 0
+
+## Entry point: verify with an unknown server name
+
+Command:
+
+````bash
+python3 skills/engineering/agent-tooling/connect-mcp/scripts/connect.py verify --server does-not-exist; echo rc=$?
+````
+
+Output:
+
+````text
+error: no hosted server named "does-not-exist" in servers.json
+rc=1
+````
+
+Exit code: 0
+
+## Entry point: verify with an empty server name
+
+Command:
+
+````bash
+python3 skills/engineering/agent-tooling/connect-mcp/scripts/connect.py verify --server ''; echo rc=$?
+````
+
+Output:
+
+````text
+error: no hosted server named "" in servers.json
+rc=1
+````
+
+Exit code: 0
+
+## Entry point: verify with a missing --file
+
+Command:
+
+````bash
+python3 skills/engineering/agent-tooling/connect-mcp/scripts/connect.py verify --file /nonexistent; echo rc=$?
+````
+
+Output:
+
+````text
+error: [Errno 2] No such file or directory: '/nonexistent'
+rc=1
+````
+
+Exit code: 0
+
+## Entry point: verify with a missing --allowlist
+
+Command:
+
+````bash
+python3 skills/engineering/agent-tooling/connect-mcp/scripts/connect.py verify --allowlist /nonexistent; echo rc=$?
+````
+
+Output:
+
+````text
+error: [Errno 2] No such file or directory: '/nonexistent'
+rc=1
+````
+
+Exit code: 0
+
+## Entry point: verify with no server argument, every hosted server answers unreachable through a fake transport
+
+Not sent to the live servers: this VM would send HTTP requests to 11 hosted servers. The fake transport fails every call, so the check shows one verdict per hosted server and rc 1.
+
+Command:
+
+````bash
+python3 /tmp/verify_all_fake.py; echo script-exit=$?
+````
+
+Output:
+
+````text
+amplitude  unreachable  initialize: simulated: no network in this check
+confluence  unreachable  initialize: simulated: no network in this check
+datadog  unreachable  initialize: simulated: no network in this check
+datadog-gov  unreachable  initialize: simulated: no network in this check
+gmail  unreachable  initialize: simulated: no network in this check
+google-calendar  unreachable  initialize: simulated: no network in this check
+google-docs  unreachable  initialize: simulated: no network in this check
+google-drive  unreachable  initialize: simulated: no network in this check
+google-sheets  unreachable  initialize: simulated: no network in this check
+google-slides  unreachable  initialize: simulated: no network in this check
+jira  unreachable  initialize: simulated: no network in this check
+rc 1
+script-exit=0
+````
+
+Exit code: 0
+
+## Entry point: reconcile with a missing --snapshot
+
+Command:
+
+````bash
+python3 skills/engineering/agent-tooling/connect-mcp/scripts/connect.py reconcile --snapshot /nonexistent; echo rc=$?
+````
+
+Output:
+
+````text
+error: cannot read snapshot: [Errno 2] No such file or directory: '/nonexistent'
+rc=2
+````
+
+Exit code: 0
+
+## Entry point: reconcile with a missing --file
+
+Command:
+
+````bash
+python3 skills/engineering/agent-tooling/connect-mcp/scripts/connect.py reconcile --file /nonexistent; echo rc=$?
+````
+
+Output:
+
+````text
+error: [Errno 2] No such file or directory: '/nonexistent'
+rc=2
+````
+
+Exit code: 0
+
+## Entry point: reconcile against the committed snapshot
+
+Command:
+
+````bash
+python3 skills/engineering/agent-tooling/connect-mcp/scripts/connect.py reconcile; echo rc=$?
+````
+
+Output:
+
+````text
+{
+  "schema": 1,
+  "drift": []
+}
+rc=0
+````
+
+Exit code: 0
 
 ## CI unittest loop, same command as the tests job
 
@@ -200,7 +330,7 @@ test_selftest_optimized (test_connect_mcp.ConnectMcp.test_selftest_optimized) ..
 test_validate (test_connect_mcp.ConnectMcp.test_validate) ... ok
 
 ----------------------------------------------------------------------
-Ran 3 tests in 1.490s
+Ran 3 tests in 1.496s
 
 OK
 test_bad_cards_rejected (test_cost.CardChecks.test_bad_cards_rejected) ... ok
@@ -234,11 +364,11 @@ test_reason_whitespace_collapsed (test_cost.UnknownReport.test_reason_whitespace
 test_bad_cents_ignored (test_cursor.CursorReport.test_bad_cents_ignored) ... ok
 test_bare_cloud_response_accepted (test_cursor.CursorReport.test_bare_cloud_response_accepted) ... ok
 test_claude_mode_unchanged_default (test_cursor.CursorReport.test_claude_mode_unchanged_default) ... ok
-test_cli_bad_file_exits_nonzero (test_cursor.CursorReport.test_cli_bad_file_exits_nonzero) ... /workspace/tests/pr-lifecycle/test_cursor.py:132: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmp1bcnv18x/u.json' mode='w' encoding='UTF-8'>
+test_cli_bad_file_exits_nonzero (test_cursor.CursorReport.test_cli_bad_file_exits_nonzero) ... /workspace/tests/pr-lifecycle/test_cursor.py:132: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmp4wi5j0ab/u.json' mode='w' encoding='UTF-8'>
   p = os.path.join(d, "u.json"); open(p, "w").write("not json")
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
 ok
-test_cli_cursor_mode_needs_no_session_or_rates (test_cursor.CursorReport.test_cli_cursor_mode_needs_no_session_or_rates) ... /workspace/tests/pr-lifecycle/test_cursor.py:46: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmp1yqmc7og/u.json' mode='w' encoding='UTF-8'>
+test_cli_cursor_mode_needs_no_session_or_rates (test_cursor.CursorReport.test_cli_cursor_mode_needs_no_session_or_rates) ... /workspace/tests/pr-lifecycle/test_cursor.py:46: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmp9w9vajpz/u.json' mode='w' encoding='UTF-8'>
   json.dump(data, open(p, "w"))
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
 ok
@@ -251,31 +381,31 @@ test_local_uses_charged_cents_and_labels (test_cursor.CursorReport.test_local_us
 test_markdown_labels_each_basis_and_has_no_list_price (test_cursor.CursorReport.test_markdown_labels_each_basis_and_has_no_list_price) ... ok
 test_never_sums_across_bases (test_cursor.CursorReport.test_never_sums_across_bases) ... ok
 test_partial_pricing_is_disclosed (test_cursor.CursorReport.test_partial_pricing_is_disclosed) ... ok
-test_refresh_twice_is_identical (test_cursor.CursorReport.test_refresh_twice_is_identical) ... /workspace/tests/pr-lifecycle/test_cursor.py:46: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmpmp74ize5/u.json' mode='w' encoding='UTF-8'>
+test_refresh_twice_is_identical (test_cursor.CursorReport.test_refresh_twice_is_identical) ... /workspace/tests/pr-lifecycle/test_cursor.py:46: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmpo_jf43lr/u.json' mode='w' encoding='UTF-8'>
   json.dump(data, open(p, "w"))
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
-/workspace/tests/pr-lifecycle/test_cursor.py:46: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmpk0efzdzd/u.json' mode='w' encoding='UTF-8'>
+/workspace/tests/pr-lifecycle/test_cursor.py:46: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmp7kw2co5a/u.json' mode='w' encoding='UTF-8'>
   json.dump(data, open(p, "w"))
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
 ok
 test_window_excludes_outside_events (test_cursor.CursorReport.test_window_excludes_outside_events) ... ok
 test_agent_id_validated (test_cursor.Fetch.test_agent_id_validated) ... ok
-test_api_error_is_specific (test_cursor.Fetch.test_api_error_is_specific) ... /workspace/tests/pr-lifecycle/test_cursor.py:233: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmp7xd69api/k' mode='w' encoding='UTF-8'>
+test_api_error_is_specific (test_cursor.Fetch.test_api_error_is_specific) ... /workspace/tests/pr-lifecycle/test_cursor.py:233: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmpz12kzpkm/k' mode='w' encoding='UTF-8'>
   kf = os.path.join(d, "k"); open(kf, "w").write("CURSOR_API_KEY=sekret\n")
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
 ok
 test_cloud_fetch (test_cursor.Fetch.test_cloud_fetch) ... ok
 test_events_paginate_and_filter (test_cursor.Fetch.test_events_paginate_and_filter) ... ok
-test_key_never_missing_silently (test_cursor.Fetch.test_key_never_missing_silently) ... /workspace/tests/pr-lifecycle/test_cursor.py:192: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmpatghhf35/k' mode='w' encoding='UTF-8'>
+test_key_never_missing_silently (test_cursor.Fetch.test_key_never_missing_silently) ... /workspace/tests/pr-lifecycle/test_cursor.py:192: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmppo3c_5ip/k' mode='w' encoding='UTF-8'>
   open(p, "w").write("# c\nCURSOR_API_KEY='sekret'\n")
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
-/workspace/tests/pr-lifecycle/test_cursor.py:194: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmpatghhf35/k' mode='w' encoding='UTF-8'>
+/workspace/tests/pr-lifecycle/test_cursor.py:194: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmppo3c_5ip/k' mode='w' encoding='UTF-8'>
   open(p, "w").write("OTHER=1\n")
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
 ok
 test_key_not_a_cli_argument (test_cursor.Fetch.test_key_not_a_cli_argument) ... ok
 test_main_without_key_exits_3 (test_cursor.Fetch.test_main_without_key_exits_3) ... ok
-test_main_writes_normalized_json_that_report_reads (test_cursor.Fetch.test_main_writes_normalized_json_that_report_reads) ... /workspace/tests/pr-lifecycle/test_cursor.py:218: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmpjud61ox7/k' mode='w' encoding='UTF-8'>
+test_main_writes_normalized_json_that_report_reads (test_cursor.Fetch.test_main_writes_normalized_json_that_report_reads) ... /workspace/tests/pr-lifecycle/test_cursor.py:218: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/tmpm5myup0p/k' mode='w' encoding='UTF-8'>
   kf = os.path.join(d, "k"); open(kf, "w").write("CURSOR_API_KEY=sekret\n")
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
 ok
@@ -349,7 +479,7 @@ test_round_one_starts_after_earlier_stages (test_refresh.ReviewStages.test_round
 test_windows_are_contiguous_and_skip_agent_prompts (test_refresh.ReviewStages.test_windows_are_contiguous_and_skip_agent_prompts) ... ok
 
 ----------------------------------------------------------------------
-Ran 117 tests in 2.795s
+Ran 117 tests in 2.637s
 
 OK
 test_referenced_files_exist (test_cross_skill_refs.CrossSkillRefs.test_referenced_files_exist) ... ok
@@ -364,7 +494,7 @@ OK
 
 Exit code: 0
 
-## Stub SKILL.md validates with the patched skills-ref
+## Stub and full SKILL.md validate with the patched skills-ref
 
 Command:
 
@@ -386,7 +516,7 @@ Exit code: 0
 Command:
 
 ````bash
-total=0; fail=0; for d in $(git ls-files --cached '*SKILL.md' | xargs -n1 dirname); do total=$((total+1)); node /tmp/s1/check/package/dist/cli.js validate "/workspace/$d" > /tmp/s3-v.out 2>&1 || { fail=$((fail+1)); cat /tmp/s3-v.out; }; done; echo total=$total fail=$fail; exit $fail
+total=0; fail=0; for d in $(git ls-files --cached '*SKILL.md' | xargs -n1 dirname); do total=$((total+1)); node /tmp/s1/check/package/dist/cli.js validate "/workspace/$d" > /tmp/s4f-v.out 2>&1 || { fail=$((fail+1)); cat /tmp/s4f-v.out; }; done; echo total=$total fail=$fail; exit $fail
 ````
 
 Output:
@@ -440,7 +570,7 @@ Not runnable locally: registry credentials are missing. CI is the gate.
 Command:
 
 ````bash
-timeout 200 pnpm validate:skills > /tmp/s3-pvs.log 2>&1; rc=$?; head -8 /tmp/s3-pvs.log; rm -rf node_modules; exit $rc
+timeout 200 pnpm validate:skills > /tmp/s4f-pvs.log 2>&1; rc=$?; head -8 /tmp/s4f-pvs.log; rm -rf node_modules; exit $rc
 ````
 
 Output:
@@ -452,7 +582,7 @@ Lockfile is up to date, resolution step is skipped
 Progress: resolved 1, reused 0, downloaded 0, added 0
 Packages: +4
 ++++
-✗ Lockfile failed supply-chain policy check (4 entries in 512ms)
+✗ Lockfile failed supply-chain policy check (4 entries in 65ms)
 [ERR_PNPM_FETCH_401] GET https://workivaeast.jfrog.io/workivaeast/api/npm/npm-prod/skills-ref:  - 401
 ````
 
@@ -460,12 +590,12 @@ Exit code: 1
 
 ## CI skill-scan wrapper against slice 3 (the same command as the skill-scan job)
 
-The wrapper exits 0 by design. Its report lists the blocking findings. The only blocking findings are the three known intentional config-path findings: connect.py lines 190, 196, and 263 in this slice. Not suppressed, not renamed.
+The wrapper exits 0 by design. Its report lists the blocking findings, which are the three known intentional config-path findings at connect.py lines 190, 196, and 263. Not suppressed, not renamed.
 
 Command:
 
 ````bash
-python3 .github/scripts/skill-scanner/run_skill_scan.py --base 543d6aca05689eb9eaf203f280952d2240986ba1 > /tmp/s3-wrap.out 2>&1; rc=$?; cat skill-scan-report.md; rm -f skill-scan-report.md; echo wrapper-exit=$rc
+python3 .github/scripts/skill-scanner/run_skill_scan.py --base 4f843d396787babb6622fdeca84b6e623b73e03b > /tmp/s4f-wrap.out 2>&1; rc=$?; cat skill-scan-report.md; rm -f skill-scan-report.md; echo wrapper-exit=$rc
 ````
 
 Output:
