@@ -29,3 +29,23 @@ plugins:
 
     skills:
       - engineering/operations/workiva-pt-taxonomy
+
+  launchdarkly:
+    name: LaunchDarkly
+    description: Feature flag and metric workflows for LaunchDarkly, including flag discovery, creation, cleanup, default drift, metric setup, and SDK onboarding.
+
+    skills:
+      - engineering/feature-flags/launchdarkly-flag-command
+      - engineering/feature-flags/launchdarkly-flag-create
+      - engineering/feature-flags/launchdarkly-flag-discovery
+      - engineering/feature-flags/launchdarkly-flag-cleanup
+      - engineering/feature-flags/launchdarkly-flag-drift
+      - engineering/feature-flags/launchdarkly-flag-qualitative-feedback-setup
+      - engineering/feature-flags/launchdarkly-metric-choose
+      - engineering/feature-flags/launchdarkly-metric-create
+      - engineering/feature-flags/launchdarkly-metric-instrument
+      - engineering/feature-flags/onboarding
+      - engineering/feature-flags/onboarding/sdk-install
+      - engineering/feature-flags/onboarding/sdk-install/detect
+      - engineering/feature-flags/onboarding/sdk-install/plan
+      - engineering/feature-flags/onboarding/sdk-install/apply
