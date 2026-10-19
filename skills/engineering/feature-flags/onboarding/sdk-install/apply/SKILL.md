@@ -61,6 +61,7 @@ If the user **declines** broader changes: keep only the LD package addition if p
   - "I'll tell you where to put it"
   - "I'll set up the secret myself -- just tell me what variable name to use"
   - "Write it to a `.env` file for me"
+  - "I don't have a key yet -- write placeholders and continue"
 - STOP. Do not write the question as text. Do not fetch keys from LaunchDarkly or write real values into the repo without the user selecting an option first. Do not infer the answer from context or prior conversation -- always present this choice.
 
 **If the user chooses option 1 ("Tell me where to put it"):**
@@ -80,7 +81,7 @@ If the user **declines** broader changes: keep only the LD package addition if p
 2. Follow the [Write to `.env`](#write-to-env-when-the-user-consents) section below
 3. Ensure `.env` is in `.gitignore` before writing any real values
 
-**If the user has no key yet:**
+**If the user chooses option 4 ("I don't have a key yet"):**
 1. Ensure `.env` is in `.gitignore` before writing (same check as option 3 / [Write to `.env`](#write-to-env-when-the-user-consents))
 2. Write placeholder variable names to `.env` (no real values) so the code compiles
 3. Continue with Step 3 (init code) using the placeholder env var references. The app cannot connect to LaunchDarkly until a real key is set, and the summary to the user must say so.
