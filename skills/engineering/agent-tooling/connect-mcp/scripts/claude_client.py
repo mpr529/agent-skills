@@ -21,6 +21,7 @@ class ClaudeCode:
 
 
 _CLAUDE_TIMEOUT_S = 180
+_CLAUDE_BUDGET_USD = "2"
 
 
 _AUTH_WORDS = re.compile(
@@ -56,6 +57,7 @@ def _claude_argv(tool_name: str, arguments: dict) -> list[str]:
         "--allowedTools", tool_name,
         "--permission-prompts", "none",
         "--no-session-persistence",
+        "--max-budget-usd", _CLAUDE_BUDGET_USD,
     ]
 
 

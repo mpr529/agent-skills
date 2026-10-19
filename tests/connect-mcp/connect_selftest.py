@@ -2856,13 +2856,15 @@ _RYAN_JSON = {"type": "result", "subtype": "success", "is_error": False, "num_tu
               "permission_denials": [], "result": "You're signed in to Jira as Ryan Burgett"}
 
 
-def _selftest_real_cli() -> tuple[Any, list[list[str]]]:
-    # Mirrors the streams captured from Claude Code 2.1.303: the budget cap ends the run after tool_use.
+def _selftest_real_cli(first_turn_cost: float = 0.01) -> tuple[Any, list[list[str]]]:
+    # Mirrors Claude Code 2.1.303: when the first turn costs more than --max-budget-usd, the run stops
+    # after tool_use, before the tool result. Costs are the CLI's price table, about $4 per million input tokens.
     calls: list[list[str]] = []
 
     def run(argv: list[str], env: Any) -> tuple[int, str]:
         calls.append(list(argv))
-        if "--max-budget-usd" in argv:
+        cap = float(argv[argv.index("--max-budget-usd") + 1]) if "--max-budget-usd" in argv else None
+        if cap is not None and first_turn_cost > cap:
             return 1, "".join(json.dumps(e) + "\n" for e in _RYAN_BUDGET_STREAM)
         return 0, "".join(json.dumps(e) + "\n" for e in _RYAN_STREAM)
 
@@ -2878,8 +2880,24 @@ def _selftest_signed_in_stream_ok() -> None:
         with contextlib.redirect_stdout(buf):
             rc = main(["verify", "--server", "jira"], env, transport, run)
         _expect(
-            (rc, buf.getvalue().splitlines(), sent, [("--max-budget-usd" in argv) for argv in calls]),
-            (0, ["jira  ok  path: client-native  jira_get_current_user answered through Claude Code"], [], [False]),
+            (rc, buf.getvalue().splitlines(), sent, [argv[argv.index("--max-budget-usd") + 1] for argv in calls]),
+            (0, ["jira  ok  path: client-native  jira_get_current_user answered through Claude Code"], [], ["2"]),
+        )
+
+
+def _selftest_budget_hit_unreachable() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        _, env = _selftest_home_with_claude_jira(tmp)
+        run, calls = _selftest_real_cli(first_turn_cost=2.5)
+        transport, sent = _selftest_make_transport({})
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = main(["verify", "--server", "jira"], env, transport, run)
+        _expect(
+            (rc, buf.getvalue().splitlines(), sent, [argv[argv.index("--max-budget-usd") + 1] for argv in calls]),
+            (1, ["jira  unreachable  path: client-native  claude -p ended before jira_get_current_user returned a result "
+                 "(subtype error_max_budget_usd: budget cap reached, is_error true, exit 1, 0 permission denial(s))"],
+             [], ["2"]),
         )
 
 
@@ -2902,7 +2920,9 @@ def _selftest_signed_in_bite_budget_cap() -> None:
     real_argv = _owner("_claude_argv").__dict__["_claude_argv"]
 
     def capped_argv(tool_name: str, arguments: dict) -> list[str]:
-        return [*real_argv(tool_name, arguments), "--max-budget-usd", "0.50"]
+        argv = real_argv(tool_name, arguments)
+        argv[argv.index("--max-budget-usd") + 1] = "0.001"
+        return argv
 
     _owner("_claude_argv").__dict__["_claude_argv"] = capped_argv
     try:
@@ -2910,7 +2930,7 @@ def _selftest_signed_in_bite_budget_cap() -> None:
     finally:
         _owner("_claude_argv").__dict__["_claude_argv"] = real_argv
     _expect([name for name, _ in failures], ["verify-signed-in-stream-ok"])
-    print(f"bite caught: verify-signed-in-stream-ok fails with the budget cap restored ({failures[0][1]})")
+    print(f"bite caught: verify-signed-in-stream-ok fails with a cap below the first turn's cost ({failures[0][1]})")
 
 
 def _selftest_needs_auth_exits_1() -> None:
@@ -3175,6 +3195,7 @@ _SELFTEST_CASES = [
     ("verify-no-client-flag-is-none", _selftest_no_client_flag_is_none),
     ("verify-client-native-needs-config-entry", _selftest_client_native_needs_config_entry),
     ("verify-signed-in-stream-ok", _selftest_signed_in_stream_ok),
+    ("verify-budget-hit-unreachable", _selftest_budget_hit_unreachable),
     ("verify-signed-in-json-not-proof", _selftest_signed_in_json_not_proof),
     ("verify-budget-stop-not-signin", _selftest_budget_stop_not_signin),
     ("verify-signed-in-bite-budget-cap", _selftest_signed_in_bite_budget_cap),
