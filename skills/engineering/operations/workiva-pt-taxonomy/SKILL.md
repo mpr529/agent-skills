@@ -4,7 +4,7 @@ description: Look up Workiva Product & Technology team ownership in the P&T Taxo
 metadata:
   owner: thianpengter-wf
   domain: operations
-  version: "1.1.0"
+  version: "1.2.0"
 ---
 
 # Workiva P&T Taxonomy
@@ -44,6 +44,7 @@ If the sheet will not open, the user needs view access. They can ask Engineering
 - `tier`, `pillar`, `team`, `location`, `github_login`.
 - `worker_type`: `Employee`, `Contractor`, or `Intern`.
 - `department`: the Workday department, like `Engineering Products`. It is an HR grouping and often differs from the taxonomy pillar.
+- `photo_url`: the person's Slack profile photo, a public image link. Blank when they have not uploaded a photo.
 
 **Jira Projects**: one row per Jira project tracked in the Taxonomy Editor.
 - `project_key`, `project_name`, `jira_url`.
