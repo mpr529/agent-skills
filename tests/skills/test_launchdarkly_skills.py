@@ -2,7 +2,8 @@
 
 Tool decisions come from the PTAI-868 sheet, LaunchDarkly tab, "Team decision" column.
 The lists below are a snapshot of that sheet. Update them when the sheet changes.
-Any tool name that is on neither approved list fails the classification check.
+Deny by default: any tool name in shipped text that is not on the ALLOW list fails
+the classification check. Only names in PROSE are exempt, because they are not tools.
 
 SDK snippet rules record API mistakes found by checking the published SDK source.
 
@@ -92,7 +93,7 @@ TOOL_VERBS = (
     "get|list|create|update|delete|toggle|start|stop|save|query|search|check|find|match|apply|"
     "copy|manage|archive|invite|preview|link|resolve|send|add|remove|set|sync|export|import"
 )
-TOOL_TOKEN = re.compile(rf"(?<![\w#/-])((?:{TOOL_VERBS})-[a-z0-9]+(?:-[a-z0-9]+)*)(?![\w-])")
+TOOL_TOKEN = re.compile(rf"(?<![A-Za-z0-9#-])((?:{TOOL_VERBS})-[a-z0-9]+(?:-[a-z0-9]+)*)(?![\w-])")
 MD_LINK = re.compile(r"\]\(([^)\s]+)\)")
 FRONT = re.compile(r"\A---\n(.*?)\n---\n", re.S)
 SEMVER = re.compile(r"^\d+\.\d+\.\d+$")
@@ -119,7 +120,7 @@ def unapproved_tool_names():
     return {
         name: files
         for name, files in tool_references().items()
-        if decision(name) == "NOT ON SHEET"
+        if decision(name) not in {"ALLOW", "PROSE (not a tool)"}
     }
 
 
