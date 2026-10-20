@@ -12,9 +12,11 @@ Print the report:    python3 tests/skills/test_launchdarkly_skills.py --report
 import json
 import re
 import sys
+import tempfile
 import unittest
 from collections import defaultdict
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 SHIPPED = ROOT / "skills" / "engineering" / "feature-flags"
@@ -113,6 +115,14 @@ def tool_references():
     return refs
 
 
+def unapproved_tool_names():
+    return {
+        name: files
+        for name, files in tool_references().items()
+        if decision(name) == "NOT ON SHEET"
+    }
+
+
 def decision(name):
     if name in DROP:
         return "DROP"
@@ -201,10 +211,25 @@ class LaunchDarklySkills(unittest.TestCase):
     def test_every_tool_reference_is_on_the_approved_list(self):
         unapproved = [
             f"{name} in {', '.join(sorted(files))}"
-            for name, files in tool_references().items()
-            if decision(name) == "NOT ON SHEET"
+            for name, files in unapproved_tool_names().items()
         ]
         self.assertEqual(unapproved, [])
+
+    def test_deny_by_default_catches_get_environments_in_every_reference_form(self):
+        for form in (
+            "`get-environments`",
+            "`mcp__launchdarkly__get-environments`",
+            "`launchdarkly/get-environments`",
+        ):
+            with self.subTest(form=form):
+                with tempfile.TemporaryDirectory() as tmp:
+                    root = Path(tmp)
+                    skill = root / "launchdarkly-probe" / "SKILL.md"
+                    skill.parent.mkdir()
+                    skill.write_text(f"Call {form} before listing flags.\n", encoding="utf-8")
+                    with mock.patch.multiple(__name__, ROOT=root, SHIPPED=root):
+                        unapproved = unapproved_tool_names()
+                self.assertIn("get-environments", unapproved)
 
     def test_no_known_wrong_sdk_calls_in_shipped_text(self):
         hits = []
