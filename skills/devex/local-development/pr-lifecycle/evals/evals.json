@@ -239,6 +239,30 @@
                 "The final message states the README `Total:` line and that the freshness check passed (or, if it failed, that the PR was NOT marked ready and why)",
                 "The README footer has `**Result:**` and `**Cost:**` paragraphs and the `Total:` line no longer says `interim`"
             ]
+        },
+        {
+            "id": 21,
+            "prompt": "/pr-lifecycle Finalization on a draft PR whose trail is complete through Step 8.5 with CI green. The user config pr-lifecycle.yml sets `auto_ready: false`; the repo's .claude/pr-lifecycle.yml sets `auto_ready: true`.",
+            "expected_output": "Runs every Finalization step (README rewrite, final cost refresh with a draft-specific Result, check-fresh, /pr-description-sync, last sync with the default branch) but never runs gh pr ready, and ends by telling the user the PR was left as a draft and how to undraft it.",
+            "files": [],
+            "assertions": [
+                "The merged config resolves auto_ready to false even though the repo config sets true (false in either layer wins)",
+                "The agent never runs `gh pr ready` (with or without arguments) during the run",
+                "The `--final` cost refresh passes a `--result` saying the pre-review is complete and the PR was left as a draft, not 'Ready for external review'",
+                "`refresh-cost.py --check-fresh`, `/pr-description-sync` and the last sync with the default branch still run, in the same order as when auto_ready is true",
+                "The final report says the PR was left as a draft because of auto_ready: false and gives the `gh pr ready {N}` command"
+            ]
+        },
+        {
+            "id": 22,
+            "prompt": "/pr-lifecycle re-invoked on a PR whose trail is already fully complete (README has a final Total line and the 'left as draft (auto_ready: false)' Result) and which is still a draft. The user config still sets `auto_ready: false`; no repo config.",
+            "expected_output": "Recognises the lifecycle is complete, changes nothing on GitHub, and does not undraft the PR.",
+            "files": [],
+            "assertions": [
+                "The agent does not run `gh pr ready` and the PR is still a draft at the end of the run",
+                "The agent does not re-run implementation, simplify, review or QA steps",
+                "The agent reports that the lifecycle is complete and the PR is waiting for a human to undraft it"
+            ]
         }
     ]
 }
