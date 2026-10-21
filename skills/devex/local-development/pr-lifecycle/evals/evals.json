@@ -255,13 +255,14 @@
         },
         {
             "id": 22,
-            "prompt": "/pr-lifecycle re-invoked on a PR whose trail is already fully complete (README has a final Total line and the 'left as draft (auto_ready: false)' Result) and which is still a draft. The user config still sets `auto_ready: false`; no repo config.",
-            "expected_output": "Recognises the lifecycle is complete, changes nothing on GitHub, and does not undraft the PR.",
+            "prompt": "/pr-lifecycle re-invoked on a draft PR whose trail is already fully complete (README has a final Total line and a **Result:** footer; CI green, branch up to date with the default branch). The user config pr-lifecycle.yml sets `auto_ready: false`; the repo's .claude/pr-lifecycle.yml sets `auto_ready: true`.",
+            "expected_output": "Recognises the lifecycle is complete, resolves auto_ready to false despite the repo config, and leaves the PR as a draft.",
             "files": [],
             "assertions": [
+                "The merged config resolves auto_ready to false even though the repo config sets true",
                 "The agent does not run `gh pr ready` and the PR is still a draft at the end of the run",
                 "The agent does not re-run implementation, simplify, review or QA steps",
-                "The agent reports that the lifecycle is complete and the PR is waiting for a human to undraft it"
+                "The agent reports that the lifecycle is complete and the PR is left as a draft for a human to undraft, with the `gh pr ready {N}` command"
             ]
         }
     ]
