@@ -15,6 +15,21 @@
 # qa_script_timeout_minutes: 20     # default 20, max 60
 # qa_script_env: [MY_QA_TOKEN]      # must also be in your user config's check_env_vars
 
+# Several kinds of QA in one repo (e.g. a deployed service plus a CLI/worker):
+# put each kind's keys under `qa_types` and mark one `default: true`. Run with
+# /pr-qa <PR> [type=<name>]. Each entry overrides the top-level keys for its run;
+# keys outside `qa_types` are the shared defaults. Without `qa_types` the file
+# is used as is.
+# qa_types:
+#   service:
+#     default: true
+#     qa_driver: bender-http
+#     qa_services: [my-service-dev-01]
+#   worker:
+#     qa_driver: script
+#     qa_script: qa/worker/run.sh
+#     qa_script_env: [MY_QA_TOKEN]
+
 # Deploy targets, tried in order; the first one Bender reports available is used.
 # Override per run with /pr-qa <PR> service=<name>.
 qa_services:
