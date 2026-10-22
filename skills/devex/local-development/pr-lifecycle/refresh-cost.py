@@ -35,7 +35,7 @@ overrides (`--overrides` / COST_OVERRIDES, rows named exactly like the README ro
 `n/a` for Cursor sources, which cannot be windowed. Figures already written by /pr-prepare or /pr-qa are kept
 when within 10% of the computed ones, otherwise replaced. Rows still `pending` are left alone.
 """
-import argparse, hashlib, datetime, glob, importlib.util, json, os, re, subprocess, sys, tempfile, urllib.error, urllib.request
+import argparse, datetime, glob, importlib.util, json, os, re, subprocess, sys, tempfile, urllib.error, urllib.request, zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TIMEOUT = 30
@@ -765,7 +765,7 @@ def compute_all(args, cfg, svc, known=()):
     hashed = {k.split("@", 1)[0] for k in known if "@" in k}
     for o in outs:
         if o.get("session") and (stems.count(o["session"]) > 1 or o["session"] in hashed):
-            o["session"] += "@" + hashlib.sha256(o["session_path"].encode()).hexdigest()[:8]
+            o["session"] += "@" + format(zlib.crc32(o["session_path"].encode()), "08x")
     return outs
 
 
