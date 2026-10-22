@@ -2,7 +2,7 @@
 """One-command cost refresh for pr-lifecycle (stdlib only), replacing the old `refresh_cost` shell function.
 
 Usage:
-  refresh-cost.py --refresh --repo REPO --pr N [--ticket QAF-1234] [--final] [--result TEXT]
+  refresh-cost.py --refresh --repo REPO --pr N [--ticket QAF-1234] [--final] [--result TEXT | --draft]
                   [--overrides stages.json] [--session <session>.jsonl] [--since ISO]
   refresh-cost.py --check-fresh --repo REPO --pr N
 
@@ -17,6 +17,8 @@ Usage:
   4. runs cost-report.py (and fetch-cursor-usage.py for Cursor) and POSTs the `09-cost` stage,
   5. fetches the README, rewrites the `Total:` line and the per-row Tokens / Est. cost cells, and POSTs it.
 --final drops the `interim` marker and ends the README with the `**Result:**` and `**Cost:**` paragraphs.
+--draft (with --final) sets the Result to DRAFT_RESULT, for a Finalization that leaves the PR undrafted
+(`auto_ready` false). It wins over --result.
 It is idempotent (everything is recomputed from the full usage source; 09-cost and README are overwrites) and
 it never fails a step: on any error it exits 0 after printing `Cost: unknown (reason)`. The LAST line printed
 is always the `Cost:` line. The API keys are read from files and sent only in request headers; they are never
@@ -630,6 +632,9 @@ def paragraphs_without(text, prefixes):
     return "\n\n".join(kept), removed
 
 
+DRAFT_RESULT = "✅ Pre-review complete — not marked ready for review (auto_ready: false)"
+
+
 def rewrite_readme(text, out, total_line, final, result=None):
     lines = text.rstrip("\n").split("\n")
     lines, after = rewrite_table(lines, out)
@@ -689,7 +694,7 @@ def do_refresh(args):
     if readme is None:
         note = " (no README stage to update)"
     else:
-        svc.post("README", rewrite_readme(readme, out, total_line_for(out, svc.base, svc.repo, svc.pr, args.final), args.final, args.result))
+        svc.post("README", rewrite_readme(readme, out, total_line_for(out, svc.base, svc.repo, svc.pr, args.final), args.final, DRAFT_RESULT if args.draft else args.result))
         note = ""
     return "Cost: %s%s%s" % (out["body"], "" if args.final else " (interim)", note)
 
@@ -748,6 +753,7 @@ def build_parser():
     ap.add_argument("--ticket", default="", help="Jira key or PR title for the 09-cost heading")
     ap.add_argument("--final", action="store_true", help="drop `interim`; add the Result / Cost footer paragraphs")
     ap.add_argument("--result", default="", help="text of the **Result:** paragraph with --final (default: keep, else 'Ready for external review')")
+    ap.add_argument("--draft", action="store_true", help="with --final: Result is DRAFT_RESULT (auto_ready false); wins over --result")
     ap.add_argument("--overrides", default="", help="stages overrides JSON (default: $COST_OVERRIDES)")
     ap.add_argument("--session", default="", help="Claude Code session .jsonl (default: newest transcript that mentions this PR, see find_session)")
     ap.add_argument("--projects-dir", default="", help=argparse.SUPPRESS)

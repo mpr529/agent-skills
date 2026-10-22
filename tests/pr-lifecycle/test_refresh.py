@@ -391,6 +391,16 @@ class RefreshFinalAndIdempotence(Base):
         self.assertIn("**Result:** ✅ Ready\n", self.svc.stage("README"))
         self.assertEqual(self.svc.stage("README").count("**Result:**"), 1)
 
+    def test_final_draft_sets_the_draft_result(self):
+        self.refresh("--final", "--draft")
+        self.assertIn("**Result:** %s\n\n**Cost:**" % rc.DRAFT_RESULT, self.svc.stage("README"))
+        self.refresh("--final", "--draft", "--result", "✅ Ready")
+        self.assertIn("**Result:** %s\n" % rc.DRAFT_RESULT, self.svc.stage("README"))
+        self.assertNotIn("Ready for external review", self.svc.stage("README"))
+        self.refresh("--final")  # a later --final without --draft keeps the Result
+        self.assertIn("**Result:** %s\n" % rc.DRAFT_RESULT, self.svc.stage("README"))
+        self.assertEqual(self.svc.stage("README").count("**Result:**"), 1)
+
     def test_interim_adds_no_footer(self):
         self.refresh()
         self.assertNotIn("**Result:**", self.svc.stage("README"))
