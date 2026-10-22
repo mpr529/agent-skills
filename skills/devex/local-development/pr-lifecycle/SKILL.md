@@ -4,7 +4,7 @@ description: Maintains a full numbered audit trail (via ai-sdlc-artifacts servic
 allowed-tools: Bash(git:*), Bash(gh:*), Bash(make:*), Bash(cat:~/.*), Bash(curl:*), Bash(source:~/.*), Bash(mktemp:*), Bash(printf:*), Bash(read:*), Bash(cp:*), Bash(jq:*), Bash(python3:*), Bash(ls:*), Bash(find:*), Bash(grep:*), Bash(date:*), Bash(cut:*), Bash(head:*), Bash(awk:*)
 metadata:
   owner: jeffrudnick-wk
-  version: 2.18.3
+  version: 2.19.0
 ---
 
 # Skill: pr-lifecycle
@@ -16,7 +16,7 @@ metadata:
 
 Maintains the full audit trail described in the "AI Audit Trail for PRs" proposal — dispatch, ticket snapshot, plan (+ optional plan-review), implementation log, simplify pass, CI result, deployed QA, code review, and final QA — for engineers working in a local session rather than through the ai-sdlc-dev/Mastra pipeline ("Mode 2" in the proposal). This skill is "Mode 1, extended": `/pr-prepare` alone only ever covered step 05 (code review); this covers the rest, calling `/pr-qa` for deployed QA and `/pr-prepare` for code review.
 
-**Order:** implement → simplify (Step 5; it pushes a fix commit, so CI runs on the final code) → CI (Step 6) → **QA gate** (Step 7: don't spend review rounds on code that doesn't work) → **sync with `{default_branch}`** (Step 7.9: merge + test before the review cycle, whose last round is the deep pass) → **code review** (Step 8) → **sync with `{default_branch}`** again (Step 8.4) → **final QA** (Step 8.5: review fixes land after the gate, so the commit marked ready is re-verified; a no-op if review changed nothing) → Finalization (README, then `/pr-description-sync`, then undraft).
+**Order:** implement → simplify (Step 5; it pushes a fix commit, so CI runs on the final code) → CI (Step 6) → **QA gate** (Step 7: don't spend review rounds on code that doesn't work) → **sync with `{default_branch}`** (Step 7.9: merge + test before the review cycle, whose last round is the deep pass) → **code review** (Step 8) → **sync with `{default_branch}`** again (Step 8.4) → **final QA** (Step 8.5: review fixes land after the gate, so the commit marked ready is re-verified; a no-op if review changed nothing) → Finalization (README, then `/pr-description-sync`, then undraft, unless `auto_ready: false` leaves the PR as a draft for a human to undraft).
 
 Audit artifacts are stored in the **ai-sdlc-artifacts service** (S3/DynamoDB), not committed to git. No `ai-sdlc/` directory in the repo.
 
@@ -204,27 +204,15 @@ find_skill_dir() { for b in .claude/skills .cursor/skills .agents/skills "$HOME/
 SKILL_DIR=$(find_skill_dir pr-lifecycle)
 cp -n "$SKILL_DIR/pr-lifecycle.example.yml" "$SKILL_DIR/pr-lifecycle.yml"   # first run only
 
-CONFIG_JSON=$(python3 - "$SKILL_DIR/pr-lifecycle.yml" "$(git rev-parse --show-toplevel)/.claude/pr-lifecycle.yml" <<'EOF'
-import json, os, re, sys
-try:
-    import yaml  # PyYAML is not in the Python standard library
-except ImportError:
-    sys.exit("pr-lifecycle needs PyYAML: run `python3 -m pip install --user pyyaml`, then re-run pr-lifecycle.")
-user_path, repo_path = sys.argv[1], sys.argv[2]
-cfg = yaml.safe_load(open(user_path)) or {}
-if os.path.exists(repo_path):
-    repo = yaml.safe_load(open(repo_path)) or {}
-    ignored = [k for k in repo if re.match(r'(artifacts|jira|slack|cursor)_|(model_prices|qa_deploy_cmd|qa_smoke_tests)$', k)]
-    if ignored:
-        print(f"warning: ignoring user-only or removed keys in {repo_path}: {', '.join(ignored)}", file=sys.stderr)
-    cfg.update({k: v for k, v in repo.items() if k not in ignored})
-print(json.dumps(cfg))
-EOF
-) || { echo "config load failed (see message above)"; }
+REPO_CFG="$(git rev-parse --show-toplevel)/.claude/pr-lifecycle.yml"
+CONFIG_JSON=$(python3 "$SKILL_DIR/load-config.py" "$SKILL_DIR/pr-lifecycle.yml" "$REPO_CFG") \
+  || { echo "config load failed (see message above): stop"; exit 1; }
 # Read values with jq, e.g.: jq -r '.plan_review_rounds // 0' <<<"$CONFIG_JSON"
 ```
 
-If the loader exits non-zero (missing PyYAML, malformed YAML), stop and show the user its message.
+`load-config.py` does the merge described above (its rules are at the top of the file; `tests/pr-lifecycle/test_load_config.py` covers them). If it exits non-zero (missing PyYAML, a missing user file, malformed YAML), it prints nothing on stdout; stop and show the user its message.
+
+**Shell state does not carry over between Bash calls** in most agent tools, so `$SKILL_DIR` and `$CONFIG_JSON` can be empty in a later step. Re-run the `find_skill_dir` and loader lines in the same call as any command that reads them. The Finalization ready step does this itself.
 
 If the user config is missing, stop and tell the user to create it from the example — there are no silent defaults for Jira/Slack access. A missing repo config is normal: every repo-scoped key falls back to its default (which means no deployed QA — Step 7 is skipped).
 
@@ -250,6 +238,7 @@ If the user config is missing, stop and tell the user to create it from the exam
 - `qa_paths` (optional list of fnmatch globs) — Step 7 runs only if the PR changes a matching file; empty/missing = every PR (when `qa_runner` is set).
 - `qa_exempt_paths` (optional list of globs, default `["**/*.md", "docs/**"]`) — commits touching only these don't make an approved QA round stale.
 - `max_qa_attempts` (default: `2`) — hard cap on fix-and-recheck cycles after a failed QA round, in Step 7 and again in Step 8.5. Once exhausted, stop and report; see Step 7.
+- `auto_ready` (default: `true`) — whether Finalization runs `gh pr ready` itself. `false` runs every other Finalization step and leaves the PR as a draft, so a human (or an orchestrating skill with its own approval gate) decides when reviewers get pinged; see Finalization. Unlike the other keys, it **fails closed**: `false` in **either** layer wins, so a repo file can't undraft PRs for an engineer whose user config says `false` and a repo can require a human undraft for everyone. Any value that isn't a YAML boolean (`"false"`, `0`, an empty `auto_ready:`) also counts as `false`, with a warning. Only the key being absent from both files means the default `true`. The loader notes when the layers disagree.
 
 Record the config sources in `00-dispatch` (`**Config:** user + repo` or `user only`) so a reader knows which settings applied.
 
@@ -836,13 +825,24 @@ Runs after Step 8.4, if Step 7 applied to this PR (a QA runner is configured and
 
 ## Finalization
 
-Once Step 8 completes with a clean result and Step 8.5 shows final QA approved or not needed, fetch the `README` stage, rewrite its status table to show every step complete, in order (00 through 08 including the final QA row, with 08's row(s) pulled from what `/pr-prepare` already wrote — do not overwrite its rows' status text, just don't leave a gap in the numbering; likewise keep pr-qa's own `07 — QA Round {N}` row names, including for the final round), link every row to its stage(s) per "README links" (this is where `/pr-prepare`'s unlinked `08` rows get linked to `08-review-round-N`), drop the `interim` label from the `Total:` line, and POST it back. End the README with the footer as separate paragraphs (blank line between): a `**Result:**` paragraph (e.g. `✅ Ready for external review`; 🔧 in a row means findings were fixed, not a failure) then a `**Cost:**` paragraph (the `Total:` line, with audit overhead as Audit recording only; `unknown ({reason})` when cost couldn't be computed). The `--final` refresh below writes the `Total:` line and both footer paragraphs for you; do the README status-table rewrite first, then the final refresh. The README lives only in the service.
+Once Step 8 completes with a clean result and Step 8.5 shows final QA approved or not needed, fetch the `README` stage, rewrite its status table to show every step complete, in order (00 through 08 including the final QA row, with 08's row(s) pulled from what `/pr-prepare` already wrote — do not overwrite its rows' status text, just don't leave a gap in the numbering; likewise keep pr-qa's own `07 — QA Round {N}` row names, including for the final round), link every row to its stage(s) per "README links" (this is where `/pr-prepare`'s unlinked `08` rows get linked to `08-review-round-N`), drop the `interim` label from the `Total:` line, and POST it back. End the README with the footer as separate paragraphs (blank line between): a `**Result:**` paragraph (e.g. `✅ Ready for external review`, or the `--draft` result when `auto_ready` is false, see step 1 below; 🔧 in a row means findings were fixed, not a failure) then a `**Cost:**` paragraph (the `Total:` line, with audit overhead as Audit recording only; `unknown ({reason})` when cost couldn't be computed). The `--final` refresh below writes the `Total:` line and both footer paragraphs for you; do the README status-table rewrite first, then the final refresh. The README lives only in the service.
 
 If this step is re-invoked after the lifecycle is already fully complete, `post_artifact` overwrites idempotently — that's expected and harmless; there's nothing left to do.
 
 **Last action (Finalization), final cost refresh and gate, in this order, before `/pr-description-sync` and `gh pr ready`:**
 
-1. `python3 "$SKILL_DIR/refresh-cost.py" --refresh --final --repo {repo} --pr {pr} --ticket "{TICKET}"` (with `--overrides`).
+1. The `--final` refresh. Run this as one Bash call, as written (it defines its own helper), so the README Result matches what the ready step will do. `refresh-cost.py` owns the Result texts: no flag means ready (and replaces a not-ready Result from an earlier run), `--draft` means `auto_ready` is false, `--config-failed` means the config couldn't be loaded:
+
+   ```bash
+   find_skill_dir() { for b in .claude/skills .cursor/skills .agents/skills "$HOME/.claude/skills" "$HOME/.cursor/skills" "$HOME/.agents/skills"; do [ -d "$b/$1" ] && { echo "$b/$1"; return; }; done; }
+   SKILL_DIR=$(find_skill_dir pr-lifecycle)
+   if AUTO_READY=$(python3 "$SKILL_DIR/load-config.py" --auto-ready "$SKILL_DIR/pr-lifecycle.yml" "$(git rev-parse --show-toplevel)/.claude/pr-lifecycle.yml"); then
+     if [ "$AUTO_READY" = true ]; then NOT_READY=; else NOT_READY=--draft; fi
+   else
+     NOT_READY=--config-failed
+   fi
+   python3 "$SKILL_DIR/refresh-cost.py" --refresh --final $NOT_READY --repo {repo} --pr {pr} --ticket "{TICKET}"   # with --overrides
+   ```
 2. `python3 "$SKILL_DIR/refresh-cost.py" --check-fresh --repo {repo} --pr {pr}`.
 
 If the check exits non-zero, re-run step 1 once and check again. If it still fails, **stop: do not run `/pr-description-sync` or `gh pr ready`**, and report the check's message to the user. Never skip the gate because the README "looks" final.
@@ -857,7 +857,23 @@ If `06-ci` lists any `## Merge-gate checks (deferred)`, repeat them in the final
 
 **Last sync before ready:** immediately before `gh pr ready`, run the "Sync with `{default_branch}`" procedure with `{GATE}` = `ready`. Normally it is a no-op (Step 8.4 just ran). If `{default_branch}` moved during final QA, finalization or the description sync, it merges, **runs the project's tests on the merged tree** (procedure step 4) and waits for CI again. If it merged anything, re-run `/pr-description-sync {N}` so the body matches the merged head and let it finish. Only run `gh pr ready` once the merged head's tests and CI are green and the description sync has completed (or its failure is noted for the final report). If that merge touched non-exempt files after final QA, say so in the final report (the merged head was tested and CI-verified but not redeployed).
 
-**Mark the PR ready for review:** `gh pr ready {N}`. This is the only point in the whole lifecycle that undrafts the PR — every automated step (implementation, simplify, CI, QA, AI code review) runs while it's still a draft, so nothing reaches a human reviewer until the pre-review pipeline has passed clean. Human code review, QA, and merge happen on GitHub after this point. If the PR was never a draft to begin with (e.g. it predates this convention, or `pr-lifecycle` was first run mid-cycle on an already-open PR), `gh pr ready` on an already-ready PR is a harmless no-op — don't special-case it.
+**Mark the PR ready for review.** This step fails closed. Run this as one Bash call, as written: it resolves `auto_ready` again (never from a `$CONFIG_JSON` left over from Step 0) and undrafts only when the loader succeeded and printed exactly `true`:
+
+```bash
+find_skill_dir() { for b in .claude/skills .cursor/skills .agents/skills "$HOME/.claude/skills" "$HOME/.cursor/skills" "$HOME/.agents/skills"; do [ -d "$b/$1" ] && { echo "$b/$1"; return; }; done; }
+SKILL_DIR=$(find_skill_dir pr-lifecycle)
+AUTO_READY=$(python3 "$SKILL_DIR/load-config.py" --auto-ready "$SKILL_DIR/pr-lifecycle.yml" "$(git rev-parse --show-toplevel)/.claude/pr-lifecycle.yml") || AUTO_READY=load-failed
+IS_DRAFT=$(gh pr view {N} --json isDraft --jq .isDraft)
+if [ "$AUTO_READY" = true ]; then gh pr ready {N}; else echo "auto_ready=$AUTO_READY isDraft=$IS_DRAFT: not undrafting"; fi
+```
+
+When it doesn't undraft, everything above has still run, including the last sync and the description sync, so the PR is in exactly the state it would be undrafted in. End the final report with the line that matches what happened, using the real `isDraft`:
+
+- `auto_ready` is `false` and the PR is a draft: `Left as draft (auto_ready: false). Undraft when ready: gh pr ready {N}`.
+- `auto_ready` is `false` and the PR is already ready for review (never a draft, or a human undrafted it): `Not undrafted by pr-lifecycle (auto_ready: false); PR #{N} was already ready for review.` Leave it alone.
+- The loader failed (`AUTO_READY=load-failed`): `Not undrafted: the pr-lifecycle config could not be loaded ({loader message}). Fix it and re-run, or undraft by hand: gh pr ready {N}`.
+
+A later re-invocation on the completed trail follows the same rule, so it never undrafts a PR when `auto_ready` is false. When `auto_ready` is `true`, `gh pr ready {N}` runs. This is the only point in the whole lifecycle that undrafts the PR — every automated step (implementation, simplify, CI, QA, AI code review) runs while it's still a draft, so nothing reaches a human reviewer until the pre-review pipeline has passed clean. Human code review, QA, and merge happen on GitHub after this point. With `auto_ready: true`, if the PR was never a draft to begin with (e.g. it predates this convention, or `pr-lifecycle` was first run mid-cycle on an already-open PR), `gh pr ready` on an already-ready PR is a harmless no-op — don't special-case it. (With `auto_ready` false, the report lines above do distinguish an already-ready PR.)
 
 ---
 

@@ -40,3 +40,8 @@ max_merge_conflict_attempts: 2
 
 # Hard cap on fix-and-recheck cycles after a failed QA round (Steps 6 and 7.5).
 max_qa_attempts: 2
+
+# Finalization runs `gh pr ready` when the pre-review pipeline passes. Set false to
+# leave the PR as a draft for a human to undraft. false in either the user or the
+# repo config wins.
+# auto_ready: false

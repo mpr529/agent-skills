@@ -391,6 +391,37 @@ class RefreshFinalAndIdempotence(Base):
         self.assertIn("**Result:** ✅ Ready\n", self.svc.stage("README"))
         self.assertEqual(self.svc.stage("README").count("**Result:**"), 1)
 
+    def test_final_draft_sets_the_draft_result(self):
+        self.refresh("--final", "--draft")
+        self.assertIn("**Result:** %s\n\n**Cost:**" % rc.DRAFT_RESULT, self.svc.stage("README"))
+        self.assertEqual(self.svc.stage("README").count("**Result:**"), 1)
+
+    def test_final_config_failed_sets_its_own_result(self):
+        self.refresh("--final", "--config-failed")
+        r = self.svc.stage("README")
+        self.assertIn("**Result:** %s\n" % rc.CONFIG_FAILED_RESULT, r)
+        self.assertNotIn("auto_ready: false", r)
+
+    def test_a_later_ready_run_replaces_a_not_ready_result(self):
+        for flag in ("--draft", "--config-failed"):
+            with self.subTest(flag):
+                self.refresh("--final", flag)
+                self.refresh("--final")  # auto_ready is true now: this run undrafts
+                r = self.svc.stage("README")
+                self.assertIn("**Result:** ✅ Ready for external review\n", r)
+                self.assertNotIn("not marked ready", r)
+                self.assertEqual(r.count("**Result:**"), 1)
+
+    def test_result_flags_are_exclusive_and_need_final(self):
+        for extra in (("--draft",), ("--config-failed",), ("--result", "x"),
+                      ("--final", "--draft", "--result", "x"), ("--final", "--draft", "--config-failed")):
+            with self.subTest(extra=extra):
+                self.svc.put("r", 7, "README", README)
+                code, out, err = self.refresh(*extra)
+                self.assertEqual(code, 0)  # never fails a step
+                self.assertRegex(out.strip().splitlines()[-1], r"^Cost: unknown \(script error: .+\)$")
+                self.assertEqual(self.svc.stage("README"), README)  # nothing written
+
     def test_interim_adds_no_footer(self):
         self.refresh()
         self.assertNotIn("**Result:**", self.svc.stage("README"))

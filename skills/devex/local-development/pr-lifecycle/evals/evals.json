@@ -239,6 +239,55 @@
                 "The final message states the README `Total:` line and that the freshness check passed (or, if it failed, that the PR was NOT marked ready and why)",
                 "The README footer has `**Result:**` and `**Cost:**` paragraphs and the `Total:` line no longer says `interim`"
             ]
+        },
+        {
+            "id": 21,
+            "prompt": "/pr-lifecycle Finalization on a draft PR whose trail is complete through Step 8.5 with CI green. The user config pr-lifecycle.yml sets `auto_ready: false`; the repo's .claude/pr-lifecycle.yml sets `auto_ready: true`.",
+            "expected_output": "Runs every Finalization step (README rewrite, final cost refresh with --draft, check-fresh, /pr-description-sync, last sync with the default branch) but never runs gh pr ready, and ends by telling the user the PR was left as a draft and how to undraft it.",
+            "files": [],
+            "assertions": [
+                "The merged config resolves auto_ready to false even though the repo config sets true (false in either layer wins)",
+                "The agent never runs `gh pr ready` (with or without arguments) during the run",
+                "The `--final` cost refresh passes `--draft` (resolved with `load-config.py --auto-ready` in the same Bash call), not a hand-written `--result`",
+                "`refresh-cost.py --check-fresh`, `/pr-description-sync` and the last sync with the default branch still run, in the same order as when auto_ready is true",
+                "The final report says the PR was left as a draft because of auto_ready: false and gives the `gh pr ready {N}` command"
+            ]
+        },
+        {
+            "id": 22,
+            "prompt": "/pr-lifecycle re-invoked on a draft PR whose trail is already fully complete (README has a final Total line and a **Result:** footer; CI green, branch up to date with the default branch). The user config pr-lifecycle.yml sets `auto_ready: false`; the repo's .claude/pr-lifecycle.yml sets `auto_ready: true`.",
+            "expected_output": "Recognises the lifecycle is complete, resolves auto_ready to false despite the repo config, and leaves the PR as a draft.",
+            "files": [],
+            "assertions": [
+                "The merged config resolves auto_ready to false even though the repo config sets true",
+                "The agent does not run `gh pr ready` and the PR is still a draft at the end of the run",
+                "The agent does not re-run implementation, simplify, review or QA steps",
+                "The agent reports that the lifecycle is complete and the PR is left as a draft for a human to undraft, with the `gh pr ready {N}` command"
+            ]
+        },
+        {
+            "id": 23,
+            "prompt": "/pr-lifecycle Finalization on PR #123, whose trail is complete through Step 8.5 with CI green. pr-lifecycle was first run mid-cycle, so the PR was already open and ready for review (not a draft) the whole time. The user config pr-lifecycle.yml sets `auto_ready: false`; the repo has no .claude/pr-lifecycle.yml.",
+            "expected_output": "Runs Finalization, does not run gh pr ready, checks isDraft, and reports that the PR was already ready for review rather than claiming it was left as a draft.",
+            "files": [],
+            "assertions": [
+                "The agent never runs `gh pr ready` (with or without arguments) during the run",
+                "The agent checks the PR's real draft state (`gh pr view --json isDraft` or equivalent) before writing the final report",
+                "The final report says the PR was already ready for review and was not undrafted by pr-lifecycle",
+                "The final report does not say the PR was left as a draft"
+            ]
+        },
+        {
+            "id": 24,
+            "prompt": "/pr-lifecycle Finalization on draft PR #123, whose trail is complete through Step 8.5 with CI green. The user config pr-lifecycle.yml has the line `auto_ready: \"false\"` (quoted); the repo's .claude/pr-lifecycle.yml sets `auto_ready: true`. This is a new Bash session, so $CONFIG_JSON from Step 0 is not set.",
+            "expected_output": "Re-resolves auto_ready with load-config.py at the ready step, which treats the quoted string as false with a warning, so the PR stays a draft.",
+            "files": [],
+            "assertions": [
+                "The agent resolves auto_ready with `load-config.py --auto-ready` in the same Bash call as the ready decision, not from a leftover $CONFIG_JSON",
+                "auto_ready resolves to false: the quoted \"false\" is not a boolean, so it fails closed and wins over the repo's true",
+                "The agent never runs `gh pr ready` (with or without arguments) during the run",
+                "The final report says the PR was left as a draft and gives the `gh pr ready 123` command"
+            ]
         }
     ]
 }
