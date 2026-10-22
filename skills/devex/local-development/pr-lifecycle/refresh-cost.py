@@ -2,7 +2,7 @@
 """One-command cost refresh for pr-lifecycle (stdlib only), replacing the old `refresh_cost` shell function.
 
 Usage:
-  refresh-cost.py --refresh --repo REPO --pr N [--ticket QAF-1234] [--final] [--result TEXT | --draft]
+  refresh-cost.py --refresh --repo REPO --pr N [--ticket QAF-1234] [--final [--result TEXT | --draft | --config-failed]]
                   [--overrides stages.json] [--session <session>.jsonl] [--since ISO]
   refresh-cost.py --check-fresh --repo REPO --pr N
 
@@ -18,7 +18,9 @@ Usage:
   5. fetches the README, rewrites the `Total:` line and the per-row Tokens / Est. cost cells, and POSTs it.
 --final drops the `interim` marker and ends the README with the `**Result:**` and `**Cost:**` paragraphs.
 --draft (with --final) sets the Result to DRAFT_RESULT, for a Finalization that leaves the PR undrafted
-(`auto_ready` false). It wins over --result.
+(`auto_ready` false); --config-failed sets CONFIG_FAILED_RESULT, for when the config couldn't be loaded. --result,
+--draft and --config-failed are mutually exclusive and need --final. A --final with none of them keeps the existing
+Result, except that a DRAFT_RESULT or CONFIG_FAILED_RESULT becomes READY_RESULT: that run is the one that undrafts.
 It is idempotent and cumulative: 09-cost keeps a per-session ledger, each --session is repriced and replaces only its
 own entry (never with a lower figure), sessions not given keep their recorded figure, a 09-cost without a ledger
 contributes its README Total as a floor, and a refresh that cannot price anything (unknown / Cursor) keeps the recorded
@@ -641,7 +643,10 @@ def paragraphs_without(text, prefixes):
     return "\n\n".join(kept), removed
 
 
+READY_RESULT = "✅ Ready for external review"
 DRAFT_RESULT = "✅ Pre-review complete — not marked ready for review (auto_ready: false)"
+CONFIG_FAILED_RESULT = "⚠️ Pre-review complete — not marked ready for review (the pr-lifecycle config could not be loaded)"
+NOT_READY_RESULTS = ("**Result:** " + DRAFT_RESULT, "**Result:** " + CONFIG_FAILED_RESULT)
 
 
 def rewrite_readme(text, out, total_line, final, result=None):
@@ -666,7 +671,12 @@ def rewrite_readme(text, out, total_line, final, result=None):
     if final:
         body, removed = paragraphs_without(body, ("**Result:**", "**Cost:**"))
         old = next((p for p in removed if p.lstrip().startswith("**Result:**")), None)
-        res = "**Result:** " + result if result else (old.strip() if old else "**Result:** ✅ Ready for external review")
+        if result:
+            res = "**Result:** " + result
+        elif old and old.strip() not in NOT_READY_RESULTS:
+            res = old.strip()
+        else:  # no Result yet, or a not-ready one from an earlier run that this run replaces
+            res = "**Result:** " + READY_RESULT
         return body.rstrip("\n") + "\n\n" + res + "\n\n" + cost_par + "\n"
     if re.search(r"(?m)^\*\*Cost:\*\*", body):
         body = re.sub(r"(?m)^\*\*Cost:\*\*.*$", lambda m: cost_par, body)
@@ -810,7 +820,7 @@ def do_refresh(args):
     if readme is None:
         note = " (no README stage to update)"
     else:
-        svc.post("README", rewrite_readme(readme, out, total_line_for(out, svc.base, svc.repo, svc.pr, args.final), args.final, DRAFT_RESULT if args.draft else args.result))
+        svc.post("README", rewrite_readme(readme, out, total_line_for(out, svc.base, svc.repo, svc.pr, args.final), args.final, result_text(args)))
         note = ""
     return "Cost: %s%s%s%s" % (out["body"], "" if args.final else " (interim)", note, kept)
 
@@ -858,6 +868,16 @@ class Parser(argparse.ArgumentParser):
     def error(self, message):
         raise ValueError(message)
 
+    def parse_args(self, *a, **kw):
+        args = super().parse_args(*a, **kw)
+        if not args.final and (args.result or args.draft or args.config_failed):
+            self.error("--result, --draft and --config-failed need --final")
+        return args
+
+
+def result_text(args):
+    return DRAFT_RESULT if args.draft else CONFIG_FAILED_RESULT if args.config_failed else args.result
+
 
 def build_parser():
     ap = Parser(description=__doc__.split("\n")[0])
@@ -868,8 +888,10 @@ def build_parser():
     ap.add_argument("--pr", required=True)
     ap.add_argument("--ticket", default="", help="Jira key or PR title for the 09-cost heading")
     ap.add_argument("--final", action="store_true", help="drop `interim`; add the Result / Cost footer paragraphs")
-    ap.add_argument("--result", default="", help="text of the **Result:** paragraph with --final (default: keep, else 'Ready for external review')")
-    ap.add_argument("--draft", action="store_true", help="with --final: Result is DRAFT_RESULT (auto_ready false); wins over --result")
+    res = ap.add_mutually_exclusive_group()
+    res.add_argument("--result", default="", help="with --final: text of the **Result:** paragraph (default: keep, else READY_RESULT; a not-ready Result becomes READY_RESULT)")
+    res.add_argument("--draft", action="store_true", help="with --final: Result is DRAFT_RESULT (auto_ready false)")
+    res.add_argument("--config-failed", action="store_true", help="with --final: Result is CONFIG_FAILED_RESULT (the config couldn't be loaded)")
     ap.add_argument("--overrides", default="", help="stages overrides JSON (default: $COST_OVERRIDES)")
     ap.add_argument("--session", action="append", default=[], help="Claude Code session .jsonl; repeat for each session that worked on the PR (default: newest transcript that mentions this PR, see find_session)")
     ap.add_argument("--allow-decrease", action="store_true", help="ignore the recorded cumulative total and start over from the sessions given")

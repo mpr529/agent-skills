@@ -831,13 +831,17 @@ If this step is re-invoked after the lifecycle is already fully complete, `post_
 
 **Last action (Finalization), final cost refresh and gate, in this order, before `/pr-description-sync` and `gh pr ready`:**
 
-1. The `--final` refresh. Resolve `auto_ready` in the same Bash call and pass `--draft` unless it printed exactly `true`, so the README doesn't claim the PR was sent for review (`refresh-cost.py` owns the draft Result text):
+1. The `--final` refresh. Run this as one Bash call, as written (it defines its own helper), so the README Result matches what the ready step will do. `refresh-cost.py` owns the Result texts: no flag means ready (and replaces a not-ready Result from an earlier run), `--draft` means `auto_ready` is false, `--config-failed` means the config couldn't be loaded:
 
    ```bash
-   SKILL_DIR=$(find_skill_dir pr-lifecycle)   # find_skill_dir from Configuration, defined in this same call
-   AUTO_READY=$(python3 "$SKILL_DIR/load-config.py" --auto-ready "$SKILL_DIR/pr-lifecycle.yml" "$(git rev-parse --show-toplevel)/.claude/pr-lifecycle.yml")
-   DRAFT=--draft; [ "$AUTO_READY" = true ] && DRAFT=
-   python3 "$SKILL_DIR/refresh-cost.py" --refresh --final $DRAFT --repo {repo} --pr {pr} --ticket "{TICKET}"   # with --overrides
+   find_skill_dir() { for b in .claude/skills .cursor/skills .agents/skills "$HOME/.claude/skills" "$HOME/.cursor/skills" "$HOME/.agents/skills"; do [ -d "$b/$1" ] && { echo "$b/$1"; return; }; done; }
+   SKILL_DIR=$(find_skill_dir pr-lifecycle)
+   if AUTO_READY=$(python3 "$SKILL_DIR/load-config.py" --auto-ready "$SKILL_DIR/pr-lifecycle.yml" "$(git rev-parse --show-toplevel)/.claude/pr-lifecycle.yml"); then
+     if [ "$AUTO_READY" = true ]; then NOT_READY=; else NOT_READY=--draft; fi
+   else
+     NOT_READY=--config-failed
+   fi
+   python3 "$SKILL_DIR/refresh-cost.py" --refresh --final $NOT_READY --repo {repo} --pr {pr} --ticket "{TICKET}"   # with --overrides
    ```
 2. `python3 "$SKILL_DIR/refresh-cost.py" --check-fresh --repo {repo} --pr {pr}`.
 
@@ -853,22 +857,23 @@ If `06-ci` lists any `## Merge-gate checks (deferred)`, repeat them in the final
 
 **Last sync before ready:** immediately before `gh pr ready`, run the "Sync with `{default_branch}`" procedure with `{GATE}` = `ready`. Normally it is a no-op (Step 8.4 just ran). If `{default_branch}` moved during final QA, finalization or the description sync, it merges, **runs the project's tests on the merged tree** (procedure step 4) and waits for CI again. If it merged anything, re-run `/pr-description-sync {N}` so the body matches the merged head and let it finish. Only run `gh pr ready` once the merged head's tests and CI are green and the description sync has completed (or its failure is noted for the final report). If that merge touched non-exempt files after final QA, say so in the final report (the merged head was tested and CI-verified but not redeployed).
 
-**Mark the PR ready for review.** This step fails closed. Resolve `auto_ready` again in the same Bash call as `gh pr ready` (never from a `$CONFIG_JSON` left over from Step 0), and undraft only when it printed exactly `true`:
+**Mark the PR ready for review.** This step fails closed. Run this as one Bash call, as written: it resolves `auto_ready` again (never from a `$CONFIG_JSON` left over from Step 0) and undrafts only when the loader succeeded and printed exactly `true`:
 
 ```bash
-SKILL_DIR=$(find_skill_dir pr-lifecycle)   # find_skill_dir from Configuration, defined in this same call
-AUTO_READY=$(python3 "$SKILL_DIR/load-config.py" --auto-ready "$SKILL_DIR/pr-lifecycle.yml" "$(git rev-parse --show-toplevel)/.claude/pr-lifecycle.yml")
+find_skill_dir() { for b in .claude/skills .cursor/skills .agents/skills "$HOME/.claude/skills" "$HOME/.cursor/skills" "$HOME/.agents/skills"; do [ -d "$b/$1" ] && { echo "$b/$1"; return; }; done; }
+SKILL_DIR=$(find_skill_dir pr-lifecycle)
+AUTO_READY=$(python3 "$SKILL_DIR/load-config.py" --auto-ready "$SKILL_DIR/pr-lifecycle.yml" "$(git rev-parse --show-toplevel)/.claude/pr-lifecycle.yml") || AUTO_READY=load-failed
 IS_DRAFT=$(gh pr view {N} --json isDraft --jq .isDraft)
-if [ "$AUTO_READY" = true ]; then gh pr ready {N}; else echo "auto_ready=${AUTO_READY:-unresolved} isDraft=$IS_DRAFT: not undrafting"; fi
+if [ "$AUTO_READY" = true ]; then gh pr ready {N}; else echo "auto_ready=$AUTO_READY isDraft=$IS_DRAFT: not undrafting"; fi
 ```
 
 When it doesn't undraft, everything above has still run, including the last sync and the description sync, so the PR is in exactly the state it would be undrafted in. End the final report with the line that matches what happened, using the real `isDraft`:
 
 - `auto_ready` is `false` and the PR is a draft: `Left as draft (auto_ready: false). Undraft when ready: gh pr ready {N}`.
 - `auto_ready` is `false` and the PR is already ready for review (never a draft, or a human undrafted it): `Not undrafted by pr-lifecycle (auto_ready: false); PR #{N} was already ready for review.` Leave it alone.
-- The loader failed (`AUTO_READY` empty): `Not undrafted: the pr-lifecycle config could not be loaded ({loader message}). Fix it and re-run, or undraft by hand: gh pr ready {N}`.
+- The loader failed (`AUTO_READY=load-failed`): `Not undrafted: the pr-lifecycle config could not be loaded ({loader message}). Fix it and re-run, or undraft by hand: gh pr ready {N}`.
 
-A later re-invocation on the completed trail follows the same rule, so it never undrafts a PR when `auto_ready` is false. When `auto_ready` is `true`, `gh pr ready {N}` runs. This is the only point in the whole lifecycle that undrafts the PR — every automated step (implementation, simplify, CI, QA, AI code review) runs while it's still a draft, so nothing reaches a human reviewer until the pre-review pipeline has passed clean. Human code review, QA, and merge happen on GitHub after this point. If the PR was never a draft to begin with (e.g. it predates this convention, or `pr-lifecycle` was first run mid-cycle on an already-open PR), `gh pr ready` on an already-ready PR is a harmless no-op — don't special-case it.
+A later re-invocation on the completed trail follows the same rule, so it never undrafts a PR when `auto_ready` is false. When `auto_ready` is `true`, `gh pr ready {N}` runs. This is the only point in the whole lifecycle that undrafts the PR — every automated step (implementation, simplify, CI, QA, AI code review) runs while it's still a draft, so nothing reaches a human reviewer until the pre-review pipeline has passed clean. Human code review, QA, and merge happen on GitHub after this point. With `auto_ready: true`, if the PR was never a draft to begin with (e.g. it predates this convention, or `pr-lifecycle` was first run mid-cycle on an already-open PR), `gh pr ready` on an already-ready PR is a harmless no-op — don't special-case it. (With `auto_ready` false, the report lines above do distinguish an already-ready PR.)
 
 ---
 

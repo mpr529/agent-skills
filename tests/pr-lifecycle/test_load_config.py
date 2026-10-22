@@ -20,9 +20,9 @@ except ImportError:
 
 MISSING = object()
 
-# How one file's `auto_ready:` line reads, and what that file alone says (None = no opinion).
-VALUES = [
-    (MISSING, None),
+# How one file's `auto_ready:` line is spelled, and the expected result when only that file sets it.
+SPELLINGS = [
+    (MISSING, True),     # unset everywhere: the default
     ("true", True),
     ("false", False),
     ("False", False),
@@ -35,9 +35,21 @@ VALUES = [
     ("null", False),
 ]
 
-
-def resolve(user_says, repo_says):
-    return user_says is not False and repo_says is not False
+# (user, repo, expected) written out by hand, not derived from the rule. "<none>" = no repo file.
+YAML_PAIRS = [
+    ("false", "true", False),
+    ("true", "false", False),
+    ("true", '"false"', False),
+    ('"true"', "true", False),
+    ("true", "true", True),
+    ("true", MISSING, True),
+    (MISSING, "true", True),
+    (MISSING, MISSING, True),
+    (MISSING, "<none>", True),
+    ("false", "<none>", False),
+    ("0", "true", False),
+    ("true", "", False),
+]
 
 
 @unittest.skipUnless(HAVE_YAML, "PyYAML not installed")
@@ -55,22 +67,30 @@ class AutoReady(unittest.TestCase):
     def run_script(self, *args):
         return subprocess.run([sys.executable, SCRIPT, *args], capture_output=True, text=True)
 
-    def test_every_user_repo_combination(self):
-        for u_raw, u_says in VALUES:
-            for r_raw, r_says in VALUES + [("<no repo file>", None)]:
-                with self.subTest(user=u_raw, repo=r_raw):
-                    self.write(self.user, u_raw)
-                    if r_raw == "<no repo file>":
-                        if os.path.exists(self.repo):
-                            os.remove(self.repo)
-                    else:
-                        self.write(self.repo, r_raw)
-                    want = resolve(u_says, r_says)
-                    p = self.run_script("--auto-ready", self.user, self.repo)
-                    self.assertEqual(p.returncode, 0, p.stderr)
-                    self.assertEqual(p.stdout.strip(), json.dumps(want))
-                    merged = json.loads(self.run_script(self.user, self.repo).stdout)
-                    self.assertIs(merged["auto_ready"], want)
+    def check(self, user_raw, repo_raw, want):
+        self.write(self.user, user_raw)
+        if repo_raw == "<none>":
+            if os.path.exists(self.repo):
+                os.remove(self.repo)
+        else:
+            self.write(self.repo, repo_raw)
+        p = self.run_script("--auto-ready", self.user, self.repo)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(p.stdout.strip(), json.dumps(want))
+        merged = json.loads(self.run_script(self.user, self.repo).stdout)
+        self.assertIs(merged["auto_ready"], want)
+
+    def test_each_spelling_in_either_file(self):
+        for raw, want in SPELLINGS:
+            with self.subTest(user=raw):
+                self.check(raw, "<none>", want)
+            with self.subTest(repo=raw):
+                self.check(MISSING, raw, want)
+
+    def test_user_and_repo_pairs(self):
+        for user_raw, repo_raw, want in YAML_PAIRS:
+            with self.subTest(user=user_raw, repo=repo_raw):
+                self.check(user_raw, repo_raw, want)
 
     def test_non_boolean_warns(self):
         self.write(self.user, '"false"')
@@ -92,12 +112,17 @@ class AutoReady(unittest.TestCase):
         listy = os.path.join(self.tmp.name, "list.yml")
         with open(listy, "w") as f:
             f.write("- auto_ready: true\n")
+        intkey = os.path.join(self.tmp.name, "intkey.yml")
+        with open(intkey, "w") as f:
+            f.write("auto_ready: true\n1: x\n")
         self.write(self.user, "true")
         cases = {
             "missing user file": (os.path.join(self.tmp.name, "nope.yml"), self.repo),
             "malformed user file": (bad, self.repo),
             "malformed repo file": (self.user, bad),
             "repo file not a mapping": (self.user, listy),
+            "non-string key in the repo file": (self.user, intkey),
+            "non-string key in the user file": (intkey, self.repo),
         }
         for name, (u, r) in cases.items():
             with self.subTest(name):
@@ -134,21 +159,37 @@ class Merge(unittest.TestCase):
         self.assertEqual(cfg, {"plan_review_rounds": 2, "auto_ready": True})
         self.assertEqual(warnings, [])
 
-    def test_every_user_repo_combination(self):
-        # The values PyYAML hands back for each VALUES line, so CI covers the rule without PyYAML too.
-        parsed = [MISSING, True, False, "false", "true", 0, 1, None, [], {}]
-        for u in parsed:
-            for r in parsed + ["<no repo file>"]:
-                with self.subTest(user=u, repo=r):
-                    user = {} if u is MISSING else {"auto_ready": u}
-                    repo = None if r == "<no repo file>" else ({} if r is MISSING else {"auto_ready": r})
-                    cfg, warnings = self.merge(user, repo)
-                    u_says = None if u is MISSING else u if isinstance(u, bool) else False
-                    r_says = None if r in (MISSING, "<no repo file>") else r if isinstance(r, bool) else False
-                    self.assertIs(cfg["auto_ready"], resolve(u_says, r_says))
-                    if not isinstance(u, bool) and u is not MISSING:
-                        self.assertTrue(any("user.yml" in w and "not true or false" in w for w in warnings))
+    def test_auto_ready_pairs(self):
+        # (user value, repo value, expected), as PyYAML hands them back. Written out, not derived.
+        # MISSING = key not in that file; None as repo = no repo file.
+        cases = [
+            (False, True, False),
+            (True, False, False),
+            (True, "false", False),
+            ("true", True, False),
+            (True, True, True),
+            (True, None, True),
+            (MISSING, MISSING, True),
+            (MISSING, None, True),
+            (MISSING, True, True),
+            (False, None, False),
+            (0, True, False),
+            (True, 1, False),
+            (None, True, False),
+            (True, [], False),
+        ]
+        for u, r, want in cases:
+            with self.subTest(user=u, repo=r):
+                user = {} if u is MISSING else {"auto_ready": u}
+                repo = None if r is None else {} if r is MISSING else {"auto_ready": r}
+                cfg, warnings = self.merge(user, repo)
+                self.assertIs(cfg["auto_ready"], want)
 
+    def test_non_boolean_values_warn_with_the_file(self):
+        for v in ("false", 0, None, []):
+            with self.subTest(v=v):
+                _, warnings = self.merge({"auto_ready": v}, None)
+                self.assertTrue(any("user.yml" in w and "not true or false" in w for w in warnings), warnings)
 
 if __name__ == "__main__":
     unittest.main()

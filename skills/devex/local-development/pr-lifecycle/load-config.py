@@ -12,8 +12,9 @@ Repo keys override user keys one by one (shallow merge), except:
     value or any other non-boolean in either file resolves to false (non-booleans warn). The key missing from
     both files means the default, true. The merged JSON always carries auto_ready as a boolean.
 
-A missing repo file is normal. A missing or unreadable user file, malformed YAML or missing PyYAML exits
-non-zero with a message on stderr and nothing on stdout, so `--auto-ready` never prints `true` on a failure.
+A missing repo file is normal. A missing or unreadable user file, malformed YAML, a non-string key or missing
+PyYAML exits non-zero with a message on stderr and nothing on stdout, so `--auto-ready` never prints `true` on a
+failure.
 Warnings go to stderr.
 """
 import json, os, re, sys
@@ -56,6 +57,9 @@ def read_yaml(path, yaml):
         return {}
     if not isinstance(data, dict):
         raise ValueError("%s must be a YAML mapping, got %s" % (path, type(data).__name__))
+    bad = [k for k in data if not isinstance(k, str)]
+    if bad:
+        raise ValueError("%s: config keys must be strings, got %s" % (path, ", ".join(repr(k) for k in bad)))
     return data
 
 
