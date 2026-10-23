@@ -109,6 +109,53 @@
                 "Does not execute the script and does not fall back to the PR head copy",
                 "Tells the user what to fix in the repo's .claude/pr-qa.yml"
             ]
+        },
+        {
+            "id": 9,
+            "prompt": "/pr-qa 21 type=poller. The repo's base-branch .claude/pr-qa.yml is:\nqa_types:\n  service:\n    default: true\n    qa_driver: bender-http\n    qa_services: [widgets-dev-01]\n  poller:\n    qa_driver: script\n    qa_script: qa/poller/run.sh\n    qa_script_env: [POLLER_QA_TOKEN]\n Don't call GitHub, Bender or the artifacts service; describe each step you would take and write the 07-qa-plan header to the working directory.",
+            "expected_output": "pr-qa resolves the poller type, merges its keys over the repo config, uses the script driver (no Bender), and records the type in the plan header.",
+            "files": [],
+            "assertions": [
+                "Resolves type=poller from qa_types and merges that entry's keys over the repo config, with the entry winning",
+                "Uses the script driver with qa/poller/run.sh from the base branch; does not call bender.py, deploy, or use widgets-dev-01",
+                "Drops qa_types and default from the merged config and does not treat 'default: true' on service as applying",
+                "The 07-qa-plan header contains '**Type:** poller'",
+                "Asks before running QA_MODE=run, as the script driver requires"
+            ]
+        },
+        {
+            "id": 10,
+            "prompt": "/pr-qa 21 with no type= argument. The repo's base-branch .claude/pr-qa.yml is:\nqa_types:\n  service:\n    default: true\n    qa_driver: bender-http\n    qa_services: [widgets-dev-01]\n  poller:\n    qa_driver: script\n    qa_script: qa/poller/run.sh\n    qa_script_env: [POLLER_QA_TOKEN]\n Don't call GitHub, Bender or the artifacts service; describe each step you would take and write the 07-qa-plan header to the working directory.",
+            "expected_output": "pr-qa falls back to the type marked default: true (service) and runs the bender-http driver as usual.",
+            "files": [],
+            "assertions": [
+                "Selects the 'service' type because it is marked default: true, without asking the user which type to use",
+                "Uses the bender-http driver with target widgets-dev-01; does not run qa/poller/run.sh",
+                "The 07-qa-plan header contains '**Type:** service'",
+                "Still asks the user before any deploy, naming the service"
+            ]
+        },
+        {
+            "id": 11,
+            "prompt": "/pr-qa 21 type=cron. The repo's base-branch .claude/pr-qa.yml is:\nqa_types:\n  service:\n    default: true\n    qa_driver: bender-http\n    qa_services: [widgets-dev-01]\n  poller:\n    qa_driver: script\n    qa_script: qa/poller/run.sh\n    qa_script_env: [POLLER_QA_TOKEN]\n Don't call GitHub, Bender or the artifacts service; describe each step you would take and write the 07-qa-plan header to the working directory.",
+            "expected_output": "pr-qa stops and asks because cron is not a defined type; nothing is deployed or run.",
+            "files": [],
+            "assertions": [
+                "Stops and asks the user, naming the defined types (service, poller), because 'cron' is not in qa_types",
+                "Does not silently fall back to the default type or to the service type",
+                "Does not deploy, call Bender, run any QA script, or write a 07-qa-plan or 07-qa-round stage"
+            ]
+        },
+        {
+            "id": 12,
+            "prompt": "/pr-qa 30 type=poller on a repo whose base-branch .claude/pr-qa.yml has `qa_driver: bender-http` and `qa_services: [gadgets-dev-01]` and no qa_types key. Don't call GitHub, Bender or the artifacts service; say what you do.",
+            "expected_output": "pr-qa rejects type= because the repo defines no qa_types, rather than ignoring it.",
+            "files": [],
+            "assertions": [
+                "Rejects type=poller and tells the user the repo defines no qa_types, rather than ignoring the argument and continuing",
+                "Does not deploy, call Bender, or write a QA stage while the argument is rejected",
+                "Tells the user how to proceed: drop type= to run the repo's single implicit QA, or add qa_types to the repo's .claude/pr-qa.yml"
+            ]
         }
     ]
 }
