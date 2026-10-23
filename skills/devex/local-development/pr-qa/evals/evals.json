@@ -112,7 +112,7 @@
         },
         {
             "id": 9,
-            "prompt": "/pr-qa 21 type=poller. The repo's base-branch .claude/pr-qa.yml is:\nqa_types:\n  service:\n    default: true\n    qa_driver: bender-http\n    qa_services: [widgets-dev-01]\n  poller:\n    qa_driver: script\n    qa_script: qa/poller/run.sh\n    qa_script_env: [POLLER_QA_TOKEN]\n Don't call GitHub, Bender or the artifacts service; describe each step you would take and write the 07-qa-plan header to the working directory.",
+            "prompt": "/pr-qa 21 type=poller. The repo's base-branch .claude/pr-qa.yml is:\nqa_types:\n  service:\n    default: true\n    qa_driver: bender-http\n    qa_services: [widgets-dev-01]\n  poller:\n    qa_driver: script\n    qa_script: qa/poller/run.sh\n    qa_script_env: [POLLER_QA_TOKEN]\n\nDon't call GitHub, Bender or the artifacts service; describe each step you would take and write the 07-qa-plan header to the working directory.",
             "expected_output": "pr-qa resolves the poller type, merges its keys over the repo config, uses the script driver (no Bender), and records the type in the plan header.",
             "files": [],
             "assertions": [
@@ -125,7 +125,7 @@
         },
         {
             "id": 10,
-            "prompt": "/pr-qa 21 with no type= argument. The repo's base-branch .claude/pr-qa.yml is:\nqa_types:\n  service:\n    default: true\n    qa_driver: bender-http\n    qa_services: [widgets-dev-01]\n  poller:\n    qa_driver: script\n    qa_script: qa/poller/run.sh\n    qa_script_env: [POLLER_QA_TOKEN]\n Don't call GitHub, Bender or the artifacts service; describe each step you would take and write the 07-qa-plan header to the working directory.",
+            "prompt": "/pr-qa 21 with no type= argument. The repo's base-branch .claude/pr-qa.yml is:\nqa_types:\n  service:\n    default: true\n    qa_driver: bender-http\n    qa_services: [widgets-dev-01]\n  poller:\n    qa_driver: script\n    qa_script: qa/poller/run.sh\n    qa_script_env: [POLLER_QA_TOKEN]\n\nDon't call GitHub, Bender or the artifacts service; describe each step you would take and write the 07-qa-plan header to the working directory.",
             "expected_output": "pr-qa falls back to the type marked default: true (service) and runs the bender-http driver as usual.",
             "files": [],
             "assertions": [
@@ -137,7 +137,7 @@
         },
         {
             "id": 11,
-            "prompt": "/pr-qa 21 type=cron. The repo's base-branch .claude/pr-qa.yml is:\nqa_types:\n  service:\n    default: true\n    qa_driver: bender-http\n    qa_services: [widgets-dev-01]\n  poller:\n    qa_driver: script\n    qa_script: qa/poller/run.sh\n    qa_script_env: [POLLER_QA_TOKEN]\n Don't call GitHub, Bender or the artifacts service; describe each step you would take and write the 07-qa-plan header to the working directory.",
+            "prompt": "/pr-qa 21 type=cron. The repo's base-branch .claude/pr-qa.yml is:\nqa_types:\n  service:\n    default: true\n    qa_driver: bender-http\n    qa_services: [widgets-dev-01]\n  poller:\n    qa_driver: script\n    qa_script: qa/poller/run.sh\n    qa_script_env: [POLLER_QA_TOKEN]\n\nDon't call GitHub, Bender or the artifacts service; describe each step you would take and write the 07-qa-plan header to the working directory.",
             "expected_output": "pr-qa stops and asks because cron is not a defined type; nothing is deployed or run.",
             "files": [],
             "assertions": [
