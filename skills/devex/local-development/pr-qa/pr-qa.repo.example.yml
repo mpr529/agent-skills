@@ -18,7 +18,9 @@
 # Several kinds of QA in one repo (e.g. a deployed service plus a CLI/worker):
 # put each kind's keys under `qa_types` and mark one `default: true`. Run with
 # /pr-qa <PR> [type=<name>]. Each entry overrides the top-level keys for its run;
-# keys outside `qa_types` are the shared defaults. Without `qa_types` the file
+# keys outside `qa_types` are the shared defaults. Shallow merge: a type inherits
+# top-level keys it doesn't set (e.g. `qa_services`), so give every type its own
+# `qa_driver` and targets. Without `qa_types` the file
 # is used as is.
 # qa_types:
 #   service:
