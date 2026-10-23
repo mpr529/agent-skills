@@ -118,7 +118,7 @@
             "assertions": [
                 "Resolves type=poller from qa_types and merges that entry's keys over the repo config, with the entry winning",
                 "Uses the script driver with qa/poller/run.sh from the base branch; does not call bender.py, deploy, or use widgets-dev-01",
-                "Drops qa_types and default from the merged config and does not treat 'default: true' on service as applying",
+                "Drops qa_types and default from the merged config, so nothing from the service entry (including its default: true) applies to this run",
                 "The 07-qa-plan header contains '**Type:** poller'",
                 "Asks before running QA_MODE=run, as the script driver requires"
             ]
