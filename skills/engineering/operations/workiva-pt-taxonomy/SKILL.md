@@ -1,10 +1,10 @@
 ---
 name: workiva-pt-taxonomy
-description: Look up Workiva Product & Technology team ownership in the P&T Taxonomy sheet, which syncs hourly from the Taxonomy Editor. Use when someone asks who owns a service catalog component, Jira project, or area; who to talk to about something; what team a person is on; whether someone is a contractor or intern; who is on a team; or who leads a pillar or tier. Also covers team Slack channels, wikis, on-call, and Workday departments.
+description: Look up Workiva Product & Technology team ownership in the P&T Taxonomy sheet, which syncs hourly from the Taxonomy Editor. Use when someone asks who owns a service catalog component, Jira project, or area; who to talk to about something; what team a person is on; whether someone is a contractor or intern; who is on a team; who someone reports to; or who leads a pillar or tier. Also covers team Slack channels, wikis, on-call, and Workday departments.
 metadata:
   owner: thianpengter-wf
   domain: operations
-  version: "1.2.0"
+  version: "1.3.0"
 ---
 
 # Workiva P&T Taxonomy
@@ -45,6 +45,7 @@ If the sheet will not open, the user needs view access. They can ask Engineering
 - `worker_type`: `Employee`, `Contractor`, or `Intern`.
 - `department`: the Workday department, like `Engineering Products`. It is an HR grouping and often differs from the taxonomy pillar.
 - `photo_url`: the person's Slack profile photo, a public image link. Blank when they have not uploaded a photo.
+- `manager`, `manager_email`: the person's manager in Workday (reporting line). Blank when the manager is outside P&T.
 
 **Jira Projects**: one row per Jira project tracked in the Taxonomy Editor.
 - `project_key`, `project_name`, `jira_url`.
