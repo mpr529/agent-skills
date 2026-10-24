@@ -73,6 +73,7 @@ If the sheet will not open, the user needs view access. They can ask Engineering
 - **Is this person a contractor or intern?** Use `worker_type`. To count contractors or interns on a team or pillar, filter People rows by `team` or `pillar` and count each `email` once.
 - **Which department is this person in?** Use `department`. For questions about the team someone works on, use `team` and `pillar` instead.
 - **Show this person's photo.** Use `photo_url`. If it is blank, say they have not uploaded a Slack photo.
+- **Who is this person's manager?** Use `manager` and `manager_email`. If they are blank, say the manager is outside P&T and to check Workday. To list someone's direct reports, filter People rows by `manager_email` and count each `email` once.
 - **Who is on this team?** Use `roster_by_role`.
 - **Who leads this pillar or tier?** Use `pillar_leads`, or People rows where `level` is `pillar` or `tier`.
 
@@ -82,7 +83,7 @@ Always state the team as `tier > pillar > team`. Link to the team in the Taxonom
 ## Reading the data correctly
 
 - `(interim)` after a name marks an interim lead seat.
-- `taxonomy_role` is the person's role on the team, not their HR reporting line. For reporting lines, use Workday.
+- `taxonomy_role` is the person's role on the team, not their HR reporting line. For reporting lines, use `manager`. A manager is often not the team's engineering manager.
 - A blank description, Slack channel, wiki, or on-call field means the team has not filled it in yet. It does not mean the team has none.
 - Data is current as of the last hourly refresh. Edits in the Taxonomy Editor show up in the sheet within about an hour.
 
