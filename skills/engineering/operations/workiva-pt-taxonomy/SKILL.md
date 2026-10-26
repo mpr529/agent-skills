@@ -45,7 +45,7 @@ If the sheet will not open, the user needs view access. They can ask Engineering
 - `worker_type`: `Employee`, `Contractor`, or `Intern`.
 - `department`: the Workday department, like `Engineering Products`. It is an HR grouping and often differs from the taxonomy pillar.
 - `photo_url`: the person's Slack profile photo, a public image link. Blank when they have not uploaded a photo.
-- `manager`, `manager_email`: the person's manager in Workday (reporting line). Blank when the manager is outside P&T.
+- `manager`, `manager_email`: the person's manager in Workday (reporting line). A manager may have no row of their own on the People tab. Blank when the manager is not in the P&T Workday data, mostly at the executive level.
 
 **Jira Projects**: one row per Jira project tracked in the Taxonomy Editor.
 - `project_key`, `project_name`, `jira_url`.
@@ -73,7 +73,7 @@ If the sheet will not open, the user needs view access. They can ask Engineering
 - **Is this person a contractor or intern?** Use `worker_type`. To count contractors or interns on a team or pillar, filter People rows by `team` or `pillar` and count each `email` once.
 - **Which department is this person in?** Use `department`. For questions about the team someone works on, use `team` and `pillar` instead.
 - **Show this person's photo.** Use `photo_url`. If it is blank, say they have not uploaded a Slack photo.
-- **Who is this person's manager?** Use `manager` and `manager_email`. If they are blank, say the manager is outside P&T and to check Workday. To list someone's direct reports, filter People rows by `manager_email` and count each `email` once.
+- **Who is this person's manager?** Use `manager` and `manager_email`. If they are blank, say the manager is not in the P&T data and to check Workday. Do not require the manager to have their own People row. To list someone's direct reports, filter People rows by `manager_email` and count each `email` once.
 - **Who is on this team?** Use `roster_by_role`.
 - **Who leads this pillar or tier?** Use `pillar_leads`, or People rows where `level` is `pillar` or `tier`.
 
