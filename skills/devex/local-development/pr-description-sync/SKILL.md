@@ -4,7 +4,7 @@ description: Rewrite a GitHub PR's description (and the title only if it is wron
 allowed-tools: Bash(git:*), Bash(gh:*), Bash(curl:*), Bash(jq:*), Bash(grep:*), Bash(cut:*), Bash(head:*), Bash(cat:~/.*), Bash(mktemp:*), Bash(printf:*), Read, Grep, Glob
 metadata:
   owner: jeffrudnick-wk
-  version: "1.0.1"
+  version: "1.0.2"
 ---
 
 # pr-description-sync
@@ -19,7 +19,7 @@ Invocation: invoke via your tool's skill mechanism (`/pr-description-sync` in Cl
 - No sub-agents or model selection are used, so there is no role-to-model config here.
 - Step 5 optionally reads `pr-lifecycle.yml` from the `pr-lifecycle` skill dir, found with `find_skill_dir` (see step 5). It is skipped when that skill is not installed.
 
-Standalone use works with no other skills installed. The audit-trail step (5) is optional and only runs when the `pr-lifecycle` skill (PR #179) is installed and configured; `pr-lifecycle` Finalization calls this skill.
+Standalone use works with no other skills installed. The audit-trail step (5) is optional and only runs when the `pr-lifecycle` skill is installed and configured; `pr-lifecycle` Finalization calls this skill.
 
 ## Purpose
 

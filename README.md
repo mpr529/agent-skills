@@ -8,6 +8,20 @@ This repository defines the **standard, endorsed way of working with AI agents**
 
 ---
 
+## Workiva AI Marketplace plugins
+
+[`marketplace.yaml`](./marketplace.yaml) groups skills into plugins. The [Workiva/ai-marketplace](https://github.com/Workiva/ai-marketplace) nightly sync reads it from the published `@workiva/agent-skills` package and publishes each plugin as `eng-<plugin-key>`, so changes appear in the marketplace after the next release of this package.
+
+| Plugin | Marketplace name | Skills |
+|---|---|---|
+| Frontend Development | `eng-frontend-development` | `add-analytics`, `typescript-development` |
+| Agent Readiness | `eng-agent-readiness` | `agentic-repo-optimizer` |
+| Architecture | `eng-architecture` | `akf-architecture-assessment` |
+
+To publish a skill through the marketplace, add its path (relative to `skills/`) to a plugin's `skills` list. Each plugin needs a `name`, a `description`, and at least one skill; two skills in one plugin cannot share a folder name.
+
+---
+
 ## Installing skills
 
 Skills live in **nested folders** under [`skills/`](./skills) (by domain, team, and topic). **There is no supported command to install the entire repository at once.** You choose how much to pull in:
@@ -21,17 +35,17 @@ Example — install all skills under `skills/engineering/frontend`:
 pnpx skills install https://github.com/Workiva/agent-skills/tree/master/skills/engineering/frontend
 ```
 
-Promoted frontend skills (for example, `add-analytics`) live under `skills/promoted/frontend/` instead.
-
-Example — install just the `add-analytics` skill (GitHub tree URL or repo shorthand):
+Example — install just the `typescript-development` skill (GitHub tree URL or repo shorthand):
 
 ```sh
-pnpx skills install https://github.com/Workiva/agent-skills/tree/master/skills/promoted/frontend/add-analytics
+pnpx skills install https://github.com/Workiva/agent-skills/tree/master/skills/engineering/frontend/typescript-development
 ```
 
 ```sh
-pnpx skills add workiva/agent-skills/skills/promoted/frontend/add-analytics
+pnpx skills add workiva/agent-skills/skills/engineering/frontend/typescript-development
 ```
+
+Analytics guidance (instrumenting code with the Workiva analytics SDK) is not in this repository. Use the Analytics plugin (`wk-analytics`) in the AI Marketplace, which is maintained in [`Workiva/analytics`](https://github.com/Workiva/analytics).
 
 Browse the [`skills/`](./skills) tree to pick a folder or a specific skill path.
 
