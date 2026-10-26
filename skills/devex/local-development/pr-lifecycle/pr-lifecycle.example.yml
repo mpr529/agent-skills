@@ -72,3 +72,8 @@ agent_models: {}
 
 # price_tier: standard   # or global
 # price_region: us-east-1
+
+# Your default for whether Finalization undrafts the PR (`gh pr ready`). false
+# leaves it as a draft so you choose when reviewers are pinged; a repo config
+# can't turn it back on. See auto_ready in SKILL.md.
+# auto_ready: false

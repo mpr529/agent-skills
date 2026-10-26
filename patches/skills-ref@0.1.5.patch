@@ -1,11 +1,12 @@
 diff --git a/dist/validator.js b/dist/validator.js
-index aeef3d90a0cf9fff445e904a84c5a38dd1a336dd..eff722d58f847ed8effa4d1a0d76125702bd508c 100644
+index aeef3d90a0cf9fff445e904a84c5a38dd1a336dd..bcbeacf6cb8910e9b102712b58204adb66031c2c 100644
 --- a/dist/validator.js
 +++ b/dist/validator.js
-@@ -48,6 +48,7 @@ const ALLOWED_FIELDS = new Set([
+@@ -48,6 +48,8 @@ const ALLOWED_FIELDS = new Set([
      "allowed-tools",
      "metadata",
      "compatibility",
++    "disable-model-invocation",
 +    "environments",
  ]);
  /** Normalize a string using NFKC normalization. */
