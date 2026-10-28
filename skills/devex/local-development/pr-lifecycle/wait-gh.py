@@ -20,19 +20,27 @@ import time
 POLL = 30
 
 
-def gh(*args, timeout=60):
-    return subprocess.run(["gh", *args], capture_output=True, text=True, timeout=timeout)
+def gh(*args, deadline, cap=60):
+    """Run gh, never past the slice deadline; None means the call timed out."""
+    try:
+        return subprocess.run(["gh", *args], capture_output=True, text=True,
+                              timeout=max(1, min(cap, deadline - time.time())))
+    except subprocess.TimeoutExpired:
+        return None
 
 
 def nochecks(pr, deadline):
     while True:
-        r = gh("pr", "checks", pr, "--json", "bucket")
-        if r.returncode == 0:
+        r = gh("pr", "checks", pr, "--json", "bucket", deadline=deadline)
+        if r is None:
+            return "slice-ended"
+        # exit 8 means checks pending; the JSON is still on stdout
+        if r.returncode in (0, 8):
             try:
                 if json.loads(r.stdout):
                     return "done"
             except ValueError:
-                return "gh-error"
+                pass  # empty or garbled right after a push: keep polling
         elif "no checks reported" not in r.stderr:
             return "gh-error"
         if time.time() + POLL >= deadline:
@@ -42,7 +50,9 @@ def nochecks(pr, deadline):
 
 def mergeable(pr, deadline):
     while True:
-        r = gh("pr", "view", pr, "--json", "mergeable", "-q", ".mergeable")
+        r = gh("pr", "view", pr, "--json", "mergeable", "-q", ".mergeable", deadline=deadline)
+        if r is None:
+            return "slice-ended"
         if r.returncode != 0:
             return "gh-error"
         if r.stdout.strip() != "UNKNOWN":
@@ -53,12 +63,15 @@ def mergeable(pr, deadline):
 
 
 def checks(pr, deadline):
-    try:
-        gh("pr", "checks", pr, "--watch", "--interval", str(POLL),
-           timeout=max(1, deadline - time.time()))
-    except subprocess.TimeoutExpired:
+    r = gh("pr", "checks", pr, "--watch", "--interval", str(POLL), deadline=deadline, cap=1e9)
+    if r is None or r.returncode == 8:
         return "slice-ended"
-    return "done"
+    if r.returncode == 0 or (r.returncode == 1 and r.stdout.strip()):
+        return "done"  # all passed, or finished with failures
+    if r.returncode == 1 and "no checks reported" in r.stderr:
+        time.sleep(min(POLL, max(0, deadline - time.time())))  # keep the pacing
+        return "slice-ended"
+    return "gh-error"
 
 
 def main():
