@@ -87,7 +87,7 @@ def checks(pr, deadline):
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("mode", choices=["checks", "nochecks", "mergeable"])
-    p.add_argument("pr")
+    p.add_argument("pr", type=lambda v: str(int(v)))  # digits only, never a gh flag
     p.add_argument("--slice-seconds", type=int, default=450)
     p.add_argument("--since", type=int)
     p.add_argument("--bound", type=int)

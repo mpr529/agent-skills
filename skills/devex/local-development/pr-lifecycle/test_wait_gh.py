@@ -14,8 +14,11 @@ def run(mode, rc, stdout="", stderr="", extra=(), poll="1", slice_s="3"):
     """Run the script against a fake gh that prints stdout/stderr and exits rc."""
     with tempfile.TemporaryDirectory() as d:
         gh = os.path.join(d, "gh")
+        for name, text in (("out", stdout), ("err", stderr)):
+            with open(os.path.join(d, name), "w") as f:
+                f.write(text)
         with open(gh, "w") as f:
-            f.write(f"#!/bin/sh\nprintf '%s' '{stdout}'\nprintf '%s' '{stderr}' >&2\nexit {rc}\n")
+            f.write(f"#!/bin/sh\ncat '{d}/out'\ncat '{d}/err' >&2\nexit {rc}\n")
         os.chmod(gh, os.stat(gh).st_mode | stat.S_IXUSR)
         env = {**os.environ, "PATH": d + os.pathsep + os.environ["PATH"], "WAIT_GH_POLL": poll}
         r = subprocess.run([sys.executable, "-I", SCRIPT, mode, "1", "--slice-seconds", slice_s, *extra],
@@ -72,6 +75,10 @@ class WaitGh(unittest.TestCase):
     def test_bound_hit_uses_since(self):
         _, out = run("checks", 8, stdout="p", extra=("--since", "1", "--bound", "10"))
         self.assertIn("bound=hit", out)
+
+    def test_non_numeric_pr_rejected(self):
+        r = subprocess.run([sys.executable, "-I", SCRIPT, "checks", "--web"], capture_output=True, text=True)
+        self.assertNotEqual(r.returncode, 0)
 
     def test_bound_ok_on_first_slice(self):
         _, out = run("checks", 8, stdout="p")
