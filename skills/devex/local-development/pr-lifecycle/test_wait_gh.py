@@ -1,4 +1,4 @@
-"""Tests for wait-gh.py using a fake `gh` on PATH. Run: python3 -m unittest test_wait_gh"""
+"""Tests for wait-gh.py using a fake `gh` on PATH. Run: python3 test_wait_gh.py"""
 import os
 import stat
 import subprocess
