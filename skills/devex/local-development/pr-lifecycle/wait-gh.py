@@ -1,23 +1,33 @@
 #!/usr/bin/env python3
 """One bounded wait slice for pr-lifecycle's "Waiting" section (stdlib only).
 
-Usage: wait-gh.py {checks|nochecks|mergeable} PR [--slice-seconds N]
+Usage: wait-gh.py {checks|nochecks|mergeable} PR [--since EPOCH] [--slice-seconds N]
+                  [--bound SECONDS]
 
   checks     block on `gh pr checks --watch` until terminal or the slice ends
   nochecks   poll until GitHub reports at least one check
   mergeable  poll until `mergeable` is no longer UNKNOWN
 
-Prints one line, `slice=<mode> elapsed=<s> end=<done|slice-ended|gh-error>`, and
-exits 0 for done and slice-ended, 2 for gh-error. The caller re-reads PR state to
-decide what happened; the exit code is never a verdict on the checks themselves.
+The script owns the wait clock because shell variables do not survive between the
+caller's Bash calls. Omit --since on the first slice of a wait; pass back the
+`since=` value it prints on every later slice. --bound defaults to 5400 s
+(checks, nochecks) or 1500 s (mergeable).
+
+Prints one line, `slice=<mode> since=<epoch> elapsed=<s> waited=<s> bound=<ok|hit>
+end=<done|slice-ended|gh-error>`, and exits 0 for done and slice-ended, 2 for
+gh-error. The caller re-reads PR state to decide what the checks did; a gh-error,
+or a slice-ended that returns far under the slice length, means the slice did not
+really wait.
 """
 import argparse
 import json
+import os
 import subprocess
 import sys
 import time
 
-POLL = 30
+POLL = int(os.environ.get("WAIT_GH_POLL", "30"))
+BOUNDS = {"checks": 5400, "nochecks": 5400, "mergeable": 1500}
 
 
 def gh(*args, deadline, cap=60):
@@ -78,12 +88,21 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("mode", choices=["checks", "nochecks", "mergeable"])
     p.add_argument("pr")
-    p.add_argument("--slice-seconds", type=int, default=500)
+    p.add_argument("--slice-seconds", type=int, default=450)
+    p.add_argument("--since", type=int)
+    p.add_argument("--bound", type=int)
     a = p.parse_args()
     start = time.time()
+    since = a.since if a.since is not None else int(start)
+    bound = a.bound if a.bound is not None else BOUNDS[a.mode]
     end = {"checks": checks, "nochecks": nochecks, "mergeable": mergeable}[a.mode](
         a.pr, start + a.slice_seconds)
-    print(f"slice={a.mode} elapsed={int(time.time() - start)} end={end}")
+    if end == "gh-error":  # never let a failing slice return unpaced
+        time.sleep(min(POLL, max(0, start + a.slice_seconds - time.time())))
+    now = time.time()
+    waited = int(now - since)
+    print(f"slice={a.mode} since={since} elapsed={int(now - start)} waited={waited} "
+          f"bound={'hit' if waited >= bound else 'ok'} end={end}")
     return 2 if end == "gh-error" else 0
 
 
