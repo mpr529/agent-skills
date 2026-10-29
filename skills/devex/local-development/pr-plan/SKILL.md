@@ -13,13 +13,12 @@ metadata:
 
 **What it does and doesn't.** It writes `03-dev-plan.md` to a local directory and prints the path. It never POSTs anything and needs no artifacts credentials: pr-lifecycle Step 3 is the only writer of the `03-dev-plan` stage, and it also owns the clarification gate, design review, plan-review rounds and approval. Standalone, the file is simply the plan.
 
-**Invocation.** `pr-plan [draft|revise <file>] [base=<branch>] [planner_model=<m>] [out=<dir>] [skill_dir=<dir>]`
+**Invocation.** `pr-plan [draft|revise <file>] [base=<branch>] [planner_model=<m>] [out=<dir>]`
 - `draft` (default): write a new plan from the ticket.
 - `revise <file>`: rewrite an existing plan file (fetched by the caller from the service) to address review findings or human feedback in this conversation.
 - `base=`: the branch the PR merges into, for the scope facts. Omitted: the `origin/HEAD` target.
 - `planner_model=`: model for the planner sub-agent (pr-lifecycle passes `agent_models.planner`). Omitted: your tool's default.
 - `out=`: directory for the output file. Omitted: a fresh `mktemp -d` (or the session scratchpad).
-- `skill_dir=`: the directory holding this file and `scripts/`. pr-lifecycle passes the copy bundled inside it. Omitted: found with `find_skill_dir` below.
 
 An unknown argument, or a `revise` file that is missing or unreadable: stop and ask the user. Don't guess.
 
@@ -30,7 +29,7 @@ find_skill_dir() { for b in .claude/skills .cursor/skills .agents/skills "$HOME/
 SKILL_DIR=$(find_skill_dir pr-plan)
 ```
 
-With `skill_dir=`, set `SKILL_DIR` to that value instead. If it is empty or has no `scripts/scope_facts.py`, stop: the skill isn't installed in a known location. Shell state may not carry between Bash calls; set `SKILL_DIR` again in any call that uses it. Run everything from the target repo's working directory.
+If empty, stop: the skill isn't installed in a known location. Shell state may not carry between Bash calls; re-run these two lines in any call that uses `$SKILL_DIR`. Run everything from the target repo's working directory.
 
 In the commands below, `$OUT` is the output directory and `$BASE` the `base=` value (empty when none was given; an empty `--base` means the `origin/HEAD` target). Set both in the same call, since shell state may not carry over.
 

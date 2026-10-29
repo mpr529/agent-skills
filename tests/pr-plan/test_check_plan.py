@@ -332,15 +332,14 @@ class SkillText(unittest.TestCase):
         self.assertIn("five angles", self.pl)
         self.assertIn("**Buried decisions:**", self.pl)
 
-    def test_bundled_pr_plan_used(self):
-        self.assertIn('[ -f "$SKILL_DIR/pr-plan/scripts/scope_facts.py" ]', self.pl)
-        self.assertIn("Always use that copy", self.pl)
-        self.assertIn("There is no inline-template fallback", self.pl)
-        self.assertNotIn("find_skill_dir pr-plan", self.pl)
+    def test_missing_pr_plan_stops(self):
+        self.assertIn("run `find_skill_dir pr-plan`", self.pl)
+        self.assertIn("pnpx skills install https://github.com/Workiva/agent-skills/tree/master/skills/devex/local-development/pr-plan", self.pl)
+        self.assertIn("There is no fallback to an inline template", self.pl)
         self.assertNotIn("## Key decisions", self.pl)
 
     def test_check_before_post(self):
-        self.assertIn('scope_facts.py" --plan "<path>" --base {default_branch} --check', self.pl)
+        self.assertIn('$PR_PLAN_DIR/scripts/scope_facts.py" --plan "<path>" --base {default_branch} --check', self.pl)
         self.assertIn("run the same `--check` on the file it prints", self.pl)
         self.assertIn('--base "$BASE" --check', self.pp)
 

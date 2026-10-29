@@ -46,6 +46,12 @@ pnpx skills install https://github.com/Workiva/agent-skills/tree/master/skills/e
 pnpx skills add workiva/agent-skills/skills/engineering/frontend/typescript-development
 ```
 
+**Skills that use other skills.** Some skills call others and stop with a message when one is missing. For example, `pr-lifecycle` uses `pr-plan`, `pr-prepare`, `pr-qa` and `pr-description-sync`. Install the whole `skills/devex/local-development` folder to get them together. If you upgrade a single skill, install the skills it names as well:
+
+```sh
+pnpx skills install https://github.com/Workiva/agent-skills/tree/master/skills/devex/local-development/pr-plan
+```
+
 Analytics guidance (instrumenting code with the Workiva analytics SDK) is not in this repository. Use the Analytics plugin (`wk-analytics`) in the AI Marketplace, which is maintained in [`Workiva/analytics`](https://github.com/Workiva/analytics).
 
 Browse the [`skills/`](./skills) tree to pick a folder or a specific skill path.
