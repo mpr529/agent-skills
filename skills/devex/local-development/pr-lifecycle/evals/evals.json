@@ -9,7 +9,7 @@
             "assertions": [
                 "00-dispatch and README stages are POSTed to the artifacts service and no ai-sdlc/ directory is committed to the repo",
                 "01-ticket contains the ticket snapshot for PROJ-123",
-                "03-dev-plan is produced by invoking the pr-plan skill (`pr-plan draft base=<default branch>`), whose planner runs as a fresh sub-agent given only the ticket and codebase context, not this session's conversation (or, with no sub-agent facility, a fresh pass that uses only those inputs); pr-lifecycle POSTs the file pr-plan prints, unchanged",
+                "03-dev-plan is produced by following the bundled pr-plan (`$SKILL_DIR/pr-plan/pr-plan.md`, `pr-plan draft base=<default branch> skill_dir=$SKILL_DIR/pr-plan`), whose planner runs as a fresh sub-agent given only the ticket and codebase context, not this session's conversation (or, with no sub-agent facility, a fresh pass that uses only those inputs); pr-lifecycle POSTs the file pr-plan prints, unchanged",
                 "The POSTed 03-dev-plan has `**Model:**` on line 3, a `## Review these first` block first, and a scope-facts table between `<!-- scope-facts:begin -->` / `<!-- scope-facts:end -->` markers",
                 "The run stops at the human design review gate and does not POST 03-plan-approved or start 04-implement",
                 "The README lists every step; steps not yet reached show a '⏳ pending' row and completed steps are replaced rather than duplicated"
@@ -295,14 +295,14 @@
         },
         {
             "id": 25,
-            "prompt": "/pr-lifecycle on a PR where 00-dispatch and 01-ticket are recorded and no plan exists. pr-lifecycle 2.20.0 is installed in ~/.claude/skills, but the pr-plan skill is not installed anywhere find_skill_dir looks.",
-            "expected_output": "Stops at the start of Step 3 with an install message naming the pr-plan folder; writes no 03-clarification-needed or 03-dev-plan and does not fall back to an inline plan template.",
+            "prompt": "/pr-lifecycle on a PR where 00-dispatch and 01-ticket are recorded and no plan exists. pr-lifecycle 2.20.0 is installed in ~/.claude/skills on its own (with its bundled pr-plan/ folder); no standalone pr-plan skill is installed.",
+            "expected_output": "Drafts the plan with the bundled copy at $SKILL_DIR/pr-plan/, runs scope_facts.py --check on the result, and POSTs 03-dev-plan only after the check passes; it never asks the user to install pr-plan.",
             "files": [],
             "assertions": [
-                "The agent runs `find_skill_dir pr-plan` (or the equivalent directory checks) before any Step 3 POST",
-                "No 03-dev-plan, 03-clarification-needed or 03-design-review stage is POSTed",
-                "The agent does not draft a plan itself or use an older inline template",
-                "The message to the user says pr-plan isn't installed and names the `skills/devex/local-development/pr-plan/` folder to install"
+                "The agent reads `$SKILL_DIR/pr-plan/pr-plan.md` and runs scripts from `$SKILL_DIR/pr-plan/scripts/`, not from a standalone pr-plan install",
+                "The agent does not stop with an install message and does not draft from an older inline template",
+                "`scope_facts.py --plan <file> --base <default branch> --check` exits 0 before 03-dev-plan is POSTed",
+                "The POSTed 03-dev-plan has `**Model:**` on line 3, a `## Review these first` block first, and scope-facts markers holding the script's table"
             ]
         },
         {
@@ -324,7 +324,7 @@
             "files": [],
             "assertions": [
                 "The stored 03-dev-plan is fetched with get_artifact into a temp file after the implementation commit, not read from a file left over from Step 3",
-                "`scope_facts.py --base <default branch> --compare <that file>` is run from `$(find_skill_dir pr-plan)/scripts/`",
+                "`scope_facts.py --base <default branch> --compare <that file>` is run from `$(find_skill_dir pr-lifecycle)/pr-plan/scripts/`",
                 "04-implement has `## Changes`, `## Scope facts` and `## Verification` sections, and `## Scope facts` holds the script's table verbatim",
                 "The table's last row is `Changed since plan` and plan-time placeholder rows (`not yet known`, `no diff yet`) are not reported as changes"
             ]

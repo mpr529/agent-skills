@@ -22,7 +22,7 @@ Audit artifacts are stored in the **ai-sdlc-artifacts service** (S3/DynamoDB), n
 
 ## Invocation
 
-`/pr-lifecycle` in Claude Code; in other tools invoke the `pr-lifecycle` skill through that tool's skill mechanism (`@pr-lifecycle` or the skill picker in Cursor, etc.). The same goes for every other skill named below (`pr-plan`, `pr-prepare`, `pr-qa`, `pr-description-sync`): they are shown as `/name` for brevity, and each is invoked via your tool's skill mechanism.
+`/pr-lifecycle` in Claude Code; in other tools invoke the `pr-lifecycle` skill through that tool's skill mechanism (`@pr-lifecycle` or the skill picker in Cursor, etc.). The same goes for every other skill named below (`pr-prepare`, `pr-qa`, `pr-description-sync`; `pr-plan` is bundled, see Step 3): they are shown as `/name` for brevity, and each is invoked via your tool's skill mechanism.
 
 Stateful and idempotent — call it as many times as you want, at any point in a PR's life. Each call inspects what already exists in the service and the current git/PR state, then runs every step whose prerequisites are already satisfied, one after another, in the same invocation — the same way `/pr-prepare` runs its entire configured round cycle in one call rather than stopping after each round. It only stops when it hits a step whose prerequisite work genuinely hasn't happened yet (the plan hasn't been discussed, the implementation hasn't been committed, CI hasn't finished) — it does not skip ahead or fabricate a step to keep going.
 
@@ -429,7 +429,7 @@ Update README stage (fetch current content, replace the `01 — Ticket` pending 
 
 Runs if `01-ticket` exists but `03-dev-plan` doesn't. Also runs if `03-dev-plan` exists, `plan_review_rounds` is `0`, and `03-plan-approved` doesn't (a trail from before auto-approval existed): write only the auto-approval record.
 
-**pr-plan check (first, before this step writes anything):** whenever this step will draft or revise a plan, run `find_skill_dir pr-plan` (the function from Configuration). If it prints nothing, stop before the clarification gate and before any POST, and tell the user: "pr-lifecycle 2.20+ drafts plans with the `pr-plan` skill, which isn't installed. Install the `skills/devex/local-development/pr-plan/` folder next to pr-lifecycle, then re-run." There is no fallback to an inline template; never write `03-dev-plan` yourself.
+**Bundled pr-plan.** pr-lifecycle ships its own copy of the `pr-plan` skill in `$SKILL_DIR/pr-plan/` (`pr-plan.md` plus `scripts/`), so installing pr-lifecycle alone is enough and the plan format always matches this version. Always use that copy, even when a standalone `pr-plan` is also installed. Before this step writes anything, check `[ -f "$SKILL_DIR/pr-plan/scripts/scope_facts.py" ]`; if it fails (a partial install), stop before the clarification gate and any POST and tell the user to reinstall the whole `pr-lifecycle` folder. There is no inline-template fallback; never write `03-dev-plan` yourself.
 
 ### Clarification gate
 
@@ -455,15 +455,15 @@ Tell the user exactly what's needed and stop — do not proceed to plan writing.
 
 **Resume after ticket update:** if `03-clarification-needed` already exists (a prior run flagged it), re-fetch the current ticket from Jira and re-assess. If the gate now passes, proceed to plan writing (leave `03-clarification-needed` in place as a record — it documents what was clarified). If still insufficient, overwrite the stage with remaining questions and stop again.
 
-### Plan (delegated to `pr-plan`)
+### Plan (delegated to the bundled `pr-plan`)
 
 The `pr-plan` skill owns the value gate, drafting, the plan format, the scope facts and the format lint. This step keeps the clarification gate, design review, review rounds and approval, and is the only writer of the `03-dev-plan` stage: pr-plan writes a local file and never POSTs.
 
-Draft: invoke `pr-plan` through your tool's skill mechanism (`/pr-plan` in Claude Code) as `pr-plan draft base={default_branch}`, adding `planner_model={agent_models.planner}` when that key is set. pr-plan runs the value gate (if the capability already exists it stops and says so: stop too), then either documents a plan already worked out in this conversation or runs the planner role (a fresh sub-agent with no session history). It ends with `Plan file: <path>`. POST that file's content, unchanged, as `03-dev-plan`.
+Draft: read `$SKILL_DIR/pr-plan/pr-plan.md` and follow it as `pr-plan draft base={default_branch} skill_dir=$SKILL_DIR/pr-plan`, adding `planner_model={agent_models.planner}` when that key is set. pr-plan runs the value gate (if the capability already exists it stops and says so: stop too), then either documents a plan already worked out in this conversation or runs the planner role (a fresh sub-agent with no session history). It ends with `Plan file: <path>`. Before POSTing, confirm the scope-facts table is the script's own output: `python3 "$SKILL_DIR/pr-plan/scripts/scope_facts.py" --plan "<path>" --base {default_branch} --check`. Exit 0: POST that file's content, unchanged, as `03-dev-plan`. Exit 1 (the table was hand-written or edited): POST nothing, re-run pr-plan's Step 3 and Step 4 on the file once, and check again; a second mismatch: POST nothing, relay the message and stop. Exit 2: treat as a pr-plan error (below).
 
 If pr-plan stops with an error (lint violations it couldn't fix, a bad scope-facts input), POST nothing, relay its message to the user and stop.
 
-**Revising the plan** (review items 5 and 6 below, and any later human-requested change): never edit the stored plan from memory or from an old temp file. Fetch it first: `PLAN_TMP=$(mktemp -d) && get_artifact 03-dev-plan > "$PLAN_TMP/03-dev-plan.md"` (if that is empty or not a plan, e.g. an error body, stop and tell the user), then invoke `pr-plan revise "$PLAN_TMP/03-dev-plan.md" base={default_branch}` with the findings to address, and POST the file it prints as `03-dev-plan`. pr-plan keeps D-numbers stable and regenerates the scope facts. If it stops with errors, POST nothing and relay them. A legacy plan (no `## Review these first`) is converted to the new format by the revise.
+**Revising the plan** (review items 5 and 6 below, and any later human-requested change): never edit the stored plan from memory or from an old temp file. Fetch it first: `PLAN_TMP=$(mktemp -d) && get_artifact 03-dev-plan > "$PLAN_TMP/03-dev-plan.md"` (if that is empty or not a plan, e.g. an error body, stop and tell the user), then follow the bundled `pr-plan.md` as `pr-plan revise "$PLAN_TMP/03-dev-plan.md" base={default_branch} skill_dir=$SKILL_DIR/pr-plan` with the findings to address, run the same `--check` on the file it prints, and POST it as `03-dev-plan` only when the check exits 0. pr-plan keeps D-numbers stable and regenerates the scope facts. If it stops with errors, POST nothing and relay them. A legacy plan (no `## Review these first`) is converted to the new format by the revise.
 
 **If `plan_review_rounds` in config is `0` (default):** there is no design or approval gate to wait for. POST `03-plan-approved` as an auto-approval record (see the template below, `**Mode:** auto`), add the README rows for plan and approval, run **Last action (Step 3, auto-approval):** `python3 "$SKILL_DIR/refresh-cost.py" --refresh --repo {repo} --pr {pr} --ticket "{TICKET}"`, and fall through to Step 4 in this same invocation (the "advance through every satisfiable step" rule).
 
@@ -609,10 +609,10 @@ Once the implementer commits (or implementation commits already existed), check 
 find_skill_dir() { for b in .claude/skills .cursor/skills .agents/skills "$HOME/.claude/skills" "$HOME/.cursor/skills" "$HOME/.agents/skills"; do [ -d "$b/$1" ] && { echo "$b/$1"; return; }; done; }
 PLAN_TMP=$(mktemp -d) && get_artifact 03-dev-plan > "$PLAN_TMP/03-dev-plan.md" \
   && { grep -q 'Files to change' "$PLAN_TMP/03-dev-plan.md" || { echo "error: fetching 03-dev-plan returned no plan" >&2; false; }; } \
-  && python3 "$(find_skill_dir pr-plan)/scripts/scope_facts.py" --base {default_branch} --compare "$PLAN_TMP/03-dev-plan.md"
+  && python3 "$(find_skill_dir pr-lifecycle)/pr-plan/scripts/scope_facts.py" --base {default_branch} --compare "$PLAN_TMP/03-dev-plan.md"
 ```
 
-Put its table, verbatim, under `## Scope facts` in `04-implement`. Its last row, `Changed since plan`, names the rows that differ from the plan's own table (`none` when they match; `n/a` for a legacy plan with no scope facts). **Fallback:** if the fetch fails, pr-plan isn't installed, or the script exits non-zero, write `## Scope facts` with one line, `scope facts unavailable: {the error line}`, and carry on. This never blocks Step 4.
+Put its table, verbatim, under `## Scope facts` in `04-implement`. Its last row, `Changed since plan`, names the rows that differ from the plan's own table (`none` when they match; `n/a` for a legacy plan with no scope facts). **Fallback:** if the fetch fails, the bundled script is missing, or it exits non-zero, write `## Scope facts` with one line, `scope facts unavailable: {the error line}`, and carry on. This never blocks Step 4.
 
 POST `04-implement`:
 

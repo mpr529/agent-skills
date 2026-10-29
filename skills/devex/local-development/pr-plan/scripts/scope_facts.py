@@ -5,6 +5,7 @@ Usage:
   scope_facts.py --plan PLAN.md [--base BRANCH]
   scope_facts.py --compare PLAN.md [--base BRANCH]
   scope_facts.py --plan PLAN.md [--base BRANCH] --write
+  scope_facts.py --plan PLAN.md [--base BRANCH] --check
 
 Inputs: the plan's `## Files to change` bullets (a `[CHECK]`-style tag on the heading is optional; each
 top-level bullet starts with one backticked repo-relative path) plus the committed diff of HEAD against its
@@ -18,12 +19,14 @@ Note rows. Rows that need code to exist say `not yet known (no diff)` until a di
   --compare   also add a `Changed since plan` row comparing this run with the table between the plan's
               scope-facts markers. Declared paths are read from this plan unless --plan is given.
   --write     replace the text between the --plan file's scope-facts markers with the table (in place).
+  --check     recompute the table and compare it byte for byte with the text between the --plan file's
+              markers; print nothing and exit 0 when they match, exit 1 when they don't. Never writes.
 
 Config: `.claude/pr-plan.yml` read from origin/<base> (never the working tree or PR head). Keys, each a list
 of globs that replaces the built-in default: ignore_paths, protected_paths, shared_paths, shared_ignore,
 dependency_manifests. See pr-plan.repo.example.yml.
 
-Exit 0 on success, 2 on bad input (not a git repo, malformed config, missing PyYAML while a config exists,
+Exit 0 on success, 1 when --check finds a mismatch, 2 on bad input (not a git repo, malformed config, missing PyYAML while a config exists,
 an empty or missing Files to change list, an invalid --base name or no origin/HEAD, unreadable plan). A valid
 base that isn't fetched is not an error: the table uses default config, declared paths only, and says so in a
 Note row. Output is byte-identical
@@ -561,6 +564,23 @@ def write_back(path, text, table):
         raise BadInput("cannot write plan: %s" % e)
 
 
+def check_table(text, table):
+    """0 if the text between the plan's markers is exactly `table` (CRLF read as LF), else 1 with the rows that differ."""
+    block = marker_block(text)
+    if not isinstance(block, tuple):
+        raise BadInput("--check needs exactly one %s followed by one %s" % (BEGIN, END))
+    lines = text.splitlines(keepends=True)
+    stored = "".join(lines[block[0] + 1:block[1]]).replace("\r\n", "\n")
+    if stored == table:
+        return 0
+    want, got = table.splitlines(), stored.splitlines()
+    diff = [l for l in want if l not in got] + [l for l in got if l not in want]
+    print("scope_facts: the table between the scope-facts markers is not this script's output; "
+          "re-run with --write. Differing lines:\n" + "\n".join("  " + l for l in diff or ["(whitespace or order only)"]),
+          file=sys.stderr)
+    return 1
+
+
 def read(path):
     try:
         with open(path, encoding="utf-8", newline="") as f:
@@ -575,6 +595,7 @@ def main(argv=None):
     ap.add_argument("--compare")
     ap.add_argument("--base")
     ap.add_argument("--write", action="store_true")
+    ap.add_argument("--check", action="store_true")
     try:
         a = ap.parse_args(argv)
     except SystemExit as e:  # argparse exits 2 on a usage error, 0 on --help
@@ -585,6 +606,8 @@ def main(argv=None):
             raise BadInput("pass --plan <file> or --compare <file>")
         if a.write and not a.plan:
             raise BadInput("--write needs --plan (it would overwrite the --compare baseline)")
+        if a.check and (a.write or a.compare or not a.plan):
+            raise BadInput("--check needs --plan, without --write or --compare")
         if git("rev-parse", "--is-inside-work-tree", check=False, raw=True).returncode != 0:
             raise BadInput("not inside a git repository")
         plan_text = read(plan_path)
@@ -597,6 +620,8 @@ def main(argv=None):
         if a.compare:
             rows.append(("Changed since plan", compare_row(compare_text, rows, extra)))
         table = render(rows)
+        if a.check:
+            return check_table(plan_text, table)
         if a.write:
             write_back(plan_path, plan_text, table)
         sys.stdout.write(table)

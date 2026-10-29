@@ -655,6 +655,33 @@ class Compare(Base):
         self.repo.commit(files={".github/z.yml": "x\n"})
         self.assertEqual(self.compare(text), "Files (added: `.github/z.yml`), Protected paths touched")
 
+    def test_check_matches_fresh_table(self):
+        self.repo.run(plan("src/leaf.py", table=""), "--base", "master", "--write")
+        with open(self.repo.plan_path, encoding="utf-8") as f:
+            text = f.read()
+        self.assertEqual(self.repo.run(text, "--base", "master", "--check"), (0, "", ""))
+        crlf = text.replace("\n", "\r\n")
+        self.assertEqual(self.repo.run(crlf, "--base", "master", "--check")[0], 0)
+
+    def test_check_rejects_hand_edited_or_stale_table(self):
+        text = self.drafted("src/leaf.py")
+        edited = text.replace("| Files | 0 new, 1 changed |", "| Files | 1 changed |")
+        code, out, err = self.repo.run(edited, "--base", "master", "--check")
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("re-run with --write", err)
+        self.assertIn("| Files | 1 changed |", err)
+        self.repo.commit(files={"src/leaf.py": "x = 2\n"})  # stale: drafted before the diff
+        self.assertEqual(self.repo.run(text, "--base", "master", "--check")[0], 1)
+        with open(self.repo.plan_path, encoding="utf-8") as f:
+            self.assertEqual(f.read(), text)  # never writes
+
+    def test_check_bad_usage(self):
+        text = self.drafted("src/leaf.py")
+        for args in (("--check", "--write"), ("--check", "--compare", "PLAN")):
+            with self.subTest(args=args):
+                self.assertEqual(self.repo.run(text, "--base", "master", *args)[0], 2)
+        self.assertEqual(self.repo.run(plan("src/leaf.py", table=False), "--base", "master", "--check")[0], 2)
+
     def test_parse_table_keeps_trailing_escaped_pipe(self):
         text = "b\n| | |\n|---|---|\n| Note | a\\| |\n| Size | 3 |\ne\n"
         self.assertEqual(sf.parse_table(text, (0, 5)), {"Note": "a\\|", "Size": "3"})
