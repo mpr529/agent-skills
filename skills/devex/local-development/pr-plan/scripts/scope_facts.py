@@ -172,9 +172,10 @@ def parse_table(text, block):
         line = line.strip()
         if not line.startswith("|") or re.match(r"^\|\s*\|\s*\|$", line) or re.match(r"^\|[-\s|:]+\|$", line):
             continue
-        parts = re.split(r"(?<!\\)\|", line.strip("|"), maxsplit=1)
+        line = line[1:-1] if line.endswith("|") and not line.endswith("\\|") else line[1:]  # outer pipes only
+        parts = re.split(r"(?<!\\)\|", line, maxsplit=1)
         if len(parts) == 2:
-            rows.setdefault(parts[0].strip(), parts[1].strip().rstrip("|").strip())
+            rows.setdefault(parts[0].strip(), parts[1].strip())
     return rows
 
 
@@ -210,7 +211,7 @@ def load_config(base_ref):
 # ---------- facts ----------
 
 def resolve_base(arg):
-    if arg is None:
+    if not arg:  # absent or empty (`--base ""` from an unset shell variable): origin/HEAD
         r = git("symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD", check=False, raw=True)
         arg = r.stdout.decode().strip() if r.returncode == 0 else ""
         if not arg:
@@ -221,10 +222,13 @@ def resolve_base(arg):
     return base
 
 
-def exists_at(path, ref="HEAD"):
-    if is_dir(path):
-        return git("ls-tree", "-d", "--name-only", ref, "--", path.rstrip("/"), check=False).strip() != ""
-    return git("cat-file", "-e", "%s:%s" % (ref, path), check=False, raw=True).returncode == 0
+def head_files():
+    """Set of every file path at HEAD (empty for an unborn branch), from one `git ls-tree`."""
+    return set(zsplit(git("ls-tree", "-r", "-z", "--name-only", "HEAD", check=False)))
+
+
+def exists_in(path, files):
+    return any(f.startswith(path) for f in files) if is_dir(path) else path in files
 
 
 # --submodule=short: `diff.submodule=log` prints a submodule with no `diff --git` header, which would shift
@@ -314,7 +318,7 @@ def skill_dir_of(path, skill_dirs):
 
 
 PKG_PATTERNS = {
-    "package.json": re.compile(r'^\s*"(@?[A-Za-z0-9._/-]+)"\s*:\s*"(?:[~^<>=*\d]|workspace:|npm:|file:|git|latest)'),
+    "package.json": re.compile(r'^\s*"(@?[A-Za-z0-9._/-]+)"\s*:\s*"(?:[~^<>=*\d]|workspace:|npm:|file:|git(?:\+|://|@|hub:)|latest)'),
     "requirements*.txt": re.compile(r'^([A-Za-z0-9][A-Za-z0-9._-]*)\s*(?:\[[^\]]*\])?\s*(?:[=<>!~]=|[<>;@]|$)'),
     "pyproject.toml": re.compile(r'^\s*["\']([A-Za-z0-9][A-Za-z0-9._-]*)\s*(?:\[[^\]]*\])?\s*(?:[=<>!~]=|[<>;@]|["\'])'),
     "setup.py": re.compile(r'^\s*["\']([A-Za-z0-9][A-Za-z0-9._-]*)\s*(?:\[[^\]]*\])?\s*(?:[=<>!~]=|[<>;@]|["\'])'),
@@ -328,7 +332,8 @@ PKG_PATTERNS = {
 
 # Keys a manifest line can set that are the package's own metadata, not a dependency.
 META_KEYS = {"name", "version", "description", "license", "edition", "authors", "private", "type", "main",
-             "module", "homepage", "repository", "readme", "rust-version", "publish", "packageManager"}
+             "module", "homepage", "repository", "readme", "rust-version", "publish", "packageManager",
+             "node", "npm", "yarn", "pnpm"}  # package.json `engines` keys
 
 
 def package_names(path, lines, removed=()):
@@ -338,8 +343,9 @@ def package_names(path, lines, removed=()):
     if pat is None:
         return []
     names = lambda texts: {m.group(1) for text in texts for m in [pat.match(text)] if m}
-    new = names(t for _, t in lines) - names(removed) - META_KEYS
-    return sorted(new, key=bkey)
+    key = lambda n: re.sub(r"[-_.]+", "-", n).lower()  # PEP 503: `Flask` and `flask` are one package
+    old = {key(n) for n in names(removed) | META_KEYS}
+    return sorted((n for n in names(t for _, t in lines) if key(n) not in old), key=bkey)
 
 
 def compute(plan_text, base):
@@ -374,8 +380,9 @@ def compute(plan_text, base):
         files[p] = {"A": "new", "D": "deleted"}.get(status[p], "changed")
     untouched = [p for p in declared if not any(covers(p, d) for d in diff_paths)]
     if not has_diff:
+        at_head = head_files()
         for p in untouched:
-            files[p] = "changed" if exists_at(p) else "new"
+            files[p] = "changed" if exists_in(p, at_head) else "new"
     added = [p for p in diff_paths if not any(covers(d, p) for d in declared)]
     counts = [(k, sum(1 for v in files.values() if v == k)) for k in ("new", "changed", "deleted")]
     files_row = ", ".join("%d %s" % (n, k) for k, n in counts if n or k != "deleted")
@@ -461,6 +468,10 @@ def compute(plan_text, base):
     return rows, {"has_diff": has_diff, "added": added, "untouched": untouched if has_diff else []}
 
 
+PATH_ROWS = ("Protected paths touched", "Shared code changed")
+PATHS = re.compile(r"`([^`]+)`(?! named)")  # the row's paths, not a skill name such as "skill `x` named by"
+
+
 def is_placeholder(v):
     return any(p in v for p in PLACEHOLDERS)
 
@@ -492,7 +503,12 @@ def compare_row(plan_text, rows, extra):
         was = old.get(label)
         if was is None or is_placeholder(was):
             continue
-        if was.replace("\\|", "|") != now:
+        if label in PATH_ROWS:
+            # Plan-time rows name declared paths (a directory, a reference count); only a path outside them is new.
+            was_paths = PATHS.findall(was)
+            if any(not any(covers(w, p) for w in was_paths) for p in PATHS.findall(now)):
+                changed.append(label)
+        elif was.replace("\\|", "|") != now:
             changed.append(label)
     out = ", ".join(changed) if changed else "none"
     if unknown:
@@ -527,7 +543,7 @@ def read(path):
     try:
         with open(path, encoding="utf-8", newline="") as f:
             return f.read()
-    except OSError as e:
+    except (OSError, UnicodeDecodeError) as e:
         raise BadInput("cannot read plan: %s" % e)
 
 

@@ -217,6 +217,18 @@ class CheckPlan(unittest.TestCase):
         want = next(i + 1 for i, l in enumerate(text.splitlines()) if "`/abs.py`" in l)
         self.assertIn("line %d:" % want, "\n".join(cp.check(text)))
 
+    def test_lazy_continuation_keeps_default(self):
+        self.assertEqual(cp.check(sub(GOOD, " *Default: 429.*", "\n*Default: 429.*")), [])
+
+    def test_non_utf8_plan_is_exit_2(self):
+        import subprocess, sys, tempfile
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "p.md")
+            with open(path, "wb") as f:
+                f.write(b"# P\n\xff\n")
+            r = subprocess.run([sys.executable, os.path.join(SKILL, "scripts", "check_plan.py"), path], capture_output=True, text=True)
+            self.assertEqual((r.returncode, r.stdout), (2, ""))
+
     def test_empty_files_list(self):
         text = re.sub(r"(## \[CHECK\] Files to change\n)(- .*\n)+", r"\1TBD\n", GOOD)
         self.assertRejects(text, r"lists no files")

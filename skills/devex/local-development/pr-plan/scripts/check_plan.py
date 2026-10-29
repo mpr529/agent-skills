@@ -35,7 +35,7 @@ MAX_ITEMS, MAX_WORDS = 6, 60
 def bullets(start, block, fenced=()):
     """Top-level bullets with their indented continuation lines: [(line_no, text)]. `start` is the heading index.
     Lines inside a code fence (`fenced`, 0-based indexes) are skipped."""
-    out, cur = [], None
+    out, cur, blank = [], None, False
     for k, line in enumerate(block):
         if start + 1 + k in fenced:
             cur = None
@@ -43,10 +43,11 @@ def bullets(start, block, fenced=()):
         if re.match(r"^[-*]\s", line):
             cur = [start + k + 2, line]
             out.append(cur)
-        elif cur is not None and line.startswith((" ", "\t")) and line.strip():
-            cur[1] += " " + line.strip()
+        elif cur is not None and line.strip() and (line.startswith((" ", "\t")) or not blank):
+            cur[1] += " " + line.strip()  # indented, or a lazy continuation right under the bullet
         elif line.strip():
-            cur = None  # a paragraph ends the bullet
+            cur = None  # a paragraph after a blank line ends the bullet
+        blank = not line.strip()
     return [tuple(b) for b in out]
 
 
@@ -153,7 +154,7 @@ def main(argv):
     try:
         with open(argv[1], encoding="utf-8") as f:
             text = f.read()
-    except OSError as e:
+    except (OSError, UnicodeDecodeError) as e:
         print("check_plan: cannot read %s: %s" % (argv[1], e), file=sys.stderr)
         return 2
     violations = check(text)

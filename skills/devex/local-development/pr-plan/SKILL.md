@@ -31,6 +31,8 @@ SKILL_DIR=$(find_skill_dir pr-plan)
 
 If empty, stop: the skill isn't installed in a known location. Shell state may not carry between Bash calls; re-run these two lines in any call that uses `$SKILL_DIR`. Run everything from the target repo's working directory.
 
+In the commands below, `$OUT` is the output directory and `$BASE` the `base=` value (empty when none was given; an empty `--base` means the `origin/HEAD` target). Set both in the same call, since shell state may not carry over.
+
 ## Step 1 — value gate (draft only)
 
 Answer one question before planning: **does this capability already exist in the codebase?** Grep for the function or feature names, read adjacent files, look at recent commits in the area. Record the answer, with the command or file that shows it, under `## Value gate`. If the PR would duplicate something that exists, stop and tell the user; don't write a plan.
@@ -102,7 +104,7 @@ Rules, and why (`check_plan.py` in Step 4 enforces the structural ones, but writ
 python3 "$SKILL_DIR/scripts/scope_facts.py" --plan "$OUT/03-dev-plan.md" --base "$BASE" --write
 ```
 
-It replaces the text between the scope-facts markers with the table and prints it (omit `--base` when none was given). It reads protected and shared paths from `.claude/pr-plan.yml` on `origin/<base>`, never the PR head (see `pr-plan.repo.example.yml`); paths matching its `ignore_paths` (e.g. eval fixtures) are left out of every row. Exit 2 is bad input (no Files to change list, malformed config, unresolvable base): fix the plan if the message points at it, otherwise stop and show the message. Use the table's facts in Risks: a protected path or shared code changed is usually a risk worth one line, and sometimes a D-item.
+It replaces the text between the scope-facts markers with the table and prints it. It reads protected and shared paths from `.claude/pr-plan.yml` on `origin/<base>`, never the PR head (see `pr-plan.repo.example.yml`); paths matching its `ignore_paths` (e.g. eval fixtures) are left out of every row. Exit 2 is bad input (no Files to change list, malformed config, unresolvable base): fix the plan if the message points at it, otherwise stop and show the message. Use the table's facts in Risks: a protected path or shared code changed is usually a risk worth one line, and sometimes a D-item.
 
 ## Step 4 — lint
 

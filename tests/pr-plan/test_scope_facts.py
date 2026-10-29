@@ -169,6 +169,18 @@ class BadInputs(Base):
         self.repo.git("symbolic-ref", "--delete", "refs/remotes/origin/HEAD")
         self.assertExit2(plan("a.py"), msg="pass --base")
 
+    def test_empty_base_uses_origin_head(self):
+        # `--base "$BASE"` with BASE unset passes an empty string.
+        self.assertEqual(self.repo.rows(plan("src/leaf.py"), "--base", "")["Files"], "0 new, 1 changed")
+
+    def test_non_utf8_plan(self):
+        path = os.path.join(self.repo.root, "bad.md")
+        with open(path, "wb") as f:
+            f.write(b"# Plan\n\xff\n")
+        code, _, err = self.repo.run("", "--plan", path)
+        self.assertEqual(code, 2)
+        self.assertIn("cannot read plan", err)
+
     def test_unreadable_plan(self):
         code, _, err = self.repo.run(plan("a.py"), "--plan", "/nonexistent/plan.md")
         self.assertEqual(code, 2)
@@ -424,6 +436,13 @@ class DepsAndNetwork(Base):
         self.assertEqual(rows["New dependencies"], "`requirements.txt` (changed; no package names recognized); "
                          "`web/package.json` (changed; no package names recognized)")
 
+    def test_engines_scripts_and_renamed_case_not_new(self):
+        self.repo.commit(files={"requirements.txt": "Flask==3.1\n", "web/package.json":
+                                '{\n  "engines": {\n    "node": ">=18"\n  },\n  "scripts": {\n    "deploy": "git push"\n  }\n}\n'})
+        rows = self.repo.rows(plan("requirements.txt", "web/package.json"), "--base", "master")
+        self.assertEqual(rows["New dependencies"], "`requirements.txt` (changed; no package names recognized); "
+                         "`web/package.json` (changed; no package names recognized)")
+
     def test_manifest_changed_without_names(self):
         self.repo.commit(files={"requirements.txt": "flask==3.0\n# comment\n"})
         rows = self.repo.rows(plan("requirements.txt"), "--base", "master")
@@ -592,6 +611,17 @@ class Compare(Base):
         text = self.drafted("src/leaf.py")
         self.repo.commit(files={"src/leaf.py": "x = 2\n", ".github/ci.yml": "x\n"})
         self.assertEqual(self.compare(text), "Files (added: `.github/ci.yml`), Protected paths touched")
+
+    def test_declared_directory_and_new_referencer_not_changes(self):
+        # Plan-time rows name the declared directory and a reference count; neither is a scope change.
+        text = self.drafted(".github/", "src/core.py")
+        self.repo.commit(files={".github/workflows/ci.yml": "x\n", "src/core.py": "def f():\n    return 3\n",
+                                "tests/test_core.py": "# src/core.py\n"})
+        self.assertEqual(self.compare(text), "Files (added: `tests/test_core.py`)")
+
+    def test_parse_table_keeps_trailing_escaped_pipe(self):
+        text = "b\n| | |\n|---|---|\n| Note | a\\| |\n| Size | 3 |\ne\n"
+        self.assertEqual(sf.parse_table(text, (0, 5)), {"Note": "a\\|", "Size": "3"})
 
     def test_still_unknown_without_diff(self):
         text = self.drafted("src/leaf.py")
