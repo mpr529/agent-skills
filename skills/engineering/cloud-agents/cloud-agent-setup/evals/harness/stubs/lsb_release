@@ -1,0 +1,6 @@
+#!/bin/bash
+case "${1:-}" in
+  -cs|-sc) echo "noble" ;;
+  -rs|-sr) echo "24.04" ;;
+  *) printf 'Distributor ID:\tUbuntu\nDescription:\tUbuntu 24.04 LTS\nRelease:\t24.04\nCodename:\tnoble\n' ;;
+esac
