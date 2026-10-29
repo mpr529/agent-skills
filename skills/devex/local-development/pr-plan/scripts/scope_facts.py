@@ -40,7 +40,13 @@ SHARED_SCAN_CAP = 50
 
 DEFAULTS = {
     "ignore_paths": [],
-    "protected_paths": [".github/**", "CODEOWNERS*", ".claude/**", "AGENTS.md", "CLAUDE.md"],
+    "protected_paths": [
+        ".github/**",
+        "CODEOWNERS*",
+        ".claude/**",
+        "AGENTS.md",
+        "CLAUDE.md",
+    ],
     "shared_paths": [],
     "shared_ignore": [],
     "dependency_manifests": [
