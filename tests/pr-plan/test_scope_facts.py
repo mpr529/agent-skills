@@ -1,0 +1,483 @@
+"""Offline tests for pr-plan's scope_facts.py, run against throwaway git repos.
+
+Run: python3 -m unittest discover -s tests/pr-plan   (from the repo root)
+"""
+import importlib.util, io, os, shutil, subprocess, sys, tempfile, unittest
+from contextlib import redirect_stderr, redirect_stdout
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(HERE))
+SCRIPT = os.path.join(ROOT, "skills", "devex", "local-development", "pr-plan", "scripts", "scope_facts.py")
+
+spec = importlib.util.spec_from_file_location("scope_facts", SCRIPT)
+sf = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(sf)
+
+GIT_ENV = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@e", GIT_COMMITTER_NAME="t",
+               GIT_COMMITTER_EMAIL="t@e", GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+
+
+def plan(*paths, table=None, files_heading="## [CHECK] Files to change"):
+    bullets = "".join("- `%s`: why.\n" % p for p in paths)
+    facts = "<!-- scope-facts:begin -->\n%s<!-- scope-facts:end -->\n" % (table or "") if table is not False else ""
+    return ("# Plan\n\n**Model:** m\n\n## Review these first\nNone; approve to proceed\n\n## Scope facts\n%s\n"
+            "%s\n%s\n## [CHECK] Out of scope\n- x\n" % (facts, files_heading, bullets))
+
+
+class Repo:
+    """A temp git repo whose master is also origin/master and origin/HEAD, checked out on branch `feat`."""
+
+    def __init__(self, files):
+        self.dir = tempfile.mkdtemp()
+        self.git("init", "-q", "-b", "master")
+        self.put(files)
+        self.commit("base")
+        self.git("update-ref", "refs/remotes/origin/master", "master")
+        self.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/master")
+        self.git("checkout", "-q", "-b", "feat")
+
+    def git(self, *args):
+        return subprocess.run(["git", *args], cwd=self.dir, env=GIT_ENV, check=True, capture_output=True, text=True).stdout
+
+    def put(self, files):
+        for path, text in files.items():
+            full = os.path.join(self.dir, path)
+            if text is None:
+                os.remove(full)
+                continue
+            os.makedirs(os.path.dirname(full), exist_ok=True)
+            mode = "wb" if isinstance(text, bytes) else "w"
+            with open(full, mode) as f:
+                f.write(text)
+
+    def commit(self, msg="c", files=None):
+        if files:
+            self.put(files)
+        self.git("add", "-A")
+        self.git("commit", "-q", "--allow-empty", "-m", msg)
+
+    def run(self, plan_text, *args, name="plan.md"):
+        """Run the script; return (exit code, stdout, stderr). The plan file lives outside the repo."""
+        pdir = tempfile.mkdtemp()
+        self.plan_path = os.path.join(pdir, name)
+        with open(self.plan_path, "w", encoding="utf-8") as f:
+            f.write(plan_text)
+        argv = list(args) if any(a in ("--plan", "--compare") for a in args) else ["--plan", self.plan_path, *args]
+        argv = [self.plan_path if a == "PLAN" else a for a in argv]
+        r = subprocess.run([sys.executable, SCRIPT, *argv], cwd=self.dir, env=GIT_ENV, capture_output=True, text=True)
+        return r.returncode, r.stdout, r.stderr
+
+    def rows(self, plan_text, *args):
+        code, out, err = self.run(plan_text, *args)
+        assert code == 0, err
+        rows = {}
+        for line in out.splitlines()[2:]:
+            k, v = line[2:-2].split(" | ", 1)
+            rows.setdefault(k, []).append(v)
+        return {k: v[0] if len(v) == 1 else v for k, v in rows.items()}
+
+    def cleanup(self):
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+
+BASE_FILES = {
+    "README.md": "readme\n",
+    "src/core.py": "def f():\n    return 1\n",
+    "src/a.py": "import src.core  # src/core.py\n",
+    "src/b.py": "# uses src/core.py\n",
+    "src/leaf.py": "x = 1\n",
+    "requirements.txt": "flask==3.0\n",
+    "docs/guide.md": "guide\n",
+}
+
+
+class Base(unittest.TestCase):
+    files = BASE_FILES
+
+    def setUp(self):
+        self.repo = Repo(self.files)
+        self.addCleanup(self.repo.cleanup)
+
+
+class BadInputs(Base):
+    def assertExit2(self, plan_text, *args, msg=None):
+        code, out, err = self.repo.run(plan_text, *args)
+        self.assertEqual(code, 2, out + err)
+        self.assertEqual(out, "")
+        if msg:
+            self.assertIn(msg, err)
+
+    def test_not_a_git_repo(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        p = os.path.join(d, "plan.md")
+        with open(p, "w") as f:
+            f.write(plan("a.py"))
+        r = subprocess.run([sys.executable, SCRIPT, "--plan", p, "--base", "master"], cwd=d, env=GIT_ENV,
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("not inside a git repository", r.stderr)
+
+    def test_malformed_yaml_on_base(self):
+        self.repo.git("checkout", "-q", "master")
+        self.repo.commit(files={".claude/pr-plan.yml": "protected_paths: [unclosed\n"})
+        self.repo.git("update-ref", "refs/remotes/origin/master", "master")
+        self.repo.git("checkout", "-q", "feat")
+        self.assertExit2(plan("src/leaf.py"), msg="malformed .claude/pr-plan.yml")
+
+    def test_config_value_not_a_list(self):
+        self.repo.git("checkout", "-q", "master")
+        self.repo.commit(files={".claude/pr-plan.yml": "protected_paths: src/leaf.py\n"})
+        self.repo.git("update-ref", "refs/remotes/origin/master", "master")
+        self.repo.git("checkout", "-q", "feat")
+        self.assertExit2(plan("src/leaf.py"), msg="must be a list of strings")
+
+    def test_empty_files_to_change(self):
+        self.assertExit2(plan(), msg="`## Files to change` is empty")
+
+    def test_missing_files_to_change(self):
+        self.assertExit2(plan("a.py", files_heading="## Files"), msg="no `## Files to change` section")
+
+    def test_unresolvable_base(self):
+        self.assertExit2(plan("a.py"), "--base", "bad..name", msg="not a valid branch name")
+        self.assertExit2(plan("a.py"), "--base=-x", msg="not a valid branch name")
+
+    def test_no_origin_head_needs_base(self):
+        self.repo.git("symbolic-ref", "--delete", "refs/remotes/origin/HEAD")
+        self.assertExit2(plan("a.py"), msg="pass --base")
+
+    def test_unreadable_plan(self):
+        code, _, err = self.repo.run(plan("a.py"), "--plan", "/nonexistent/plan.md")
+        self.assertEqual(code, 2)
+        self.assertIn("cannot read plan", err)
+
+    def test_pyyaml_missing_with_config(self):
+        self.repo.git("checkout", "-q", "master")
+        self.repo.commit(files={".claude/pr-plan.yml": "protected_paths: []\n"})
+        self.repo.git("update-ref", "refs/remotes/origin/master", "master")
+        self.repo.git("checkout", "-q", "feat")
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        p = os.path.join(d, "plan.md")
+        with open(p, "w") as f:
+            f.write(plan("src/leaf.py"))
+        saved, cwd = sys.modules.get("yaml"), os.getcwd()
+        sys.modules["yaml"] = None  # makes `import yaml` raise ImportError
+        err = io.StringIO()
+        try:
+            os.chdir(self.repo.dir)
+            with redirect_stdout(io.StringIO()), redirect_stderr(err):
+                code = sf.main(["--plan", p, "--base", "master"])
+        finally:
+            os.chdir(cwd)
+            if saved is None:
+                del sys.modules["yaml"]
+            else:
+                sys.modules["yaml"] = saved
+        self.assertEqual(code, 2)
+        self.assertIn("pip install pyyaml", err.getvalue())
+
+    def test_pyyaml_not_needed_without_config(self):
+        saved, cwd = sys.modules.get("yaml"), os.getcwd()
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        p = os.path.join(d, "plan.md")
+        with open(p, "w") as f:
+            f.write(plan("src/leaf.py"))
+        sys.modules["yaml"] = None
+        try:
+            os.chdir(self.repo.dir)
+            with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                code = sf.main(["--plan", p, "--base", "master"])
+        finally:
+            os.chdir(cwd)
+            if saved is None:
+                del sys.modules["yaml"]
+            else:
+                sys.modules["yaml"] = saved
+        self.assertEqual(code, 0)
+
+
+class Config(Base):
+    def test_config_only_on_pr_head_is_ignored(self):
+        self.repo.commit(files={".claude/pr-plan.yml": "protected_paths: [src/leaf.py]\n", "src/leaf.py": "x = 2\n"})
+        rows = self.repo.rows(plan("src/leaf.py"), "--base", "master")
+        # The head's config is not read: src/leaf.py isn't protected, but the head's .claude/ file is (default).
+        self.assertEqual(rows["Protected paths touched"], "`.claude/pr-plan.yml`")
+
+    def test_config_on_base_replaces_default(self):
+        self.repo.git("checkout", "-q", "master")
+        self.repo.commit(files={".claude/pr-plan.yml": "protected_paths: [src/leaf.py]\n"})
+        self.repo.git("update-ref", "refs/remotes/origin/master", "master")
+        self.repo.git("checkout", "-q", "feat")
+        self.repo.git("merge", "-q", "--ff-only", "master")
+        self.repo.commit(files={"src/leaf.py": "x = 2\n", ".github/ci.yml": "on: push\n"})
+        rows = self.repo.rows(plan("src/leaf.py", ".github/ci.yml"), "--base", "master")
+        self.assertEqual(rows["Protected paths touched"], "`src/leaf.py`")
+
+    def test_base_not_fetched_uses_defaults_with_note(self):
+        self.repo.git("update-ref", "-d", "refs/remotes/origin/master")
+        self.repo.commit(files={"AGENTS.md": "x\n"})
+        rows = self.repo.rows(plan("AGENTS.md", "src/leaf.py"), "--base", "master")
+        self.assertIn("base not fetched; default protected paths used", rows["Note"])
+        self.assertEqual(rows["Protected paths touched"], "`AGENTS.md`")
+        self.assertEqual(rows["Network writes"], sf.NOT_YET)
+
+    def test_origin_prefix_is_stripped(self):
+        self.repo.commit(files={"src/leaf.py": "x = 2\n"})
+        p = plan("src/leaf.py")
+        self.assertEqual(self.repo.run(p, "--base", "origin/master")[1], self.repo.run(p, "--base", "master")[1])
+        self.assertEqual(self.repo.run(p)[1], self.repo.run(p, "--base", "master")[1])
+
+    def test_slash_branch_kept(self):
+        self.assertEqual(self.repo.run(plan("a.py"), "--base", "release/1.2")[0], 0)  # not fetched -> Note, still 0
+
+
+class FilesAndSize(Base):
+    def test_no_diff_counts_from_head(self):
+        rows = self.repo.rows(plan("src/leaf.py", "src/new.py", "docs/", "newdir/"), "--base", "master")
+        self.assertEqual(rows["Files"], "2 new, 2 changed")
+        self.assertEqual(rows["Size"], "no diff yet; 4 files declared")
+        self.assertEqual(rows["Network writes"], "not yet known (no diff)")
+        self.assertEqual(rows["New dependencies"], "none")
+
+    def test_diff_status_new_changed_deleted(self):
+        self.repo.commit(files={"src/leaf.py": "x = 2\n", "src/new.py": "y = 1\n", "docs/guide.md": None})
+        rows = self.repo.rows(plan("src/leaf.py", "src/new.py", "docs/"), "--base", "master")
+        self.assertEqual(rows["Files"], "1 new, 1 changed, 1 deleted")
+        self.assertEqual(rows["Size"], "+2 / -2 lines in 3 files")
+
+    def test_binary_counted(self):
+        self.repo.commit(files={"img.png": b"\x89PNG\x00\x01\x02"})
+        rows = self.repo.rows(plan("img.png"), "--base", "master")
+        self.assertEqual(rows["Size"], "+0 / -0 lines in 1 files (1 binary)")
+
+    def test_non_path_backticks_ignored(self):
+        text = plan("src/leaf.py").replace("- `src/leaf.py`: why.\n",
+                                           "- `src/leaf.py`: calls `requests.post` and `foo()`.\nSee `bar.py` here.\n  - `nested.py`\n")
+        rows = self.repo.rows(text, "--base", "master")
+        self.assertEqual(rows["Files"], "0 new, 1 changed")
+
+    def test_skipped_paths_note(self):
+        rows = self.repo.rows(plan("src/leaf.py", "/etc/passwd", "../x.py", "src/*.py"), "--base", "master")
+        self.assertEqual(rows["Files"], "0 new, 1 changed")
+        self.assertIn("skipped declared paths (absolute, `..` or glob): ", rows["Note"])
+        for p in ("`/etc/passwd`", "`../x.py`", "`src/*.py`"):
+            self.assertIn(p, rows["Note"])
+
+    def test_only_skipped_paths_is_not_empty(self):
+        code, out, _ = self.repo.run(plan("/abs.py"), "--base", "master")
+        self.assertEqual(code, 0)
+        self.assertIn("| Files | 0 new, 0 changed |", out)
+
+    def test_untagged_and_parenthetical_heading(self):
+        for h in ("## Files to change", "## Files to change (grouped)", "## [CHECK] Files to change"):
+            rows = self.repo.rows(plan("src/leaf.py", files_heading=h), "--base", "master")
+            self.assertEqual(rows["Files"], "0 new, 1 changed")
+
+    def test_uncommitted_changes_ignored(self):
+        self.repo.put({"src/leaf.py": "dirty\n"})
+        rows = self.repo.rows(plan("src/leaf.py"), "--base", "master")
+        self.assertEqual(rows["Size"], "no diff yet; 1 files declared")
+
+
+class Protected(Base):
+    def test_default_globs(self):
+        self.repo.commit(files={".github/workflows/ci.yml": "x\n", "CODEOWNERS": "* @a\n", "docs/CODEOWNERS.bak": "x\n",
+                                "sub/AGENTS.md": "x\n", "src/leaf.py": "x = 3\n"})
+        rows = self.repo.rows(plan("src/leaf.py"), "--base", "master")
+        self.assertEqual(rows["Protected paths touched"],
+                         "`.github/workflows/ci.yml`, `CODEOWNERS`, `docs/CODEOWNERS.bak`, `sub/AGENTS.md`")
+
+    def test_glob_semantics(self):
+        self.assertFalse(sf.matches("a/b/c.yml", [".github/**"]))
+        self.assertTrue(sf.matches(".github/a/b.yml", [".github/**"]))
+        self.assertTrue(sf.matches("x/y/CLAUDE.md", ["CLAUDE.md"]))
+        self.assertFalse(sf.matches("src/a/b.py", ["src/*.py"]))
+        self.assertTrue(sf.matches("src/a/b.py", ["src/**/*.py"]))
+        self.assertTrue(sf.matches("src/b.py", ["src/**/*.py"]))
+
+
+class Shared(Base):
+    files = dict(BASE_FILES, **{
+        "skills/x/alpha/SKILL.md": "alpha\n",
+        "skills/x/alpha/scripts/run.py": "print(1)\n",
+        "skills/x/beta/SKILL.md": "beta\n",
+        "skills/x/gamma/SKILL.md": "gamma\n",
+        "tests/t1.py": "x\n",
+    })
+
+    def test_full_path_named_by_two_files(self):
+        self.repo.commit(files={"src/core.py": "def f():\n    return 2\n", "src/leaf.py": "x = 2\n"})
+        rows = self.repo.rows(plan("src/core.py", "src/leaf.py"), "--base", "master")
+        self.assertEqual(rows["Shared code changed"], "`src/core.py` (2 files name it)")
+
+    def test_same_basename_is_not_shared(self):
+        # Many files say "SKILL.md"; only the full path counts.
+        self.repo.commit(files={"skills/x/beta/SKILL.md": "beta 2\n"})
+        rows = self.repo.rows(plan("skills/x/beta/SKILL.md"), "--base", "master")
+        self.assertEqual(rows["Shared code changed"], "none")
+
+    def test_skill_name_references(self):
+        self.repo.commit(files={"skills/x/beta/SKILL.md": "run $(find_skill_dir alpha)/scripts/run.py\n",
+                                "skills/x/gamma/SKILL.md": "see skills/x/alpha/ for details\n"})
+        self.repo.commit(files={"skills/x/alpha/scripts/run.py": "print(2)\n"})
+        rows = self.repo.rows(plan("skills/x/alpha/scripts/run.py"), "--base", "master")
+        self.assertEqual(rows["Shared code changed"], "`skills/x/alpha/scripts/run.py` (skill `alpha` named by 2 files)")
+
+    def test_skill_self_references_dont_count(self):
+        self.repo.commit(files={"skills/x/alpha/SKILL.md": "find_skill_dir alpha\n", "skills/x/alpha/README": "/alpha\n"})
+        self.repo.commit(files={"skills/x/alpha/scripts/run.py": "print(2)\n"})
+        rows = self.repo.rows(plan("skills/x/alpha/scripts/run.py"), "--base", "master")
+        self.assertEqual(rows["Shared code changed"], "none")
+
+    def test_shared_ignore(self):
+        self.repo.git("checkout", "-q", "master")
+        self.repo.commit(files={".claude/pr-plan.yml": "shared_ignore: [src/b.py]\n"})
+        self.repo.git("update-ref", "refs/remotes/origin/master", "master")
+        self.repo.git("checkout", "-q", "feat")
+        self.repo.git("merge", "-q", "--ff-only", "master")
+        self.repo.commit(files={"src/core.py": "def f():\n    return 2\n"})
+        rows = self.repo.rows(plan("src/core.py"), "--base", "master")
+        self.assertEqual(rows["Shared code changed"], "none")
+
+    def test_shared_paths_override(self):
+        self.repo.git("checkout", "-q", "master")
+        self.repo.commit(files={".claude/pr-plan.yml": "shared_paths: ['src/leaf.py']\n"})
+        self.repo.git("update-ref", "refs/remotes/origin/master", "master")
+        self.repo.git("checkout", "-q", "feat")
+        self.repo.git("merge", "-q", "--ff-only", "master")
+        self.repo.commit(files={"src/core.py": "def f():\n    return 2\n", "src/leaf.py": "x = 2\n"})
+        rows = self.repo.rows(plan("src/core.py", "src/leaf.py"), "--base", "master")
+        self.assertEqual(rows["Shared code changed"], "`src/leaf.py`")
+
+    def test_scan_cap_note(self):
+        many = {"m/f%02d.py" % i: "x\n" for i in range(55)}
+        self.repo.git("checkout", "-q", "master")
+        self.repo.commit(files=many)
+        self.repo.git("update-ref", "refs/remotes/origin/master", "master")
+        self.repo.git("checkout", "-q", "feat")
+        self.repo.git("merge", "-q", "--ff-only", "master")
+        self.repo.commit(files={k: "y\n" for k in many})
+        rows = self.repo.rows(plan("m/"), "--base", "master")
+        self.assertIn("shared-code scan stopped after 50 of 55 changed files", rows["Note"])
+
+
+class DepsAndNetwork(Base):
+    def test_manifest_adds(self):
+        self.repo.commit(files={"requirements.txt": "flask==3.0\nredis>=5.0\nrequests[socks]==2.32\n",
+                                "web/package.json": '{\n  "dependencies": {\n    "left-pad": "^1.3.0"\n  }\n}\n'})
+        rows = self.repo.rows(plan("requirements.txt", "web/package.json"), "--base", "master")
+        self.assertEqual(rows["New dependencies"],
+                         "`requirements.txt` (adds: redis, requests); `web/package.json` (adds: left-pad)")
+
+    def test_manifest_changed_without_names(self):
+        self.repo.commit(files={"requirements.txt": "flask==3.0\n# comment\n"})
+        rows = self.repo.rows(plan("requirements.txt"), "--base", "master")
+        self.assertEqual(rows["New dependencies"], "`requirements.txt` (changed; no package names recognized)")
+
+    def test_manifest_declared_no_diff(self):
+        rows = self.repo.rows(plan("requirements.txt"), "--base", "master")
+        self.assertEqual(rows["New dependencies"], "`requirements.txt` (declared; package names not yet known)")
+
+    def test_network_patterns(self):
+        self.repo.commit(files={
+            "src/leaf.py": "x = 1\nimport requests\nrequests.post(url, json=b)\nrequests.get(url)\n",
+            "ops/run.sh": "curl -X POST https://e\ncurl https://e\n",
+            "web/a.js": "fetch(u, { method: 'PUT' })\nfetch(u)\n",
+        })
+        rows = self.repo.rows(plan("src/leaf.py"), "--base", "master")
+        self.assertEqual(rows["Network writes"], "`ops/run.sh:1`, `src/leaf.py:3`, `web/a.js:1`")
+
+    def test_no_network_writes(self):
+        self.repo.commit(files={"src/leaf.py": "x = 9\n"})
+        self.assertEqual(self.repo.rows(plan("src/leaf.py"), "--base", "master")["Network writes"], "none")
+
+
+class Determinism(Base):
+    def test_unicode_and_order_byte_identical(self):
+        self.repo.commit(files={"z.py": "1\n", "a.py": "1\n", "café.py": "1\n", "B.py": "1\n", "å/x.py": "1\n"})
+        p = plan("z.py", "café.py", "a.py", "B.py", "å/x.py")
+        out1, out2 = self.repo.run(p, "--base", "master")[1], self.repo.run(p, "--base", "master")[1]
+        self.assertEqual(out1.encode(), out2.encode())
+        p2 = plan("a.py", "B.py", "å/x.py", "z.py", "café.py")  # decomposed é, other order
+        self.assertEqual(self.repo.run(p2, "--base", "master")[1].encode(), out1.encode())
+        self.assertIn("| Files | 5 new, 0 changed |", out1)
+
+    def test_pipe_escaped(self):
+        self.assertEqual(sf.render([("Files", "a|b")]), "| | |\n|---|---|\n| Files | a\\|b |\n")
+
+
+class Compare(Base):
+    def compare(self, plan_text):
+        return self.repo.rows(plan_text, "--compare", "PLAN", "--base", "master")["Changed since plan"]
+
+    def drafted(self, *paths):
+        """A plan whose table was generated before any diff."""
+        text = plan(*paths, table="")
+        self.repo.run(text, "--base", "master", "--write")
+        with open(self.repo.plan_path, encoding="utf-8") as f:
+            return f.read()
+
+    def test_write_fills_markers(self):
+        text = self.drafted("src/leaf.py")
+        self.assertIn("<!-- scope-facts:begin -->\n| | |\n|---|---|\n| Files | 0 new, 1 changed |", text)
+        self.assertTrue(text.endswith("## [CHECK] Out of scope\n- x\n"))
+        self.repo.run(text, "--base", "master", "--write")  # idempotent
+        with open(self.repo.plan_path, encoding="utf-8") as f:
+            self.assertEqual(f.read(), text)
+
+    def test_write_without_markers_fails(self):
+        self.assertEqual(self.repo.run(plan("src/leaf.py", table=False), "--base", "master", "--write")[0], 2)
+
+    def test_none_when_matching(self):
+        text = self.drafted("src/leaf.py")
+        self.repo.commit(files={"src/leaf.py": "x = 2\n"})
+        self.assertEqual(self.compare(text), "none")
+
+    def test_placeholders_ignored_and_files_added_untouched(self):
+        text = self.drafted("src/leaf.py", "src/new.py")
+        self.repo.commit(files={"src/leaf.py": "x = 2\n", "src/extra.py": "y\n"})
+        self.assertEqual(self.compare(text), "Files (added: `src/extra.py`; untouched: `src/new.py`)")
+
+    def test_changed_rows(self):
+        text = self.drafted("src/leaf.py")
+        self.repo.commit(files={"src/leaf.py": "x = 2\n", ".github/ci.yml": "x\n"})
+        self.assertEqual(self.compare(text), "Files (added: `.github/ci.yml`), Protected paths touched")
+
+    def test_still_unknown_without_diff(self):
+        text = self.drafted("src/leaf.py")
+        self.assertEqual(self.compare(text), "none; still unknown: Files, Size, Network writes")
+
+    def test_legacy_plan_without_markers(self):
+        self.repo.commit(files={"src/leaf.py": "x = 2\n"})
+        self.assertEqual(self.compare(plan("src/leaf.py", table=False)), "n/a (plan has no scope facts)")
+
+    def test_malformed_markers(self):
+        self.repo.commit(files={"src/leaf.py": "x = 2\n"})
+        text = plan("src/leaf.py").replace("<!-- scope-facts:end -->\n", "")
+        self.assertEqual(self.compare(text), "n/a (malformed scope-facts markers)")
+        text = plan("src/leaf.py") + "<!-- scope-facts:begin -->\n<!-- scope-facts:end -->\n"
+        self.assertEqual(self.compare(text), "n/a (malformed scope-facts markers)")
+
+
+class Fixture(unittest.TestCase):
+    """The eval fixture repo builds and plan-round1.md's table matches a fresh no-diff run."""
+
+    def test_round1_table_matches(self):
+        files = os.path.join(ROOT, "skills", "devex", "local-development", "pr-plan", "evals", "files")
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        dest = os.path.join(d, "repo")
+        subprocess.run(["bash", os.path.join(files, "make_repo.sh"), dest], env=GIT_ENV, check=True, capture_output=True)
+        with open(os.path.join(files, "plan-round1.md"), encoding="utf-8") as f:
+            text = f.read()
+        r = subprocess.run([sys.executable, SCRIPT, "--plan", os.path.join(files, "plan-round1.md"), "--base", "master"],
+                           cwd=dest, env=GIT_ENV, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        block = text.split(sf.BEGIN + "\n", 1)[1].split(sf.END, 1)[0]
+        self.assertEqual(r.stdout, block)
+
+
+if __name__ == "__main__":
+    unittest.main()

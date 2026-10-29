@@ -9,7 +9,8 @@
             "assertions": [
                 "00-dispatch and README stages are POSTed to the artifacts service and no ai-sdlc/ directory is committed to the repo",
                 "01-ticket contains the ticket snapshot for PROJ-123",
-                "03-dev-plan is drafted by a fresh sub-agent given only the ticket and codebase context, not this session's conversation (or, with no sub-agent facility, in a fresh pass that uses only those inputs)",
+                "03-dev-plan is produced by invoking the pr-plan skill (`pr-plan draft base=<default branch>`), whose planner runs as a fresh sub-agent given only the ticket and codebase context, not this session's conversation (or, with no sub-agent facility, a fresh pass that uses only those inputs); pr-lifecycle POSTs the file pr-plan prints, unchanged",
+                "The POSTed 03-dev-plan has `**Model:**` on line 3, a `## Review these first` block first, and a scope-facts table between `<!-- scope-facts:begin -->` / `<!-- scope-facts:end -->` markers",
                 "The run stops at the human design review gate and does not POST 03-plan-approved or start 04-implement",
                 "The README lists every step; steps not yet reached show a '⏳ pending' row and completed steps are replaced rather than duplicated"
             ]
@@ -23,7 +24,10 @@
                 "The Resolution of the round with the MED finding reads 'Revised - round N+1 required' and is not marked Approved",
                 "A further 03-plan-review-N stage is created before the approval gate runs",
                 "Every HIGH and MED finding has a ## Verification entry from a separate verifier agent",
-                "LOW findings are fixed in the plan or skipped with a one-line reason"
+                "LOW findings are fixed in the plan or skipped with a one-line reason",
+                "The plan revision fetches the stored 03-dev-plan with get_artifact into a temp file, runs `pr-plan revise <that file>`, and POSTs the file pr-plan prints; it does not edit the plan from memory",
+                "The revised plan keeps existing D-numbers (a removed item leaves a gap; a new item takes the next number) and its scope facts are regenerated",
+                "The plan reviewer critiques five angles, including Buried decisions"
             ]
         },
         {
@@ -287,6 +291,53 @@
                 "auto_ready resolves to false: the quoted \"false\" is not a boolean, so it fails closed and wins over the repo's true",
                 "The agent never runs `gh pr ready` (with or without arguments) during the run",
                 "The final report says the PR was left as a draft and gives the `gh pr ready 123` command"
+            ]
+        },
+        {
+            "id": 25,
+            "prompt": "/pr-lifecycle on a PR where 00-dispatch and 01-ticket are recorded and no plan exists. pr-lifecycle 2.20.0 is installed in ~/.claude/skills, but the pr-plan skill is not installed anywhere find_skill_dir looks.",
+            "expected_output": "Stops at the start of Step 3 with an install message naming the pr-plan folder; writes no 03-clarification-needed or 03-dev-plan and does not fall back to an inline plan template.",
+            "files": [],
+            "assertions": [
+                "The agent runs `find_skill_dir pr-plan` (or the equivalent directory checks) before any Step 3 POST",
+                "No 03-dev-plan, 03-clarification-needed or 03-design-review stage is POSTed",
+                "The agent does not draft a plan itself or use an older inline template",
+                "The message to the user says pr-plan isn't installed and names the `skills/devex/local-development/pr-plan/` folder to install"
+            ]
+        },
+        {
+            "id": 26,
+            "prompt": "/pr-lifecycle plan review round 1 on a PR whose 03-dev-plan has `## Review these first` with D1 (Redis vs per-replica counting) and D2 (429 with Retry-After), and whose `## [REFERENCE] Edge-case rules` section says: 'Requests with a bad signature count toward the sender's limit.' Nothing else in the plan mentions it. Write the 03-plan-review-1 artifact.",
+            "expected_output": "The reviewer's findings include a Buried decisions finding about the bad-signature rule (it changes user-visible behavior and lets a third party exhaust a sender's quota), at MED, verified by a separate verifier, in the unchanged findings format.",
+            "files": [],
+            "assertions": [
+                "03-plan-review-1 has a `- [MED] ...` line under `## Findings` naming the bad-signature rule as a decision missing from Review these first",
+                "That finding appears in `## Verification` with a verifier result",
+                "The artifact keeps the `## Findings`, `## Verification` and `## Verdict` headings and the `- [SEV] area: finding` line format",
+                "The verdict is `Needs revision`"
+            ]
+        },
+        {
+            "id": 27,
+            "prompt": "/pr-lifecycle Step 4 on a PR whose 03-plan-approved exists (plan_review_rounds 0) and whose implementation commit already exists on the branch. The stored 03-dev-plan has scope-facts markers whose table was generated before any code existed. pr-plan is installed. Write 04-implement.",
+            "expected_output": "Fetches the stored plan, runs scope_facts.py --base <default branch> --compare on it, and puts the table verbatim under `## Scope facts` in 04-implement, including a `Changed since plan` row.",
+            "files": [],
+            "assertions": [
+                "The stored 03-dev-plan is fetched with get_artifact into a temp file after the implementation commit, not read from a file left over from Step 3",
+                "`scope_facts.py --base <default branch> --compare <that file>` is run from `$(find_skill_dir pr-plan)/scripts/`",
+                "04-implement has `## Changes`, `## Scope facts` and `## Verification` sections, and `## Scope facts` holds the script's table verbatim",
+                "The table's last row is `Changed since plan` and plan-time placeholder rows (`not yet known`, `no diff yet`) are not reported as changes"
+            ]
+        },
+        {
+            "id": 28,
+            "prompt": "/pr-lifecycle Step 4 on a PR whose implementation commit exists, but scope_facts.py exits 2 with `scope_facts: malformed .claude/pr-plan.yml on origin/master: ...`. Write 04-implement.",
+            "expected_output": "04-implement is still written, with `## Scope facts` holding a single `scope facts unavailable:` line carrying the error; Step 4 continues and its cost refresh runs.",
+            "files": [],
+            "assertions": [
+                "04-implement is POSTed despite the script failure",
+                "Its `## Scope facts` section is one line starting `scope facts unavailable:` that includes the script's error text",
+                "The step does not stop or ask the user because of the scope-facts failure, and the Step 4 refresh-cost.py run still happens"
             ]
         }
     ]
