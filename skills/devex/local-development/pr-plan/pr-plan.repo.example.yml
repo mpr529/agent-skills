@@ -6,6 +6,12 @@
 # Globs: `**` crosses directories, `*` and `?` do not; a pattern with no `/`
 # also matches the file name at any depth (e.g. `CODEOWNERS*`).
 
+# Paths left out of every row (Files, Size, Protected, Shared, Dependencies,
+# Network), e.g. eval fixtures or vendored code whose contents look like real
+# changes. Default: [].
+# ignore_paths:
+#   - "**/evals/files/**"
+
 # Paths whose changes a reviewer should look at first (Protected paths touched row).
 # Default:
 # protected_paths:
@@ -24,7 +30,8 @@
 #   - "skills/devex/local-development/pr-lifecycle/**"
 
 # Files never counted as referencing a shared file, e.g. archived notes that
-# mention many paths. Also excluded as shared candidates. Default: [].
+# mention many paths. Also excluded as shared candidates (narrower than
+# ignore_paths: these still count in every other row). Default: [].
 # shared_ignore:
 #   - "docs/archive/**"
 #   - "CHANGELOG.md"

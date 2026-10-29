@@ -1,7 +1,7 @@
 ---
 name: pr-plan
 description: Drafts or revises a reviewable implementation plan (the `03-dev-plan` audit stage) for a ticket or PR. Puts the few calls a human must make first, as numbered decisions with defaults, then a script-generated scope-facts table (files, size, protected paths, shared code, dependencies, network writes), then risks, with tagged reference sections after. Lints the result and writes it to a local file. Use when pr-lifecycle reaches its plan step, when asked to write, draft, redo or revise an implementation plan or dev plan, or to turn plan-review findings into a revised plan.
-allowed-tools: Bash(git:*), Bash(python3:*), Bash(find:*), Bash(mktemp:*), Bash(ls:*), Bash(grep:*), Bash(cp:*), Bash(date:*)
+allowed-tools: Bash(git:*), Bash(python3:*), Bash(find:*), Bash(mktemp:*), Bash(ls:*), Bash(grep:*), Bash(cp:*)
 metadata:
   owner: jeffrudnick-wk
   version: "1.0.0"
@@ -9,7 +9,7 @@ metadata:
 
 # Skill: pr-plan
 
-**Portability.** Works in Claude Code, Cursor and other Agent-Skills tools. `allowed-tools` is a Claude Code permission hint. The only sub-agent is the optional **planner** role; with no sub-agent facility, draft it yourself in a fresh pass that reads only the ticket, the code and the value-gate result. The scripts need Python 3 and git; `scope_facts.py` also needs PyYAML when the repo has a `.claude/pr-plan.yml`.
+**Portability.** Works in Claude Code, Cursor and other Agent-Skills tools. `allowed-tools` is a Claude Code permission hint. The only sub-agent is the optional **planner** role (Step 2). The scripts need Python 3 and git; `scope_facts.py` also needs PyYAML when the repo has a `.claude/pr-plan.yml`.
 
 **What it does and doesn't.** It writes `03-dev-plan.md` to a local directory and prints the path. It never POSTs anything and needs no artifacts credentials: pr-lifecycle Step 3 is the only writer of the `03-dev-plan` stage, and it also owns the clarification gate, design review, plan-review rounds and approval. Standalone, the file is simply the plan.
 
@@ -88,12 +88,12 @@ Ticket: {KEY} | Repo: {owner/repo} (PR #{N}) | {one line on how long the top blo
 **Usage:** {tokens} tokens, {N} tool calls, {duration} | unknown
 ```
 
-Rules, and why:
-- **Line 3 is `**Model:** <id>`**, bold, no bullet, nothing above it but the title and a blank line. Downstream plan readers look for it in the first lines with an exact pattern; `check_plan.py` enforces it. `**Reviewer role:**` and `**Usage:**` are the last two lines, after `---`. Usage comes from the sub-agent's reported usage; never estimate it: write `unknown`.
-- **Review these first** holds only calls a human must make: a contract or interface change, user-visible behavior, a deviation from the ticket, something hard to undo, a cost or security trade-off. At most 6. Each item is `- [ ] **Dn. …** … *Default: …*` and at most 60 words. Fewer than 3 is fine; never pad. With none, write `None; approve to proceed`. A choice a competent reviewer would just check belongs in Approach or Edge-case rules, not here; a buried call is what plan reviewers flag.
-- **Tags** go before the heading text and mean: `[DECIDE]` read to decide, `[CHECK]` verify it's right, `[REFERENCE]` look up when needed. No other tags. `## Value gate` is never tagged. Required headings: Summary, Value gate, Approach, Files to change, Out of scope, Test plan.
-- **Files to change**: every bullet starts with exactly one backticked repo-relative path (a directory ends in `/`); no absolute paths, `..` or globs. `scope_facts.py` reads these.
-- **Bullets** ≤ 15 words each, except D-items (≤ 60) and the Summary paragraph. No prose paragraphs elsewhere.
+Rules, and why (`check_plan.py` in Step 4 enforces the structural ones, but write them right the first time):
+- **Line 3 is `**Model:** <id>`**, bold, no bullet, nothing above it but the title and a blank line: downstream plan readers look for it there with an exact pattern. The last lines are `---`, `**Reviewer role:**`, `**Usage:**`. Usage comes from the sub-agent's reported usage; never estimate it: write `unknown`.
+- **Review these first** holds only calls a human must make: a contract or interface change, user-visible behavior, a deviation from the ticket, something hard to undo, a cost or security trade-off. At most 6, each `- [ ] **Dn. …** … *Default: …*` in at most 60 words. Fewer than 3 is fine; never pad. With none, write `None; approve to proceed`. A choice a competent reviewer would just check belongs in Approach or Edge-case rules; a buried call is what plan reviewers flag.
+- **Tags** go before the heading text: `[DECIDE]` read to decide, `[CHECK]` verify it's right, `[REFERENCE]` look up when needed. No other tags; `## Value gate` is never tagged.
+- **Files to change**: every bullet starts with exactly one backticked repo-relative path (a directory ends in `/`); `scope_facts.py` reads these.
+- **Bullets** ≤ 15 words each, except D-items and the Summary paragraph. No prose paragraphs elsewhere.
 - **Scope facts** are generated, never hand-written (Step 3). Facts that need code to exist say `not yet known (no diff)`; leave them.
 
 ## Step 3 — scope facts
@@ -102,7 +102,7 @@ Rules, and why:
 python3 "$SKILL_DIR/scripts/scope_facts.py" --plan "$OUT/03-dev-plan.md" --base "$BASE" --write
 ```
 
-It replaces the text between the scope-facts markers with the table and prints it (omit `--base` when none was given). It reads protected and shared paths from `.claude/pr-plan.yml` on `origin/<base>`, never the PR head (see `pr-plan.repo.example.yml`). Exit 2 is bad input (no Files to change list, malformed config, unresolvable base): fix the plan if the message points at it, otherwise stop and show the message. Use the table's facts in Risks: a protected path or shared code changed is usually a risk worth one line, and sometimes a D-item.
+It replaces the text between the scope-facts markers with the table and prints it (omit `--base` when none was given). It reads protected and shared paths from `.claude/pr-plan.yml` on `origin/<base>`, never the PR head (see `pr-plan.repo.example.yml`); paths matching its `ignore_paths` (e.g. eval fixtures) are left out of every row. Exit 2 is bad input (no Files to change list, malformed config, unresolvable base): fix the plan if the message points at it, otherwise stop and show the message. Use the table's facts in Risks: a protected path or shared code changed is usually a risk worth one line, and sometimes a D-item.
 
 ## Step 4 — lint
 

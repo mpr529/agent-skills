@@ -20,24 +20,26 @@ Note rows. Rows that need code to exist say `not yet known (no diff)` until a di
   --write     replace the text between the plan's scope-facts markers with the table (in place).
 
 Config: `.claude/pr-plan.yml` read from origin/<base> (never the working tree or PR head). Keys, each a list
-of globs that replaces the built-in default: protected_paths, shared_paths, shared_ignore,
+of globs that replaces the built-in default: ignore_paths, protected_paths, shared_paths, shared_ignore,
 dependency_manifests. See pr-plan.repo.example.yml.
 
 Exit 0 on success, 2 on bad input (not a git repo, malformed config, missing PyYAML while a config exists,
 an empty or missing Files to change list, an unresolvable --base, unreadable plan). Output is byte-identical
 across runs for the same repo state.
 """
-import argparse, os, re, subprocess, sys, unicodedata
+import argparse, functools, os, re, subprocess, sys, unicodedata
 
-BEGIN, END = "<!-- scope-facts:begin -->", "<!-- scope-facts:end -->"
-FILES_HEADING = re.compile(r"^##\s+(?:\[[A-Z]+\]\s+)?Files to change(?:\s+\(.*\))?\s*$")
-H2 = re.compile(r"^##\s")
-FILE_BULLET = re.compile(r"^[-*]\s+`([^`]+)`")
-NOT_YET = "not yet known (no diff)"
-PLACEHOLDERS = ("not yet known", "no diff yet")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from plan_format import BEGIN, END, FILE_BULLET, bad_path, marker_block, section, sections  # noqa: E402
+
+# Placeholder wording for facts that need code to exist; --compare skips any row that contains one.
+NOT_YET_KNOWN, NO_DIFF_YET = "not yet known", "no diff yet"
+NOT_YET = NOT_YET_KNOWN + " (no diff)"
+PLACEHOLDERS = (NOT_YET_KNOWN, NO_DIFF_YET)
 SHARED_SCAN_CAP = 50
 
 DEFAULTS = {
+    "ignore_paths": [],
     "protected_paths": [".github/**", "CODEOWNERS*", ".claude/**", "AGENTS.md", "CLAUDE.md"],
     "shared_paths": [],
     "shared_ignore": [],
@@ -96,6 +98,15 @@ def glob_re(pattern):
     return re.compile(out + r"\Z")
 
 
+def covers(declared, path):
+    """A declared path ending in `/` is a directory and covers everything under it; otherwise exact match."""
+    return path.startswith(declared) if is_dir(declared) else path == declared
+
+
+def is_dir(p):
+    return p.endswith("/")
+
+
 def matches(path, patterns):
     base = path.rstrip("/").rsplit("/", 1)[-1]
     for p in patterns:
@@ -124,36 +135,22 @@ def listing(items, limit=10):
 def declared_paths(plan_text):
     """Return (paths, skipped) from the Files to change section. Raises BadInput if missing or empty."""
     lines = plan_text.splitlines()
-    start = next((i for i, l in enumerate(lines) if FILES_HEADING.match(l)), None)
-    if start is None:
+    _, block = section(lines, sections(lines), "Files to change")
+    if block is None:
         raise BadInput("plan has no `## Files to change` section")
     paths, skipped = [], []
-    for line in lines[start + 1:]:
-        if H2.match(line):
-            break
+    for line in block:
         m = FILE_BULLET.match(line)
         if not m:
             continue
         p = norm(m.group(1).strip())
-        if p.startswith("/") or ".." in p.split("/") or re.search(r"[*?\[]", p) or not p:
+        if not p or bad_path(p):
             skipped.append(p)
         else:
             paths.append(p[2:] if p.startswith("./") else p)
     if not paths and not skipped:
         raise BadInput("`## Files to change` is empty (each bullet must start with a backticked path)")
     return sorted(set(paths), key=bkey), sorted(set(skipped), key=bkey)
-
-
-def marker_block(text):
-    """Return (start, end) line indexes of the markers, or None if absent, or 'malformed'."""
-    lines = text.splitlines()
-    b = [i for i, l in enumerate(lines) if l.strip() == BEGIN]
-    e = [i for i, l in enumerate(lines) if l.strip() == END]
-    if not b and not e:
-        return None
-    if len(b) != 1 or len(e) != 1 or b[0] > e[0]:
-        return "malformed"
-    return b[0], e[0]
 
 
 def parse_table(text, block):
@@ -212,48 +209,81 @@ def resolve_base(arg):
 
 
 def exists_at(path, ref="HEAD"):
-    if path.endswith("/"):
+    if is_dir(path):
         return git("ls-tree", "-d", "--name-only", ref, "--", path.rstrip("/"), check=False).strip() != ""
     return git("cat-file", "-e", "%s:%s" % (ref, path), check=False, raw=True).returncode == 0
 
 
+DIFF_OPTS = ("--no-renames", "--no-color", "--no-ext-diff", "--no-textconv")
+
+
 def diff_facts(mb):
-    """Return {path: status}, {path: (added, deleted) or None for binary}."""
-    status, numstat = {}, {}
-    toks = zsplit(git("diff", "-z", "--no-renames", "--name-status", mb, "HEAD"))
-    for i in range(0, len(toks) - 1, 2):
-        status[toks[i + 1]] = toks[i][0]
-    for rec in zsplit(git("diff", "-z", "--no-renames", "--numstat", mb, "HEAD")):
-        a, d, p = rec.split("\t", 2)
-        numstat[norm(p)] = None if a == "-" else (int(a), int(d))
-    return status, numstat
+    """Return {path: status}, {path: (added, deleted) or None for binary}, {path: [(lineno, added text)]}.
 
-
-def added_lines(mb, path):
-    out = git("diff", "--no-renames", "-U0", mb, "HEAD", "--", path, check=False)
-    lineno, res = 0, []
-    for line in out.splitlines():
+    One `--raw --numstat` call for the first two and one `-U0` patch for the added lines. The patch has one
+    `diff --git` block per file pair, in the same order as the raw records, so blocks are matched by position
+    rather than by parsing (possibly quoted) names out of the patch headers.
+    """
+    status, numstat, order = {}, {}, []
+    toks = git("diff", "-z", "--raw", "--numstat", *DIFF_OPTS, mb, "HEAD").split("\0")
+    i = 0
+    while i < len(toks):
+        t = toks[i]
+        if t.startswith(":"):  # raw record: `:mode mode sha sha S`, then the path
+            p = norm(toks[i + 1])
+            status[p] = t.split()[-1][0]
+            order.append(p)
+            i += 2
+            continue
+        if t:
+            a, d, p = t.split("\t", 2)
+            numstat[norm(p)] = None if a == "-" else (int(a), int(d))
+        i += 1
+    added = {p: [] for p in order}
+    blocks, lineno, cur = iter(order), 0, None
+    for line in git("diff", "-U0", *DIFF_OPTS, mb, "HEAD").split("\n"):
+        if line.startswith("diff --git "):
+            cur, lineno = added.get(next(blocks, None)), None
+            continue
+        if cur is None:
+            continue
         m = re.match(r"^@@ -\S+ \+(\d+)", line)
         if m:
-            lineno = int(m.group(1)); continue
-        if line.startswith("+") and not line.startswith("+++"):
-            res.append((lineno, line[1:])); lineno += 1
+            lineno = int(m.group(1))
+        elif lineno is not None and line.startswith("+"):
+            cur.append((lineno, line[1:])); lineno += 1
+    return status, numstat, added
+
+
+def grep_lines(patterns, fixed=True):
+    """[(file, line)] for every line at HEAD matching any of the patterns (binary files skipped)."""
+    args = ["grep", "-I", "-z", "-F" if fixed else "-E"]
+    for p in patterns:
+        args += ["-e", p]
+    out = git(*args, "HEAD", "--", check=False)
+    res = []
+    for rec in out.split("\n"):
+        if rec.startswith("HEAD:") and "\0" in rec:
+            f, text = rec[len("HEAD:"):].split("\0", 1)
+            res.append((norm(f), text))
     return res
 
 
-def grep_files(*patterns, fixed=True):
-    args = ["grep", "-I", "-l", "-z", "-F" if fixed else "-E"]
-    for p in patterns:
-        args += ["-e", p]
-    r = git(*args, "HEAD", "--", check=False, raw=True)
-    out = r.stdout.decode("utf-8", "surrogateescape")
-    return {norm(x.split(":", 1)[1]) for x in out.split("\0") if x.startswith("HEAD:")}
+def referencers(patterns):
+    """{pattern: set of files at HEAD whose text contains it}, from one `git grep` over all patterns."""
+    refs = {p: set() for p in patterns}
+    if patterns:
+        for f, text in grep_lines(patterns):
+            for p in patterns:
+                if p in text:
+                    refs[p].add(f)
+    return refs
 
 
 def skill_dir_of(path, skill_dirs):
     best = None
     for d in skill_dirs:
-        if path.startswith(d + "/") and (best is None or len(d) > len(best)):
+        if covers(d + "/", path) and (best is None or len(d) > len(best)):
             best = d
     return best
 
@@ -296,8 +326,13 @@ def compute(plan_text, base):
         mb = r.stdout.decode().strip() if r.returncode == 0 else None
     if mb is None:
         notes.append("no merge-base with %s; declared paths only" % base_ref)
-    status, numstat = diff_facts(mb) if mb else ({}, {})
+    status, numstat, added_lines = diff_facts(mb) if mb else ({}, {}, {})
     has_diff = bool(status)
+    if cfg["ignore_paths"]:  # applied once, so every row below skips these paths
+        keep = lambda p: not matches(p, cfg["ignore_paths"])
+        declared = [p for p in declared if keep(p)]
+        status = {p: s for p, s in status.items() if keep(p)}
+        numstat = {p: n for p, n in numstat.items() if keep(p)}
     diff_paths = sorted(status, key=bkey)
 
     # Files: declared ∪ diff. A declared directory is covered by its diff files, else counts as one.
@@ -306,12 +341,11 @@ def compute(plan_text, base):
         files[p] = {"A": "new", "D": "deleted"}.get(status[p], "changed")
     untouched = []
     for p in declared:
-        under = [d for d in diff_paths if (d.startswith(p) if p.endswith("/") else d == p)]
-        if under:
+        if any(covers(p, d) for d in diff_paths):
             continue
         untouched.append(p)
         files[p] = "changed" if exists_at(p) else "new"
-    added = [p for p in diff_paths if not any((p.startswith(d) if d.endswith("/") else p == d) for d in declared)]
+    added = [p for p in diff_paths if not any(covers(d, p) for d in declared)]
     counts = [(k, sum(1 for v in files.values() if v == k)) for k in ("new", "changed", "deleted")]
     files_row = ", ".join("%d %s" % (n, k) for k, n in counts if n or k != "deleted")
 
@@ -322,14 +356,14 @@ def compute(plan_text, base):
         if binary:
             size += " (%d binary)" % binary
     else:
-        size = "no diff yet; %d files declared" % len(declared)
+        size = "%s; %d files declared" % (NO_DIFF_YET, len(declared))
 
     all_paths = sorted(files, key=bkey)
     protected = [p for p in all_paths if matches(p, cfg["protected_paths"])]
 
     # Shared code
     ignore = cfg["shared_ignore"]
-    candidates = [p for p in all_paths if files[p] == "changed" and not p.endswith("/") and not matches(p, ignore)]
+    candidates = [p for p in all_paths if files[p] == "changed" and not is_dir(p) and not matches(p, ignore)]
     shared = []
     if cfg["shared_paths"]:
         shared = [code(p) for p in all_paths if matches(p, cfg["shared_paths"])]
@@ -338,33 +372,35 @@ def compute(plan_text, base):
             notes.append("shared-code scan stopped after %d of %d changed files" % (SHARED_SCAN_CAP, len(candidates)))
             candidates = candidates[:SHARED_SCAN_CAP]
         skill_dirs = sorted({os.path.dirname(p) for p in zsplit(git("ls-files", "-z", "--", "*SKILL.md", "SKILL.md"))
-                             if p.endswith("SKILL.md") and os.path.dirname(p)}, key=bkey)
-        skill_refs = {}
+                             if os.path.dirname(p)}, key=bkey)
+
+        @functools.lru_cache(maxsize=None)
+        def skill_refs(sd):
+            name = re.escape(os.path.basename(sd))
+            hits = grep_lines(["find_skill_dir %s([^A-Za-z0-9_-]|$)" % name, "/%s([^A-Za-z0-9_-]|$)" % name], fixed=False)
+            return {f for f, _ in hits if not covers(sd + "/", f) and not matches(f, ignore)}
+
+        named_by = referencers(candidates)
         for p in candidates:
-            refs = {f for f in grep_files(p) if f != p and not matches(f, ignore)}
+            refs = {f for f in named_by[p] if f != p and not matches(f, ignore)}
             why = None
             if len(refs) >= 2:
                 why = "%d files name it" % len(refs)
             sd = skill_dir_of(p, skill_dirs)
-            if why is None and sd:
-                if sd not in skill_refs:
-                    name = re.escape(os.path.basename(sd))
-                    hits = grep_files("find_skill_dir %s([^A-Za-z0-9_-]|$)" % name, "/%s([^A-Za-z0-9_-]|$)" % name, fixed=False)
-                    skill_refs[sd] = {f for f in hits if not f.startswith(sd + "/") and not matches(f, ignore)}
-                if len(skill_refs[sd]) >= 2:
-                    why = "skill `%s` named by %d files" % (os.path.basename(sd), len(skill_refs[sd]))
+            if why is None and sd and len(skill_refs(sd)) >= 2:
+                why = "skill `%s` named by %d files" % (os.path.basename(sd), len(skill_refs(sd)))
             if why:
                 shared.append("%s (%s)" % (code(p), why))
 
     # Dependencies
-    manifests = [p for p in all_paths if not p.endswith("/") and matches(p, cfg["dependency_manifests"])]
+    manifests = [p for p in all_paths if not is_dir(p) and matches(p, cfg["dependency_manifests"])]
     deps = []
     for p in manifests:
         if p in status and status[p] != "D":
-            names = package_names(p, added_lines(mb, p))
+            names = package_names(p, added_lines.get(p, []))
             deps.append("%s (adds: %s)" % (code(p), ", ".join(names)) if names else "%s (changed; no package names recognized)" % code(p))
         elif p not in status:
-            deps.append("%s (declared; package names not yet known)" % code(p))
+            deps.append("%s (declared; package names %s)" % (code(p), NOT_YET_KNOWN))
 
     # Network writes
     if has_diff:
@@ -372,7 +408,7 @@ def compute(plan_text, base):
         for p in diff_paths:
             if status[p] == "D" or numstat.get(p) is None:
                 continue
-            for n, text in added_lines(mb, p):
+            for n, text in added_lines.get(p, []):
                 if any(r.search(text) for r in NETWORK):
                     hits.append("`%s:%d`" % (p, n))
         network = listing(hits) if hits else "none"
@@ -447,6 +483,14 @@ def write_back(path, text, table):
         f.write(new)
 
 
+def read(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+    except OSError as e:
+        raise BadInput("cannot read plan: %s" % e)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--plan")
@@ -455,23 +499,16 @@ def main(argv=None):
     ap.add_argument("--write", action="store_true")
     try:
         a = ap.parse_args(argv)
-    except SystemExit as e:
-        return 2 if e.code else 0
+    except SystemExit as e:  # argparse exits 2 on a usage error, 0 on --help
+        return e.code
     try:
         plan_path = a.plan or a.compare
         if not plan_path:
             raise BadInput("pass --plan <file> or --compare <file>")
         if git("rev-parse", "--is-inside-work-tree", check=False, raw=True).returncode != 0:
             raise BadInput("not inside a git repository")
-        try:
-            with open(plan_path, encoding="utf-8") as f:
-                plan_text = f.read()
-            compare_text = plan_text
-            if a.compare and a.compare != plan_path:
-                with open(a.compare, encoding="utf-8") as f:
-                    compare_text = f.read()
-        except OSError as e:
-            raise BadInput("cannot read plan: %s" % e)
+        plan_text = read(plan_path)
+        compare_text = read(a.compare) if a.compare else plan_text
         base = resolve_base(a.base)
         rows, extra = compute(plan_text, base)
         if a.compare:

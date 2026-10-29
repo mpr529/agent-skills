@@ -19,52 +19,17 @@ What it checks (the format itself is described in pr-plan's SKILL.md):
     path, no `..`, no glob), and the list is not empty.
   - exactly one `<!-- scope-facts:begin -->` followed by exactly one `<!-- scope-facts:end -->`.
 """
-import re, sys
+import os, re, sys
 
-BEGIN, END = "<!-- scope-facts:begin -->", "<!-- scope-facts:end -->"
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from plan_format import BEGIN, END, FILE_BULLET, bad_path, fenced_lines, marker_lines, section, sections  # noqa: E402
+
 TAGS = {"DECIDE", "CHECK", "REFERENCE"}
 REQUIRED = ["Summary", "Value gate", "Approach", "Files to change", "Out of scope", "Test plan"]
-H2 = re.compile(r"^##\s+(?:\[([^\]]*)\]\s+)?(.+?)\s*$")
 MODEL = re.compile(r"^\*\*Model:\*\* \S")
 D_ITEM = re.compile(r"^- \[ \] \*\*D(\d+)\. [^*]+?\*\*")
 DEFAULT = re.compile(r"\*Default: [^*]+\*")
-FILE_BULLET = re.compile(r"^[-*]\s+`([^`]+)`")
 MAX_ITEMS, MAX_WORDS = 6, 60
-
-
-def fenced_lines(lines):
-    """Set of 0-based line indexes that are inside (or open/close) a ``` or ~~~ fence."""
-    inside, fence, out = False, None, set()
-    for i, line in enumerate(lines):
-        m = re.match(r"^\s*(```|~~~)", line)
-        if m and (not inside or line.strip().startswith(fence)):
-            out.add(i)
-            inside, fence = (not inside), m.group(1)
-            continue
-        if inside:
-            out.add(i)
-    return out
-
-
-def sections(lines, fenced):
-    """List of (index, tag, title) for H2 headings outside fences."""
-    res = []
-    for i, line in enumerate(lines):
-        if i in fenced:
-            continue
-        m = H2.match(line)
-        if m:
-            # A trailing parenthetical is a reading hint, not part of the name: `## Test plan (grouped)`.
-            res.append((i, m.group(1), re.sub(r"\s+\(.*\)$", "", m.group(2))))
-    return res
-
-
-def body(lines, heads, title):
-    for n, (i, _, t) in enumerate(heads):
-        if t == title:
-            end = heads[n + 1][0] if n + 1 < len(heads) else len(lines)
-            return i, lines[i + 1:end]
-    return None, None
 
 
 def bullets(start, block):
@@ -91,11 +56,13 @@ def check(text):
         v.append("line 1: must be the `# ` title")
     if len(lines) < 2 or lines[1].strip():
         v.append("line 2: must be blank")
-    if len(lines) < 3 or not MODEL.match(lines[2]) or 2 in fenced:
-        where = next((i + 1 for i, l in enumerate(lines) if "**Model:**" in l), None)
-        extra = " (found on line %d)" % where if where and where != 3 else ""
-        if len(lines) >= 3 and 2 in fenced and MODEL.match(lines[2]):
+    model_ok = len(lines) >= 3 and MODEL.match(lines[2])
+    if not model_ok or 2 in fenced:
+        if model_ok:
             extra = " (it is inside a code fence)"
+        else:
+            where = next((i + 1 for i, l in enumerate(lines) if "**Model:**" in l), None)
+            extra = " (found on line %d)" % where if where and where != 3 else ""
         v.append("line 3: must be `**Model:** <id>`, bold, no bullet, outside any code fence%s" % extra)
 
     # Attribution footer.
@@ -123,7 +90,7 @@ def check(text):
             v.append("heading `## %s` appears %d times" % (t, titles.count(t)))
 
     # Review these first.
-    start, block = body(lines, heads, "Review these first")
+    start, block = section(lines, heads, "Review these first")
     if block is not None:
         items = bullets(start, block)
         seen = {}
@@ -148,7 +115,7 @@ def check(text):
             v.append("line %d: with no decisions, write `None; approve to proceed`" % (start + 1))
 
     # Files to change.
-    start, block = body(lines, heads, "Files to change")
+    start, block = section(lines, heads, "Files to change")
     if block is not None:
         items = bullets(start, block)
         if not items:
@@ -158,18 +125,17 @@ def check(text):
             p = m.group(1).strip() if m else ""
             if not m or not p:
                 v.append("line %d: Files bullet must start with one backticked repo-relative path" % no)
-            elif p.startswith("/") or ".." in p.split("/") or re.search(r"[*?\[]", p):
+            elif bad_path(p):
                 v.append("line %d: `%s` is not a repo-relative path (no absolute path, `..` or glob)" % (no, p))
 
     # Scope-facts markers.
-    b = [i for i, l in enumerate(lines) if l.strip() == BEGIN]
-    e = [i for i, l in enumerate(lines) if l.strip() == END]
+    b, e = marker_lines(lines)
     if len(b) != 1 or len(e) != 1:
         v.append("need exactly one `%s` and one `%s` (found %d and %d)" % (BEGIN, END, len(b), len(e)))
     elif b[0] > e[0]:
         v.append("line %d: `%s` comes before `%s`" % (e[0] + 1, END, BEGIN))
     else:
-        s_start, _ = body(lines, heads, "Scope facts")
+        s_start, _ = section(lines, heads, "Scope facts")
         nxt = next((i for i, _, _ in heads if s_start is not None and i > s_start), len(lines))
         if s_start is None or not (s_start < b[0] < e[0] < nxt):
             v.append("line %d: the scope-facts markers must sit inside `## Scope facts`" % (b[0] + 1))
