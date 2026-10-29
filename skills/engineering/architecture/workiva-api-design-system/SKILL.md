@@ -2,6 +2,7 @@
 name: workiva-api-design-system
 description: Fetches the Workiva API Design System pages from Confluence to use as an authoritative reference when answering API design questions. Use when the user asks about API resource modeling, URL structure, sub-resources, async operations, pagination, HTTP methods, REST patterns, or any question about how Workiva APIs should be designed or structured.
 metadata:
+  owner: yuanwang-wf
   version: "1.0.0"
 ---
 
