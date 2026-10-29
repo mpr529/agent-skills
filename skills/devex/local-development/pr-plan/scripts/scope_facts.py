@@ -86,6 +86,11 @@ def git(*args, check=True, raw=False):
     return r.stdout.decode("utf-8", "surrogateescape")
 
 
+def ere_escape(text):
+    """Escape for git grep -E (POSIX ERE); Python's re.escape adds escapes such as `\\-` that ERE leaves undefined."""
+    return re.sub(r"([.^$*+?()\[\]{}|\\])", r"\\\1", text)
+
+
 def zsplit(out):
     return [norm(x) for x in out.split("\0") if x]
 
@@ -222,7 +227,9 @@ def exists_at(path, ref="HEAD"):
     return git("cat-file", "-e", "%s:%s" % (ref, path), check=False, raw=True).returncode == 0
 
 
-DIFF_OPTS = ("--no-renames", "--no-color", "--no-ext-diff", "--no-textconv")
+# --submodule=short: `diff.submodule=log` prints a submodule with no `diff --git` header, which would shift
+# every later block onto the wrong file.
+DIFF_OPTS = ("--no-renames", "--no-color", "--no-ext-diff", "--no-textconv", "--submodule=short")
 
 
 def diff_facts(mb):
@@ -400,7 +407,7 @@ def compute(plan_text, base):
 
         @functools.lru_cache(maxsize=None)
         def skill_refs(sd):
-            name = re.escape(os.path.basename(sd))
+            name = ere_escape(os.path.basename(sd))
             hits = grep_lines(["find_skill_dir %s([^A-Za-z0-9_-]|$)" % name, "/%s([^A-Za-z0-9_-]|$)" % name], fixed=False)
             return {f for f, _ in hits if not covers(sd + "/", f) and not matches(f, ignore)}
 
@@ -504,10 +511,16 @@ def write_back(path, text, table):
     lines = text.splitlines(keepends=True)
     nl = "\r\n" if lines and lines[0].endswith("\r\n") else "\n"
     new = "".join(lines[:block[0] + 1]) + table.replace("\n", nl) + "".join(lines[block[1]:])
+    path = os.path.realpath(path)  # a symlinked plan keeps its link
     tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8", newline="") as f:
-        f.write(new)
-    os.replace(tmp, path)
+    try:
+        with open(tmp, "w", encoding="utf-8", newline="") as f:
+            f.write(new)
+        os.replace(tmp, path)
+    except OSError as e:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        raise BadInput("cannot write plan: %s" % e)
 
 
 def read(path):

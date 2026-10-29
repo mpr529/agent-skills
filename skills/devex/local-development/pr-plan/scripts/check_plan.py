@@ -52,7 +52,7 @@ def bullets(start, block, fenced=()):
 
 def check(text):
     v = []
-    lines = text.replace("\r\n", "\n").split("\n")
+    lines = text.splitlines()  # the same split scope_facts.py uses, so line numbers agree
     fenced = fenced_lines(lines)
 
     # Model line: plan-gate.py needs it early, cost-audit.py needs `^**Model:**`.

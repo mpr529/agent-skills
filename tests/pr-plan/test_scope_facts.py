@@ -367,6 +367,16 @@ class Shared(Base):
         rows = self.repo.rows(plan("skills/x/alpha/scripts/run.py"), "--base", "master")
         self.assertEqual(rows["Shared code changed"], "`skills/x/alpha/scripts/run.py` (skill `alpha` named by 2 files)")
 
+    def test_hyphenated_skill_name(self):
+        self.assertEqual(sf.ere_escape("pr-plan.v2"), r"pr-plan\.v2")
+        self.repo.commit(files={"skills/x/my-skill/SKILL.md": "m\n", "skills/x/my-skill/run.py": "print(1)\n",
+                                "skills/x/beta/SKILL.md": "find_skill_dir my-skill\n",
+                                "skills/x/gamma/SKILL.md": "see skills/x/my-skill/\n"})
+        self.repo.git("update-ref", "refs/remotes/origin/master", "HEAD")
+        self.repo.commit(files={"skills/x/my-skill/run.py": "print(2)\n"})
+        rows = self.repo.rows(plan("skills/x/my-skill/run.py"), "--base", "master")
+        self.assertEqual(rows["Shared code changed"], "`skills/x/my-skill/run.py` (skill `my-skill` named by 2 files)")
+
     def test_skill_self_references_dont_count(self):
         self.repo.commit(files={"skills/x/alpha/SKILL.md": "find_skill_dir alpha\n", "skills/x/alpha/README": "/alpha\n"})
         self.repo.commit(files={"skills/x/alpha/scripts/run.py": "print(2)\n"})
@@ -437,6 +447,17 @@ class DepsAndNetwork(Base):
         self.repo.put({"README.md": None})
         os.symlink("docs/guide.md", os.path.join(self.repo.dir, "README.md"))
         self.repo.commit(files={"src/leaf.py": "x = 1\nrequests.post(u)\n"})
+        rows = self.repo.rows(plan("src/leaf.py"), "--base", "master")
+        self.assertEqual(rows["Network writes"], "`src/leaf.py:2`")
+
+    def test_submodule_log_format_keeps_files_aligned(self):
+        # With diff.submodule=log a submodule bump prints no `diff --git` header.
+        self.repo.git("config", "diff.submodule", "log")
+        sha = self.repo.git("rev-parse", "HEAD").strip()
+        self.repo.git("update-index", "--add", "--cacheinfo", "160000,%s,aaa" % sha)
+        self.repo.put({"src/leaf.py": "x = 1\nrequests.post(u)\n"})
+        self.repo.git("add", "src/leaf.py")
+        self.repo.git("commit", "-q", "-m", "c")
         rows = self.repo.rows(plan("src/leaf.py"), "--base", "master")
         self.assertEqual(rows["Network writes"], "`src/leaf.py:2`")
 
@@ -530,6 +551,21 @@ class Compare(Base):
         self.assertIn(b"| Files | 0 new, 1 changed |\r\n", raw)
         self.assertNotIn(b"\n", raw.replace(b"\r\n", b""))
         self.assertFalse(os.path.exists(self.repo.plan_path + ".tmp"))
+
+    def test_write_through_symlink(self):
+        real = os.path.join(self.repo.root, "real.md")
+        os.symlink(real, os.path.join(self.repo.root, "link.md"))
+        self.assertEqual(self.repo.run(plan("src/leaf.py", table=""), "--base", "master", "--write", name="link.md")[0], 0)
+        self.assertTrue(os.path.islink(self.repo.plan_path))
+        with open(real, encoding="utf-8") as f:
+            self.assertIn("| Files | 0 new, 1 changed |", f.read())
+
+    def test_failed_write_removes_tmp(self):
+        target = os.path.join(self.repo.root, "plan-dir")
+        os.mkdir(target)
+        with self.assertRaisesRegex(sf.BadInput, "cannot write plan"):
+            sf.write_back(target, plan("src/leaf.py", table=""), "| | |\n")
+        self.assertFalse(os.path.exists(target + ".tmp"))
 
     def test_write_needs_plan_not_compare(self):
         text = self.drafted("src/leaf.py")

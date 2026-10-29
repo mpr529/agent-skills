@@ -211,6 +211,12 @@ class CheckPlan(unittest.TestCase):
             with self.subTest(bad=bad):
                 self.assertRejects(sub(GOOD, "`src/app.py`", "`%s`" % bad), r"not a repo-relative path")
 
+    def test_line_numbers_match_scope_facts_split(self):
+        # scope_facts.py splits with splitlines(), which also breaks on a form feed; the linter must agree.
+        text = sub(GOOD, "`src/app.py`", "`/abs.py`").replace("## [DECIDE] Summary\n", "## [DECIDE] Summary\nx\x0cy\n", 1)
+        want = next(i + 1 for i, l in enumerate(text.splitlines()) if "`/abs.py`" in l)
+        self.assertIn("line %d:" % want, "\n".join(cp.check(text)))
+
     def test_empty_files_list(self):
         text = re.sub(r"(## \[CHECK\] Files to change\n)(- .*\n)+", r"\1TBD\n", GOOD)
         self.assertRejects(text, r"lists no files")

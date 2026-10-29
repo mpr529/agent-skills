@@ -608,6 +608,7 @@ Once the implementer commits (or implementation commits already existed), check 
 ```bash
 find_skill_dir() { for b in .claude/skills .cursor/skills .agents/skills "$HOME/.claude/skills" "$HOME/.cursor/skills" "$HOME/.agents/skills"; do [ -d "$b/$1" ] && { echo "$b/$1"; return; }; done; }
 PLAN_TMP=$(mktemp -d) && get_artifact 03-dev-plan > "$PLAN_TMP/03-dev-plan.md" \
+  && { grep -q 'Files to change' "$PLAN_TMP/03-dev-plan.md" || { echo "error: fetching 03-dev-plan returned no plan" >&2; false; }; } \
   && python3 "$(find_skill_dir pr-plan)/scripts/scope_facts.py" --base {default_branch} --compare "$PLAN_TMP/03-dev-plan.md"
 ```
 
