@@ -180,6 +180,16 @@ class CheckPlan(unittest.TestCase):
     def test_decision_without_default(self):
         self.assertRejects(sub(GOOD, " *Default: 429.*", ""), r"D1 has no `\*Default: \.\.\.\*`")
 
+    def test_decision_of_60_words_passes(self):
+        item = re.search(r"^- \[ \] \*\*D1\..*$", GOOD, re.M).group(0)
+        pad = " ".join(["word"] * (60 - (len(item.split()) - 3)))
+        self.assertEqual(cp.check(sub(GOOD, item, item + " " + pad)), [])
+
+    def test_fenced_markers_ignored(self):
+        text = sub(GOOD, "## [CHECK] Files to change\n",
+                   "```\n<!-- scope-facts:begin -->\n<!-- scope-facts:end -->\n```\n## [CHECK] Files to change\n")
+        self.assertEqual(cp.check(text), [])
+
     def test_decision_over_60_words(self):
         long = " ".join(["word"] * 60)
         self.assertRejects(sub(GOOD, "Partners see a new status code.", long), r"D1 is \d+ words \(max 60\)")

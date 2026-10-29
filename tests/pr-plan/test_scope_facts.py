@@ -291,6 +291,19 @@ class FilesAndSize(Base):
             rows = self.repo.rows(plan("src/leaf.py", files_heading=h), "--base", "master")
             self.assertEqual(rows["Files"], "0 new, 1 changed")
 
+    def test_untouched_declared_not_counted_once_diff_exists(self):
+        self.repo.commit(files={"src/leaf.py": "x = 2\n"})
+        rows = self.repo.rows(plan("src/leaf.py", "src/core.py"), "--base", "master")
+        self.assertEqual(rows["Files"], "0 new, 1 changed")
+
+    def test_run_from_subdirectory(self):
+        self.repo.commit(files={"src/core.py": "def f():\n    return 2\n"})
+        code, out, err = self.repo.run(plan("src/core.py"), "--base", "master")
+        sub = subprocess.run([sys.executable, SCRIPT, "--plan", self.repo.plan_path, "--base", "master"],
+                             cwd=os.path.join(self.repo.dir, "docs"), env=GIT_ENV, capture_output=True, text=True)
+        self.assertEqual((code, sub.returncode, sub.stdout), (0, 0, out))
+        self.assertIn("`src/core.py` (2 files name it)", out)
+
     def test_fenced_bullets_ignored(self):
         text = plan("src/leaf.py").replace("- `src/leaf.py`: why.\n", "- `src/leaf.py`: why.\n```\n- `src/core.py`: example\n```\n")
         self.assertEqual(self.repo.rows(text, "--base", "master")["Files"], "0 new, 1 changed")
@@ -392,6 +405,15 @@ class DepsAndNetwork(Base):
         self.assertEqual(rows["New dependencies"],
                          "`requirements.txt` (adds: redis, requests); `web/package.json` (adds: left-pad)")
 
+    def test_version_bumps_and_metadata_not_new(self):
+        self.repo.commit(files={"web/package.json": '{\n  "version": "1.0.0",\n  "dependencies": {\n    "a": "^1.0.0"\n  }\n}\n'})
+        self.repo.git("update-ref", "refs/remotes/origin/master", "HEAD")
+        self.repo.commit(files={"requirements.txt": "flask==3.1\n",
+                                "web/package.json": '{\n  "version": "1.0.1",\n  "dependencies": {\n    "a": "^1.1.0"\n  }\n}\n'})
+        rows = self.repo.rows(plan("requirements.txt", "web/package.json"), "--base", "master")
+        self.assertEqual(rows["New dependencies"], "`requirements.txt` (changed; no package names recognized); "
+                         "`web/package.json` (changed; no package names recognized)")
+
     def test_manifest_changed_without_names(self):
         self.repo.commit(files={"requirements.txt": "flask==3.0\n# comment\n"})
         rows = self.repo.rows(plan("requirements.txt"), "--base", "master")
@@ -448,6 +470,13 @@ class IgnorePaths(Base):
         self.assertEqual(rows["New dependencies"], "none")
         self.assertEqual(rows["Network writes"], "none")
 
+    def test_only_ignored_changes_is_no_diff(self):
+        self.repo.base_config("ignore_paths: ['**/evals/files/**']\n")
+        self.repo.commit(files={"s/evals/files/x.py": "requests.post(u)\n"})
+        rows = self.repo.rows(plan("src/leaf.py"), "--base", "master")
+        self.assertEqual(rows["Network writes"], "not yet known (no diff)")
+        self.assertTrue(rows["Size"].startswith("no diff yet"))
+
     def test_ignored_path_is_not_a_shared_candidate(self):
         self.repo.base_config("ignore_paths: [src/core.py]\n")
         self.repo.commit(files={"src/core.py": "def f():\n    return 2\n", "src/leaf.py": "x = 2\n"})
@@ -492,6 +521,15 @@ class Compare(Base):
         self.repo.run(text, "--base", "master", "--write")  # idempotent
         with open(self.repo.plan_path, encoding="utf-8") as f:
             self.assertEqual(f.read(), text)
+
+    def test_write_keeps_crlf(self):
+        text = plan("src/leaf.py", table="").replace("\n", "\r\n")
+        self.repo.run(text, "--base", "master", "--write")
+        with open(self.repo.plan_path, "rb") as f:
+            raw = f.read()
+        self.assertIn(b"| Files | 0 new, 1 changed |\r\n", raw)
+        self.assertNotIn(b"\n", raw.replace(b"\r\n", b""))
+        self.assertFalse(os.path.exists(self.repo.plan_path + ".tmp"))
 
     def test_write_needs_plan_not_compare(self):
         text = self.drafted("src/leaf.py")

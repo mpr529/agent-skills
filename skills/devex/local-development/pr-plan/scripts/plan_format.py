@@ -51,10 +51,12 @@ def section(lines, heads, title):
     return None, None
 
 
-def marker_lines(lines):
-    """(begin indexes, end indexes) of the scope-facts marker lines."""
-    return ([i for i, l in enumerate(lines) if l.strip() == BEGIN],
-            [i for i, l in enumerate(lines) if l.strip() == END])
+def marker_lines(lines, fenced=None):
+    """(begin indexes, end indexes) of the scope-facts marker lines outside fences."""
+    if fenced is None:
+        fenced = fenced_lines(lines)
+    return ([i for i, l in enumerate(lines) if l.strip() == BEGIN and i not in fenced],
+            [i for i, l in enumerate(lines) if l.strip() == END and i not in fenced])
 
 
 def marker_block(text):

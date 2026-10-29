@@ -226,7 +226,8 @@ DIFF_OPTS = ("--no-renames", "--no-color", "--no-ext-diff", "--no-textconv")
 
 
 def diff_facts(mb):
-    """Return {path: status}, {path: (added, deleted) or None for binary}, {path: [(lineno, added text)]}.
+    """Return {path: status}, {path: (added, deleted) or None for binary}, {path: [(lineno, added text)]},
+    {path: [removed text]}.
 
     One `--raw --numstat` call for the first two and one `-U0` patch for the added lines. The patch has one
     `diff --git` block per file pair, in the same order as the raw records, so blocks are matched by position
@@ -248,12 +249,13 @@ def diff_facts(mb):
             a, d, p = t.split("\t", 2)
             numstat[norm(p)] = None if a == "-" else (int(a), int(d))
         i += 1
-    added = {p: [] for p in order}
-    blocks, lineno, cur, header = iter(order), 0, None, None
+    added, removed = {p: [] for p in order}, {p: [] for p in order}
+    blocks, lineno, cur, gone, header = iter(order), 0, None, None, None
     for line in git("diff", "-U0", *DIFF_OPTS, mb, "HEAD").split("\n"):
         if line.startswith("diff --git "):
             if line != header:
-                cur, header = added.get(next(blocks, None)), line
+                p = next(blocks, None)
+                cur, gone, header = added.get(p), removed.get(p), line
             lineno = None
             continue
         if cur is None:
@@ -263,7 +265,9 @@ def diff_facts(mb):
             lineno = int(m.group(1))
         elif lineno is not None and line.startswith("+"):
             cur.append((lineno, line[1:])); lineno += 1
-    return status, numstat, added
+        elif lineno is not None and line.startswith("-"):
+            gone.append(line[1:])
+    return status, numstat, added, removed
 
 
 def grep_lines(patterns, fixed=True):
@@ -315,13 +319,20 @@ PKG_PATTERNS = {
 }
 
 
-def package_names(path, lines):
+# Keys a manifest line can set that are the package's own metadata, not a dependency.
+META_KEYS = {"name", "version", "description", "license", "edition", "authors", "private", "type", "main",
+             "module", "homepage", "repository", "readme", "rust-version", "publish", "packageManager"}
+
+
+def package_names(path, lines, removed=()):
+    """Names on added lines, minus names already on removed lines (a version bump is not a new dependency)."""
     base = path.rsplit("/", 1)[-1]
     pat = next((r for g, r in PKG_PATTERNS.items() if glob_re(g).match(base)), None)
     if pat is None:
         return []
-    names = {m.group(1) for _, text in lines for m in [pat.match(text)] if m}
-    return sorted(names, key=bkey)
+    names = lambda texts: {m.group(1) for text in texts for m in [pat.match(text)] if m}
+    new = names(t for _, t in lines) - names(removed) - META_KEYS
+    return sorted(new, key=bkey)
 
 
 def compute(plan_text, base):
@@ -340,25 +351,24 @@ def compute(plan_text, base):
         mb = r.stdout.decode().strip() if r.returncode == 0 else None
     if mb is None:
         notes.append("no merge-base with %s; declared paths only" % base_ref)
-    status, numstat, added_lines = diff_facts(mb) if mb else ({}, {}, {})
-    has_diff = bool(status)
+    status, numstat, added_lines, removed_lines = diff_facts(mb) if mb else ({}, {}, {}, {})
     if cfg["ignore_paths"]:  # applied once, so every row below skips these paths
         keep = lambda p: not matches(p, cfg["ignore_paths"])
         declared = [p for p in declared if keep(p)]
         status = {p: s for p, s in status.items() if keep(p)}
         numstat = {p: n for p, n in numstat.items() if keep(p)}
+    has_diff = bool(status)
     diff_paths = sorted(status, key=bkey)
 
-    # Files: declared ∪ diff. A declared directory is covered by its diff files, else counts as one.
+    # Files: the diff once one exists (untouched declared paths go to --compare); before that, the declared
+    # paths, a directory counting as one.
     files = {}
     for p in diff_paths:
         files[p] = {"A": "new", "D": "deleted"}.get(status[p], "changed")
-    untouched = []
-    for p in declared:
-        if any(covers(p, d) for d in diff_paths):
-            continue
-        untouched.append(p)
-        files[p] = "changed" if exists_at(p) else "new"
+    untouched = [p for p in declared if not any(covers(p, d) for d in diff_paths)]
+    if not has_diff:
+        for p in untouched:
+            files[p] = "changed" if exists_at(p) else "new"
     added = [p for p in diff_paths if not any(covers(d, p) for d in declared)]
     counts = [(k, sum(1 for v in files.values() if v == k)) for k in ("new", "changed", "deleted")]
     files_row = ", ".join("%d %s" % (n, k) for k, n in counts if n or k != "deleted")
@@ -411,7 +421,7 @@ def compute(plan_text, base):
     deps = []
     for p in manifests:
         if p in status and status[p] != "D":
-            names = package_names(p, added_lines.get(p, []))
+            names = package_names(p, added_lines.get(p, []), removed_lines.get(p, []))
             deps.append("%s (adds: %s)" % (code(p), ", ".join(names)) if names else "%s (changed; no package names recognized)" % code(p))
         elif p not in status:
             deps.append("%s (declared; package names %s)" % (code(p), NOT_YET_KNOWN))
@@ -492,14 +502,17 @@ def write_back(path, text, table):
     if not isinstance(block, tuple):
         raise BadInput("--write needs exactly one %s followed by one %s in %s" % (BEGIN, END, path))
     lines = text.splitlines(keepends=True)
-    new = "".join(lines[:block[0] + 1]) + table + "".join(lines[block[1]:])
-    with open(path, "w", encoding="utf-8") as f:
+    nl = "\r\n" if lines and lines[0].endswith("\r\n") else "\n"
+    new = "".join(lines[:block[0] + 1]) + table.replace("\n", nl) + "".join(lines[block[1]:])
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8", newline="") as f:
         f.write(new)
+    os.replace(tmp, path)
 
 
 def read(path):
     try:
-        with open(path, encoding="utf-8") as f:
+        with open(path, encoding="utf-8", newline="") as f:
             return f.read()
     except OSError as e:
         raise BadInput("cannot read plan: %s" % e)
@@ -525,6 +538,9 @@ def main(argv=None):
             raise BadInput("not inside a git repository")
         plan_text = read(plan_path)
         compare_text = read(a.compare) if a.compare else plan_text
+        plan_path = os.path.abspath(plan_path)
+        # git grep and ls-files only see below the cwd; every path in the table is relative to the top level.
+        os.chdir(git("rev-parse", "--show-toplevel").strip())
         base = resolve_base(a.base)
         rows, extra = compute(plan_text, base)
         if a.compare:

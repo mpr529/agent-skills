@@ -109,7 +109,7 @@ def check(text):
             seen[n] = no
             if not DEFAULT.search(item):
                 v.append("line %d: D%d has no `*Default: ...*`" % (no, n))
-            words = len(item.split())
+            words = len(item.split()) - 3  # the `- [ ]` checkbox is not words
             if words > MAX_WORDS:
                 v.append("line %d: D%d is %d words (max %d)" % (no, n, words, MAX_WORDS))
         if len(items) > MAX_ITEMS:
@@ -133,7 +133,7 @@ def check(text):
                 v.append("line %d: `%s` is not a repo-relative path (no absolute path, `..` or glob)" % (no, p))
 
     # Scope-facts markers.
-    b, e = marker_lines(lines)
+    b, e = marker_lines(lines, fenced)
     if len(b) != 1 or len(e) != 1:
         v.append("need exactly one `%s` and one `%s` (found %d and %d)" % (BEGIN, END, len(b), len(e)))
     elif b[0] > e[0]:

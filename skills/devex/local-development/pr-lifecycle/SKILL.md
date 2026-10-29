@@ -603,7 +603,7 @@ The implementer must **not** short-circuit: it reads the actual code before writ
 
 Once the implementer commits (or implementation commits already existed), check the diff again to confirm non-empty.
 
-**Scope facts from the real diff.** Fetch the stored plan (never a temp file left from Step 3) and run pr-plan's script against it, in one Bash call:
+**Scope facts from the real diff.** Fetch the stored plan (never a temp file left from Step 3) and run pr-plan's script against it, in one Bash call. Shell state does not carry between calls, so that call must first set `BASE_URL`, `API_KEY`, `REPO`, `PR_NUMBER` and define `get_artifact` (the Setup helpers above):
 
 ```bash
 find_skill_dir() { for b in .claude/skills .cursor/skills .agents/skills "$HOME/.claude/skills" "$HOME/.cursor/skills" "$HOME/.agents/skills"; do [ -d "$b/$1" ] && { echo "$b/$1"; return; }; done; }
