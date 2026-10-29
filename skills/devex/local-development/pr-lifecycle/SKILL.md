@@ -4,7 +4,7 @@ description: Maintains a full numbered audit trail (via ai-sdlc-artifacts servic
 allowed-tools: Bash(git:*), Bash(gh:*), Bash(make:*), Bash(cat:~/.*), Bash(curl:*), Bash(source:~/.*), Bash(mktemp:*), Bash(printf:*), Bash(read:*), Bash(cp:*), Bash(jq:*), Bash(python3:*), Bash(ls:*), Bash(find:*), Bash(grep:*), Bash(date:*), Bash(cut:*), Bash(head:*), Bash(awk:*)
 metadata:
   owner: jeffrudnick-wk
-  version: 2.20.0
+  version: 2.20.1
 ---
 
 # Skill: pr-lifecycle

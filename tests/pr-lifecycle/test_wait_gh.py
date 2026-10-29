@@ -1,4 +1,6 @@
-"""Self-test for wait-gh.py using a fake `gh` on PATH. Run: python3 wait_gh_selftest.py"""
+"""Offline tests for wait-gh.py using a fake `gh` on PATH.
+Run: python3 -m unittest discover -s tests/pr-lifecycle   (from the repo root)
+"""
 import os
 import stat
 import subprocess
@@ -7,7 +9,8 @@ import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SCRIPT = os.path.join(HERE, "wait-gh.py")
+SKILL = os.path.join(os.path.dirname(os.path.dirname(HERE)), "skills", "devex", "local-development", "pr-lifecycle")
+SCRIPT = os.path.join(SKILL, "wait-gh.py")
 
 
 def run(mode, rc, stdout="", stderr="", extra=(), poll="1", slice_s="3"):
@@ -29,6 +32,11 @@ def run(mode, rc, stdout="", stderr="", extra=(), poll="1", slice_s="3"):
 class WaitGh(unittest.TestCase):
     def test_nochecks_pending_exit_8_is_data(self):
         rc, out = run("nochecks", 8, stdout='[{"bucket":"pending"}]')
+        self.assertEqual(rc, 0)
+        self.assertIn("end=done", out)
+
+    def test_nochecks_failed_check_exit_1_is_data(self):
+        rc, out = run("nochecks", 1, stdout='[{"bucket":"fail"}]')
         self.assertEqual(rc, 0)
         self.assertIn("end=done", out)
 

@@ -44,8 +44,9 @@ def nochecks(pr, deadline):
         r = gh("pr", "checks", pr, "--json", "bucket", deadline=deadline)
         if r is None:
             return "slice-ended"
-        # exit 8 means checks pending; the JSON is still on stdout
-        if r.returncode in (0, 8):
+        # exit 8 means checks pending, and some gh versions exit 1 when a check
+        # failed; either way the JSON is still on stdout
+        if r.returncode in (0, 8) or (r.returncode == 1 and r.stdout.strip()):
             try:
                 if json.loads(r.stdout):
                     return "done"
