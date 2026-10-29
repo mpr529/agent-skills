@@ -291,6 +291,10 @@ class FilesAndSize(Base):
             rows = self.repo.rows(plan("src/leaf.py", files_heading=h), "--base", "master")
             self.assertEqual(rows["Files"], "0 new, 1 changed")
 
+    def test_fenced_bullets_ignored(self):
+        text = plan("src/leaf.py").replace("- `src/leaf.py`: why.\n", "- `src/leaf.py`: why.\n```\n- `src/core.py`: example\n```\n")
+        self.assertEqual(self.repo.rows(text, "--base", "master")["Files"], "0 new, 1 changed")
+
     def test_uncommitted_changes_ignored(self):
         self.repo.put({"src/leaf.py": "dirty\n"})
         rows = self.repo.rows(plan("src/leaf.py"), "--base", "master")
@@ -322,6 +326,15 @@ class Shared(Base):
         "skills/x/gamma/SKILL.md": "gamma\n",
         "tests/t1.py": "x\n",
     })
+
+    def test_grep_error_is_bad_input(self):
+        fake = subprocess.CompletedProcess([], 128, b"", b"fatal: bad")
+        orig, sf.git = sf.git, lambda *a, **k: fake
+        try:
+            with self.assertRaisesRegex(sf.BadInput, "git grep failed: fatal: bad"):
+                sf.grep_lines(["x"])
+        finally:
+            sf.git = orig
 
     def test_full_path_named_by_two_files(self):
         self.repo.commit(files={"src/core.py": "def f():\n    return 2\n", "src/leaf.py": "x = 2\n"})
@@ -397,6 +410,14 @@ class DepsAndNetwork(Base):
         rows = self.repo.rows(plan("src/leaf.py"), "--base", "master")
         self.assertEqual(rows["Network writes"], "`ops/run.sh:1`, `src/leaf.py:3`, `web/a.js:1`")
 
+    def test_typechange_keeps_later_files_aligned(self):
+        # A file-to-symlink change prints two patch blocks for one raw record.
+        self.repo.put({"README.md": None})
+        os.symlink("docs/guide.md", os.path.join(self.repo.dir, "README.md"))
+        self.repo.commit(files={"src/leaf.py": "x = 1\nrequests.post(u)\n"})
+        rows = self.repo.rows(plan("src/leaf.py"), "--base", "master")
+        self.assertEqual(rows["Network writes"], "`src/leaf.py:2`")
+
     def test_no_network_writes(self):
         self.repo.commit(files={"src/leaf.py": "x = 9\n"})
         self.assertEqual(self.repo.rows(plan("src/leaf.py"), "--base", "master")["Network writes"], "none")
@@ -469,6 +490,14 @@ class Compare(Base):
         self.assertIn("<!-- scope-facts:begin -->\n| | |\n|---|---|\n| Files | 0 new, 1 changed |", text)
         self.assertTrue(text.endswith("## [CHECK] Out of scope\n- x\n"))
         self.repo.run(text, "--base", "master", "--write")  # idempotent
+        with open(self.repo.plan_path, encoding="utf-8") as f:
+            self.assertEqual(f.read(), text)
+
+    def test_write_needs_plan_not_compare(self):
+        text = self.drafted("src/leaf.py")
+        code, out, err = self.repo.run(text, "--compare", "PLAN", "--base", "master", "--write")
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("--write needs --plan", err)
         with open(self.repo.plan_path, encoding="utf-8") as f:
             self.assertEqual(f.read(), text)
 

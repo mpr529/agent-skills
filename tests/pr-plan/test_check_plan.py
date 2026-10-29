@@ -119,6 +119,10 @@ class CheckPlan(unittest.TestCase):
         text = re.sub(r"(- \[ \].*\n)+", "", GOOD)
         self.assertRejects(text, r"None; approve to proceed")
 
+    def test_fenced_bullets_not_linted(self):
+        text = sub(GOOD, "## [CHECK] Files to change\n", "## [CHECK] Files to change\n```\n- not a path\n```\n")
+        self.assertEqual(cp.check(text), [])
+
     def test_gaps_in_d_numbers_allowed(self):
         self.assertEqual(cp.check(sub(GOOD, "**D2.", "**D5.")), [])
 

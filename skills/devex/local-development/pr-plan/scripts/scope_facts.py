@@ -17,7 +17,7 @@ Note rows. Rows that need code to exist say `not yet known (no diff)` until a di
               target of origin/HEAD. Both the config read and the merge-base use origin/<base>.
   --compare   also add a `Changed since plan` row comparing this run with the table between the plan's
               scope-facts markers. Declared paths are read from this plan unless --plan is given.
-  --write     replace the text between the plan's scope-facts markers with the table (in place).
+  --write     replace the text between the --plan file's scope-facts markers with the table (in place).
 
 Config: `.claude/pr-plan.yml` read from origin/<base> (never the working tree or PR head). Keys, each a list
 of globs that replaces the built-in default: ignore_paths, protected_paths, shared_paths, shared_ignore,
@@ -30,7 +30,7 @@ across runs for the same repo state.
 import argparse, functools, os, re, subprocess, sys, unicodedata
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from plan_format import BEGIN, END, FILE_BULLET, bad_path, marker_block, section, sections  # noqa: E402
+from plan_format import BEGIN, END, FILE_BULLET, bad_path, fenced_lines, marker_block, section, sections  # noqa: E402
 
 # Placeholder wording for facts that need code to exist; --compare skips any row that contains one.
 NOT_YET_KNOWN, NO_DIFF_YET = "not yet known", "no diff yet"
@@ -90,6 +90,7 @@ def zsplit(out):
     return [norm(x) for x in out.split("\0") if x]
 
 
+@functools.lru_cache(maxsize=None)
 def glob_re(pattern):
     """Glob to regex: `**` crosses `/`, `*` and `?` don't. A pattern with no `/` matches the basename too."""
     i, out = 0, ""
@@ -141,12 +142,13 @@ def listing(items, limit=10):
 def declared_paths(plan_text):
     """Return (paths, skipped) from the Files to change section. Raises BadInput if missing or empty."""
     lines = plan_text.splitlines()
-    _, block = section(lines, sections(lines), "Files to change")
+    fenced = fenced_lines(lines)
+    start, block = section(lines, sections(lines, fenced), "Files to change")
     if block is None:
         raise BadInput("plan has no `## Files to change` section")
     paths, skipped = [], []
-    for line in block:
-        m = FILE_BULLET.match(line)
+    for k, line in enumerate(block):
+        m = None if start + 1 + k in fenced else FILE_BULLET.match(line)
         if not m:
             continue
         p = norm(m.group(1).strip())
@@ -228,7 +230,8 @@ def diff_facts(mb):
 
     One `--raw --numstat` call for the first two and one `-U0` patch for the added lines. The patch has one
     `diff --git` block per file pair, in the same order as the raw records, so blocks are matched by position
-    rather than by parsing (possibly quoted) names out of the patch headers.
+    rather than by parsing (possibly quoted) names out of the patch headers. A type change (file to symlink)
+    prints two blocks with the same header for one raw record, so a repeated header stays on the same file.
     """
     status, numstat, order = {}, {}, []
     toks = git("diff", "-z", "--raw", "--numstat", *DIFF_OPTS, mb, "HEAD").split("\0")
@@ -246,10 +249,12 @@ def diff_facts(mb):
             numstat[norm(p)] = None if a == "-" else (int(a), int(d))
         i += 1
     added = {p: [] for p in order}
-    blocks, lineno, cur = iter(order), 0, None
+    blocks, lineno, cur, header = iter(order), 0, None, None
     for line in git("diff", "-U0", *DIFF_OPTS, mb, "HEAD").split("\n"):
         if line.startswith("diff --git "):
-            cur, lineno = added.get(next(blocks, None)), None
+            if line != header:
+                cur, header = added.get(next(blocks, None)), line
+            lineno = None
             continue
         if cur is None:
             continue
@@ -266,7 +271,10 @@ def grep_lines(patterns, fixed=True):
     args = ["grep", "-I", "-z", "-F" if fixed else "-E"]
     for p in patterns:
         args += ["-e", p]
-    out = git(*args, "HEAD", "--", check=False)
+    r = git(*args, "HEAD", "--", check=False, raw=True)
+    if r.returncode > 1:  # 1 is "no match"
+        raise BadInput("git grep failed: %s" % r.stderr.decode("utf-8", "replace").strip())
+    out = r.stdout.decode("utf-8", "surrogateescape")
     res = []
     for rec in out.split("\n"):
         if rec.startswith("HEAD:") and "\0" in rec:
@@ -511,6 +519,8 @@ def main(argv=None):
         plan_path = a.plan or a.compare
         if not plan_path:
             raise BadInput("pass --plan <file> or --compare <file>")
+        if a.write and not a.plan:
+            raise BadInput("--write needs --plan (it would overwrite the --compare baseline)")
         if git("rev-parse", "--is-inside-work-tree", check=False, raw=True).returncode != 0:
             raise BadInput("not inside a git repository")
         plan_text = read(plan_path)

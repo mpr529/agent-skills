@@ -32,10 +32,14 @@ DEFAULT = re.compile(r"\*Default: [^*]+\*")
 MAX_ITEMS, MAX_WORDS = 6, 60
 
 
-def bullets(start, block):
-    """Top-level bullets with their indented continuation lines: [(line_no, text)]. `start` is the heading index."""
+def bullets(start, block, fenced=()):
+    """Top-level bullets with their indented continuation lines: [(line_no, text)]. `start` is the heading index.
+    Lines inside a code fence (`fenced`, 0-based indexes) are skipped."""
     out, cur = [], None
     for k, line in enumerate(block):
+        if start + 1 + k in fenced:
+            cur = None
+            continue
         if re.match(r"^[-*]\s", line):
             cur = [start + k + 2, line]
             out.append(cur)
@@ -92,7 +96,7 @@ def check(text):
     # Review these first.
     start, block = section(lines, heads, "Review these first")
     if block is not None:
-        items = bullets(start, block)
+        items = bullets(start, block, fenced)
         seen = {}
         for no, item in items:
             m = D_ITEM.match(item)
@@ -117,7 +121,7 @@ def check(text):
     # Files to change.
     start, block = section(lines, heads, "Files to change")
     if block is not None:
-        items = bullets(start, block)
+        items = bullets(start, block, fenced)
         if not items:
             v.append("line %d: `## Files to change` lists no files" % (start + 1))
         for no, item in items:
