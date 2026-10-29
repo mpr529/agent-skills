@@ -6,6 +6,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -27,6 +28,24 @@ def run(mode, rc, stdout="", stderr="", extra=(), poll="1", slice_s="3"):
         r = subprocess.run([sys.executable, "-I", SCRIPT, mode, "1", "--slice-seconds", slice_s, *extra],
                            capture_output=True, text=True, env=env)
         return r.returncode, r.stdout.strip()
+
+
+def run_seq(mode, steps, poll="1", slice_s="3"):
+    """Like run(), but the fake gh answers call i with steps[i] = (rc, stdout, stderr); the last step repeats."""
+    with tempfile.TemporaryDirectory() as d:
+        lines = ["#!/bin/sh", f"n=$(cat '{d}/n' 2>/dev/null || echo 0)", f"echo $((n+1)) > '{d}/n'"]
+        for i, (rc, out, err) in enumerate(steps):
+            cond = f"[ $n -ge {i} ]" if i == len(steps) - 1 else f"[ $n -eq {i} ]"
+            lines.append(f"if {cond}; then printf '%s' '{out}'; printf '%s' '{err}' >&2; exit {rc}; fi")
+        gh = os.path.join(d, "gh")
+        with open(gh, "w") as f:
+            f.write("\n".join(lines) + "\n")
+        os.chmod(gh, os.stat(gh).st_mode | stat.S_IXUSR)
+        env = {**os.environ, "PATH": d + os.pathsep + os.environ["PATH"], "WAIT_GH_POLL": poll}
+        start = time.time()
+        r = subprocess.run([sys.executable, "-I", SCRIPT, mode, "1", "--slice-seconds", slice_s],
+                           capture_output=True, text=True, env=env)
+        return r.returncode, r.stdout.strip(), time.time() - start
 
 
 class WaitGh(unittest.TestCase):
@@ -68,12 +87,19 @@ class WaitGh(unittest.TestCase):
     def test_checks_finished_with_failures(self):
         self.assertIn("end=done", run("checks", 1, stdout="build fail")[1])
 
-    def test_checks_still_pending(self):
-        self.assertIn("end=slice-ended", run("checks", 8, stdout="build pending")[1])
+    def test_checks_still_pending_waits_whole_slice(self):
+        rc, out, took = run_seq("checks", [(8, "build pending", "")])
+        self.assertEqual((rc, "end=slice-ended" in out), (0, True))
+        self.assertGreaterEqual(took, 2.5)  # not an early return the caller reads as a gh error
 
-    def test_checks_no_checks_reported_is_paced(self):
-        rc, out = run("checks", 1, stderr="no checks reported", poll="1")
+    def test_checks_no_checks_reported_waits_whole_slice(self):
+        rc, out, took = run_seq("checks", [(1, "", "no checks reported")])
         self.assertIn("end=slice-ended", out)
+        self.assertGreaterEqual(took, 2.5)
+
+    def test_checks_no_checks_then_pass_is_done(self):
+        rc, out, _ = run_seq("checks", [(1, "", "no checks reported"), (0, "build pass", "")], slice_s="5")
+        self.assertEqual((rc, "end=done" in out), (0, True))
 
     def test_checks_gh_failure_is_gh_error(self):
         rc, out = run("checks", 4, stderr="boom")

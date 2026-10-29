@@ -4,7 +4,7 @@ description: Maintains a full numbered audit trail (via ai-sdlc-artifacts servic
 allowed-tools: Bash(git:*), Bash(gh:*), Bash(make:*), Bash(cat:~/.*), Bash(curl:*), Bash(source:~/.*), Bash(mktemp:*), Bash(printf:*), Bash(read:*), Bash(cp:*), Bash(jq:*), Bash(python3:*), Bash(ls:*), Bash(find:*), Bash(grep:*), Bash(date:*), Bash(cut:*), Bash(head:*), Bash(awk:*)
 metadata:
   owner: jeffrudnick-wk
-  version: 2.20.1
+  version: 2.20.2
 ---
 
 # Skill: pr-lifecycle
@@ -308,13 +308,13 @@ Pending CI and an unresolved `mergeable` never end the turn, never go to the use
 
 1. Before the first call, capture the head SHA with `gh pr view {N} --json headRefOid -q .headRefOid` and write it to a scratch file `wait-{N}.state` in your tool's temp or scratchpad directory (a `sha=` line). Shell variables do not survive between Bash calls or a context compaction, so never rely on one for the SHA or the wait start.
 2. Resolve `$SKILL_DIR` first (Configuration), even at Step 0 on a first run. One call per slice: `python3 "$SKILL_DIR/wait-gh.py" {mode} {N} [--since EPOCH]` with an explicit Bash `timeout` of `540000` ms (the script's own slice is 450 s; pass `--slice-seconds` lower if your tool's limit is lower). Modes: `checks` (pending checks; wraps `gh pr checks --watch --interval 30`), `nochecks` ("no checks reported" yet), `mergeable` (`mergeable` is `UNKNOWN`). Omit `--since` on the first slice of a wait site, then record the `since=` value it prints on a line `{site}.since=` in `wait-{N}.state` (`{site}` is `ci` or `mergeable`; replace that site's line when a new wait starts, never reuse another site's) and pass it on every later slice. The script paces itself with `sleep`; never replace that pacing with back-to-back unpaced calls. Where your tool can background a command and resume on its exit, that is fine too.
-3. After every call, re-read with `gh pr checks {N} --json state,bucket` (or `gh pr view {N} --json mergeable`) and decide from that output; the script's exit code and `end=` never say whether the checks passed. Terminal means no check has `bucket` `pending`; `cancel` and `fail` are terminal and handled as failures by Step 6. A call killed by the timeout is non-terminal: launch the next slice in the same turn. A slice that prints `end=gh-error`, prints no `slice=` line, or returns after far less than its slice length without `end=done` did not wait: treat it as the `gh` error of item 4, not as a pending check.
+3. After every call, re-read with `gh pr checks {N} --json state,bucket` (or `gh pr view {N} --json mergeable`) plus `gh pr view {N} --json headRefOid -q .headRefOid`, and decide from that output; the script's exit code and `end=` never say whether the checks passed. Terminal means no check has `bucket` `pending`; `cancel` and `fail` are terminal and handled as failures by Step 6. A call killed by the timeout is non-terminal: launch the next slice in the same turn. A slice that prints `end=gh-error`, prints no `slice=` line, or returns after far less than its slice length without `end=done` did not wait: treat it as the `gh` error of item 4, not as a pending check.
 4. A `gh` or network error on the re-read: retry once, then stop and report (the Step 0.6 rule). It does not count toward the bound.
-5. If `headRefOid` no longer equals the `sha=` in `wait-{N}.state` and this run did not push, someone else pushed: re-capture it, update the file and keep waiting on the new head without resetting `since`, and note the drift (old and new SHA) in the `06-ci` artifact, because Steps 4-5 ran on the old head. A push by this run (a CI fix, a sync merge) starts a fresh wait (new `sha=`, no `--since`).
-6. **Bound.** Measured in elapsed time by the script, so a slice that returns early cannot burn it. The script prints `bound=hit` once `waited` passes 5400 s for CI (90 min) or 1500 s for `mergeable` (25 min); when a re-read that shows no terminal result follows a `bound=hit` slice, stop. Run `/report blocked` with a one-line note (skip it with a mention in the final message if `report-status.sh` says `WORKER_KEY` is not set) and finish with a final message naming the pending checks (or `mergeable`), the head SHA and the step you were in. Write no stage artifact and change no README row; the step's cost refresh still runs when a README exists (at Step 0 on a first run none does, so the stop is `/report blocked` plus the message only).
+5. If the re-read `headRefOid` no longer equals the `sha=` in `wait-{N}.state` and this run did not push, someone else pushed: re-capture it, update the file and keep waiting on the new head without resetting `since`, and note the drift (old and new SHA) in the `06-ci` artifact, because Steps 4-5 ran on the old head. A push by this run (a CI fix, a sync merge) starts a fresh wait (new `sha=`, no `--since`).
+6. **Bound.** Measured in elapsed time by the script, so a slice that returns early cannot burn it. The script prints `bound=hit` once `waited` passes 5400 s for CI (90 min) or 1500 s for `mergeable` (25 min); when a re-read that shows no terminal result follows a `bound=hit` slice, stop. If your environment provides a `/report` command, run `/report blocked` with a one-line note; otherwise (or if it says `WORKER_KEY` is not set) skip it and say so in the final message. Finish with a final message naming the pending checks (or `mergeable`), the head SHA and the step you were in. Write no stage artifact and change no README row; the step's cost refresh still runs when a README exists (at Step 0 on a first run none does, so the stop is the optional `/report blocked` plus the message only).
 7. On re-invoke after a bound stop, Step 0.6 and Step 6 resume with a fresh wait (no `--since`). At the Sync site the human re-invokes once CI is green (known limit: it has no resumable state of its own).
 
-Not covered here: `/pr-prepare`, `/pr-qa` and the monitor/resolve-CI skills keep their own waits; no-CI repos, merge-gate exclusion and rate-limit backoff are unchanged. A pending merge-gate check still counts as pending.
+Not covered here: `/pr-prepare`, `/pr-qa` and the monitor/resolve-CI skills keep their own waits; merge-gate exclusion and rate-limit backoff are unchanged. No-CI repos are not detected: a PR that never gets checks waits the full 90-min CI bound on each invocation, then stops as in item 6. A pending merge-gate check still counts as pending.
 
 ---
 
@@ -745,7 +745,7 @@ Once outcome is determined (passed, or failed-and-exhausted), POST `06-ci`:
 
 **Outcome:** {passed / failed}
 **PR:** #{N}
-**SHA:** {head commit SHA}
+**SHA:** {`headRefOid` from the final re-read}
 **Timestamp:** {ISO-8601 UTC now}
 ```
 

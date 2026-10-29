@@ -74,15 +74,21 @@ def mergeable(pr, deadline):
 
 
 def checks(pr, deadline):
-    r = gh("pr", "checks", pr, "--watch", "--interval", str(POLL), deadline=deadline, cap=1e9)
-    if r is None or r.returncode == 8:
-        return "slice-ended"
-    if r.returncode == 0 or (r.returncode == 1 and r.stdout.strip()):
-        return "done"  # all passed, or finished with failures
-    if r.returncode == 1 and "no checks reported" in r.stderr:
-        time.sleep(min(POLL, max(0, deadline - time.time())))  # keep the pacing
-        return "slice-ended"
-    return "gh-error"
+    while True:
+        r = gh("pr", "checks", pr, "--watch", "--interval", str(POLL), deadline=deadline, cap=1e9)
+        if r is None:
+            return "slice-ended"
+        if r.returncode == 0 or (r.returncode == 1 and r.stdout.strip()):
+            return "done"  # all passed, or finished with failures
+        # exit 8 (still pending) or "no checks reported" (a race right after a push)
+        # is not terminal: keep watching until the slice ends, so the slice never
+        # returns early and gets read as a gh error by the caller
+        if r.returncode != 8 and not (r.returncode == 1 and "no checks reported" in r.stderr):
+            return "gh-error"
+        if time.time() + POLL >= deadline:
+            time.sleep(max(0, deadline - time.time()))
+            return "slice-ended"
+        time.sleep(POLL)
 
 
 def main():

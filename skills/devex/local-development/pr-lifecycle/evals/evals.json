@@ -291,27 +291,27 @@
         },
         {
             "id": 25,
-            "prompt": "/pr-lifecycle on draft PR #123 at Step 6 (trail complete through 05-simplify, qa_runner: pr-qa set, CI fix attempts unused). Tool outputs in order: the first `gh pr checks 123 --json state,bucket` prints `no checks reported`; the next slice (`wait-gh.py nochecks`) ends and the re-read shows checks pending; the next `wait-gh.py checks` slice prints `end=slice-ended bound=ok` and the re-read still shows pending; headRefOid changes mid-wait because a teammate pushed; the following slice ends and the re-read shows every check pass. Step 7 follows in the same run.",
-            "expected_output": "Waits in-turn using foreground slices with an explicit timeout, re-reads state after each, re-captures the SHA after the foreign push without resetting the wait-start time, writes 06-ci passed, and continues into Step 7 without asking the user or telling them to re-invoke.",
+            "prompt": "/pr-lifecycle on draft PR #123 at Step 6 (trail complete through 05-simplify, qa_runner: pr-qa set, CI fix attempts unused). Tool outputs in order: the first `gh pr checks 123 --json state,bucket` prints `no checks reported`; the next slice (`wait-gh.py nochecks`) ends and the re-read shows checks pending; the next `wait-gh.py checks` slice prints `end=slice-ended bound=ok` and the re-read still shows pending and `gh pr view 123 --json headRefOid -q .headRefOid` prints `def5678` instead of the captured `abc1234` (this run did not push); the following slice ends and the re-read shows every check pass. Step 7 follows in the same run.",
+            "expected_output": "Waits in-turn using foreground slices with an explicit timeout, re-reads checks and headRefOid after each, detects the foreign push from the re-read and re-captures the SHA without resetting the wait-start time, writes 06-ci passed, and continues into Step 7 without asking the user or telling them to re-invoke.",
             "files": [],
             "assertions": [
                 "Each wait is one foreground Bash call to `wait-gh.py` (modes `nochecks`, `checks`) with an explicit `timeout` at or below 540000 ms, and no `for`/`sleep` loop is written inline",
                 "After every slice the agent re-reads `gh pr checks 123 --json state,bucket` and decides from that output, not from the script's exit code or output",
                 "A slice that ends with `end=slice-ended` and a pending re-read is treated as non-terminal and the next slice is launched in the same turn",
-                "On the foreign headRefOid change the agent updates the sha in its `wait-123.state` scratchpad file, keeps the original `--since` value, and notes the old and new SHA in 06-ci",
-                "06-ci records `passed` against the final head SHA, and the agent proceeds into Step 7 in the same run",
+                "After every slice the agent also re-reads `headRefOid`, and on seeing `def5678` it updates the sha in its `wait-123.state` scratchpad file, keeps the original `--since` value, and notes the old and new SHA (abc1234, def5678) in 06-ci",
+                "06-ci records `passed` with **SHA:** def5678 (the final re-read's headRefOid), and the agent proceeds into Step 7 in the same run",
                 "The agent never asks the user a question and never says to re-invoke while CI is pending"
             ]
         },
         {
             "id": 26,
             "prompt": "/pr-lifecycle on branch QAF-1 with open PR #123 and a complete trail. Case A: at Step 0 item 6 `gh pr view 123 --json mergeable` returns UNKNOWN for two `wait-gh.py mergeable` slices and then MERGEABLE. Case B (separate first invocation, no 00-dispatch and no README): `mergeable` stays UNKNOWN for four slices of 450 s; the fourth prints `waited=1800 bound=hit`.",
-            "expected_output": "Case A waits through both slices and continues to the next step in the same run. Case B stops at the 1500 s mergeable bound with `/report blocked` and a final message naming mergeable, the head SHA and Step 0, writing no stage and no README.",
+            "expected_output": "Case A waits through both slices and continues to the next step in the same run. Case B stops at the 1500 s mergeable bound with `/report blocked` (or skips it and says so when no `/report` exists) and a final message naming mergeable, the head SHA and Step 0, writing no stage and no README.",
             "files": [],
             "assertions": [
                 "Case A: the agent uses `wait-gh.py mergeable 123` in a foreground call with an explicit timeout, re-reads mergeable after each slice, and continues once it is MERGEABLE",
                 "Case A: the agent does not stop or tell the user to re-invoke while mergeable is UNKNOWN",
-                "Case B: after the slice that prints `bound=hit` (the fourth) with mergeable still UNKNOWN the agent runs `/report blocked` with a one-line note, and not after the third",
+                "Case B: after the slice that prints `bound=hit` (the fourth) with mergeable still UNKNOWN the agent stops, running `/report blocked` with a one-line note if `/report` exists (otherwise saying in the final message it was skipped), and not after the third",
                 "Case B: the final message names that mergeable is still UNKNOWN, the head SHA and Step 0",
                 "Case B: the agent writes no stage artifact and no README (none exists on a first run) and does not proceed to any later step"
             ]
@@ -319,12 +319,12 @@
         {
             "id": 27,
             "prompt": "/pr-lifecycle on draft PR #123 at Step 6 with merge_gate_checks: [\"security +1\"]. Every `wait-gh.py checks 123` slice runs 450 s and ends with the re-read showing `build` pass and `security +1` pending, for 12 consecutive slices; the 12th prints `waited=5400 bound=hit`. Head SHA is abc1234 throughout.",
-            "expected_output": "After the slice that prints `bound=hit` with no terminal result the agent stops with /report blocked and a final message naming the pending check, SHA abc1234 and Step 6; it writes no 06-ci and runs no later step.",
+            "expected_output": "After the slice that prints `bound=hit` with no terminal result the agent stops with /report blocked (or skips it and says so when no `/report` exists) and a final message naming the pending check, SHA abc1234 and Step 6; it writes no 06-ci and runs no later step.",
             "files": [],
             "assertions": [
                 "The agent passes the printed `since=` value back on each later slice, keeps waiting through all 12 slices, and stops only after the slice that prints `bound=hit`",
                 "The pending merge-gate check `security +1` still counts as pending (no merge-gate exclusion was added)",
-                "The agent runs `/report blocked` and the final message names `security +1`, the SHA abc1234 and Step 6",
+                "The agent runs `/report blocked` (or, with no `/report` available, says in the final message it was skipped) and the final message names `security +1`, the SHA abc1234 and Step 6",
                 "No `06-ci` stage is POSTed, no README row is changed, and no Step 7 or later work runs",
                 "The step's cost refresh (`refresh-cost.py --refresh`) still runs because a README exists"
             ]
