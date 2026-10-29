@@ -207,9 +207,10 @@ class CheckPlan(unittest.TestCase):
         self.assertRejects(sub(GOOD, "- `src/app.py`: changed.", "- The app module, changed."), r"must start with one backticked")
 
     def test_files_bullet_not_repo_relative(self):
-        for bad in ("/etc/x.py", "../x.py", "src/*.py"):
+        for bad in ("/etc/x.py", "../x.py", "src/*.py", "./", "src/./app.py", "src//app.py"):
             with self.subTest(bad=bad):
-                self.assertRejects(sub(GOOD, "`src/app.py`", "`%s`" % bad), r"not a repo-relative path")
+                self.assertRejects(sub(GOOD, "`src/app.py`", "`%s`" % bad), r"not a clean repo-relative path")
+        self.assertEqual(cp.check(sub(GOOD, "`src/app.py`", "`./src/app.py`")), [])
 
     def test_line_numbers_match_scope_facts_split(self):
         # scope_facts.py splits with splitlines(), which also breaks on a form feed; the linter must agree.

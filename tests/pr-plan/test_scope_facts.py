@@ -251,6 +251,11 @@ class Config(Base):
         self.assertEqual(rows["Protected paths touched"], "`AGENTS.md`")
         self.assertEqual(rows["Network writes"], sf.NOT_YET)
 
+    def test_base_not_fetched_has_one_note(self):
+        self.repo.git("update-ref", "-d", "refs/remotes/origin/master")
+        rows = self.repo.rows(plan("src/leaf.py"), "--base", "master")
+        self.assertEqual(rows["Note"], "base not fetched; default protected paths used")
+
     def test_origin_prefix_is_stripped(self):
         self.repo.commit(files={"src/leaf.py": "x = 2\n"})
         p = plan("src/leaf.py")
@@ -289,7 +294,7 @@ class FilesAndSize(Base):
     def test_skipped_paths_note(self):
         rows = self.repo.rows(plan("src/leaf.py", "/etc/passwd", "../x.py", "src/*.py"), "--base", "master")
         self.assertEqual(rows["Files"], "0 new, 1 changed")
-        self.assertIn("skipped declared paths (absolute, `..` or glob): ", rows["Note"])
+        self.assertIn("skipped declared paths (absolute, `.`, `..` or empty segment, or glob): ", rows["Note"])
         for p in ("`/etc/passwd`", "`../x.py`", "`src/*.py`"):
             self.assertIn(p, rows["Note"])
 
@@ -352,6 +357,20 @@ class Shared(Base):
         "tests/t1.py": "x\n",
     })
 
+    def test_commonmark_fences(self):
+        cases = [(["````", "```", "## x", "````", "## y"], {0, 1, 2, 3}),
+                 (["```", "```python", "## x", "```", "## y"], {0, 1, 2, 3}),
+                 (["~~~", "```", "## x", "~~~", "## y"], {0, 1, 2, 3})]
+        for lines, inside in cases:
+            with self.subTest(lines=lines):
+                self.assertEqual(sf.fenced_lines(lines), inside)
+
+    def test_unclean_declared_paths_skipped(self):
+        for bad in ("./", "src/./leaf.py", "src//leaf.py"):
+            with self.subTest(bad=bad):
+                self.assertIn("skipped declared paths", self.repo.rows(plan(bad, "src/leaf.py"), "--base", "master")["Note"])
+        self.assertEqual(self.repo.rows(plan("./src/leaf.py"), "--base", "master")["Files"], "0 new, 1 changed")
+
     def test_grep_error_is_bad_input(self):
         fake = subprocess.CompletedProcess([], 128, b"", b"fatal: bad")
         orig, sf.git = sf.git, lambda *a, **k: fake
@@ -365,6 +384,13 @@ class Shared(Base):
         self.repo.commit(files={"src/core.py": "def f():\n    return 2\n", "src/leaf.py": "x = 2\n"})
         rows = self.repo.rows(plan("src/core.py", "src/leaf.py"), "--base", "master")
         self.assertEqual(rows["Shared code changed"], "`src/core.py` (2 files name it)")
+
+    def test_only_whole_path_references_count(self):
+        self.repo.commit(files={"src/leaf.py": "x = 2\n", "n1.md": "lib/src/leaf.py and src/leaf.pyc\n",
+                                "n2.md": "mysrc/leaf.py src/leaf.py.bak\n", "n3.md": "run ./src/leaf.py\n",
+                                "n4.md": "see `src/leaf.py`.\n"})
+        rows = self.repo.rows(plan("src/leaf.py"), "--base", "master")
+        self.assertEqual(rows["Shared code changed"], "`src/leaf.py` (2 files name it)")
 
     def test_same_basename_is_not_shared(self):
         # Many files say "SKILL.md"; only the full path counts.
@@ -618,6 +644,16 @@ class Compare(Base):
         self.repo.commit(files={".github/workflows/ci.yml": "x\n", "src/core.py": "def f():\n    return 3\n",
                                 "tests/test_core.py": "# src/core.py\n"})
         self.assertEqual(self.compare(text), "Files (added: `tests/test_core.py`)")
+
+    def test_truncated_row_compared_by_count(self):
+        # The stored row lists 10 paths and "(+2 more)"; a 13th protected path sorts after the shown ten.
+        paths = [".github/w%02d.yml" % i for i in range(12)]
+        text = self.drafted(*paths)
+        self.assertIn("(+2 more)", text)
+        self.repo.commit(files={p: "x\n" for p in paths})
+        self.assertEqual(self.compare(text), "none")
+        self.repo.commit(files={".github/z.yml": "x\n"})
+        self.assertEqual(self.compare(text), "Files (added: `.github/z.yml`), Protected paths touched")
 
     def test_parse_table_keeps_trailing_escaped_pipe(self):
         text = "b\n| | |\n|---|---|\n| Note | a\\| |\n| Size | 3 |\ne\n"

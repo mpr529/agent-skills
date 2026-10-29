@@ -104,7 +104,7 @@ Rules, and why (`check_plan.py` in Step 4 enforces the structural ones, but writ
 python3 "$SKILL_DIR/scripts/scope_facts.py" --plan "$OUT/03-dev-plan.md" --base "$BASE" --write
 ```
 
-It replaces the text between the scope-facts markers with the table and prints it. It reads protected and shared paths from `.claude/pr-plan.yml` on `origin/<base>`, never the PR head (see `pr-plan.repo.example.yml`); paths matching its `ignore_paths` (e.g. eval fixtures) are left out of every row. Exit 2 is bad input (no Files to change list, malformed config, unresolvable base): fix the plan if the message points at it, otherwise stop and show the message. Use the table's facts in Risks: a protected path or shared code changed is usually a risk worth one line, and sometimes a D-item.
+It replaces the text between the scope-facts markers with the table and prints it. It reads protected and shared paths from `.claude/pr-plan.yml` on `origin/<base>`, never the PR head (see `pr-plan.repo.example.yml`); paths matching its `ignore_paths` (e.g. eval fixtures) are left out of every row. Exit 2 is bad input (no Files to change list, malformed config, an invalid base name or no `origin/HEAD`): fix the plan if the message points at it, otherwise stop and show the message. A valid base that is not fetched is not an error: the table uses the default config and declared paths, and its Note row says so. Use the table's facts in Risks: a protected path or shared code changed is usually a risk worth one line, and sometimes a D-item.
 
 ## Step 4 — lint
 

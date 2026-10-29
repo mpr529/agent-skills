@@ -5,12 +5,20 @@ BEGIN, END = "<!-- scope-facts:begin -->", "<!-- scope-facts:end -->"
 # `## [TAG] Title (hint)`: group 1 is the tag (any text, so the linter can flag unknown ones), group 2 the title.
 H2 = re.compile(r"^##\s+(?:\[([^\]]*)\]\s+)?(.+?)\s*$")
 FILE_BULLET = re.compile(r"^[-*]\s+`([^`]+)`")
-FENCE = re.compile(r"^\s*(```|~~~)")
+FENCE = re.compile(r"^\s*(`{3,}|~{3,})(.*)$")
+
+
+def clean_path(p):
+    """The path without a leading `./`."""
+    return p[2:] if p.startswith("./") else p
 
 
 def bad_path(p):
-    """True if p is not a repo-relative path: absolute, a `..` segment, or glob characters."""
-    return p.startswith("/") or ".." in p.split("/") or re.search(r"[*?\[]", p) is not None
+    """True if p is not a clean repo-relative path: absolute, empty, a `.`, `..` or empty segment, or glob
+    characters. A leading `./` and a trailing `/` (a directory) are fine."""
+    q = clean_path(p)
+    segments = (q[:-1] if q.endswith("/") else q).split("/")
+    return q.startswith("/") or bool({"", ".", ".."} & set(segments)) or re.search(r"[*?\[]", q) is not None
 
 
 def fenced_lines(lines):
@@ -18,7 +26,8 @@ def fenced_lines(lines):
     inside, fence, out = False, None, set()
     for i, line in enumerate(lines):
         m = FENCE.match(line)
-        if m and (not inside or line.strip().startswith(fence)):
+        # CommonMark: the closing fence uses the opener's character, at least as many, and no info string.
+        if m and (not inside or (m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence) and not m.group(2).strip())):
             out.add(i)
             inside, fence = (not inside), m.group(1)
             continue

@@ -16,7 +16,7 @@ What it checks (the format itself is described in pr-plan's SKILL.md):
   - Review these first has at most 6 items, each `- [ ] **Dn. ...** ... *Default: ...*`, at most 60 words,
     with unique D-numbers; with no items it says `None; approve to proceed`.
   - every top-level bullet under Files to change starts with one backticked repo-relative path (no absolute
-    path, no `..`, no glob), and the list is not empty.
+    path, no `.` or `..` segment, no glob; a leading `./` is fine), and the list is not empty.
   - exactly one `<!-- scope-facts:begin -->` followed by exactly one `<!-- scope-facts:end -->`.
 """
 import os, re, sys
@@ -131,7 +131,7 @@ def check(text):
             if not m or not p:
                 v.append("line %d: Files bullet must start with one backticked repo-relative path" % no)
             elif bad_path(p):
-                v.append("line %d: `%s` is not a repo-relative path (no absolute path, `..` or glob)" % (no, p))
+                v.append("line %d: `%s` is not a clean repo-relative path (no absolute path, `.` or `..` segment, or glob)" % (no, p))
 
     # Scope-facts markers.
     b, e = marker_lines(lines, fenced)

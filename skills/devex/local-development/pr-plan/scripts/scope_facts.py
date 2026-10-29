@@ -24,13 +24,15 @@ of globs that replaces the built-in default: ignore_paths, protected_paths, shar
 dependency_manifests. See pr-plan.repo.example.yml.
 
 Exit 0 on success, 2 on bad input (not a git repo, malformed config, missing PyYAML while a config exists,
-an empty or missing Files to change list, an unresolvable --base, unreadable plan). Output is byte-identical
+an empty or missing Files to change list, an invalid --base name or no origin/HEAD, unreadable plan). A valid
+base that isn't fetched is not an error: the table uses default config, declared paths only, and says so in a
+Note row. Output is byte-identical
 across runs for the same repo state.
 """
 import argparse, functools, os, re, subprocess, sys, unicodedata
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from plan_format import BEGIN, END, FILE_BULLET, bad_path, fenced_lines, marker_block, section, sections  # noqa: E402
+from plan_format import BEGIN, END, FILE_BULLET, bad_path, clean_path, fenced_lines, marker_block, section, sections  # noqa: E402
 
 # Placeholder wording for facts that need code to exist; --compare skips any row that contains one.
 NOT_YET_KNOWN, NO_DIFF_YET = "not yet known", "no diff yet"
@@ -160,7 +162,7 @@ def declared_paths(plan_text):
         if not p or bad_path(p):
             skipped.append(p)
         else:
-            paths.append(p[2:] if p.startswith("./") else p)
+            paths.append(clean_path(p))
     if not paths and not skipped:
         raise BadInput("`## Files to change` is empty (each bullet must start with a backticked path)")
     return sorted(set(paths), key=bkey), sorted(set(skipped), key=bkey)
@@ -298,14 +300,31 @@ def grep_lines(patterns, fixed=True):
     return res
 
 
-def referencers(patterns):
-    """{pattern: set of files at HEAD whose text contains it}, from one `git grep` over all patterns."""
-    refs = {p: set() for p in patterns}
-    if patterns:
-        for f, text in grep_lines(patterns):
-            for p in patterns:
-                if p in text:
+def referencers(paths):
+    """{path: set of files at HEAD that name it as a whole path}, from one `git grep` over all paths.
+    `src/app.py` is named by `./src/app.py`, not by `lib/src/app.py`, `mysrc/app.py` or `src/app.pyc`."""
+    refs = {p: set() for p in paths}
+    whole = {p: re.compile(r"(?:^|[^\w./-]|(?:^|[^\w.-])\./)%s(?!\.?[\w/-])" % re.escape(p)) for p in paths}
+    if paths:
+        for f, text in grep_lines(paths):
+            for p in paths:
+                if p in text and whole[p].search(text):
                     refs[p].add(f)
+    return refs
+
+
+def skill_referencers(skill_dirs, ignore):
+    """{skill dir: files outside it that name the skill (`find_skill_dir <name>` or `/<name>`)}, one `git grep`."""
+    refs = {sd: set() for sd in skill_dirs}
+    if not skill_dirs:
+        return refs
+    names = sorted({os.path.basename(sd) for sd in skill_dirs})
+    hits = grep_lines(["(find_skill_dir |/)(%s)([^A-Za-z0-9_-]|$)" % "|".join(ere_escape(n) for n in names)], fixed=False)
+    named = {n: re.compile(r"(?:find_skill_dir |/)%s(?:[^A-Za-z0-9_-]|$)" % re.escape(n)) for n in names}
+    for f, text in hits:
+        for sd in skill_dirs:
+            if named[os.path.basename(sd)].search(text) and not covers(sd + "/", f) and not matches(f, ignore):
+                refs[sd].add(f)
     return refs
 
 
@@ -362,7 +381,7 @@ def compute(plan_text, base):
     if base_ok:
         r = git("merge-base", base_ref, "HEAD", check=False, raw=True)
         mb = r.stdout.decode().strip() if r.returncode == 0 else None
-    if mb is None:
+    if base_ok and mb is None:
         notes.append("no merge-base with %s; declared paths only" % base_ref)
     status, numstat, added_lines, removed_lines = diff_facts(mb) if mb else ({}, {}, {}, {})
     if cfg["ignore_paths"]:  # applied once, so every row below skips these paths
@@ -402,32 +421,29 @@ def compute(plan_text, base):
     # Shared code
     ignore = cfg["shared_ignore"]
     candidates = [p for p in all_paths if files[p] == "changed" and not is_dir(p) and not matches(p, ignore)]
-    shared = []
+    shared, shared_paths = [], []
     if cfg["shared_paths"]:
-        shared = [code(p) for p in all_paths if matches(p, cfg["shared_paths"])]
-    else:
+        shared_paths = [p for p in all_paths if matches(p, cfg["shared_paths"])]
+        shared = [code(p) for p in shared_paths]
+    elif candidates:
         if len(candidates) > SHARED_SCAN_CAP:
             notes.append("shared-code scan stopped after %d of %d changed files" % (SHARED_SCAN_CAP, len(candidates)))
             candidates = candidates[:SHARED_SCAN_CAP]
         skill_dirs = sorted({os.path.dirname(p) for p in zsplit(git("ls-files", "-z", "--", "*SKILL.md", "SKILL.md"))
                              if os.path.dirname(p)}, key=bkey)
-
-        @functools.lru_cache(maxsize=None)
-        def skill_refs(sd):
-            name = ere_escape(os.path.basename(sd))
-            hits = grep_lines(["find_skill_dir %s([^A-Za-z0-9_-]|$)" % name, "/%s([^A-Za-z0-9_-]|$)" % name], fixed=False)
-            return {f for f, _ in hits if not covers(sd + "/", f) and not matches(f, ignore)}
-
+        skill_of = {p: skill_dir_of(p, skill_dirs) for p in candidates}
+        skill_refs = skill_referencers({sd for sd in skill_of.values() if sd}, ignore)
         named_by = referencers(candidates)
         for p in candidates:
             refs = {f for f in named_by[p] if f != p and not matches(f, ignore)}
             why = None
             if len(refs) >= 2:
                 why = "%d files name it" % len(refs)
-            sd = skill_dir_of(p, skill_dirs)
-            if why is None and sd and len(skill_refs(sd)) >= 2:
-                why = "skill `%s` named by %d files" % (os.path.basename(sd), len(skill_refs(sd)))
+            sd = skill_of[p]
+            if why is None and sd and len(skill_refs[sd]) >= 2:
+                why = "skill `%s` named by %d files" % (os.path.basename(sd), len(skill_refs[sd]))
             if why:
+                shared_paths.append(p)
                 shared.append("%s (%s)" % (code(p), why))
 
     # Dependencies
@@ -454,7 +470,7 @@ def compute(plan_text, base):
         network = NOT_YET
 
     if skipped:
-        notes.append("skipped declared paths (absolute, `..` or glob): %s" % ", ".join(code(p) for p in skipped))
+        notes.append("skipped declared paths (absolute, `.`, `..` or empty segment, or glob): %s" % ", ".join(code(p) for p in skipped))
 
     rows = [
         ("Files", files_row),
@@ -465,7 +481,8 @@ def compute(plan_text, base):
         ("Network writes", network),
     ]
     rows += [("Note", n) for n in notes]
-    return rows, {"has_diff": has_diff, "added": added, "untouched": untouched if has_diff else []}
+    return rows, {"has_diff": has_diff, "added": added, "untouched": untouched if has_diff else [],
+                  "Protected paths touched": protected, "Shared code changed": shared_paths}
 
 
 PATH_ROWS = ("Protected paths touched", "Shared code changed")
@@ -505,8 +522,13 @@ def compare_row(plan_text, rows, extra):
             continue
         if label in PATH_ROWS:
             # Plan-time rows name declared paths (a directory, a reference count); only a path outside them is new.
-            was_paths = PATHS.findall(was)
-            if any(not any(covers(w, p) for w in was_paths) for p in PATHS.findall(now)):
+            # `now` comes from the full list; a stored row cut by listing() can only be compared by count.
+            was_paths, now_paths = PATHS.findall(was), extra[label]
+            more = re.search(r"\(\+(\d+) more\)$", was)
+            if more:
+                if len(now_paths) != len(was_paths) + int(more.group(1)):
+                    changed.append(label)
+            elif any(not any(covers(w, p) for w in was_paths) for p in now_paths):
                 changed.append(label)
         elif was.replace("\\|", "|") != now:
             changed.append(label)
