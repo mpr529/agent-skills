@@ -16,7 +16,7 @@ This repository defines the **standard, endorsed way of working with AI agents**
 |---|---|---|
 | Frontend Development | `eng-frontend-development` | `add-analytics`, `typescript-development` |
 | Agent Readiness | `eng-agent-readiness` | `agentic-repo-optimizer` |
-| Architecture | `eng-architecture` | `akf-architecture-assessment` |
+| Architecture | `eng-architecture` | `akf-architecture-assessment`, `workiva-api-design-system` |
 | Dart to TypeScript Migration | `eng-dart-to-typescript-migration` | `dart-to-ts-migration` |
 
 To publish a skill through the marketplace, add its path (relative to `skills/`) to a plugin's `skills` list. Each plugin needs a `name`, a `description`, and at least one skill; two skills in one plugin cannot share a folder name.
