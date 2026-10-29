@@ -405,7 +405,7 @@ def compute(plan_text, base):
         at_head = head_files()
         for p in untouched:
             files[p] = "changed" if exists_in(p, at_head) else "new"
-    added = [p for p in diff_paths if not any(covers(d, p) for d in declared)]
+    unplanned = [p for p in diff_paths if not any(covers(d, p) for d in declared)]
     counts = [(k, sum(1 for v in files.values() if v == k)) for k in ("new", "changed", "deleted")]
     files_row = ", ".join("%d %s" % (n, k) for k, n in counts if n or k != "deleted")
 
@@ -484,7 +484,11 @@ def compute(plan_text, base):
         ("Network writes", network),
     ]
     rows += [("Note", n) for n in notes]
-    return rows, {"has_diff": has_diff, "added": added, "untouched": untouched if has_diff else [],
+    # Files clause of --compare: deletions whether declared or not (a plan bullet can't say "delete"),
+    # then other paths outside the plan by kind, then declared paths the diff never reached.
+    diff_kinds = [("deleted", [p for p in diff_paths if files[p] == "deleted"])]
+    diff_kinds += [(k + ", not in plan", [p for p in unplanned if files[p] == k]) for k in ("new", "changed")]
+    return rows, {"has_diff": has_diff, "diff_kinds": diff_kinds, "untouched": untouched if has_diff else [],
                   "Protected paths touched": protected, "Shared code changed": shared_paths}
 
 
@@ -510,11 +514,8 @@ def compare_row(plan_text, rows, extra):
         if label == "Files":
             if not extra["has_diff"]:
                 unknown.append(label); continue
-            parts = []
-            if extra["added"]:
-                parts.append("added: " + listing([code(p) for p in extra["added"]]))
-            if extra["untouched"]:
-                parts.append("untouched: " + listing([code(p) for p in extra["untouched"]]))
+            kinds = extra["diff_kinds"] + [("untouched", extra["untouched"])]
+            parts = ["%s: %s" % (k, listing([code(p) for p in ps])) for k, ps in kinds if ps]
             if parts:
                 changed.append("Files (%s)" % "; ".join(parts))
             continue

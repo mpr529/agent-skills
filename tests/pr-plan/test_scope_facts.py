@@ -631,19 +631,25 @@ class Compare(Base):
     def test_placeholders_ignored_and_files_added_untouched(self):
         text = self.drafted("src/leaf.py", "src/new.py")
         self.repo.commit(files={"src/leaf.py": "x = 2\n", "src/extra.py": "y\n"})
-        self.assertEqual(self.compare(text), "Files (added: `src/extra.py`; untouched: `src/new.py`)")
+        self.assertEqual(self.compare(text), "Files (new, not in plan: `src/extra.py`; untouched: `src/new.py`)")
 
     def test_changed_rows(self):
         text = self.drafted("src/leaf.py")
         self.repo.commit(files={"src/leaf.py": "x = 2\n", ".github/ci.yml": "x\n"})
-        self.assertEqual(self.compare(text), "Files (added: `.github/ci.yml`), Protected paths touched")
+        self.assertEqual(self.compare(text), "Files (new, not in plan: `.github/ci.yml`), Protected paths touched")
 
     def test_declared_directory_and_new_referencer_not_changes(self):
         # Plan-time rows name the declared directory and a reference count; neither is a scope change.
         text = self.drafted(".github/", "src/core.py")
         self.repo.commit(files={".github/workflows/ci.yml": "x\n", "src/core.py": "def f():\n    return 3\n",
                                 "tests/test_core.py": "# src/core.py\n"})
-        self.assertEqual(self.compare(text), "Files (added: `tests/test_core.py`)")
+        self.assertEqual(self.compare(text), "Files (new, not in plan: `tests/test_core.py`)")
+
+    def test_files_clause_names_kind_and_declared_deletes(self):
+        # A modified or deleted path outside the plan is not called new; a declared path that was deleted is named.
+        text = self.drafted("src/core.py")
+        self.repo.commit(files={"src/core.py": None, "src/leaf.py": "x = 2\n"})
+        self.assertIn("Files (deleted: `src/core.py`; changed, not in plan: `src/leaf.py`)", self.compare(text))
 
     def test_truncated_row_compared_by_count(self):
         # The stored row lists 10 paths and "(+2 more)"; a 13th protected path sorts after the shown ten.
@@ -653,7 +659,7 @@ class Compare(Base):
         self.repo.commit(files={p: "x\n" for p in paths})
         self.assertEqual(self.compare(text), "none")
         self.repo.commit(files={".github/z.yml": "x\n"})
-        self.assertEqual(self.compare(text), "Files (added: `.github/z.yml`), Protected paths touched")
+        self.assertEqual(self.compare(text), "Files (new, not in plan: `.github/z.yml`), Protected paths touched")
 
     def test_check_matches_fresh_table(self):
         self.repo.run(plan("src/leaf.py", table=""), "--base", "master", "--write")
