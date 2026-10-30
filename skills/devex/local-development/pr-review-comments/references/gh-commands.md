@@ -1,11 +1,11 @@
 # gh commands for pr-review-comments
 
-`scripts/collect_comments.py` runs the GraphQL query below itself. These are the exact calls, for reference or manual use. `<o>`, `<r>`, `<PR>` are placeholders; never splice comment text into them.
+`scripts/collect_comments.py` runs the GraphQL query below itself. These are the exact calls, for reference or manual use; if the query here and `QUERY` in the script differ, the script wins. `<o>`, `<r>`, `<PR>` are placeholders; never splice comment text into them.
 
 ## PR state (preflight)
 
 ```bash
-gh pr view <PR> --repo <o>/<r> --json number,state,headRefName,headRepository,isCrossRepository,maintainerCanModify
+gh pr view <PR> --repo <o>/<r> --json number,state,headRefName,headRefOid,headRepository,isCrossRepository,maintainerCanModify
 ```
 
 ## Review threads, top-level comments and reviews (GraphQL)
@@ -23,13 +23,13 @@ query($owner:String!, $name:String!, $pr:Int!, $threadsAfter:String, $commentsAf
           id isResolved isOutdated path line originalLine
           comments(first:100) {
             totalCount
-            nodes { id databaseId body url path line author { login __typename } }
+            nodes { id databaseId body url path line isMinimized author { login __typename } }
           }
         }
       }
       comments(first:100, after:$commentsAfter) {
         pageInfo { hasNextPage endCursor }
-        nodes { id databaseId body url author { login __typename } }
+        nodes { id databaseId body url isMinimized author { login __typename } }
       }
       reviews(first:100, after:$reviewsAfter) {
         pageInfo { hasNextPage endCursor }

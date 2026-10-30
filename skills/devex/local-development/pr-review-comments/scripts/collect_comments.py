@@ -100,6 +100,8 @@ def fetch_all(repo, pr, runner=gh_runner):
             resp = json.loads(runner(args))
         except json.JSONDecodeError as e:
             raise CollectError(f"gh returned invalid JSON: {e}")
+        if not isinstance(resp, dict):
+            raise CollectError("gh returned a non-object JSON response")
         if resp.get("errors"):
             raise CollectError(f"graphql errors: {json.dumps(resp['errors'])[:500]}")
         viewer, pr_node = parse_response(resp)
@@ -107,7 +109,9 @@ def fetch_all(repo, pr, runner=gh_runner):
         for conn, var in CONNECTIONS:
             if conn not in pending:
                 continue
-            c = pr_node[conn]
+            c = pr_node.get(conn)
+            if not isinstance(c, dict):
+                raise CollectError(f"response has no {conn} connection")
             acc[conn].extend(c["nodes"])
             if c["pageInfo"]["hasNextPage"]:
                 cur = c["pageInfo"]["endCursor"]
@@ -167,18 +171,18 @@ def bucket(collected):
     buckets = {name: [] for name in BUCKETS}
 
     for t in pr["reviewThreads"]:
-        comments = t["comments"]["nodes"]
+        fetched = t["comments"]["nodes"]
+        # Hidden comments are not feedback; the thread survives if any visible comment remains.
+        comments = [c for c in fetched if not c.get("isMinimized")]
         if not comments:
             continue
         root = comments[0]
-        if root.get("isMinimized"):
-            continue
-        total = t["comments"].get("totalCount", len(comments))
-        truncated = total > len(comments)
+        total = t["comments"].get("totalCount", len(fetched))
+        truncated = total > len(fetched)
         it = item(root, thread_id=t["id"], truncated=truncated,
                   path=t.get("path") or root.get("path"),
                   line=t.get("line") or root.get("line") or t.get("originalLine"),
-                  commentCount=total)
+                  commentCount=total, isMine=is_mine(root))
         last = comments[-1]
         if t.get("isResolved"):
             buckets["resolved"].append(it)

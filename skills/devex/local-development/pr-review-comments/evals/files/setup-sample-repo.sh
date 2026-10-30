@@ -5,6 +5,8 @@
 # or forker/widgets with "reject", where the bare remote refuses every push (a fork that denies
 # maintainer pushes).
 set -eu
+# Ignore user/system git config (signing, hooks, templates); the fixtures' headRefOid needs a reproducible commit id.
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 dir="$1"; mode="${2:-ok}"
 owner=acme; [ "$mode" = reject ] && owner=forker
 remote="$dir/remotes/$owner/widgets.git"

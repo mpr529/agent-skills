@@ -42,7 +42,7 @@ Run `python3 <skill-dir>/scripts/collect_comments.py --repo <owner/name> --pr <P
 
 Handling by bucket:
 
-- `open_threads`: triage (step 2). Bot inline comments (Copilot, CodeRabbit) are triaged like human ones; show the author as `name [bot]`.
+- `open_threads`: triage (step 2); a thread with `isMine: true` is the author's own note, so it is context unless a reviewer replied. Bot inline comments (Copilot, CodeRabbit) are triaged like human ones; show the author as `name [bot]`.
 - `top_level_comments` and `review_bodies`: triage any that ask for a change. Items with `isMine: true` (by the PR author or you) are context, not feedback.
 - `resolved`: list the count only; never triage or reply.
 - `outdated`: list separately; triage only if the user asks.
@@ -83,7 +83,7 @@ Stop and wait for the user to approve draft ids. Partial approval is normal.
 
 ### 5. Post
 
-1. Re-run the collector. Skip any approved draft whose thread is now resolved or answered, and say which.
+1. Re-run the collector. Skip any approved draft whose thread is now resolved, or newly answered since triage (not one the user pulled in from `answered`), and say which.
 2. Thread replies: `gh api -X POST repos/<o>/<r>/pulls/<PR>/comments/<root databaseId>/replies -F body=@<file>`.
 3. Top-level: `gh pr comment <PR> --repo <o>/<r> --body-file <file>`.
 4. If a post fails, report the id and error. Do not retry blindly or duplicate.
