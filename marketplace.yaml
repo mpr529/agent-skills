@@ -22,6 +22,7 @@ plugins:
 
     skills:
       - engineering/architecture/akf-architecture-assessment
+      - engineering/architecture/workiva-api-design-system
 
   pt-taxonomy:
     name: P&T Taxonomy

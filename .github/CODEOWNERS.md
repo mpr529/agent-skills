@@ -8,5 +8,6 @@
 /skills/engineering/frontend/migrate-vite7-to-vite8/ @Workiva/fedx
 /skills/engineering/frontend/migrate-gha-setup-credentials/ @edwardweymouth-wk
 /skills/engineering/frontend/dart-to-ts-migration/ @kirkrichardson-wk
+/skills/engineering/architecture/workiva-api-design-system/ @yuanwang-wf
 /tests/dart-to-ts-migration/ @kirkrichardson-wk
 
