@@ -4,7 +4,7 @@ description: Maintains a full numbered audit trail (via ai-sdlc-artifacts servic
 allowed-tools: Bash(git:*), Bash(gh:*), Bash(make:*), Bash(cat:~/.*), Bash(curl:*), Bash(source:~/.*), Bash(mktemp:*), Bash(printf:*), Bash(read:*), Bash(cp:*), Bash(jq:*), Bash(python3:*), Bash(ls:*), Bash(find:*), Bash(grep:*), Bash(date:*), Bash(cut:*), Bash(head:*), Bash(awk:*)
 metadata:
   owner: jeffrudnick-wk
-  version: 2.20.0
+  version: 2.21.0
 ---
 
 # Skill: pr-lifecycle
@@ -24,7 +24,7 @@ Audit artifacts are stored in the **ai-sdlc-artifacts service** (S3/DynamoDB), n
 
 `/pr-lifecycle` in Claude Code; in other tools invoke the `pr-lifecycle` skill through that tool's skill mechanism (`@pr-lifecycle` or the skill picker in Cursor, etc.). The same goes for every other skill named below (`pr-plan`, `pr-prepare`, `pr-qa`, `pr-description-sync`): they are shown as `/name` for brevity, and each is invoked via your tool's skill mechanism.
 
-Stateful and idempotent — call it as many times as you want, at any point in a PR's life. Each call inspects what already exists in the service and the current git/PR state, then runs every step whose prerequisites are already satisfied, one after another, in the same invocation — the same way `/pr-prepare` runs its entire configured round cycle in one call rather than stopping after each round. It only stops when it hits a step whose prerequisite work genuinely hasn't happened yet (the plan hasn't been discussed, the implementation hasn't been committed, CI hasn't finished) — it does not skip ahead or fabricate a step to keep going.
+Stateful and idempotent — call it as many times as you want, at any point in a PR's life. Each call inspects what already exists in the service and the current git/PR state, then runs every step whose prerequisites are already satisfied, one after another, in the same invocation — the same way `/pr-prepare` runs its entire configured round cycle in one call rather than stopping after each round. It only stops when it hits a step whose prerequisite work genuinely hasn't happened yet (the plan hasn't been discussed, the implementation hasn't been committed) — it does not skip ahead or fabricate a step to keep going. Pending CI or an unresolved `mergeable` is never such a stop: wait it out per "Waiting" below.
 
 Operates on the current branch's PR. Run from the repo working directory.
 
@@ -302,6 +302,22 @@ If the post fails, continue without Slack — note it at the end but don't abort
 
 ---
 
+## Waiting (CI and mergeability)
+
+Pending CI and an unresolved `mergeable` never end the turn, never go to the user as a question, and never become "re-invoke me later". Every wait is one foreground Bash call that ends below the tool's time limit, followed by a re-read of the state, repeated in the same turn. The sites are Step 0.6, Step 6 and the Sync procedure's CI wait (reached from Steps 7.9, 8.4 and Finalization). Steps 7 and 8.5 call `/pr-qa`, which keeps its own waits.
+
+1. Before the first call, capture the head SHA with `gh pr view {N} --json headRefOid -q .headRefOid` and write it to a scratch file `wait-{N}.state` in your tool's temp or scratchpad directory (a `sha=` line). Shell variables do not survive between Bash calls or a context compaction, so never rely on one for the SHA or the wait start.
+2. Resolve `$SKILL_DIR` first (Configuration), even at Step 0 on a first run. One call per slice: `python3 "$SKILL_DIR/wait-gh.py" {mode} {N} [--since EPOCH]` with an explicit Bash `timeout` of `540000` ms (the script's own slice is 450 s; pass `--slice-seconds` lower if your tool's limit is lower). Modes: `checks` (pending checks; wraps `gh pr checks --watch --interval 30`), `nochecks` ("no checks reported" yet), `mergeable` (`mergeable` is `UNKNOWN`). Omit `--since` on the first slice of a wait site, then record the `since=` value it prints on a line `{site}.since=` in `wait-{N}.state` (`{site}` is `ci` or `mergeable`; replace that site's line when a new wait starts, never reuse another site's) and pass it on every later slice. The script paces itself with `sleep`; never replace that pacing with back-to-back unpaced calls. Where your tool can background a command and resume on its exit, that is fine too.
+3. After every call, re-read with `gh pr checks {N} --json state,bucket` (or `gh pr view {N} --json mergeable`) plus `gh pr view {N} --json headRefOid -q .headRefOid`, and decide from that output; the script's exit code and `end=` never say whether the checks passed. Terminal means no check has `bucket` `pending`; `cancel` and `fail` are terminal and handled as failures by Step 6. A call killed by the timeout is non-terminal: launch the next slice in the same turn. A slice that prints `end=gh-error`, prints no `slice=` line, or returns after far less than its slice length without `end=done` did not wait: treat it as the `gh` error of item 4, not as a pending check.
+4. A `gh` or network error on the re-read: retry once, then stop and report (the Step 0.6 rule). It does not count toward the bound.
+5. If the re-read `headRefOid` no longer equals the `sha=` in `wait-{N}.state` and this run did not push, someone else pushed: re-capture it, update the file and keep waiting on the new head without resetting `since`, and note the drift (old and new SHA) in the `06-ci` artifact, because Steps 4-5 ran on the old head. A push by this run (a CI fix, a sync merge) starts a fresh wait (new `sha=`, no `--since`).
+6. **Bound.** Measured in elapsed time by the script, so a slice that returns early cannot burn it. The script prints `bound=hit` once `waited` passes 5400 s for CI (90 min) or 1500 s for `mergeable` (25 min); when a re-read that shows no terminal result follows a `bound=hit` slice, stop. If your environment provides a `/report` command, run `/report blocked` with a one-line note; otherwise (or if it says `WORKER_KEY` is not set) skip it and say so in the final message. Finish with a final message naming the pending checks (or `mergeable`), the head SHA and the step you were in. Write no stage artifact and change no README row; the step's cost refresh still runs when a README exists (at Step 0 on a first run none does, so the stop is the optional `/report blocked` plus the message only).
+7. On re-invoke after a bound stop, Step 0.6 and Step 6 resume with a fresh wait (no `--since`). At the Sync site the human re-invokes once CI is green (known limit: it has no resumable state of its own).
+
+Not covered here: `/pr-prepare`, `/pr-qa` and the monitor/resolve-CI skills keep their own waits; merge-gate exclusion and rate-limit backoff are unchanged. No-CI repos are not detected: a PR that never gets checks waits the full 90-min CI bound on each invocation, then stops as in item 6. A pending merge-gate check still counts as pending.
+
+---
+
 ## Step 0 — identify the PR and determine current step
 
 1. `git branch --show-current` → branch name
@@ -314,7 +330,7 @@ Set `PR_NUMBER` to the PR number (string, used in all service calls).
 5. **Draft enforcement:** if the `00-dispatch` stage doesn't exist yet (the audit trail hasn't started) and the PR is not already a draft, convert it to draft now: `gh pr ready {N} --undo` — **unless** any `08-review-round-*` stages (or legacy `05-review-round-*`) already exist in the service (i.e. `/pr-prepare` already ran against this PR before `pr-lifecycle` did, as happens when bootstrapping steps 00–07 retroactively onto an already-reviewed PR). In that case the PR has already gone through real review; converting it back to draft now would be actively wrong, not safe — leave draft status untouched and let Finalization's `gh pr ready` (a no-op if it's already not a draft) be the only thing that touches it. If the audit trail already exists in full (resuming mid-cycle), also don't touch draft status here either way. Converting to draft isn't supported on every plan/repo configuration — if the command errors, note it and proceed anyway rather than blocking the whole lifecycle on it.
 6. **Merge-conflict check:** `gh pr view {N} --json mergeable,mergeStateStatus`. Only `mergeable` gates this logic — `mergeStateStatus` is fetched for context only (e.g. it can read `BLOCKED` for reasons unrelated to conflicts, like a missing required review; don't treat that as a conflict signal).
    - If the command itself fails (network/API error), retry once; if it still fails, stop and report rather than guessing at the merge state — silently proceeding here risks the exact stuck-CI-wait scenario this check exists to prevent.
-   - If `mergeable` is `UNKNOWN` (GitHub computes it asynchronously and often hasn't finished right after a push), treat it the same as Step 6's "no checks reported yet" case — it's still pending, not "no conflict." Unlike Step 6, there's no single blocking `--watch` equivalent for `mergeable`; poll with repeated `gh pr view {N} --json mergeable` calls (short waits) until `mergeable` is no longer `UNKNOWN`; if you can't wait that long in one run, stop here and tell the user to re-invoke once GitHub finishes computing mergeability. Don't guess by proceeding as if there's no conflict.
+   - If `mergeable` is `UNKNOWN` (GitHub computes it asynchronously and often hasn't finished right after a push), treat it the same as Step 6's "no checks reported yet" case — it's still pending, not "no conflict." Wait per "Waiting" (the `wait-gh.py mergeable` slice and its 1500 s bound) until `mergeable` is no longer `UNKNOWN`, then continue in the same run. Don't guess by proceeding as if there's no conflict.
    - If `mergeable` is `CONFLICTING`, resolve it now, before doing anything else — a conflicting PR's CI checks are frequently stale, delayed, or entirely absent until the conflict is resolved, so proceeding to any other step (especially Step 6's CI wait) risks getting stuck waiting on a signal that may never arrive or never meant anything. This is a direct continuation of implementation work, the same way a CI failure gets fixed, not a separate concern. The same procedure (the bullets below, from "Capture the pre-merge commit") is used when the "Sync with `{default_branch}`" procedure hits conflicts.
      - Cap this at `max_merge_conflict_attempts` in config (default: `2`), counted **per episode** (one continuous run of resolution attempts against one conflict; a later, separate conflict starts a fresh count). All conflict-resolution merges — from this item and from the sync procedure — use one subject format, `merge: resolve conflicts with {default_branch} (attempt {K}) for PR #{N}`, and a failed attempt is recorded as an empty commit whose subject ends `— tests failed, reverted` (below). The count derives from git alone, no marker stage: walk those subjects newest-first and count the `tests failed, reverted` ones until the first one without that suffix (an earlier resolved episode) or the end of history:
        ```bash
@@ -331,7 +347,7 @@ Set `PR_NUMBER` to the PR number (string, used in all service calls).
      - Nothing else needs recording: the next episode's count starts at zero because a successful attempt's subject (no `tests failed` suffix) ends the walk above.
      - If conflicts remain after that many genuine attempts, or a conflict is genuinely ambiguous (both sides plausibly correct — this needs a product/design call, not a mechanical merge), stop and clearly report which files/hunks need a human. Don't guess at a resolution you're not confident in just to keep the pipeline moving.
 7. Extract the Jira key from the PR title (`PROJ-NNN:` prefix) or branch name, if present.
-8. Check which stages exist in the service via `list_stages`, and inspect the repo/PR state described in each step below to determine the next incomplete step. Run that step, then immediately re-check whether the *following* step's prerequisites are now satisfied — keep advancing through steps in the same invocation until one genuinely can't proceed (a real blocker needing human input: the plan hasn't been discussed, the code hasn't been written, QA needs a real human/browser pass), then stop and report what was done and what's blocking the next step. CI still pending is a *soft* blocker, not a hard one — see Step 6 for waiting it out with `gh pr checks --watch`.
+8. Check which stages exist in the service via `list_stages`, and inspect the repo/PR state described in each step below to determine the next incomplete step. Run that step, then immediately re-check whether the *following* step's prerequisites are now satisfied — keep advancing through steps in the same invocation until one genuinely can't proceed (a real blocker needing human input: the plan hasn't been discussed, the code hasn't been written, QA needs a real human/browser pass), then stop and report what was done and what's blocking the next step. CI still pending is not a blocker at all — wait it out per "Waiting" and keep going.
 
 ---
 
@@ -429,7 +445,7 @@ Update README stage (fetch current content, replace the `01 — Ticket` pending 
 
 Runs if `01-ticket` exists but `03-dev-plan` doesn't. Also runs if `03-dev-plan` exists, `plan_review_rounds` is `0`, and `03-plan-approved` doesn't (a trail from before auto-approval existed): write only the auto-approval record.
 
-**pr-plan check (first, before this step writes anything):** whenever this step will draft or revise a plan, run `find_skill_dir pr-plan` (the function from Configuration) and set `PR_PLAN_DIR` to its output. If it prints nothing, or `$PR_PLAN_DIR/scripts/scope_facts.py` is missing, stop before the clarification gate and before any POST, and tell the user: "pr-lifecycle 2.20+ drafts plans with the `pr-plan` skill, which isn't installed. Install it next to pr-lifecycle with `pnpx skills install https://github.com/Workiva/agent-skills/tree/master/skills/devex/local-development/pr-plan` (or install the whole `skills/devex/local-development` folder), then re-run." There is no fallback to an inline template; never write `03-dev-plan` yourself.
+**pr-plan check (first, before this step writes anything):** whenever this step will draft or revise a plan, run `find_skill_dir pr-plan` (the function from Configuration) and set `PR_PLAN_DIR` to its output. If it prints nothing, or `$PR_PLAN_DIR/scripts/scope_facts.py` is missing, stop before the clarification gate and before any POST, and tell the user: "pr-lifecycle 2.21+ drafts plans with the `pr-plan` skill, which isn't installed. Install it next to pr-lifecycle with `pnpx skills install https://github.com/Workiva/agent-skills/tree/master/skills/devex/local-development/pr-plan` (or install the whole `skills/devex/local-development` folder), then re-run." There is no fallback to an inline template; never write `03-dev-plan` yourself.
 
 ### Clarification gate
 
@@ -675,9 +691,9 @@ Runs if `05-simplify` exists but `06-ci` doesn't.
 gh pr checks {N} --json state,bucket 2>&1
 ```
 
-This can transiently report "no checks reported" (not JSON) in the seconds right after a push, before GitHub has registered any check runs yet — treat that the same as "still pending" and retry after a short wait, not as a parse failure or a hard blocker.
+This can transiently report "no checks reported" (not JSON) in the seconds right after a push, before GitHub has registered any check runs yet — treat that the same as "still pending" (the "no checks reported" slice in "Waiting"), not as a parse failure or a hard blocker.
 
-If any check is still pending, this is not the same kind of blocker as "the plan hasn't been discussed" or "the code hasn't been written" — no human action is needed, it will resolve on its own given time. Poll with `gh pr checks {N} --watch` (blocks and polls to a terminal state on its own, so there's no need to hand-roll a poll loop around the one-shot `--json` form above) or repeated `gh pr checks {N}` calls with a short wait between them, then continue this step and the rest of the lifecycle in the same run once it reaches a terminal state, so the user shouldn't have to remember to come back and re-invoke this. If your tool can run that command in the background and resume on exit, prefer that; if the command would exceed your tool's per-command time limit and you can't background it, stop here and tell the user to re-invoke once CI completes.
+If any check is still pending, no human action is needed: wait per "Waiting", then continue this step and the rest of the lifecycle in the same run once every check is terminal. Never stop to ask the user or tell them to re-invoke while CI is pending; only the "Waiting" bound ends the wait early.
 
 Once all checks report a terminal state and at least one failed:
 
@@ -721,7 +737,7 @@ Once outcome is determined (passed, or failed-and-exhausted), POST `06-ci`:
 
 **Outcome:** {passed / failed}
 **PR:** #{N}
-**SHA:** {head commit SHA}
+**SHA:** {`headRefOid` from the final re-read}
 **Timestamp:** {ISO-8601 UTC now}
 ```
 
@@ -766,7 +782,7 @@ A branch can be green on its own and still break once merged with `{default_bran
 2. `git merge origin/{default_branch} -m "merge: sync with {default_branch} before {GATE} for PR #{N}"` where `{GATE}` is the caller's label (`code review`, `final QA`, `ready`). A clean sync is never counted against `max_merge_conflict_attempts`: its subject deliberately differs from the `merge: resolve conflicts with ...` format that Step 0 item 6 counts.
 3. Conflicts: `git merge --abort`, then run Step 0 item 6's resolution procedure (tagged `merge: resolve conflicts with ...` subject, understand both sides, never blanket ours/theirs, tests, stop and report files that need a human if ambiguous). `max_merge_conflict_attempts` applies, and because the count is derived from those subjects, a conflict met during a sync counts exactly like one found in Step 0.
 4. Run the project's local test command (`make test`, or the repo's convention) on the merged tree before pushing. If tests fail, do not push: `git merge --abort`, or `git reset --hard {PRE_MERGE_SHA}` if it already auto-committed. Then decide where the failure lives: if the PR's own code or tests are wrong against the new `{default_branch}`, fix it, commit, and re-run; if `{default_branch}` itself is red (verify by running the same tests on a clean checkout of `origin/{default_branch}`), stop and report that to the user instead of fixing someone else's breakage inside this PR.
-5. Push, then wait for CI on the merge commit using Step 6 logic (merge-gate checks stay deferred). A CI failure caused by the merge counts against `max_ci_fix_attempts` like any other.
+5. Push, then wait for CI on the merge commit per "Waiting" and Step 6 logic (a push by this run, so a fresh wait; merge-gate checks stay deferred). A CI failure caused by the merge counts against `max_ci_fix_attempts` like any other.
 6. If the merge brought in files outside `qa_exempt_paths`, the QA baseline is now stale by Step 7's rule. That is expected: Step 8.5's final QA re-verifies the merged head, so do not re-run Step 7 here (Step 7 only runs before Step 8 starts).
 
 ---
@@ -871,7 +887,7 @@ A later re-invocation on the completed trail follows the same rule, so it never 
 
 ## Notes
 
-- **Advance through every satisfiable step in one invocation.** Only stop at a genuine blocker needing human input (work not yet done, QA needing a real human/browser pass) — CI still pending is a soft blocker you can usually wait out with `gh pr checks --watch` (see Step 6), not a reason by itself to hand control back to the user. Each step still uses a discrete service POST for crash-safety and a self-documenting trail — but that's a reason to POST separately per step, not a reason to stop and wait for re-invocation between them.
+- **Advance through every satisfiable step in one invocation.** Only stop at a genuine blocker needing human input (work not yet done, QA needing a real human/browser pass) — pending CI is never a reason to hand control back to the user: wait it out per "Waiting" and keep advancing. Each step still uses a discrete service POST for crash-safety and a self-documenting trail — but that's a reason to POST separately per step, not a reason to stop and wait for re-invocation between them.
 - **Never invent a plan, implementation, or QA pass that didn't actually happen.** Every step's job is to accurately record work that either already happened (in conversation) or is directly checkable (git log, gh pr checks) — not to backfill an artifact that looks complete without the underlying work.
 - **`/pr-prepare` owns step 08 completely.** Do not POST `08-review-round-*` stages from this skill, do not duplicate its Slack thread, and do not re-implement its round/gate logic here.
 - **Resuming after an interrupted step:** if a stage exists but is incomplete (e.g. a stub without full content), resume filling it in rather than starting over. The same stub-then-overwrite pattern as `/pr-prepare` applies here.
