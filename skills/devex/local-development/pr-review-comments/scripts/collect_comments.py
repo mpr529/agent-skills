@@ -17,7 +17,6 @@ import json
 import subprocess
 import sys
 
-PAGE = 100
 EXCERPT = 200
 
 QUERY = """
@@ -70,61 +69,60 @@ def gh_runner(args):
     return r.stdout
 
 
+def parse_response(resp):
+    """Return (viewer login, pullRequest node) from a GraphQL response."""
+    try:
+        node = resp["data"]["repository"]["pullRequest"]
+        viewer = resp["data"]["viewer"]["login"]
+    except (KeyError, TypeError):
+        node = None
+    if node is None:
+        raise CollectError("unexpected GraphQL response shape (PR not found?)")
+    return viewer, node
+
+
 def fetch_all(repo, pr, runner=gh_runner):
     """Page through the GraphQL query; return {viewer, pr} with full node lists."""
     owner, _, name = repo.partition("/")
     if not owner or not name:
         raise CollectError("--repo must be owner/name")
-    cursors = {v: None for _, v in CONNECTIONS}
-    done = set()
+    cursors = {}
+    pending = [c for c, _ in CONNECTIONS]
     acc = {c: [] for c, _ in CONNECTIONS}
-    viewer = None
-    pr_info = None
-    while True:
+    viewer = author = None
+    while pending:
         args = ["api", "graphql", "-f", f"query={QUERY}", "-F", f"owner={owner}",
                 "-F", f"name={name}", "-F", f"pr={pr}"]
         for var, cur in cursors.items():
-            if cur:
-                args += ["-F", f"{var}={cur}"]
+            args += ["-F", f"{var}={cur}"]
         try:
             resp = json.loads(runner(args))
         except json.JSONDecodeError as e:
             raise CollectError(f"gh returned invalid JSON: {e}")
         if resp.get("errors"):
             raise CollectError(f"graphql errors: {json.dumps(resp['errors'])[:500]}")
-        try:
-            data = resp["data"]
-            pr_node = data["repository"]["pullRequest"]
-            if pr_node is None:
-                raise KeyError("pullRequest")
-        except (KeyError, TypeError):
-            raise CollectError("unexpected GraphQL response shape (PR not found?)")
-        viewer = data["viewer"]["login"]
-        pr_info = pr_info or {"author": pr_node.get("author")}
+        viewer, pr_node = parse_response(resp)
+        author = author or pr_node.get("author")
         for conn, var in CONNECTIONS:
-            if conn in done:
+            if conn not in pending:
                 continue
             c = pr_node[conn]
             acc[conn].extend(c["nodes"])
             if c["pageInfo"]["hasNextPage"]:
                 cursors[var] = c["pageInfo"]["endCursor"]
             else:
-                done.add(conn)
-        if len(done) == len(CONNECTIONS):
-            break
-    return {"viewer": viewer, "pr": {**pr_info, **acc}}
+                pending.remove(conn)
+    return {"viewer": viewer, "pr": {"author": author, **acc}}
 
 
 def normalize_file(raw):
     """Turn a saved GraphQL response into the same {viewer, pr} shape as fetch_all."""
-    raw = raw.get("graphql", raw)
     try:
-        data = raw["data"]
-        node = data["repository"]["pullRequest"]
-        return {"viewer": data["viewer"]["login"],
+        viewer, node = parse_response(raw.get("graphql", raw))
+        return {"viewer": viewer,
                 "pr": {"author": node.get("author"),
                        **{c: node[c]["nodes"] for c, _ in CONNECTIONS}}}
-    except (KeyError, TypeError):
+    except (KeyError, TypeError, AttributeError):
         raise CollectError("fixture is not a GraphQL response with data.repository.pullRequest")
 
 
@@ -166,11 +164,12 @@ def bucket(collected):
         if not comments:
             continue
         root = comments[0]
-        truncated = t["comments"].get("totalCount", len(comments)) > len(comments)
+        total = t["comments"].get("totalCount", len(comments))
+        truncated = total > len(comments)
         it = item(root, thread_id=t["id"], truncated=truncated,
                   path=t.get("path") or root.get("path"),
                   line=t.get("line") or root.get("line"),
-                  commentCount=t["comments"].get("totalCount", len(comments)))
+                  commentCount=total)
         last = comments[-1]
         if t.get("isResolved"):
             buckets["resolved"].append(it)
