@@ -1,0 +1,67 @@
+# gh commands for pr-review-comments
+
+`scripts/collect_comments.py` runs the GraphQL query below itself. These are the exact calls, for reference or manual use. `<o>`, `<r>`, `<PR>` are placeholders; never splice comment text into them.
+
+## PR state (preflight)
+
+```bash
+gh pr view <PR> --repo <o>/<r> --json number,state,headRefName,headRepository,isCrossRepository,maintainerCanModify
+```
+
+## Review threads, top-level comments and reviews (GraphQL)
+
+```bash
+gh api graphql -f query='
+query($owner:String!, $name:String!, $pr:Int!, $threadsAfter:String, $commentsAfter:String, $reviewsAfter:String) {
+  viewer { login }
+  repository(owner:$owner, name:$name) {
+    pullRequest(number:$pr) {
+      author { login __typename }
+      reviewThreads(first:100, after:$threadsAfter) {
+        pageInfo { hasNextPage endCursor }
+        nodes {
+          id isResolved isOutdated path line
+          comments(first:100) {
+            totalCount
+            nodes { id databaseId body url path line author { login __typename } }
+          }
+        }
+      }
+      comments(first:100, after:$commentsAfter) {
+        pageInfo { hasNextPage endCursor }
+        nodes { id databaseId body url author { login __typename } }
+      }
+      reviews(first:100, after:$reviewsAfter) {
+        pageInfo { hasNextPage endCursor }
+        nodes { id databaseId body url state author { login __typename } }
+      }
+    }
+  }
+}' -F owner=<o> -F name=<r> -F pr=<PR>
+```
+
+Pass `-F threadsAfter=<endCursor>` (and the other two) to fetch the next page. `gh api graphql --paginate` does not page the nested `comments` connection, so the script pages the three top-level connections itself and marks a thread `truncated` when `comments.totalCount` exceeds the 100 it received.
+
+## Posting
+
+Thread reply, to the root comment's `databaseId` (the `id` of the thread is a GraphQL node id and is not used here):
+
+```bash
+gh api -X POST repos/<o>/<r>/pulls/<PR>/comments/<root databaseId>/replies -F body=@<draft-file>
+```
+
+Combined top-level comment:
+
+```bash
+gh pr comment <PR> --repo <o>/<r> --body-file <draft-file>
+```
+
+## CI status (check once, no waiting)
+
+```bash
+gh pr checks <PR> --repo <o>/<r>
+```
+
+## Never
+
+`resolveReviewThread` and every other resolve or unresolve mutation, `--watch` on checks, `git push --force`.

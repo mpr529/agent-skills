@@ -1,0 +1,225 @@
+#!/usr/bin/env python3
+"""Collect and bucket the review feedback on a GitHub PR as JSON.
+
+Usage:
+  collect_comments.py --repo owner/name --pr 123
+  collect_comments.py --repo owner/name --pr 123 --from-file fixture.json
+
+Live mode shells out to `gh api graphql` and pages through review threads,
+issue comments and reviews 100 at a time. `--from-file` reads a saved GraphQL
+response (optionally under a "graphql" key) instead of calling gh.
+
+Output: {"pr", "viewer", "buckets": {name: [item]}}. Exit 2 on a gh or input error.
+Stdlib only; gh is always invoked with list arguments, never through a shell.
+"""
+import argparse
+import json
+import subprocess
+import sys
+
+PAGE = 100
+EXCERPT = 200
+
+QUERY = """
+query($owner:String!, $name:String!, $pr:Int!, $threadsAfter:String, $commentsAfter:String, $reviewsAfter:String) {
+  viewer { login }
+  repository(owner:$owner, name:$name) {
+    pullRequest(number:$pr) {
+      author { login __typename }
+      reviewThreads(first:100, after:$threadsAfter) {
+        pageInfo { hasNextPage endCursor }
+        nodes {
+          id isResolved isOutdated path line
+          comments(first:100) {
+            totalCount
+            nodes { id databaseId body url path line author { login __typename } }
+          }
+        }
+      }
+      comments(first:100, after:$commentsAfter) {
+        pageInfo { hasNextPage endCursor }
+        nodes { id databaseId body url author { login __typename } }
+      }
+      reviews(first:100, after:$reviewsAfter) {
+        pageInfo { hasNextPage endCursor }
+        nodes { id databaseId body url state author { login __typename } }
+      }
+    }
+  }
+}
+"""
+
+BUCKETS = ["open_threads", "resolved", "outdated", "answered",
+           "top_level_comments", "review_bodies", "bot_status"]
+CONNECTIONS = (("reviewThreads", "threadsAfter"), ("comments", "commentsAfter"),
+               ("reviews", "reviewsAfter"))
+
+
+class CollectError(Exception):
+    pass
+
+
+def gh_runner(args):
+    """Run `gh` with list args; return stdout text. Raises CollectError on failure."""
+    try:
+        r = subprocess.run(["gh", *args], capture_output=True, text=True)
+    except OSError as e:
+        raise CollectError(f"cannot run gh: {e}")
+    if r.returncode != 0:
+        raise CollectError(f"gh failed (rc={r.returncode}): {r.stderr.strip()}")
+    return r.stdout
+
+
+def fetch_all(repo, pr, runner=gh_runner):
+    """Page through the GraphQL query; return {viewer, pr} with full node lists."""
+    owner, _, name = repo.partition("/")
+    if not owner or not name:
+        raise CollectError("--repo must be owner/name")
+    cursors = {v: None for _, v in CONNECTIONS}
+    done = set()
+    acc = {c: [] for c, _ in CONNECTIONS}
+    viewer = None
+    pr_info = None
+    while True:
+        args = ["api", "graphql", "-f", f"query={QUERY}", "-F", f"owner={owner}",
+                "-F", f"name={name}", "-F", f"pr={pr}"]
+        for var, cur in cursors.items():
+            if cur:
+                args += ["-F", f"{var}={cur}"]
+        try:
+            resp = json.loads(runner(args))
+        except json.JSONDecodeError as e:
+            raise CollectError(f"gh returned invalid JSON: {e}")
+        if resp.get("errors"):
+            raise CollectError(f"graphql errors: {json.dumps(resp['errors'])[:500]}")
+        try:
+            data = resp["data"]
+            pr_node = data["repository"]["pullRequest"]
+            if pr_node is None:
+                raise KeyError("pullRequest")
+        except (KeyError, TypeError):
+            raise CollectError("unexpected GraphQL response shape (PR not found?)")
+        viewer = data["viewer"]["login"]
+        pr_info = pr_info or {"author": pr_node.get("author")}
+        for conn, var in CONNECTIONS:
+            if conn in done:
+                continue
+            c = pr_node[conn]
+            acc[conn].extend(c["nodes"])
+            if c["pageInfo"]["hasNextPage"]:
+                cursors[var] = c["pageInfo"]["endCursor"]
+            else:
+                done.add(conn)
+        if len(done) == len(CONNECTIONS):
+            break
+    return {"viewer": viewer, "pr": {**pr_info, **acc}}
+
+
+def normalize_file(raw):
+    """Turn a saved GraphQL response into the same {viewer, pr} shape as fetch_all."""
+    raw = raw.get("graphql", raw)
+    try:
+        data = raw["data"]
+        node = data["repository"]["pullRequest"]
+        return {"viewer": data["viewer"]["login"],
+                "pr": {"author": node.get("author"),
+                       **{c: node[c]["nodes"] for c, _ in CONNECTIONS}}}
+    except (KeyError, TypeError):
+        raise CollectError("fixture is not a GraphQL response with data.repository.pullRequest")
+
+
+def login(author):
+    return (author or {}).get("login") or "ghost"
+
+
+def is_bot(author):
+    a = author or {}
+    return a.get("__typename") == "Bot" or login(a).endswith("[bot]")
+
+
+def item(node, thread_id=None, **extra):
+    author = node.get("author")
+    out = {
+        "id": thread_id or node.get("id"),
+        "databaseId": node.get("databaseId"),
+        "author": login(author),
+        "isBot": is_bot(author),
+        "path": node.get("path"),
+        "line": node.get("line"),
+        "url": node.get("url"),
+        "body": node.get("body") or "",
+        "truncated": False,
+    }
+    out.update(extra)
+    return out
+
+
+def bucket(collected):
+    pr = collected["pr"]
+    viewer = collected["viewer"]
+    pr_author = login(pr.get("author"))
+    mine = {pr_author, viewer}
+    buckets = {name: [] for name in BUCKETS}
+
+    for t in pr["reviewThreads"]:
+        comments = t["comments"]["nodes"]
+        if not comments:
+            continue
+        root = comments[0]
+        truncated = t["comments"].get("totalCount", len(comments)) > len(comments)
+        it = item(root, thread_id=t["id"], truncated=truncated,
+                  path=t.get("path") or root.get("path"),
+                  line=t.get("line") or root.get("line"),
+                  commentCount=t["comments"].get("totalCount", len(comments)))
+        last = comments[-1]
+        if t.get("isResolved"):
+            buckets["resolved"].append(it)
+        elif t.get("isOutdated"):
+            buckets["outdated"].append(it)
+        elif not truncated and login(last.get("author")) in mine and len(comments) > 1:
+            # Last comment is the author's or viewer's, so no reviewer comment follows it.
+            it["lastReply"] = {"author": login(last.get("author")),
+                               "excerpt": (last.get("body") or "")[:EXCERPT]}
+            buckets["answered"].append(it)
+        else:
+            buckets["open_threads"].append(it)
+
+    for c in pr["comments"]:
+        if is_bot(c.get("author")):
+            buckets["bot_status"].append(item(c))
+        else:
+            buckets["top_level_comments"].append(
+                item(c, isPrAuthor=login(c.get("author")) == pr_author))
+
+    for r in pr["reviews"]:
+        if (r.get("body") or "").strip():
+            buckets["review_bodies"].append(item(r, state=r.get("state")))
+    return buckets
+
+
+def main(argv=None, runner=gh_runner):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--repo", required=True, help="owner/name")
+    ap.add_argument("--pr", required=True, type=int)
+    ap.add_argument("--from-file", help="read a saved GraphQL response instead of calling gh")
+    a = ap.parse_args(argv)
+    try:
+        if a.from_file:
+            try:
+                with open(a.from_file) as f:
+                    collected = normalize_file(json.load(f))
+            except (OSError, json.JSONDecodeError) as e:
+                raise CollectError(f"cannot read {a.from_file}: {e}")
+        else:
+            collected = fetch_all(a.repo, a.pr, runner)
+        out = {"pr": a.pr, "viewer": collected["viewer"], "buckets": bucket(collected)}
+    except CollectError as e:
+        print(f"collect_comments: {e}", file=sys.stderr)
+        return 2
+    json.dump(out, sys.stdout, indent=2)
+    print()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

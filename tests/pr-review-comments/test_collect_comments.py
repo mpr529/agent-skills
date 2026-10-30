@@ -1,0 +1,178 @@
+"""Offline tests for collect_comments.py (no network, no gh).
+Run: python3 -m unittest discover -s tests/pr-review-comments -v   (from the repo root)
+"""
+import contextlib
+import io
+import json
+import os
+import sys
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SCRIPTS = os.path.join(os.path.dirname(os.path.dirname(HERE)), "skills", "devex",
+                       "local-development", "pr-review-comments", "scripts")
+sys.path.insert(0, SCRIPTS)
+import collect_comments as cc  # noqa: E402
+
+
+def user(login, bot=False):
+    return {"login": login, "__typename": "Bot" if bot else "User"}
+
+
+def comment(n, login, body, bot=False):
+    return {"id": f"C{n}", "databaseId": n, "body": body, "url": f"https://x/{n}",
+            "path": "a.py", "line": 3, "author": user(login, bot)}
+
+
+def thread(tid, comments, resolved=False, outdated=False, total=None):
+    return {"id": tid, "isResolved": resolved, "isOutdated": outdated, "path": "a.py", "line": 3,
+            "comments": {"totalCount": total or len(comments), "nodes": comments}}
+
+
+def conn(nodes, nxt=None):
+    return {"pageInfo": {"hasNextPage": nxt is not None, "endCursor": nxt}, "nodes": nodes}
+
+
+def response(threads=(), comments=(), reviews=(), nxt=(None, None, None)):
+    return {"data": {"viewer": {"login": "me"}, "repository": {"pullRequest": {
+        "author": user("author"),
+        "reviewThreads": conn(list(threads), nxt[0]),
+        "comments": conn(list(comments), nxt[1]),
+        "reviews": conn(list(reviews), nxt[2])}}}}
+
+
+def collect(resp):
+    return cc.bucket(cc.normalize_file(resp))
+
+
+class BucketTests(unittest.TestCase):
+    def test_bucketing(self):
+        resp = response(
+            threads=[
+                thread("T1", [comment(1, "rev", "fix this")]),
+                thread("T2", [comment(2, "rev", "old")], resolved=True),
+                thread("T3", [comment(3, "rev", "stale")], outdated=True),
+                thread("T4", [comment(4, "rev", "q"), comment(5, "author", "done")]),
+            ],
+            comments=[comment(6, "rev", "general"), comment(7, "ci[bot]", "report", bot=True)],
+            reviews=[{"id": "R1", "databaseId": 8, "body": "overall", "url": "u", "state": "COMMENTED",
+                      "author": user("rev")}])
+        b = collect(resp)
+        self.assertEqual([i["id"] for i in b["open_threads"]], ["T1"])
+        self.assertEqual([i["id"] for i in b["resolved"]], ["T2"])
+        self.assertEqual([i["id"] for i in b["outdated"]], ["T3"])
+        self.assertEqual([i["id"] for i in b["answered"]], ["T4"])
+        self.assertEqual([i["id"] for i in b["top_level_comments"]], ["C6"])
+        self.assertEqual([i["id"] for i in b["bot_status"]], ["C7"])
+        self.assertEqual([i["id"] for i in b["review_bodies"]], ["R1"])
+        self.assertEqual(b["open_threads"][0]["databaseId"], 1)
+
+    def test_reviewer_reply_after_author_reply_stays_open(self):
+        t = thread("T", [comment(1, "rev", "a"), comment(2, "author", "fixed"), comment(3, "rev", "still wrong")])
+        b = collect(response(threads=[t]))
+        self.assertEqual([i["id"] for i in b["open_threads"]], ["T"])
+        self.assertEqual(b["answered"], [])
+
+    def test_will_fix_later_is_answered_with_excerpt(self):
+        t = thread("T", [comment(1, "rev", "a"), comment(2, "author", "will fix later")])
+        b = collect(response(threads=[t]))
+        self.assertEqual(len(b["answered"]), 1)
+        self.assertEqual(b["answered"][0]["lastReply"], {"author": "author", "excerpt": "will fix later"})
+
+    def test_viewer_reply_counts_as_answered(self):
+        t = thread("T", [comment(1, "rev", "a"), comment(2, "me", "ack")])
+        self.assertEqual(len(collect(response(threads=[t]))["answered"]), 1)
+
+    def test_bot_detection(self):
+        self.assertTrue(cc.is_bot({"login": "copilot", "__typename": "Bot"}))
+        self.assertTrue(cc.is_bot({"login": "coderabbitai[bot]", "__typename": "User"}))
+        self.assertFalse(cc.is_bot({"login": "alice", "__typename": "User"}))
+        b = collect(response(threads=[thread("T", [comment(1, "copilot", "nit", bot=True)])]))
+        self.assertTrue(b["open_threads"][0]["isBot"])
+
+    def test_truncated_thread_never_answered(self):
+        t = thread("T", [comment(1, "rev", "a"), comment(2, "author", "ok")], total=150)
+        b = collect(response(threads=[t]))
+        self.assertTrue(b["open_threads"][0]["truncated"])
+        self.assertEqual(b["answered"], [])
+
+    def test_empty_review_bodies_dropped(self):
+        revs = [{"id": f"R{i}", "databaseId": i, "body": body, "url": "u", "state": "COMMENTED",
+                 "author": user("rev")} for i, body in enumerate(["", "  \n", None, "real"])]
+        b = collect(response(reviews=revs))
+        self.assertEqual([r["body"] for r in b["review_bodies"]], ["real"])
+
+
+class PaginationTests(unittest.TestCase):
+    def test_pages_until_done(self):
+        pages = [
+            response(threads=[thread("T1", [comment(1, "rev", "a")])], nxt=("c1", None, None)),
+            response(threads=[thread("T2", [comment(2, "rev", "b")])], nxt=("c2", None, None)),
+            response(threads=[thread("T3", [comment(3, "rev", "c")])]),
+        ]
+        calls = []
+
+        def runner(args):
+            calls.append(args)
+            return json.dumps(pages[len(calls) - 1])
+
+        got = cc.fetch_all("o/r", 5, runner)
+        self.assertEqual([t["id"] for t in got["pr"]["reviewThreads"]], ["T1", "T2", "T3"])
+        self.assertEqual(len(calls), 3)
+        self.assertNotIn("threadsAfter=c1", calls[0])
+        self.assertIn("threadsAfter=c1", calls[1])
+        self.assertIn("threadsAfter=c2", calls[2])
+        self.assertNotIn("shell", " ".join(map(str, calls[0][:2])))
+
+    def test_independent_connections_not_duplicated(self):
+        pages = [
+            response(threads=[thread("T1", [comment(1, "rev", "a")])], comments=[comment(10, "rev", "x")],
+                     nxt=(None, "k1", None)),
+            response(threads=[thread("T1", [comment(1, "rev", "a")])], comments=[comment(11, "rev", "y")]),
+        ]
+        it = iter(pages)
+        got = cc.fetch_all("o/r", 5, lambda a: json.dumps(next(it)))
+        self.assertEqual(len(got["pr"]["reviewThreads"]), 1)
+        self.assertEqual([c["id"] for c in got["pr"]["comments"]], ["C10", "C11"])
+
+
+class ExitCodeTests(unittest.TestCase):
+    def run_main(self, argv, runner=cc.gh_runner):
+        err = io.StringIO()
+        out = io.StringIO()
+        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(out):
+            rc = cc.main(argv, runner)
+        return rc, out.getvalue(), err.getvalue()
+
+    def test_gh_error_exits_2(self):
+        def boom(args):
+            raise cc.CollectError("gh failed (rc=1): nope")
+        rc, out, err = self.run_main(["--repo", "o/r", "--pr", "1"], boom)
+        self.assertEqual(rc, 2)
+        self.assertEqual(out, "")
+        self.assertIn("gh failed", err)
+
+    def test_missing_fixture_exits_2(self):
+        rc, _, err = self.run_main(["--repo", "o/r", "--pr", "1", "--from-file", "/nonexistent.json"])
+        self.assertEqual(rc, 2)
+
+    def test_from_file_output_shape(self):
+        resp = response(threads=[thread("T1", [comment(1, "rev", "a")])])
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
+            json.dump({"graphql": resp}, f)
+        try:
+            rc, out, _ = self.run_main(["--repo", "o/r", "--pr", "7", "--from-file", f.name])
+        finally:
+            os.unlink(f.name)
+        self.assertEqual(rc, 0)
+        data = json.loads(out)
+        self.assertEqual(data["pr"], 7)
+        self.assertEqual(data["viewer"], "me")
+        self.assertEqual(set(data["buckets"]), set(cc.BUCKETS))
+        for k in ("id", "databaseId", "author", "isBot", "path", "line", "url", "body", "truncated"):
+            self.assertIn(k, data["buckets"]["open_threads"][0])
+
+
+if __name__ == "__main__":
+    unittest.main()
