@@ -95,6 +95,7 @@ Write in full sentences. Do not use contractions, shorthands, telegram-style fra
 - Add prepositions and articles (`a`, `the`, `from`, `in`, `for`) that the original dropped.
 - One idea per sentence when the source stacks multiple clauses.
 - Prefer *and*, *or*, *which is*, *that*, *where*, and *because* over punctuation that stacks clauses.
+- Avoid stock phrases that read as AI-written, like “worth addressing”, “nothing shows when”, “nothing flags” and “nobody”. Say what happens and to whom instead.
 
 ### Fix these anti-patterns
 
@@ -109,6 +110,7 @@ Write in full sentences. Do not use contractions, shorthands, telegram-style fra
 | Contractions and shorthands | Informal or compressed wording | Spell out full words; use complete sentences |
 | Undefined acronyms | Reader may not know the term | Define on first use: `Full Name (ACR)`. The only exception is AI |
 | Dropped subjects/objects | Reader cannot tell who acts or what is affected | Restore explicit subjects and objects |
+| Stock phrases such as “worth addressing”, “nothing shows when”, “nothing flags”, “nobody” | Reads as AI-written and hides who is affected | Say what happens and to whom |
 
 ### Work items section
 
@@ -148,6 +150,7 @@ When the input is mainly technical or product documentation, pull tracking refer
 - [ ] Compound sentences with 3+ clauses are split or bulleted.
 - [ ] Each sentence has a clear subject and verb.
 - [ ] Tracking noise is in **Work items**, not interrupting technical explanation.
+- [ ] No stock phrases that read as AI-written, such as “worth addressing” or “nobody”.
 
 ## Examples
 
