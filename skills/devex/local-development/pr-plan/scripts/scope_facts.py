@@ -56,7 +56,7 @@ DEFAULTS = {
     "shared_ignore": [],
     "dependency_manifests": [
         "package.json", "requirements*.txt", "pyproject.toml", "setup.py", "setup.cfg", "Pipfile",
-        "go.mod", "pom.xml", "build.gradle", "build.gradle.kts", "pubspec.yaml", "Gemfile", "Cargo.toml",
+        "**/requirements/*.txt", "go.mod", "pom.xml", "build.gradle", "build.gradle.kts", "pubspec.yaml", "Gemfile", "Cargo.toml",
         "*.csproj",
     ],
 }
@@ -110,6 +110,8 @@ def zsplit(out):
 @functools.lru_cache(maxsize=None)
 def glob_re(pattern):
     """Glob to regex: `**` crosses `/`, `*` and `?` don't. A pattern with no `/` matches the basename too."""
+    if pattern.endswith("/"):  # `infra/` is the directory: everything under it (anchored when it has a `/` inside)
+        pattern = pattern + "**" if "/" in pattern[:-1] else "**/" + pattern + "**"
     i, out = 0, ""
     while i < len(pattern):
         c = pattern[i]
@@ -123,8 +125,9 @@ def glob_re(pattern):
 
 
 def covers(declared, path):
-    """A declared path ending in `/` is a directory and covers everything under it; otherwise exact match."""
-    return path.startswith(declared) if is_dir(declared) else path == declared
+    """A declared path ending in `/` is a directory and covers everything under it; otherwise an exact match,
+    or a directory declared without its `/` (files under `declared/`)."""
+    return path.startswith(declared) if is_dir(declared) else path == declared or path.startswith(declared + "/")
 
 
 def is_dir(p):
@@ -370,6 +373,8 @@ def package_names(path, lines, removed=()):
     """Names on added lines, minus names already on removed lines (a version bump is not a new dependency)."""
     base = path.rsplit("/", 1)[-1]
     pat = next((r for g, r in PKG_PATTERNS.items() if glob_re(g).match(base)), None)
+    if pat is None and base.endswith(".txt"):  # requirements/base.txt, or a custom manifest glob over .txt files
+        pat = PKG_PATTERNS["requirements*.txt"]
     if pat is None:
         return []
     names = lambda texts: {m.group(1) for text in texts for m in [pat.match(text)] if m}
@@ -428,16 +433,23 @@ def compute(plan_text, base):
     else:
         size = "%s; %d files declared" % (NO_DIFF_YET, len(declared))
 
-    all_paths = sorted(files, key=bkey)
+    # The Protected, Shared and Dependencies rows also count declared paths the diff hasn't reached yet, marked
+    # `declared`, so the plan table doesn't say `none` for a plan that edits CI just because the first commit didn't.
+    pending = set(untouched) if has_diff else set()
+    kinds = dict(files)
+    for p in pending:
+        kinds[p] = "changed" if exists_in(p, at_head) else "new"
+    all_paths = sorted(kinds, key=bkey)
+    tag = lambda p: code(p) + (" (declared)" if p in pending else "")
     protected = [p for p in all_paths if matches(p, cfg["protected_paths"])]
 
     # Shared code
     ignore = cfg["shared_ignore"]
-    candidates = [p for p in all_paths if files[p] == "changed" and not is_dir(p) and not matches(p, ignore)]
+    candidates = [p for p in all_paths if kinds[p] in ("changed", "deleted") and not is_dir(p) and not matches(p, ignore)]
     shared, shared_paths = [], []
     if cfg["shared_paths"]:
         shared_paths = [p for p in all_paths if matches(p, cfg["shared_paths"])]
-        shared = [code(p) for p in shared_paths]
+        shared = [tag(p) for p in shared_paths]
     elif candidates:
         if len(candidates) > SHARED_SCAN_CAP:
             notes.append("shared-code scan stopped after %d of %d changed files" % (SHARED_SCAN_CAP, len(candidates)))
@@ -457,7 +469,7 @@ def compute(plan_text, base):
                 why = "skill `%s` named by %d files" % (os.path.basename(sd), len(skill_refs[sd]))
             if why:
                 shared_paths.append(p)
-                shared.append("%s (%s)" % (code(p), why))
+                shared.append("%s (%s%s)" % (code(p), why, "; declared" if p in pending else ""))
 
     # Dependencies
     manifests = [p for p in all_paths if not is_dir(p) and matches(p, cfg["dependency_manifests"])]
@@ -479,6 +491,8 @@ def compute(plan_text, base):
                 if any(r.search(text) for r in NETWORK):
                     hits.append("`%s:%d`" % (p, n))
         network = listing(hits) if hits else "none detected"
+        if pending:  # declared paths with no code yet can't be scanned
+            network += "; %s for %d declared paths" % (NOT_YET_KNOWN, len(pending))
     else:
         network = NOT_YET
 
@@ -488,8 +502,8 @@ def compute(plan_text, base):
     rows = [
         ("Files", files_row),
         ("Size", size),
-        ("Protected paths touched", listing([code(p) for p in protected]) if protected else "none"),
-        ("Shared code changed", listing(shared) if shared else "none"),
+        ("Protected paths touched", listing([tag(p) for p in protected]) if protected else "none"),
+        ("Shared code changed", listing(shared) if shared else "none detected" if candidates else "none"),
         ("New dependencies", "; ".join(deps) if deps else "none"),
         ("Network writes", network),
     ]
@@ -505,7 +519,7 @@ def compute(plan_text, base):
 PATH_ROWS = ("Protected paths touched", "Shared code changed")
 # The row's paths; an entry's trailing "(skill `x` named by N files)" or "(N files name it)" is consumed with it,
 # so its backticks never pair up with the next entry's.
-PATHS = re.compile(r"`([^`]+)`(?: \((?:skill `[^`]+` named by \d+ files|\d+ files name it)\))?")
+PATHS = re.compile(r"`([^`]+)`(?: \((?:skill `[^`]+` named by \d+ files|\d+ files name it)(?:; declared)?\)| \(declared\))?")
 
 
 def is_placeholder(v):

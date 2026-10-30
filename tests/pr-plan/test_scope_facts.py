@@ -313,6 +313,15 @@ class FilesAndSize(Base):
         rows = self.repo.rows(plan("src/leaf.py", "src/core.py"), "--base", "master")
         self.assertEqual(rows["Files"], "0 new, 1 changed")
 
+    def test_declared_untouched_still_counted_in_protected_shared_and_deps_rows(self):
+        self.repo.commit(files={"README.md": "x\n"})
+        rows = self.repo.rows(plan("README.md", ".github/workflows/ci.yml", "src/core.py", "requirements.txt"), "--base", "master")
+        self.assertEqual(rows["Files"], "0 new, 1 changed")
+        self.assertEqual(rows["Protected paths touched"], "`.github/workflows/ci.yml` (declared)")
+        self.assertEqual(rows["Shared code changed"], "`src/core.py` (2 files name it; declared)")
+        self.assertEqual(rows["New dependencies"], "`requirements.txt` (declared; package names not yet known)")
+        self.assertEqual(rows["Network writes"], "none detected; not yet known for 3 declared paths")
+
     def test_run_from_subdirectory(self):
         self.repo.commit(files={"src/core.py": "def f():\n    return 2\n"})
         code, out, err = self.repo.run(plan("src/core.py"), "--base", "master")
@@ -338,6 +347,18 @@ class Protected(Base):
         rows = self.repo.rows(plan("src/leaf.py"), "--base", "master")
         self.assertEqual(rows["Protected paths touched"],
                          "`.github/workflows/ci.yml`, `CODEOWNERS`, `docs/CODEOWNERS.bak`, `sub/AGENTS.md`")
+
+    def test_trailing_slash_glob_is_a_directory(self):
+        self.assertTrue(sf.matches("infra/a/b.tf", ["infra/"]))
+        self.assertTrue(sf.matches("svc/infra/b.tf", ["infra/"]))
+        self.assertFalse(sf.matches("infrastructure/b.tf", ["infra/"]))
+        self.assertTrue(sf.matches("infra/a.tf", ["infra/a.tf", "infra/"]))
+        self.assertTrue(sf.matches("ops/infra/a.tf", ["ops/infra/"]))
+        self.assertFalse(sf.matches("svc/ops/infra/a.tf", ["ops/infra/"]))
+
+    def test_new_directory_declared_without_slash_covers_its_files(self):
+        self.assertTrue(sf.covers("src/webhooks", "src/webhooks/a.py"))
+        self.assertFalse(sf.covers("src/webhooks", "src/webhooks2/a.py"))
 
     def test_glob_semantics(self):
         self.assertFalse(sf.matches("a/b/c.yml", [".github/**"]))
@@ -392,11 +413,16 @@ class Shared(Base):
         rows = self.repo.rows(plan("src/leaf.py"), "--base", "master")
         self.assertEqual(rows["Shared code changed"], "`src/leaf.py` (2 files name it)")
 
+    def test_deleted_file_still_named_is_shared(self):
+        self.repo.commit(files={"src/core.py": None})
+        rows = self.repo.rows(plan("src/leaf.py"), "--base", "master")
+        self.assertEqual(rows["Shared code changed"], "`src/core.py` (2 files name it)")
+
     def test_same_basename_is_not_shared(self):
         # Many files say "SKILL.md"; only the full path counts.
         self.repo.commit(files={"skills/x/beta/SKILL.md": "beta 2\n"})
         rows = self.repo.rows(plan("skills/x/beta/SKILL.md"), "--base", "master")
-        self.assertEqual(rows["Shared code changed"], "none")
+        self.assertEqual(rows["Shared code changed"], "none detected")
 
     def test_skill_name_references(self):
         self.repo.commit(files={"skills/x/beta/SKILL.md": "run $(find_skill_dir alpha)/scripts/run.py\n",
@@ -419,13 +445,13 @@ class Shared(Base):
         self.repo.commit(files={"skills/x/alpha/SKILL.md": "find_skill_dir alpha\n", "skills/x/alpha/README": "/alpha\n"})
         self.repo.commit(files={"skills/x/alpha/scripts/run.py": "print(2)\n"})
         rows = self.repo.rows(plan("skills/x/alpha/scripts/run.py"), "--base", "master")
-        self.assertEqual(rows["Shared code changed"], "none")
+        self.assertEqual(rows["Shared code changed"], "none detected")
 
     def test_shared_ignore(self):
         self.repo.base_config("shared_ignore: [src/b.py]\n")
         self.repo.commit(files={"src/core.py": "def f():\n    return 2\n"})
         rows = self.repo.rows(plan("src/core.py"), "--base", "master")
-        self.assertEqual(rows["Shared code changed"], "none")
+        self.assertEqual(rows["Shared code changed"], "none detected")
 
     def test_shared_paths_override(self):
         self.repo.base_config("shared_paths: ['src/leaf.py']\n")
@@ -473,6 +499,11 @@ class DepsAndNetwork(Base):
         self.repo.commit(files={"requirements.txt": "flask==3.0\n# comment\n"})
         rows = self.repo.rows(plan("requirements.txt"), "--base", "master")
         self.assertEqual(rows["New dependencies"], "`requirements.txt` (changed; no package names recognized)")
+
+    def test_requirements_directory_is_a_manifest(self):
+        self.repo.commit(files={"requirements/base.txt": "flask==3.0\n"})
+        rows = self.repo.rows(plan("requirements/base.txt"), "--base", "master")
+        self.assertEqual(rows["New dependencies"], "`requirements/base.txt` (adds: flask)")
 
     def test_manifest_declared_no_diff(self):
         rows = self.repo.rows(plan("requirements.txt"), "--base", "master")
@@ -560,7 +591,7 @@ class IgnorePaths(Base):
         self.repo.base_config("ignore_paths: [src/core.py]\n")
         self.repo.commit(files={"src/core.py": "def f():\n    return 2\n", "src/leaf.py": "x = 2\n"})
         rows = self.repo.rows(plan("src/core.py", "src/leaf.py"), "--base", "master")
-        self.assertEqual(rows["Shared code changed"], "none")
+        self.assertEqual(rows["Shared code changed"], "none detected")
         self.assertEqual(rows["Files"], "0 new, 1 changed")
 
     def test_default_agents_md_not_root_anchored(self):
@@ -644,7 +675,12 @@ class Compare(Base):
     def test_placeholders_ignored_and_files_added_untouched(self):
         text = self.drafted("src/leaf.py", "src/new.py")
         self.repo.commit(files={"src/leaf.py": "x = 2\n", "src/extra.py": "y\n"})
-        self.assertEqual(self.compare(text), "Files (new, not in plan: `src/extra.py`; untouched: `src/new.py`)")
+        self.assertEqual(self.compare(text), "Files (new, not in plan: `src/extra.py`; untouched: `src/new.py`); still unknown: Network writes")
+
+    def test_new_directory_declared_without_slash_is_not_a_change(self):
+        text = self.drafted(".github/new", "src/leaf.py")
+        self.repo.commit(files={"src/leaf.py": "x = 2\n", ".github/new/ci.yml": "x\n"})
+        self.assertEqual(self.compare(text), "none")
 
     def test_changed_rows(self):
         text = self.drafted("src/leaf.py")
