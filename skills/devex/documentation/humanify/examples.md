@@ -18,6 +18,14 @@
 **After:**
 > The Architecture Decision Record covers authentication changes. Do not merge until quality assurance signs off. After sign-off, cut over to production.
 
+**Before:**
+> The AI flags PRs that skip QA.
+
+**After:**
+> AI flags pull requests that skip quality assurance (QA).
+
+AI is the only acronym that stays as it is. Every other acronym is defined on first use.
+
 ---
 
 ## Adjective-adjective noun triplets

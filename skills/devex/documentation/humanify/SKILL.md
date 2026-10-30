@@ -9,7 +9,7 @@ description: >-
   adjective-adjective nouns, arrow flowcharts, or opaque task references.
 metadata:
   owner: mikepray-wk
-  version: "1.0.0"
+  version: "1.1.0"
 ---
 
 # Humanify
@@ -78,7 +78,7 @@ Apply this aggressively. If prose still contains `word/word` label pairs, it is 
 
 ### Write in full sentences (mandatory)
 
-Write in full sentences. Do not use contractions, shorthands, telegram-style fragments, or arrow symbols. Any acronym should be fully defined on first use.
+Write in full sentences. Do not use contractions, shorthands, telegram-style fragments, or arrow symbols. Any acronym should be fully defined on first use. The only exception is AI, which is never spelled out.
 
 | Pattern | Fix |
 |---------|-----|
@@ -107,7 +107,7 @@ Write in full sentences. Do not use contractions, shorthands, telegram-style fra
 | Bespoke `Task #` references | No link to a source document | Keep the ID but add source: `Task 15 from the implementation plan` |
 | Arrow ligatures (`→`, `->`) | Mini flowcharts in prose | Break into numbered steps or bullets; state who expects what |
 | Contractions and shorthands | Informal or compressed wording | Spell out full words; use complete sentences |
-| Undefined acronyms | Reader may not know the term | Define on first use: `Full Name (ACR)` |
+| Undefined acronyms | Reader may not know the term | Define on first use: `Full Name (ACR)`. The only exception is AI |
 | Dropped subjects/objects | Reader cannot tell who acts or what is affected | Restore explicit subjects and objects |
 
 ### Work items section
@@ -143,7 +143,7 @@ When the input is mainly technical or product documentation, pull tracking refer
 - [ ] **Zero `A/B` slash pairs** for labels or doc names (commit to one term).
 - [ ] **No contractions, shorthands, or telegram-style fragments** in the output.
 - [ ] **No arrow symbols** (`→`, `->`) anywhere in the output.
-- [ ] **Every acronym is defined on first use** as `Full Name (ACR)`.
+- [ ] **Every acronym is defined on first use** as `Full Name (ACR)`. AI is the only exception.
 - [ ] No unexplained `Task N` without a source document when one was given.
 - [ ] Compound sentences with 3+ clauses are split or bulleted.
 - [ ] Each sentence has a clear subject and verb.
