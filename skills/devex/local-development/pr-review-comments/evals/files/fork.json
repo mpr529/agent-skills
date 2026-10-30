@@ -3,6 +3,7 @@
     "number": 42,
     "state": "OPEN",
     "headRefName": "feature/calc-fix",
+    "headRefOid": "e9ba8c3156b176da51463fa6182749d25702555d",
     "isCrossRepository": true,
     "maintainerCanModify": true,
     "headRepository": {

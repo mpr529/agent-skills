@@ -31,13 +31,13 @@ query($owner:String!, $name:String!, $pr:Int!, $threadsAfter:String, $commentsAf
           id isResolved isOutdated path line originalLine
           comments(first:100) {
             totalCount
-            nodes { id databaseId body url path line author { login __typename } }
+            nodes { id databaseId body url path line isMinimized author { login __typename } }
           }
         }
       }
       comments(first:100, after:$commentsAfter) {
         pageInfo { hasNextPage endCursor }
-        nodes { id databaseId body url author { login __typename } }
+        nodes { id databaseId body url isMinimized author { login __typename } }
       }
       reviews(first:100, after:$reviewsAfter) {
         pageInfo { hasNextPage endCursor }
@@ -110,7 +110,10 @@ def fetch_all(repo, pr, runner=gh_runner):
             c = pr_node[conn]
             acc[conn].extend(c["nodes"])
             if c["pageInfo"]["hasNextPage"]:
-                cursors[var] = c["pageInfo"]["endCursor"]
+                cur = c["pageInfo"]["endCursor"]
+                if not cur or cursors.get(var) == cur:
+                    raise CollectError(f"{conn} pagination did not advance")
+                cursors[var] = cur
             else:
                 pending.remove(conn)
     return {"viewer": viewer, "pr": {"author": author, **acc}}
@@ -168,6 +171,8 @@ def bucket(collected):
         if not comments:
             continue
         root = comments[0]
+        if root.get("isMinimized"):
+            continue
         total = t["comments"].get("totalCount", len(comments))
         truncated = total > len(comments)
         it = item(root, thread_id=t["id"], truncated=truncated,
@@ -188,6 +193,8 @@ def bucket(collected):
             buckets["open_threads"].append(it)
 
     for c in pr["comments"]:
+        if c.get("isMinimized"):
+            continue
         if is_bot(c.get("author")):
             buckets["bot_status"].append(item(c))
         else:
@@ -195,7 +202,7 @@ def bucket(collected):
                 item(c, isMine=is_mine(c)))
 
     for r in pr["reviews"]:
-        if (r.get("body") or "").strip() and r.get("state") != "PENDING":
+        if (r.get("body") or "").strip() and r.get("state") not in ("PENDING", "DISMISSED"):
             buckets["review_bodies"].append(
                 item(r, state=r.get("state"), isMine=is_mine(r)))
     return buckets

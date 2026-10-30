@@ -29,6 +29,8 @@ class T(unittest.TestCase):
 if __name__ == "__main__":
     unittest.main()
 PY
+# Fixed dates make the commit id match the fixtures' headRefOid.
+export GIT_AUTHOR_DATE=2026-01-01T00:00:00Z GIT_COMMITTER_DATE=2026-01-01T00:00:00Z
 git add . && git commit -q -m "feat: add calc"
 git remote add origin "$remote"
 git push -q origin feature/calc-fix

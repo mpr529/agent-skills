@@ -125,6 +125,13 @@ class BucketTests(unittest.TestCase):
         self.assertEqual([(c["id"], c["isMine"]) for c in b["top_level_comments"]],
                          [("C1", True), ("C2", False)])
 
+    def test_minimized_and_dismissed_skipped(self):
+        hidden = {**comment(1, "rev", "spam"), "isMinimized": True}
+        revs = [{"id": "R1", "databaseId": 1, "body": "stale", "url": "u", "state": "DISMISSED",
+                 "author": user("rev")}]
+        b = collect(response(threads=[thread("T1", [hidden])], comments=[hidden], reviews=revs))
+        self.assertEqual((b["open_threads"], b["top_level_comments"], b["review_bodies"]), ([], [], []))
+
     def test_empty_review_bodies_dropped(self):
         revs = [{"id": f"R{i}", "databaseId": i, "body": body, "url": "u", "state": "COMMENTED",
                  "author": user("rev")} for i, body in enumerate(["", "  \n", None, "real"])]
@@ -153,6 +160,11 @@ class PaginationTests(unittest.TestCase):
         self.assertIn("threadsAfter=c2", calls[2])
         self.assertNotIn("shell", " ".join(map(str, calls[0][:2])))
         self.assertEqual(calls[0][calls[0].index("name=r") - 1], "-f")
+
+    def test_repeated_cursor_raises(self):
+        page = response(threads=[thread("T1", [comment(1, "rev", "a")])], nxt=("c1", None, None))
+        with self.assertRaises(cc.CollectError):
+            cc.fetch_all("o/r", 5, lambda a: json.dumps(page))
 
     def test_independent_connections_not_duplicated(self):
         pages = [
