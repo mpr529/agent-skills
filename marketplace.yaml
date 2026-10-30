@@ -41,3 +41,12 @@ plugins:
       - engineering/frontend/dart-to-ts-migration/agents/dart-to-ts-migration-reviewer.md
       - engineering/frontend/dart-to-ts-migration/agents/dart-to-ts-migration-worker.md
       - engineering/frontend/dart-to-ts-migration/agents/dart-to-ts-plan-reviewer.md
+
+  cloud-agents:
+    name: Workiva Cloud Agent env setup
+    description: Org policy for dedicated Workiva Cursor Cloud Agent Environment Setup sessions only.
+
+    skills:
+      - engineering/cloud-agents/cloud-agent-setup
+      - engineering/cloud-agents/cloud-agent-docker
+      - engineering/cloud-agents/cloud-agent-wk-local
