@@ -91,10 +91,11 @@ def fetch_all(repo, pr, runner=gh_runner):
     acc = {c: [] for c, _ in CONNECTIONS}
     viewer = author = None
     while pending:
-        args = ["api", "graphql", "-f", f"query={QUERY}", "-F", f"owner={owner}",
-                "-F", f"name={name}", "-F", f"pr={pr}"]
+        # -f keeps strings as strings; -F would coerce a repo named "2048" or "null".
+        args = ["api", "graphql", "-f", f"query={QUERY}", "-f", f"owner={owner}",
+                "-f", f"name={name}", "-F", f"pr={pr}"]
         for var, cur in cursors.items():
-            args += ["-F", f"{var}={cur}"]
+            args += ["-f", f"{var}={cur}"]
         try:
             resp = json.loads(runner(args))
         except json.JSONDecodeError as e:
@@ -193,8 +194,9 @@ def bucket(collected):
                 item(c, isPrAuthor=login(c.get("author")) == pr_author))
 
     for r in pr["reviews"]:
-        if (r.get("body") or "").strip():
-            buckets["review_bodies"].append(item(r, state=r.get("state")))
+        if (r.get("body") or "").strip() and r.get("state") != "PENDING":
+            buckets["review_bodies"].append(
+                item(r, state=r.get("state"), isPrAuthor=login(r.get("author")) == pr_author))
     return buckets
 
 

@@ -37,10 +37,10 @@ query($owner:String!, $name:String!, $pr:Int!, $threadsAfter:String, $commentsAf
       }
     }
   }
-}' -F owner=<o> -F name=<r> -F pr=<PR>
+}' -f owner=<o> -f name=<r> -F pr=<PR>
 ```
 
-Pass `-F threadsAfter=<endCursor>` (and the other two) to fetch the next page. `gh api graphql --paginate` does not page the nested `comments` connection, so the script pages the three top-level connections itself and marks a thread `truncated` when `comments.totalCount` exceeds the 100 it received.
+Pass `-f threadsAfter=<endCursor>` (and the other two) to fetch the next page. `gh api graphql --paginate` does not page the nested `comments` connection, so the script pages the three top-level connections itself and marks a thread `truncated` when `comments.totalCount` exceeds the 100 it received.
 
 ## Posting
 

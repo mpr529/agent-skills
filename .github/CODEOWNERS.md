@@ -9,4 +9,5 @@
 /skills/engineering/frontend/migrate-gha-setup-credentials/ @edwardweymouth-wk
 /skills/engineering/frontend/dart-to-ts-migration/ @kirkrichardson-wk
 /tests/dart-to-ts-migration/ @kirkrichardson-wk
+/skills/devex/local-development/pr-review-comments/ @jeffrudnick-wk
 /tests/pr-review-comments/ @jeffrudnick-wk

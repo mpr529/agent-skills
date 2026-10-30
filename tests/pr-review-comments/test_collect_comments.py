@@ -109,6 +109,14 @@ class BucketTests(unittest.TestCase):
         self.assertTrue(b["open_threads"][0]["truncated"])
         self.assertEqual(b["answered"], [])
 
+    def test_review_bodies_flag_author_and_skip_pending(self):
+        revs = [{"id": "R1", "databaseId": 1, "body": "self note", "url": "u", "state": "COMMENTED",
+                 "author": user("author")},
+                {"id": "R2", "databaseId": 2, "body": "draft", "url": "u", "state": "PENDING",
+                 "author": user("rev")}]
+        b = collect(response(reviews=revs))
+        self.assertEqual([(r["id"], r["isPrAuthor"]) for r in b["review_bodies"]], [("R1", True)])
+
     def test_empty_review_bodies_dropped(self):
         revs = [{"id": f"R{i}", "databaseId": i, "body": body, "url": "u", "state": "COMMENTED",
                  "author": user("rev")} for i, body in enumerate(["", "  \n", None, "real"])]
@@ -136,6 +144,7 @@ class PaginationTests(unittest.TestCase):
         self.assertIn("threadsAfter=c1", calls[1])
         self.assertIn("threadsAfter=c2", calls[2])
         self.assertNotIn("shell", " ".join(map(str, calls[0][:2])))
+        self.assertEqual(calls[0][calls[0].index("name=r") - 1], "-f")
 
     def test_independent_connections_not_duplicated(self):
         pages = [
