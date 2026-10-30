@@ -156,9 +156,11 @@ def item(node, thread_id=None, **extra):
 def bucket(collected):
     pr = collected["pr"]
     viewer = collected["viewer"]
-    pr_author = login(pr.get("author"))
     # Raw logins: a deleted account has none and must not match another deleted account.
     mine = {(pr.get("author") or {}).get("login"), viewer} - {None}
+
+    def is_mine(node):
+        return (node.get("author") or {}).get("login") in mine
     buckets = {name: [] for name in BUCKETS}
 
     for t in pr["reviewThreads"]:
@@ -173,12 +175,11 @@ def bucket(collected):
                   line=t.get("line") or root.get("line") or t.get("originalLine"),
                   commentCount=total)
         last = comments[-1]
-        last_login = (last.get("author") or {}).get("login")
         if t.get("isResolved"):
             buckets["resolved"].append(it)
         elif t.get("isOutdated"):
             buckets["outdated"].append(it)
-        elif not truncated and last_login in mine and len(comments) > 1:
+        elif not truncated and is_mine(last) and len(comments) > 1:
             # Last comment is the author's or viewer's, so no reviewer comment follows it.
             it["lastReply"] = {"author": login(last.get("author")),
                                "excerpt": (last.get("body") or "")[:EXCERPT]}
@@ -191,12 +192,12 @@ def bucket(collected):
             buckets["bot_status"].append(item(c))
         else:
             buckets["top_level_comments"].append(
-                item(c, isPrAuthor=login(c.get("author")) == pr_author))
+                item(c, isMine=is_mine(c)))
 
     for r in pr["reviews"]:
         if (r.get("body") or "").strip() and r.get("state") != "PENDING":
             buckets["review_bodies"].append(
-                item(r, state=r.get("state"), isPrAuthor=login(r.get("author")) == pr_author))
+                item(r, state=r.get("state"), isMine=is_mine(r)))
     return buckets
 
 

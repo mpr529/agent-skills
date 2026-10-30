@@ -115,7 +115,15 @@ class BucketTests(unittest.TestCase):
                 {"id": "R2", "databaseId": 2, "body": "draft", "url": "u", "state": "PENDING",
                  "author": user("rev")}]
         b = collect(response(reviews=revs))
-        self.assertEqual([(r["id"], r["isPrAuthor"]) for r in b["review_bodies"]], [("R1", True)])
+        self.assertEqual([(r["id"], r["isMine"]) for r in b["review_bodies"]], [("R1", True)])
+
+    def test_viewer_comments_are_mine_and_ghosts_are_not(self):
+        cs = [comment(1, "me", "summary"), {**comment(2, "x", "old"), "author": None}]
+        resp = response(comments=cs)
+        resp["data"]["repository"]["pullRequest"]["author"] = None
+        b = collect(resp)
+        self.assertEqual([(c["id"], c["isMine"]) for c in b["top_level_comments"]],
+                         [("C1", True), ("C2", False)])
 
     def test_empty_review_bodies_dropped(self):
         revs = [{"id": f"R{i}", "databaseId": i, "body": body, "url": "u", "state": "COMMENTED",

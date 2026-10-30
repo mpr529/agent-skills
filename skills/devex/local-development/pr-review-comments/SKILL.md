@@ -9,7 +9,7 @@ metadata:
 
 # Skill: pr-review-comments
 
-`pr-review-comments [PR] [repo=owner/name]`. PR defaults to the open PR for the current branch; repo defaults to the current checkout's repo. Works in Claude Code, Cursor and other Agent-Skills tools (`allowed-tools` is Claude Code syntax; other tools may ignore it). Requires `gh` (authenticated, repo write scope for replies), `git` and `python3`.
+`pr-review-comments [PR] [repo=owner/name]`. PR defaults to the open PR for the current branch; repo defaults to the current checkout's repo (`gh repo view --json nameWithOwner`). `<owner/name>` and `<o>/<r>` below always mean this base repo, never `headRepository` (on a fork PR that is the fork). Works in Claude Code, Cursor and other Agent-Skills tools (`allowed-tools` is Claude Code syntax; other tools may ignore it). Requires `gh` (authenticated, repo write scope for replies), `git` and `python3`.
 
 Flow: preflight, collect, triage, **Gate 1** (user approves fixes), fix and push, draft replies, **Gate 2** (user approves replies), post. Approval always comes from the user who invoked the skill. Exact commands are in `references/gh-commands.md`.
 
@@ -43,7 +43,7 @@ Run `python3 <skill-dir>/scripts/collect_comments.py --repo <owner/name> --pr <P
 Handling by bucket:
 
 - `open_threads`: triage (step 2). Bot inline comments (Copilot, CodeRabbit) are triaged like human ones; show the author as `name [bot]`.
-- `top_level_comments` and `review_bodies`: triage any that ask for a change. Items with `isPrAuthor: true` are context, not feedback.
+- `top_level_comments` and `review_bodies`: triage any that ask for a change. Items with `isMine: true` (by the PR author or you) are context, not feedback.
 - `resolved`: list the count only; never triage or reply.
 - `outdated`: list separately; triage only if the user asks.
 - `answered` (last comment is the PR author's or the viewer's): list each with its `lastReply` excerpt; the user may pull any into triage.
@@ -70,12 +70,12 @@ Show the table, the buckets summary and any suspicious-comment flags. Stop and w
 1. Make the smallest change for each approved item.
 2. Run the repo's tests; fix what you broke.
 3. Stage only the files you edited (`git add <paths>`, never `-A` or `.`), then commit with a conventional message naming the ticket key if known.
-4. `git push <head-remote> HEAD:<headRefName>`. On rejection: ff-merge again, retest, retry once. Rejected twice or not a fast-forward: stop and report. No force.
+4. `git push <head-remote> HEAD:<headRefName>`. On rejection: re-run preflight step 7 (fetch and ff-merge), retest, retry once. Rejected twice or not a fast-forward: stop and report. No force.
 5. Run `gh pr checks <PR>` once without waiting. Continue whatever the result.
 
 ### 4. Draft replies
 
-Write one reply per triaged thread root and one combined top-level comment. Reference the pushed commit SHAs for fixes. Draft id = the collector item id. Save each draft to its own temp file. Show every draft with the one CI result beside them. If CI is red, point to `resolve-ci-failure` when it is installed, else list the failing checks.
+Write one reply per triaged thread root and one combined top-level comment. Reference the pushed commit SHAs for fixes. Draft id = the collector item id; the combined comment's id is `top-level`. Save each draft to its own temp file. Show every draft with the one CI result beside them. If CI is red, point to `resolve-ci-failure` when it is installed, else list the failing checks.
 
 ### Gate 2
 
