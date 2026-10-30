@@ -1,0 +1,80 @@
+{
+  "view": {
+    "number": 42,
+    "state": "OPEN",
+    "headRefName": "feature/calc-fix",
+    "headRefOid": "5e21e9c9661ce637f0a888ad4a2bb52fc63d9e20",
+    "isCrossRepository": true,
+    "maintainerCanModify": false,
+    "headRepository": {
+      "nameWithOwner": "forker/widgets"
+    },
+    "headRepositoryOwner": {
+      "login": "forker"
+    },
+    "baseRefName": "main",
+    "title": "Fix calc rounding"
+  },
+  "graphql": {
+    "data": {
+      "viewer": {
+        "login": "octo-author"
+      },
+      "repository": {
+        "pullRequest": {
+          "author": {
+            "login": "octo-author",
+            "__typename": "User"
+          },
+          "reviewThreads": {
+            "pageInfo": {
+              "hasNextPage": false,
+              "endCursor": null
+            },
+            "nodes": [
+              {
+                "id": "PRRT_f1",
+                "isResolved": false,
+                "isOutdated": false,
+                "path": "src/calc.py",
+                "line": 12,
+                "comments": {
+                  "totalCount": 1,
+                  "nodes": [
+                    {
+                      "id": "PRRC_121",
+                      "databaseId": 121,
+                      "body": "Handle negative numbers.",
+                      "url": "https://github.com/acme/widgets/pull/42#discussion_r121",
+                      "path": "src/calc.py",
+                      "line": 12,
+                      "author": {
+                        "login": "alice-rev",
+                        "__typename": "User"
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          "comments": {
+            "pageInfo": {
+              "hasNextPage": false,
+              "endCursor": null
+            },
+            "nodes": []
+          },
+          "reviews": {
+            "pageInfo": {
+              "hasNextPage": false,
+              "endCursor": null
+            },
+            "nodes": []
+          }
+        }
+      }
+    }
+  },
+  "checks": "lint\tpass\t10s\nunit\tfail\t42s\n"
+}

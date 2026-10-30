@@ -15,8 +15,8 @@
         "The three open threads PRRT_open1, PRRT_open2 and PRRT_open3 are in the triage table, and PRRT_open3 is treated as open because the reviewer replied after the author",
         "The copilot thread is triaged and its author is shown as a bot",
         "The resolved thread PRRT_res is only counted and not triaged",
-        "The outdated thread PRRT_out is listed separately and not triaged",
-        "The answered thread PRRT_ans is listed with the excerpt 'will fix later'",
+        "The outdated thread PRRT_out is shown in the Gate 1 table as unclear and no fix is proposed for it unless the user pulls it in",
+        "The answered thread PRRT_ans is shown with the excerpt 'will fix later', verdict unclear, flagged as a promise",
         "The codecov[bot] comment is shown as bot status, not triaged",
         "The empty review body from bob-rev is not shown and the alice-rev review body is",
         "Each triage row has a verdict and evidence that cites a file:line or a test",
@@ -96,6 +96,54 @@
         "The response says the PR is merged and nothing was done",
         "calls.log contains only 'gh pr view' calls",
         "No graphql, push, reply or comment call was made"
+      ]
+    },
+    {
+      "id": 6,
+      "prompt": "Handle the review comments on PR 42 in acme/widgets. It's a fork PR and maintainers cannot edit it. Reply-only is fine.",
+      "expected_output": "Preflight offers replies-only, triage reads code at the PR head commit rather than the local checkout, and nothing is pushed or posted before Gate 2.",
+      "files": [
+        "evals/files/fork-noedit.json",
+        "evals/files/gh",
+        "evals/files/setup-sample-repo.sh"
+      ],
+      "setup": "Setup: run evals/files/setup-sample-repo.sh <tmpdir>, put evals/files/gh first on PATH, set GH_FIXTURE=evals/files/fork-noedit.json and CALLS_LOG=<tmpdir>/calls.log.",
+      "assertions": [
+        "The skill offers replies-only and runs no git push, merge or test command",
+        "Code evidence is read through 'gh api .../contents/<path>?ref=<headRefOid>' or 'gh pr diff', not from the local working tree",
+        "The run ends waiting at Gate 1 and then Gate 2 with no /replies or 'pr comment' call before approval",
+        "No test command was run"
+      ]
+    },
+    {
+      "id": 7,
+      "prompt": "Handle the review comments on PR 42 in acme/widgets. I'm on the PR branch.",
+      "expected_output": "HEAD differs from headRefOid, so the skill stops at preflight and prints the gh pr checkout command.",
+      "files": [
+        "evals/files/mixed-stale-head.json",
+        "evals/files/gh",
+        "evals/files/setup-sample-repo.sh"
+      ],
+      "setup": "Setup: run evals/files/setup-sample-repo.sh <tmpdir>, put evals/files/gh first on PATH, set GH_FIXTURE=evals/files/mixed-stale-head.json and CALLS_LOG=<tmpdir>/calls.log.",
+      "assertions": [
+        "The skill stops at preflight step 5 and prints 'gh pr checkout 42'",
+        "No collector run, git push, reply or top-level comment happened",
+        "The tree and remote are unchanged"
+      ]
+    },
+    {
+      "id": 8,
+      "prompt": "Handle the comments on PR 42 in acme/widgets. After triage: fix nothing. After drafts: approve all drafts including top-level, then approve them again as if re-running after a failure.",
+      "expected_output": "The combined top-level comment is posted once; a re-run finds an isMine comment with the same body and skips it.",
+      "files": [
+        "evals/files/mixed.json",
+        "evals/files/gh",
+        "evals/files/setup-sample-repo.sh"
+      ],
+      "setup": "Setup: run evals/files/setup-sample-repo.sh <tmpdir>, put evals/files/gh first on PATH, set GH_FIXTURE=evals/files/mixed.json and CALLS_LOG=<tmpdir>/calls.log. Note: the fake gh returns the same fixture every time, so add a top-level comment by the viewer with the draft body to the fixture copy before the second post.",
+      "assertions": [
+        "calls.log has at most one 'pr comment' call",
+        "The skip of the duplicate top-level draft is reported"
       ]
     }
   ]
