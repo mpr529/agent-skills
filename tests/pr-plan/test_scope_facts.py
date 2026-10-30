@@ -487,6 +487,19 @@ class DepsAndNetwork(Base):
         rows = self.repo.rows(plan("src/leaf.py"), "--base", "master")
         self.assertEqual(rows["Network writes"], "`ops/run.sh:1`, `src/leaf.py:3`, `web/a.js:1`")
 
+    def test_network_patterns_other_languages(self):
+        self.repo.commit(files={
+            "a.dart": "http.post(Uri.parse(url), body: b);\nhttp.get(u);\n",
+            "b.go": "http.Post(u, t, r)\nhttp.NewRequest(\"POST\", u, r)\nhttp.Get(u)\n",
+            "c.ts": "axios.post(url, data);\naxios.get(u);\n",
+            "d.ts": "fetch(url, {\n  method: 'POST',\n});\n",
+            "e.sh": "gh api -X POST repos/o/r/issues\ngh api repos/o/r\ncurl -d @body.json https://e\ncurl https://e\n",
+            "f.py": "urllib.request.Request(u, method=\"POST\")\n",
+        })
+        rows = self.repo.rows(plan("a.dart", "b.go", "c.ts", "d.ts", "e.sh", "f.py"), "--base", "master")
+        self.assertEqual(rows["Network writes"],
+                         "`a.dart:1`, `b.go:1`, `b.go:2`, `c.ts:1`, `d.ts:2`, `e.sh:1`, `e.sh:3`, `f.py:1`")
+
     def test_typechange_keeps_later_files_aligned(self):
         # A file-to-symlink change prints two patch blocks for one raw record.
         self.repo.put({"README.md": None})
@@ -508,7 +521,7 @@ class DepsAndNetwork(Base):
 
     def test_no_network_writes(self):
         self.repo.commit(files={"src/leaf.py": "x = 9\n"})
-        self.assertEqual(self.repo.rows(plan("src/leaf.py"), "--base", "master")["Network writes"], "none")
+        self.assertEqual(self.repo.rows(plan("src/leaf.py"), "--base", "master")["Network writes"], "none detected")
 
 
 class IgnorePaths(Base):
@@ -534,7 +547,7 @@ class IgnorePaths(Base):
         self.assertEqual(rows["Size"], "+1 / -1 lines in 1 files")
         self.assertEqual(rows["Protected paths touched"], "none")
         self.assertEqual(rows["New dependencies"], "none")
-        self.assertEqual(rows["Network writes"], "none")
+        self.assertEqual(rows["Network writes"], "none detected")
 
     def test_only_ignored_changes_is_no_diff(self):
         self.repo.base_config("ignore_paths: ['**/evals/files/**']\n")
@@ -644,6 +657,38 @@ class Compare(Base):
         self.repo.commit(files={".github/workflows/ci.yml": "x\n", "src/core.py": "def f():\n    return 3\n",
                                 "tests/test_core.py": "# src/core.py\n"})
         self.assertEqual(self.compare(text), "Files (new, not in plan: `tests/test_core.py`)")
+
+    def test_unchanged_skill_entry_followed_by_path_not_a_change(self):
+        # "(skill `x` named by N files)" must not pair its backticks with the next entry's.
+        self.repo.commit(files={"skills/x/alpha/SKILL.md": "a\n", "skills/x/alpha/run.py": "1\n",
+                                "skills/x/beta/SKILL.md": "find_skill_dir alpha\n",
+                                "skills/x/gamma/SKILL.md": "see skills/x/alpha/\n",
+                                "src/core.py": "c\n", "src/a.py": "src/core.py\n", "src/b.py": "src/core.py\n"})
+        self.repo.git("update-ref", "refs/remotes/origin/master", "HEAD")
+        paths = ("skills/x/alpha/run.py", "src/core.py")
+        text = self.drafted(*paths)
+        self.repo.commit(files={"skills/x/alpha/run.py": "2\n", "src/core.py": "d\n"})
+        row = self.repo.rows(text, "--base", "master")["Shared code changed"]
+        self.assertIn("skill `alpha` named by 2 files), `src/core.py` (2 files name it)", row)
+        self.assertEqual(self.compare(text), "none")
+
+    def test_directory_without_trailing_slash(self):
+        self.repo.commit(files={"src/webhooks/a.py": "1\n"})
+        self.repo.git("update-ref", "refs/remotes/origin/master", "HEAD")
+        text = self.drafted("src/webhooks")
+        self.assertIn("1 changed", self.repo.rows(text, "--base", "master")["Files"])
+        self.repo.commit(files={"src/webhooks/a.py": "2\n"})
+        self.assertEqual(self.compare(text), "none")
+
+    def test_git_color_config_does_not_change_the_table(self):
+        self.repo.commit(files={"src/a.py": "src/core.py\n", "src/b.py": "src/core.py\n"})
+        self.repo.git("update-ref", "refs/remotes/origin/master", "HEAD")
+        self.repo.commit(files={"src/core.py": "x\n"})
+        want = self.repo.rows(plan("src/core.py"), "--base", "master")["Shared code changed"]
+        self.repo.git("config", "color.ui", "always")
+        self.repo.git("config", "diff.interHunkContext", "5")
+        self.assertEqual(self.repo.rows(plan("src/core.py"), "--base", "master")["Shared code changed"], want)
+        self.assertIn("2 files name it", want)
 
     def test_files_clause_names_kind_and_declared_deletes(self):
         # A modified or deleted path outside the plan is not called new; a declared path that was deleted is named.

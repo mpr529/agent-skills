@@ -64,7 +64,14 @@ DEFAULTS = {
 NETWORK = [
     re.compile(r"\b(?:requests|httpx|session)\.(?:post|put|patch|delete)\(", re.I),
     re.compile(r"\bcurl\b.*(?:-X\s*|--request[ =])['\"]?(?:POST|PUT|PATCH|DELETE)\b"),
-    re.compile(r"\bfetch\(.*method:\s*['\"](?:POST|PUT|PATCH|DELETE)['\"]", re.I),
+    # fetch/axios/urllib config: the method is often on its own line, so match it alone
+    re.compile(r"\bmethod\s*[:=]\s*['\"](?:POST|PUT|PATCH|DELETE)['\"]", re.I),
+    # Dart/Go/JS clients: http.post(, http.Post(, client.put(, dio.delete(, axios.patch(
+    re.compile(r"\b(?:http|https|client|dio|axios|got|ky|superagent)\.(?:post|put|patch|delete)(?:Form)?\(", re.I),
+    # Go: http.NewRequest("POST", ...)
+    re.compile(r"\bNewRequest(?:WithContext)?\(.*['\"](?:POST|PUT|PATCH|DELETE)['\"]"),
+    re.compile(r"\bgh\s+api\b.*(?:-X|--method)[ =]\s*['\"]?(?:POST|PUT|PATCH|DELETE)\b", re.I),
+    re.compile(r"\bcurl\b.*\s(?:-d|--data(?:-\w+)?)\b"),
 ]
 
 
@@ -238,7 +245,8 @@ def exists_in(path, files):
 
 # --submodule=short: `diff.submodule=log` prints a submodule with no `diff --git` header, which would shift
 # every later block onto the wrong file.
-DIFF_OPTS = ("--no-renames", "--no-color", "--no-ext-diff", "--no-textconv", "--submodule=short")
+DIFF_OPTS = ("--no-renames", "--no-color", "--no-ext-diff", "--no-textconv", "--submodule=short",
+             "--inter-hunk-context=0")
 
 
 def diff_facts(mb):
@@ -288,7 +296,7 @@ def diff_facts(mb):
 
 def grep_lines(patterns, fixed=True):
     """[(file, line)] for every line at HEAD matching any of the patterns (binary files skipped)."""
-    args = ["grep", "-I", "-z", "-F" if fixed else "-E"]
+    args = ["grep", "--no-color", "-I", "-z", "-F" if fixed else "-E"]
     for p in patterns:
         args += ["-e", p]
     r = git(*args, "HEAD", "--", check=False, raw=True)
@@ -392,6 +400,9 @@ def compute(plan_text, base):
         declared = [p for p in declared if keep(p)]
         status = {p: s for p, s in status.items() if keep(p)}
         numstat = {p: n for p, n in numstat.items() if keep(p)}
+    # A directory declared without its trailing `/` is still a directory.
+    at_head = head_files()
+    declared = [p + "/" if not is_dir(p) and any(f.startswith(p + "/") for f in at_head) else p for p in declared]
     has_diff = bool(status)
     diff_paths = sorted(status, key=bkey)
 
@@ -402,7 +413,6 @@ def compute(plan_text, base):
         files[p] = {"A": "new", "D": "deleted"}.get(status[p], "changed")
     untouched = [p for p in declared if not any(covers(p, d) for d in diff_paths)]
     if not has_diff:
-        at_head = head_files()
         for p in untouched:
             files[p] = "changed" if exists_in(p, at_head) else "new"
     unplanned = [p for p in diff_paths if not any(covers(d, p) for d in declared)]
@@ -468,7 +478,7 @@ def compute(plan_text, base):
             for n, text in added_lines.get(p, []):
                 if any(r.search(text) for r in NETWORK):
                     hits.append("`%s:%d`" % (p, n))
-        network = listing(hits) if hits else "none"
+        network = listing(hits) if hits else "none detected"
     else:
         network = NOT_YET
 
@@ -493,7 +503,9 @@ def compute(plan_text, base):
 
 
 PATH_ROWS = ("Protected paths touched", "Shared code changed")
-PATHS = re.compile(r"`([^`]+)`(?! named)")  # the row's paths, not a skill name such as "skill `x` named by"
+# The row's paths; an entry's trailing "(skill `x` named by N files)" or "(N files name it)" is consumed with it,
+# so its backticks never pair up with the next entry's.
+PATHS = re.compile(r"`([^`]+)`(?: \((?:skill `[^`]+` named by \d+ files|\d+ files name it)\))?")
 
 
 def is_placeholder(v):

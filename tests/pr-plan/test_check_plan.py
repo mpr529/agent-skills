@@ -206,6 +206,10 @@ class CheckPlan(unittest.TestCase):
     def test_files_bullet_without_leading_path(self):
         self.assertRejects(sub(GOOD, "- `src/app.py`: changed.", "- The app module, changed."), r"must start with one backticked")
 
+    def test_files_bullet_with_second_path(self):
+        self.assertRejects(sub(GOOD, "- `src/app.py`: changed.", "- `src/app.py`, `src/routes.py`: changed."), r"names a second path")
+        self.assertEqual(cp.check(sub(GOOD, "- `src/app.py`: changed.", "- `src/app.py`: changed, replaces `old.py`.")), [])
+
     def test_files_bullet_not_repo_relative(self):
         for bad in ("/etc/x.py", "../x.py", "src/*.py", "./", "src/./app.py", "src//app.py"):
             with self.subTest(bad=bad):
@@ -339,8 +343,8 @@ class SkillText(unittest.TestCase):
         self.assertNotIn("## Key decisions", self.pl)
 
     def test_check_before_post(self):
-        self.assertIn('$PR_PLAN_DIR/scripts/scope_facts.py" --plan "<path>" --base {default_branch} --check', self.pl)
-        self.assertIn("run the same `--check` on the file it prints", self.pl)
+        self.assertIn('$(find_skill_dir pr-plan)/scripts/scope_facts.py" --plan "<path>" --base {default_branch} --check', self.pl)
+        self.assertIn("run the same `--check` (with `find_skill_dir` defined in that call) on the file it prints", self.pl)
         self.assertIn('--base "$BASE" --check', self.pp)
 
     def test_revise_fetches_stored_plan(self):

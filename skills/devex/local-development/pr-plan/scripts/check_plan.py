@@ -130,6 +130,8 @@ def check(text):
             p = m.group(1).strip() if m else ""
             if not m or not p:
                 v.append("line %d: Files bullet must start with one backticked repo-relative path" % no)
+            elif re.search(r"`[^`]+`", item[m.end():].split(":", 1)[0]):
+                v.append("line %d: Files bullet names a second path; use one bullet per path" % no)
             elif bad_path(p):
                 v.append("line %d: `%s` is not a clean repo-relative path (no absolute path, `.` or `..` segment, or glob)" % (no, p))
 

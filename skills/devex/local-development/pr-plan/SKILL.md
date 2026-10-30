@@ -96,7 +96,7 @@ Rules, and why (`check_plan.py` in Step 4 enforces the structural ones, but writ
 - **Tags** go before the heading text: `[DECIDE]` read to decide, `[CHECK]` verify it's right, `[REFERENCE]` look up when needed. No other tags; `## Value gate` is never tagged.
 - **Files to change**: every bullet starts with exactly one backticked repo-relative path (a directory ends in `/`); `scope_facts.py` reads these.
 - **Bullets** ≤ 15 words each, except D-items and the Summary paragraph. No prose paragraphs elsewhere.
-- **Scope facts** are generated, never hand-written (Step 3). Facts that need code to exist say `not yet known (no diff)`; leave them.
+- **Scope facts** are generated, never hand-written (Step 3). `Network writes` is a line-pattern heuristic over added lines (Python `requests`/`httpx`/`session`, Dart/Go/JS `http`/`client`/`dio`/`axios` verbs, `NewRequest("POST"`, `method: 'POST'`, `curl -X`/`-d`, `gh api -X`); `none detected` is not proof of no writes, so name other idioms in Risks. There is no "new behavior in existing commands" row: it can't be derived from a diff, so user-visible behavior changes are D-items. Facts that need code to exist say `not yet known (no diff)`; leave them.
 
 ## Step 3 — scope facts
 
