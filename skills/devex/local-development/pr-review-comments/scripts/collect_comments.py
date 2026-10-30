@@ -28,7 +28,7 @@ query($owner:String!, $name:String!, $pr:Int!, $threadsAfter:String, $commentsAf
       reviewThreads(first:100, after:$threadsAfter) {
         pageInfo { hasNextPage endCursor }
         nodes {
-          id isResolved isOutdated path line
+          id isResolved isOutdated path line originalLine
           comments(first:100) {
             totalCount
             nodes { id databaseId body url path line author { login __typename } }
@@ -156,7 +156,8 @@ def bucket(collected):
     pr = collected["pr"]
     viewer = collected["viewer"]
     pr_author = login(pr.get("author"))
-    mine = {pr_author, viewer}
+    # Raw logins: a deleted account has none and must not match another deleted account.
+    mine = {(pr.get("author") or {}).get("login"), viewer} - {None}
     buckets = {name: [] for name in BUCKETS}
 
     for t in pr["reviewThreads"]:
@@ -168,14 +169,15 @@ def bucket(collected):
         truncated = total > len(comments)
         it = item(root, thread_id=t["id"], truncated=truncated,
                   path=t.get("path") or root.get("path"),
-                  line=t.get("line") or root.get("line"),
+                  line=t.get("line") or root.get("line") or t.get("originalLine"),
                   commentCount=total)
         last = comments[-1]
+        last_login = (last.get("author") or {}).get("login")
         if t.get("isResolved"):
             buckets["resolved"].append(it)
         elif t.get("isOutdated"):
             buckets["outdated"].append(it)
-        elif not truncated and login(last.get("author")) in mine and len(comments) > 1:
+        elif not truncated and last_login in mine and len(comments) > 1:
             # Last comment is the author's or viewer's, so no reviewer comment follows it.
             it["lastReply"] = {"author": login(last.get("author")),
                                "excerpt": (last.get("body") or "")[:EXCERPT]}

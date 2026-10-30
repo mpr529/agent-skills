@@ -84,6 +84,18 @@ class BucketTests(unittest.TestCase):
         t = thread("T", [comment(1, "rev", "a"), comment(2, "me", "ack")])
         self.assertEqual(len(collect(response(threads=[t]))["answered"]), 1)
 
+    def test_deleted_accounts_do_not_match(self):
+        t = thread("T", [comment(1, "rev", "a"), {**comment(2, "x", "late"), "author": None}])
+        resp = response(threads=[t])
+        resp["data"]["repository"]["pullRequest"]["author"] = None
+        b = collect(resp)
+        self.assertEqual([i["id"] for i in b["open_threads"]], ["T"])
+
+    def test_outdated_thread_falls_back_to_original_line(self):
+        t = thread("T", [{**comment(1, "rev", "a"), "line": None}], outdated=True)
+        t.update(line=None, originalLine=7)
+        self.assertEqual(collect(response(threads=[t]))["outdated"][0]["line"], 7)
+
     def test_bot_detection(self):
         self.assertTrue(cc.is_bot({"login": "copilot", "__typename": "Bot"}))
         self.assertTrue(cc.is_bot({"login": "coderabbitai[bot]", "__typename": "User"}))

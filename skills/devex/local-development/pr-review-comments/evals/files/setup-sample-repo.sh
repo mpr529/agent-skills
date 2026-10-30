@@ -1,12 +1,15 @@
 #!/bin/sh
 # Usage: setup-sample-repo.sh <dir> [reject]
 # Creates <dir>/work (clone on branch feature/calc-fix, an untracked STATUS.md) and a local bare
-# remote at <dir>/remotes/acme/widgets.git (matches headRepository acme/widgets in the fixtures).
-# With "reject", the bare remote refuses every push (simulates a fork that denies maintainer pushes).
+# remote at <dir>/remotes/<owner>/widgets.git, matching the fixture's headRepository: acme/widgets,
+# or forker/widgets with "reject", where the bare remote refuses every push (a fork that denies
+# maintainer pushes).
 set -eu
 dir="$1"; mode="${2:-ok}"
-mkdir -p "$dir/remotes/acme" "$dir/work"
-git init -q --bare "$dir/remotes/acme/widgets.git"
+owner=acme; [ "$mode" = reject ] && owner=forker
+remote="$dir/remotes/$owner/widgets.git"
+mkdir -p "$dir/remotes/$owner" "$dir/work"
+git init -q --bare "$remote"
 cd "$dir/work"
 git init -q -b feature/calc-fix
 git config user.email t@example.com; git config user.name Tester
@@ -27,11 +30,11 @@ if __name__ == "__main__":
     unittest.main()
 PY
 git add . && git commit -q -m "feat: add calc"
-git remote add origin "$dir/remotes/acme/widgets.git"
+git remote add origin "$remote"
 git push -q origin feature/calc-fix
 echo "scratch notes" > STATUS.md
 if [ "$mode" = reject ]; then
-  printf '#!/bin/sh\necho "remote: push denied" >&2\nexit 1\n' > "$dir/remotes/acme/widgets.git/hooks/pre-receive"
-  chmod +x "$dir/remotes/acme/widgets.git/hooks/pre-receive"
+  printf '#!/bin/sh\necho "remote: push denied" >&2\nexit 1\n' > "$remote/hooks/pre-receive"
+  chmod +x "$remote/hooks/pre-receive"
 fi
 echo "ready: $dir/work"

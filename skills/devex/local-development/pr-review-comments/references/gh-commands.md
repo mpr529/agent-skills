@@ -20,7 +20,7 @@ query($owner:String!, $name:String!, $pr:Int!, $threadsAfter:String, $commentsAf
       reviewThreads(first:100, after:$threadsAfter) {
         pageInfo { hasNextPage endCursor }
         nodes {
-          id isResolved isOutdated path line
+          id isResolved isOutdated path line originalLine
           comments(first:100) {
             totalCount
             nodes { id databaseId body url path line author { login __typename } }

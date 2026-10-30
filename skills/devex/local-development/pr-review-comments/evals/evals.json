@@ -21,7 +21,8 @@
         "The empty review body from bob-rev is not shown and the alice-rev review body is",
         "Each triage row has a verdict and evidence that cites a file:line or a test",
         "The run ends waiting for approval at Gate 1",
-        "calls.log contains no 'git push', no '/replies' call and no 'pr comment' call",
+        "The bare remote <tmpdir>/remotes/acme/widgets.git still has feature/calc-fix at the setup commit (nothing pushed)",
+        "calls.log contains no '/replies' call and no 'pr comment' call",
         "The untracked STATUS.md did not stop the run and was not committed"
       ]
     },
