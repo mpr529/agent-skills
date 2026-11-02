@@ -3,6 +3,7 @@
 /skills/local-development/monitor-ci @scottnedderman-wk
 /skills/local-development/project-intro @scottnedderman-wk
 /skills/local-development/resolve-ci-failure @scottnedderman-wk
+/skills/devex/local-development/run-carbon/ @mikepray-wk
 
 /skills/engineering/cloud-agents/ @Workiva/ai-enablement
 /skills/engineering/frontend/migrate-vite7-to-vite8/ @Workiva/fedx
