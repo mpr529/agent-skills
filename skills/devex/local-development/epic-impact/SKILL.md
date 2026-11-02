@@ -17,7 +17,7 @@ metadata:
 
 ## Step 1: Jira access
 
-Run `test -n "$JIRA_BASE_URL" && test -n "$JIRA_TOKEN"`. Strip any trailing `/` from `$JIRA_BASE_URL` before building URLs. If either is missing, stop and tell the user to set them, for example `JIRA_BASE_URL=https://jira.atl.workiva.net` and `JIRA_TOKEN` (a personal access token from their Jira profile). Never print the token or read env files; use it only as `$JIRA_TOKEN` in the curl header. The header is visible in the process list while curl runs; say so if the user asks about token exposure.
+Run `test -n "$JIRA_BASE_URL" && test -n "$JIRA_TOKEN"`. Strip any trailing `/` from `$JIRA_BASE_URL` before building URLs, and refuse a URL that does not start with `https://` (the bearer token would travel in cleartext). If either is missing, stop and tell the user to set them, for example `JIRA_BASE_URL=https://jira.atl.workiva.net` and `JIRA_TOKEN` (a personal access token from their Jira profile). Never print the token or read env files; use it only as `$JIRA_TOKEN` in the curl header. The header is visible in the process list while curl runs; say so if the user asks about token exposure.
 
 Draft directory: use `$DRAFT_DIR` if set; otherwise run `mktemp -d` once, print the path, and reuse that literal path in later calls (shell variables may not persist between Bash calls, so re-export anything you need in each call).
 
@@ -32,7 +32,7 @@ curl -sS --max-time 30 -o "$DRAFT_DIR/resp.json" -w '%{http_code}' \
 
 - curl exits non-zero (network, timeout): show the error and stop that key.
 - Status 2xx: read `$DRAFT_DIR/resp.json`. Any other status: show the status and body, and stop that key. The one exception is status 400 on the `parent` search (Step 4), which takes the `"Epic Link"` fallback.
-- Do not use `--fail-with-body`.
+- Do not use `--fail-with-body` or `-L` (a redirect must not carry the token elsewhere).
 
 ## Step 2: epic
 
@@ -93,4 +93,4 @@ Post nothing until the user explicitly approves that epic's text ("post it", "ap
 - If the user asks for edits, rewrite `$DRAFT_DIR/KEY.txt` first, show it again and re-ask. Any edit voids earlier approval. What is posted must equal the saved file.
 - On approval, build the body with `jq -Rs '{body: .}' < "$DRAFT_DIR/KEY.txt"` and POST it with `--data-binary @-` and `-H "Content-Type: application/json"` to `/rest/api/2/issue/KEY/comment`, using the calling shape above. Post exactly one comment per approved epic.
 - Status 2xx: report the new comment id.
-- Any other outcome (non-2xx, or curl failing or timing out) leaves it unknown whether the comment was created. Show the status and body, keep the saved draft, and never re-POST automatically. Before any later retry, re-read the epic's comments (Step 3) and confirm no comment's body equals the saved draft (the first line is always the template header, so compare the whole body); if one does, report it as posted.
+- Any other outcome (non-2xx, or curl failing or timing out) leaves it unknown whether the comment was created. Show the status and body, keep the saved draft, and never re-POST automatically. Before any later retry, re-read the epic's comments (Step 3) and confirm no comment's body equals the saved draft (the first line is always the template header, so compare the whole body, ignoring trailing whitespace and line-ending differences); if one does, report it as posted.
