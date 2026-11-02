@@ -17,7 +17,7 @@ metadata:
 
 ## Step 1: Jira access
 
-Run `test -n "$JIRA_BASE_URL" && test -n "$JIRA_TOKEN"`. If either is missing, stop and tell the user to set them, for example `JIRA_BASE_URL=https://jira.atl.workiva.net` and `JIRA_TOKEN` (a personal access token from their Jira profile). Never print, echo or log the token (no `echo $JIRA_TOKEN`, `env`, `set`); use it only as `$JIRA_TOKEN` inside the header in a curl command. Do not read env files.
+Run `test -n "$JIRA_BASE_URL" && test -n "$JIRA_TOKEN"`. If either is missing, stop and tell the user to set them, for example `JIRA_BASE_URL=https://jira.atl.workiva.net` and `JIRA_TOKEN` (a personal access token from their Jira profile). Never print the token or read env files; use it only as `$JIRA_TOKEN` in the curl header.
 
 Draft directory: use `$DRAFT_DIR` if set; otherwise run `mktemp -d` once, print the path, and reuse that literal path in later calls (shell variables may not persist between Bash calls, so re-export anything you need in each call).
 
@@ -47,12 +47,11 @@ GET `/rest/api/2/issue/KEY/comment`. If any comment already contains `Net impact
 ## Step 4: children
 
 GET `/rest/api/2/search` with JQL `parent = KEY`, URL-encoded (for example `printf '%s' 'parent = KEY' | jq -sRr @uri`), plus `fields=summary,status,resolutiondate`, `maxResults=100`, `startAt=0`.
-- Paging: repeat with `startAt += number of issues returned` until `startAt` reaches `total` or you have 300 children. Also stop when a page returns an empty `issues` array, even if `startAt < total`.
+- Paging: repeat with `startAt += number of issues returned` until `startAt` reaches `total` or you have 300 children. Also stop when a page returns an empty `issues` array, even if `startAt < total`. At the 300 cap, draft from those children and say the draft is partial.
 - A 200 response with `errorMessages` or no `issues` array is an error: show it and stop that key.
-- If the `parent` search returns status 400, or returns 200 with an empty `issues` and `total` 0, retry the same search with JQL `"Epic Link" = KEY` using the same paging, empty-page and 300-child rules. A 400 or other error on the fallback still stops that key.
+- If the `parent` search returns status 400, or returns 200 with an empty `issues` and `total` 0, retry the same search with JQL `"Epic Link" = KEY` using the same paging rules. A 400 or other error on the fallback still stops that key.
 - Never hardcode a customfield id; JQL field names resolve per instance.
-- More than 300 children: stop paging, draft from those, and say the draft is partial.
-- Zero children after the fallback: draft from the description alone, with `TODO: ask owner` for bullets the description doesn't support.
+- Zero children after the fallback: draft from the description alone, and apply the Step 5 rules.
 - Note which children are not resolved (status not Done/Closed/Resolved, no resolution date).
 
 ## Step 5: draft
@@ -72,9 +71,8 @@ h2. Net Effect
 ```
 
 Rules:
-- 2 to 5 bullets; drop bullets the tickets don't support rather than padding.
-- Do not invent metrics. A figure (percentage, duration, count of users, dollars) appears only if it is verbatim in the epic or a child's text; otherwise write `TODO: ask owner` for that bullet. Child counts and issue keys are allowed.
-- If the impact is unclear from the tickets, write `TODO: ask owner` for that bullet.
+- 2 to 5 bullets. Drop a bullet nothing supports rather than padding; write `TODO: ask owner` when a bullet is plausible but unclear or needs a figure.
+- Do not invent metrics. A figure (percentage, duration, count of users, dollars) appears only if it is verbatim in the epic or a child's text. Child counts and issue keys are allowed.
 - Quoted child summaries escape `{` and `|` with a backslash.
 
 ## Step 6: show and save
@@ -92,4 +90,3 @@ Post nothing until the user explicitly approves that epic's text ("post it", "ap
 - If the user asks for edits, rewrite `$DRAFT_DIR/KEY.txt` first, show it again and re-ask. Any edit voids earlier approval. What is posted must equal the saved file.
 - On approval, build the body with `jq -Rs '{body: .}' < "$DRAFT_DIR/KEY.txt"` and POST it with `--data-binary @-` and `-H "Content-Type: application/json"` to `/rest/api/2/issue/KEY/comment`, using the calling shape above. Post exactly one comment per approved epic.
 - Status 2xx: report the new comment id. Otherwise show the status and body, keep the saved draft, and don't retry in a loop.
-- Never edit, transition or close the epic.
