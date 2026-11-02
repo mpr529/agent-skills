@@ -1,0 +1,13 @@
+{
+  "key": "QAF-9002",
+  "fields": {
+    "summary": "Tidy up settings page",
+    "description": "Misc cleanups on the settings page.",
+    "status": {
+      "name": "In Progress"
+    },
+    "issuetype": {
+      "name": "Epic"
+    }
+  }
+}

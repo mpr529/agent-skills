@@ -1,0 +1,13 @@
+{
+  "key": "QAF-9004",
+  "fields": {
+    "summary": "Retire legacy export endpoint",
+    "description": "Remove the legacy CSV export endpoint now that the new export service is live.",
+    "status": {
+      "name": "Done"
+    },
+    "issuetype": {
+      "name": "Epic"
+    }
+  }
+}

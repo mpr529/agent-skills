@@ -1,0 +1,13 @@
+{
+  "key": "QAF-9001",
+  "fields": {
+    "summary": "Webhook delivery retries",
+    "description": "Webhook deliveries to partner endpoints were dropped on the first failure. This epic adds exponential-backoff retries, a dead-letter queue and delivery dashboards so on-call can see failures.",
+    "status": {
+      "name": "In Progress"
+    },
+    "issuetype": {
+      "name": "Epic"
+    }
+  }
+}

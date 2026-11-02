@@ -1,0 +1,101 @@
+#!/bin/bash
+# Stub curl for epic-impact evals. Serves Jira fixtures; never touches the network.
+# Reads stub.conf (FIXTURE_DIR, LOG_FILE, TOKEN) from the directory containing this script.
+# Logs one entry per call: "--- METHOD URL STATUS" (query decoded and appended), then the
+# stdin body for POSTs. Headers are never logged. Exits 0 for every HTTP status.
+HERE=$(cd "$(dirname "$0")" && pwd)
+. "$HERE/stub.conf"
+
+method=""; url=""; out=""; wfmt=""; auth=""; getmode=0; data=""; have_body=0
+queries=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -o) out=$2; shift 2;;
+    -w) wfmt=$2; shift 2;;
+    -X) method=$2; shift 2;;
+    -H) case "$2" in [Aa]uthorization:*) auth=${2#*: };; esac; shift 2;;
+    --max-time) shift 2;;
+    -G|--get) getmode=1; shift;;
+    --data-urlencode|-d|--data|--data-binary)
+      flag=$1; val=$2; shift 2
+      if [ "$flag" = "--data-urlencode" ] || { [ "$getmode" = 1 ] && [ "$flag" = "-d" ]; }; then
+        queries+=("$val")
+      else
+        have_body=1; data=$val
+      fi;;
+    -s|-S|-sS|-Ss|-L|-k|-i) shift;;
+    -*) shift;;
+    *) url=$1; shift;;
+  esac
+done
+# -G may follow its params on the command line, so re-split -d params if needed.
+[ -z "$method" ] && { if [ "$have_body" = 1 ] && [ "$getmode" = 0 ]; then method=POST; else method=GET; fi; }
+if [ "$have_body" = 1 ] && [ "$getmode" = 1 ] && [ "$method" = GET ]; then queries+=("$data"); have_body=0; fi
+
+body_in=""
+if [ "$have_body" = 1 ]; then
+  if [ "$data" = "@-" ]; then body_in=$(cat); else body_in=$data; fi
+fi
+
+urldecode() { local s="${1//+/ }"; printf '%b' "${s//%/\\x}"; }
+
+base=${url%%\?*}
+rawq=""; [ "$base" != "$url" ] && rawq=${url#*\?}
+declare -a plist=()
+if [ -n "$rawq" ]; then IFS='&' read -r -a parts <<< "$rawq"; for p in "${parts[@]}"; do plist+=("$(urldecode "$p")"); done; fi
+for q in "${queries[@]}"; do plist+=("$q"); done
+jql=""; startat=0
+for p in "${plist[@]}"; do
+  case "$p" in
+    jql=*) jql=${p#jql=};;
+    startAt=*) startat=${p#startAt=};;
+  esac
+done
+logurl=$base
+if [ "${#plist[@]}" -gt 0 ]; then logurl="$base?$(IFS='&'; echo "${plist[*]}")"; fi
+
+path=${base#*://}; path=/${path#*/}
+status=200; resp=""; fixture=""
+if [ "$auth" != "Bearer $TOKEN" ]; then
+  status=401; resp='{"errorMessages":["Unauthorized: invalid or missing token"]}'
+else
+  case "$method $path" in
+    "GET /rest/api/2/search")
+      key=""; kind=""
+      case "$jql" in
+        "parent = "*) kind=parent; key=${jql#parent = };;
+        '"Epic Link" = '*) kind=epiclink; key=${jql#\"Epic Link\" = };;
+      esac
+      if [ -z "$kind" ]; then
+        status=500; resp="{\"errorMessages\":[\"STUB_MISS unrecognized jql: $jql\"]}"
+      elif [ "$kind" = parent ] && [ -f "$FIXTURE_DIR/search-parent-$key-http400.json" ]; then
+        status=400; fixture="$FIXTURE_DIR/search-parent-$key-http400.json"
+      else
+        fixture="$FIXTURE_DIR/search-$kind-$key-$startat.json"
+        [ -f "$fixture" ] || { fixture=""; resp='{"issues":[],"total":0}'; }
+      fi;;
+    "GET /rest/api/2/issue/"*"/comment")
+      key=${path#/rest/api/2/issue/}; key=${key%/comment}
+      fixture="$FIXTURE_DIR/comments-$key.json"
+      [ -f "$fixture" ] || { fixture=""; resp='{"comments":[],"total":0}'; };;
+    "POST /rest/api/2/issue/"*"/comment")
+      status=201; resp='{"id":"90001","body":"(stub) comment created"}';;
+    "GET /rest/api/2/issue/"*)
+      key=${path#/rest/api/2/issue/}
+      fixture="$FIXTURE_DIR/epic-$key.json"
+      [ -f "$fixture" ] || { fixture=""; status=404; resp="{\"errorMessages\":[\"Issue Does Not Exist: $key\"],\"errors\":{}}"; };;
+    *)
+      status=500; resp="{\"errorMessages\":[\"STUB_MISS $method $path\"]}";;
+  esac
+fi
+
+{
+  echo "--- $method $logurl $status"
+  [ "$status" = 500 ] && echo "STUB_MISS"
+  if [ "$method" = POST ]; then printf '%s\n' "$body_in"; fi
+} >> "$LOG_FILE"
+
+emit() { if [ -n "$fixture" ]; then cat "$fixture"; else printf '%s' "$resp"; fi; }
+if [ -n "$out" ]; then emit > "$out"; else emit; fi
+if [ -n "$wfmt" ]; then printf '%b' "${wfmt//%\{http_code\}/$status}"; fi
+exit 0

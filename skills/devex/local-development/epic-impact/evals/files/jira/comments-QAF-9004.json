@@ -1,0 +1,15 @@
+{
+  "startAt": 0,
+  "maxResults": 1000,
+  "total": 1,
+  "comments": [
+    {
+      "id": "80001",
+      "author": {
+        "displayName": "A. Owner"
+      },
+      "body": "h2. Net impact\n * Legacy export endpoint is gone\n\nh2. Net Effect\n\nExports now go through one service.",
+      "created": "2026-10-20T10:00:00.000+0000"
+    }
+  ]
+}

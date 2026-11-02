@@ -1,0 +1,37 @@
+{
+  "startAt": 0,
+  "maxResults": 100,
+  "total": 3,
+  "issues": [
+    {
+      "key": "QAF-9107",
+      "fields": {
+        "summary": "Rename save button label",
+        "status": {
+          "name": "Done"
+        },
+        "resolutiondate": "2026-10-01T10:00:00.000+0000"
+      }
+    },
+    {
+      "key": "QAF-9108",
+      "fields": {
+        "summary": "Fix {noformat} rendering in help text and a | b separator",
+        "status": {
+          "name": "Done"
+        },
+        "resolutiondate": "2026-10-02T10:00:00.000+0000"
+      }
+    },
+    {
+      "key": "QAF-9109",
+      "fields": {
+        "summary": "Update settings icons",
+        "status": {
+          "name": "Done"
+        },
+        "resolutiondate": "2026-10-03T10:00:00.000+0000"
+      }
+    }
+  ]
+}
