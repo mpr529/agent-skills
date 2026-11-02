@@ -10,10 +10,10 @@ method=""; url=""; out=""; wfmt=""; auth=""; getmode=0; data=""; have_body=0
 queries=()
 while [ $# -gt 0 ]; do
   case "$1" in
-    -o) out=$2; shift 2;;
-    -w) wfmt=$2; shift 2;;
-    -X) method=$2; shift 2;;
-    -H) case "$2" in [Aa]uthorization:*) auth=${2#*: };; esac; shift 2;;
+    -o|--output) out=$2; shift 2;;
+    -w|--write-out) wfmt=$2; shift 2;;
+    -X|--request) method=$2; shift 2;;
+    -H|--header) case "$2" in [Aa]uthorization:*) auth=${2#*: };; esac; shift 2;;
     --max-time) shift 2;;
     -G|--get) getmode=1; shift;;
     --data-urlencode|-d|--data|--data-binary)
@@ -47,7 +47,7 @@ for q in "${queries[@]}"; do plist+=("$q"); done
 jql=""; startat=0
 for p in "${plist[@]}"; do
   case "$p" in
-    jql=*) jql=${p#jql=};;
+    jql=*) jql=${p#jql=}; jql=${jql%% ORDER BY*}; jql=${jql//\"/};;
     startAt=*) startat=${p#startAt=};;
   esac
 done
@@ -64,7 +64,7 @@ else
       key=""; kind=""
       case "$jql" in
         "parent = "*) kind=parent; key=${jql#parent = };;
-        '"Epic Link" = '*) kind=epiclink; key=${jql#\"Epic Link\" = };;
+        'Epic Link = '*) kind=epiclink; key=${jql#Epic Link = };;
       esac
       if [ -z "$kind" ]; then
         status=500; resp="{\"errorMessages\":[\"STUB_MISS unrecognized jql: $jql\"]}"

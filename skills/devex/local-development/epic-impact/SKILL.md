@@ -44,14 +44,14 @@ GET `/rest/api/2/issue/KEY?fields=summary,description,status,issuetype`.
 
 ## Step 3: existing comments
 
-GET `/rest/api/2/issue/KEY/comment`. Read every page (`maxResults=100`, `startAt += number returned`, until `total`). If any comment contains `net impact` or `net effect` in any letter case, remember it: warn the user, quote its first line, and ask before posting another.
+GET `/rest/api/2/issue/KEY/comment`. Read every page (`maxResults=100`, `startAt += number returned`, until `total`, and stop if a page returns no comments). If any comment contains `net impact` or `net effect` in any letter case, remember it: warn the user, quote its first line, and ask before posting another.
 
 ## Step 4: children
 
 GET `/rest/api/2/search` with JQL `parent = KEY`, URL-encoded (for example `printf '%s' 'parent = KEY' | jq -sRr @uri`), plus `fields=summary,status,resolution,resolutiondate`, `maxResults=100`, `startAt=0`.
 - Paging: repeat with `startAt += number of issues returned` until `startAt` reaches `total` or you have 300 children. Also stop when a page returns an empty `issues` array, even if `startAt < total`. At the 300 cap, draft from those children and say the draft is partial.
 - A 200 response with `errorMessages` or no `issues` array is an error: show it and stop that key.
-- If the `parent` search returns status 400, or returns 200 with an empty `issues` and `total` 0, retry the same search with JQL `"Epic Link" = KEY` using the same paging rules. A 400 or other error on the fallback still stops that key.
+- If the `parent` search returns status 400, or returns 200 with an empty `issues` and `total` 0, retry the same search with JQL `"Epic Link" = KEY` using the same paging rules. A 400 on the fallback after the `parent` search succeeded (200, no issues) means the instance has no `"Epic Link"` field: treat it as zero children. Any other error on the fallback stops that key.
 - Never hardcode a customfield id; JQL field names resolve per instance.
 - Zero children after the fallback: draft from the description alone, and apply the Step 5 rules.
 - Note which children are open: `status.statusCategory.key` is not `done`. Don't match status names (they vary per instance) and don't use the resolution date, which many workflows leave empty.
@@ -76,7 +76,7 @@ h2. Net Effect
 Rules:
 - 2 to 5 bullets. Drop a bullet nothing supports rather than padding; write `TODO: ask owner` when a bullet is plausible but unclear or needs a figure.
 - Do not invent metrics. A figure (percentage, duration, count of users, dollars) appears only if it is verbatim in the epic or a child's text. Child counts and issue keys are allowed.
-- Quoted child summaries escape Jira wiki characters `{ } [ ] | * _ ! #` with a backslash.
+- Quoted child summaries escape Jira wiki characters `{ } [ ] | * _ ! # - + ^ ~ ? \` with a backslash.
 
 ## Step 6: show and save
 
@@ -93,4 +93,4 @@ Post nothing until the user explicitly approves that epic's text ("post it", "ap
 - If the user asks for edits, rewrite `$DRAFT_DIR/KEY.txt` first, show it again and re-ask. Any edit voids earlier approval. What is posted must equal the saved file.
 - On approval, build the body with `jq -Rs '{body: .}' < "$DRAFT_DIR/KEY.txt"` and POST it with `--data-binary @-` and `-H "Content-Type: application/json"` to `/rest/api/2/issue/KEY/comment`, using the calling shape above. Post exactly one comment per approved epic.
 - Status 2xx: report the new comment id.
-- Any other outcome (non-2xx, or curl failing or timing out) leaves it unknown whether the comment was created. Show the status and body, keep the saved draft, and never re-POST automatically. Before any later retry, re-read the epic's comments (Step 3) and confirm the draft's first line is not already there; if it is, report it as posted.
+- Any other outcome (non-2xx, or curl failing or timing out) leaves it unknown whether the comment was created. Show the status and body, keep the saved draft, and never re-POST automatically. Before any later retry, re-read the epic's comments (Step 3) and confirm no comment's body equals the saved draft (the first line is always the template header, so compare the whole body); if one does, report it as posted.
