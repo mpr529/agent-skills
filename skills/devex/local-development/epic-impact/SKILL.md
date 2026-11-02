@@ -23,7 +23,7 @@ Draft directory: use `$DRAFT_DIR` if set; otherwise run `mktemp -d` once, print 
 
 ## Calling Jira
 
-Every call uses this shape and branches on the printed status code:
+Every call uses this shape and branches on the printed status code. Make Jira calls one at a time, never in parallel Bash calls: they all write `$DRAFT_DIR/resp.json`, so a parallel call would overwrite another's response and attribute it to the wrong key or step.
 
 ```bash
 curl -sS --max-time 30 -o "$DRAFT_DIR/resp.json" -w '%{http_code}' \
@@ -36,7 +36,7 @@ curl -sS --max-time 30 -o "$DRAFT_DIR/resp.json" -w '%{http_code}' \
 
 ## Step 2: epic
 
-First check each KEY matches `^[A-Z][A-Z0-9_]+-[0-9]+$`; otherwise report it as an invalid key and skip it with no calls.
+Uppercase each KEY, then check it matches `^[A-Z][A-Z0-9_]+-[0-9]+$`; otherwise report it as an invalid key and skip it with no calls.
 
 GET `/rest/api/2/issue/KEY?fields=summary,description,status,issuetype`.
 - 404: report "KEY not found" and skip this key. Make no comment or search calls for it. Other keys continue.
@@ -92,4 +92,5 @@ Post nothing until the user explicitly approves that epic's text ("post it", "ap
 - Open children (if any) must be acknowledged before posting. An existing impact comment needs the user's go-ahead too.
 - If the user asks for edits, rewrite `$DRAFT_DIR/KEY.txt` first, show it again and re-ask. Any edit voids earlier approval. What is posted must equal the saved file.
 - On approval, build the body with `jq -Rs '{body: .}' < "$DRAFT_DIR/KEY.txt"` and POST it with `--data-binary @-` and `-H "Content-Type: application/json"` to `/rest/api/2/issue/KEY/comment`, using the calling shape above. Post exactly one comment per approved epic.
-- Status 2xx: report the new comment id. Otherwise show the status and body, keep the saved draft, and don't retry in a loop.
+- Status 2xx: report the new comment id.
+- Any other outcome (non-2xx, or curl failing or timing out) leaves it unknown whether the comment was created. Show the status and body, keep the saved draft, and never re-POST automatically. Before any later retry, re-read the epic's comments (Step 3) and confirm the draft's first line is not already there; if it is, report it as posted.
