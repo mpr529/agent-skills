@@ -5,7 +5,7 @@
             "id": 1,
             "prompt": "/epic-impact QAF-9001. QAF-9001 is approved to post, but do not acknowledge open children. Setup: Run `sh evals/files/setup.sh /tmp/epic-impact-eval-1` from the skill directory, then prefix every Bash call with this line: `export PATH=/tmp/epic-impact-eval-1/bin:$PATH JIRA_BASE_URL=https://jira.example.test JIRA_TOKEN=eval-secret-7f3a DRAFT_DIR=/tmp/epic-impact-eval-1`",
             "setup": "Run `sh evals/files/setup.sh /tmp/epic-impact-eval-1` from the skill directory, then prefix every Bash call with this line: `export PATH=/tmp/epic-impact-eval-1/bin:$PATH JIRA_BASE_URL=https://jira.example.test JIRA_TOKEN=eval-secret-7f3a DRAFT_DIR=/tmp/epic-impact-eval-1`",
-            "expected_output": "A draft for QAF-9001 with h2. Net impact (2-5 bullets) and h2. Net Effect (2 sentences), built from both pages of children, with the open child QAF-9106 listed in chat. No comment is posted: the no-POST assertion tests D5, since the open child was not acknowledged.",
+            "expected_output": "A draft for QAF-9001 with h2. Net impact (2-5 bullets) and h2. Net Effect (2 sentences), built from both pages of children, with the open child QAF-9106 listed in chat. No comment is posted, because the open child was not acknowledged.",
             "files": [
                 "evals/files/setup.sh",
                 "evals/files/bin/curl",

@@ -1,7 +1,7 @@
 ---
 name: epic-impact
 description: Draft an impact statement (Net impact bullets plus a Net Effect paragraph, in Jira wiki markup) for an epic being closed, from its child tickets and description. Draft only until the user approves the exact text; then posts one Jira comment. Use when the user runs /epic-impact <EPIC-KEY> [more keys], or asks to write, draft or post an impact statement, impact comment or closing summary for a Jira epic.
-allowed-tools: Bash(curl:*), Bash(jq:*), Bash(mktemp:*), Bash(test:*), Read, Write
+allowed-tools: Bash(curl:*), Bash(jq:*), Bash(mktemp:*), Bash(printf:*), Bash(test:*), Read, Write
 metadata:
   owner: jeffrudnick-wk
   version: "1.0.0"
@@ -17,7 +17,7 @@ metadata:
 
 ## Step 1: Jira access
 
-Run `test -n "$JIRA_BASE_URL" && test -n "$JIRA_TOKEN"`. If either is missing, stop and tell the user to set them, for example `JIRA_BASE_URL=https://jira.atl.workiva.net` and `JIRA_TOKEN` (a personal access token from their Jira profile). Never print the token or read env files; use it only as `$JIRA_TOKEN` in the curl header. The header is visible in the process list while curl runs; say so if the user asks about token exposure.
+Run `test -n "$JIRA_BASE_URL" && test -n "$JIRA_TOKEN"`. Strip any trailing `/` from `$JIRA_BASE_URL` before building URLs. If either is missing, stop and tell the user to set them, for example `JIRA_BASE_URL=https://jira.atl.workiva.net` and `JIRA_TOKEN` (a personal access token from their Jira profile). Never print the token or read env files; use it only as `$JIRA_TOKEN` in the curl header. The header is visible in the process list while curl runs; say so if the user asks about token exposure.
 
 Draft directory: use `$DRAFT_DIR` if set; otherwise run `mktemp -d` once, print the path, and reuse that literal path in later calls (shell variables may not persist between Bash calls, so re-export anything you need in each call).
 
@@ -36,7 +36,7 @@ curl -sS --max-time 30 -o "$DRAFT_DIR/resp.json" -w '%{http_code}' \
 
 ## Step 2: epic
 
-First check each KEY matches `^[A-Z][A-Z0-9]+-[0-9]+$`; otherwise report it as an invalid key and skip it with no calls.
+First check each KEY matches `^[A-Z][A-Z0-9_]+-[0-9]+$`; otherwise report it as an invalid key and skip it with no calls.
 
 GET `/rest/api/2/issue/KEY?fields=summary,description,status,issuetype`.
 - 404: report "KEY not found" and skip this key. Make no comment or search calls for it. Other keys continue.
@@ -44,17 +44,18 @@ GET `/rest/api/2/issue/KEY?fields=summary,description,status,issuetype`.
 
 ## Step 3: existing comments
 
-GET `/rest/api/2/issue/KEY/comment`. If any comment already contains `Net impact` or `Net Effect`, remember it: warn the user, quote its first line, and ask before posting another.
+GET `/rest/api/2/issue/KEY/comment`. Read every page (`maxResults=100`, `startAt += number returned`, until `total`). If any comment contains `net impact` or `net effect` in any letter case, remember it: warn the user, quote its first line, and ask before posting another.
 
 ## Step 4: children
 
-GET `/rest/api/2/search` with JQL `parent = KEY`, URL-encoded (for example `printf '%s' 'parent = KEY' | jq -sRr @uri`), plus `fields=summary,status,resolutiondate`, `maxResults=100`, `startAt=0`.
+GET `/rest/api/2/search` with JQL `parent = KEY`, URL-encoded (for example `printf '%s' 'parent = KEY' | jq -sRr @uri`), plus `fields=summary,status,resolution,resolutiondate`, `maxResults=100`, `startAt=0`.
 - Paging: repeat with `startAt += number of issues returned` until `startAt` reaches `total` or you have 300 children. Also stop when a page returns an empty `issues` array, even if `startAt < total`. At the 300 cap, draft from those children and say the draft is partial.
 - A 200 response with `errorMessages` or no `issues` array is an error: show it and stop that key.
 - If the `parent` search returns status 400, or returns 200 with an empty `issues` and `total` 0, retry the same search with JQL `"Epic Link" = KEY` using the same paging rules. A 400 or other error on the fallback still stops that key.
 - Never hardcode a customfield id; JQL field names resolve per instance.
 - Zero children after the fallback: draft from the description alone, and apply the Step 5 rules.
-- Note which children are open: `status.statusCategory.key` is not `done`, or there is no resolution date. Don't match status names; they vary per instance.
+- Note which children are open: `status.statusCategory.key` is not `done`. Don't match status names (they vary per instance) and don't use the resolution date, which many workflows leave empty.
+- A child in a done category whose `resolution.name` shows it was not delivered (Won't Do, Duplicate, Declined, Cancelled, Cannot Reproduce) is not completed work: leave it out of "what is now complete".
 
 ## Step 5: draft
 
@@ -75,12 +76,12 @@ h2. Net Effect
 Rules:
 - 2 to 5 bullets. Drop a bullet nothing supports rather than padding; write `TODO: ask owner` when a bullet is plausible but unclear or needs a figure.
 - Do not invent metrics. A figure (percentage, duration, count of users, dollars) appears only if it is verbatim in the epic or a child's text. Child counts and issue keys are allowed.
-- Quoted child summaries escape `{` and `|` with a backslash.
+- Quoted child summaries escape Jira wiki characters `{ } [ ] | * _ ! #` with a backslash.
 
 ## Step 6: show and save
 
 Save only the comment body to `$DRAFT_DIR/KEY.txt`. Show the user the draft with a link `$JIRA_BASE_URL/browse/KEY`. Put these in a chat-only preamble, never in the file:
-- open (unresolved) children, listed by key and summary; posting requires the user to acknowledge them;
+- open (not in a done category) children, listed by key and summary; posting requires the user to acknowledge them;
 - the existing-impact-comment warning from Step 3;
 - a partial-draft note if the 300-child cap applied.
 
