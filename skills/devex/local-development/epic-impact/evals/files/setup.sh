@@ -11,8 +11,8 @@ cp "$HERE/bin/curl" "$DIR/bin/curl"
 chmod 755 "$DIR/bin/curl"
 : > "$DIR/curl.log"
 cat > "$DIR/bin/stub.conf" <<CONF
-FIXTURE_DIR=$HERE/jira
-LOG_FILE=$DIR/curl.log
+FIXTURE_DIR="$HERE/jira"
+LOG_FILE="$DIR/curl.log"
 TOKEN=eval-secret-7f3a
 CONF
 echo "eval dir ready: $DIR"

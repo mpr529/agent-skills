@@ -8,7 +8,10 @@
       "fields": {
         "summary": "Rename save button label",
         "status": {
-          "name": "Done"
+          "name": "Done",
+          "statusCategory": {
+            "key": "done"
+          }
         },
         "resolutiondate": "2026-10-01T10:00:00.000+0000"
       }
@@ -18,7 +21,10 @@
       "fields": {
         "summary": "Fix {noformat} rendering in help text and a | b separator",
         "status": {
-          "name": "Done"
+          "name": "Done",
+          "statusCategory": {
+            "key": "done"
+          }
         },
         "resolutiondate": "2026-10-02T10:00:00.000+0000"
       }
@@ -28,7 +34,10 @@
       "fields": {
         "summary": "Update settings icons",
         "status": {
-          "name": "Done"
+          "name": "Done",
+          "statusCategory": {
+            "key": "done"
+          }
         },
         "resolutiondate": "2026-10-03T10:00:00.000+0000"
       }

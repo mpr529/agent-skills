@@ -8,7 +8,10 @@
       "fields": {
         "summary": "Document partner replay procedure for on-call",
         "status": {
-          "name": "Done"
+          "name": "Done",
+          "statusCategory": {
+            "key": "done"
+          }
         },
         "resolutiondate": "2026-09-25T10:00:00.000+0000"
       }
@@ -18,7 +21,10 @@
       "fields": {
         "summary": "Alert on dead-letter queue depth",
         "status": {
-          "name": "In Progress"
+          "name": "In Progress",
+          "statusCategory": {
+            "key": "indeterminate"
+          }
         },
         "resolutiondate": null
       }

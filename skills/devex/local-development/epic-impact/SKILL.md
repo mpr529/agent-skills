@@ -17,7 +17,7 @@ metadata:
 
 ## Step 1: Jira access
 
-Run `test -n "$JIRA_BASE_URL" && test -n "$JIRA_TOKEN"`. If either is missing, stop and tell the user to set them, for example `JIRA_BASE_URL=https://jira.atl.workiva.net` and `JIRA_TOKEN` (a personal access token from their Jira profile). Never print the token or read env files; use it only as `$JIRA_TOKEN` in the curl header.
+Run `test -n "$JIRA_BASE_URL" && test -n "$JIRA_TOKEN"`. If either is missing, stop and tell the user to set them, for example `JIRA_BASE_URL=https://jira.atl.workiva.net` and `JIRA_TOKEN` (a personal access token from their Jira profile). Never print the token or read env files; use it only as `$JIRA_TOKEN` in the curl header. The header is visible in the process list while curl runs; say so if the user asks about token exposure.
 
 Draft directory: use `$DRAFT_DIR` if set; otherwise run `mktemp -d` once, print the path, and reuse that literal path in later calls (shell variables may not persist between Bash calls, so re-export anything you need in each call).
 
@@ -36,6 +36,8 @@ curl -sS --max-time 30 -o "$DRAFT_DIR/resp.json" -w '%{http_code}' \
 
 ## Step 2: epic
 
+First check each KEY matches `^[A-Z][A-Z0-9]+-[0-9]+$`; otherwise report it as an invalid key and skip it with no calls.
+
 GET `/rest/api/2/issue/KEY?fields=summary,description,status,issuetype`.
 - 404: report "KEY not found" and skip this key. Make no comment or search calls for it. Other keys continue.
 - Issue type is not Epic: report it and skip this key.
@@ -52,7 +54,7 @@ GET `/rest/api/2/search` with JQL `parent = KEY`, URL-encoded (for example `prin
 - If the `parent` search returns status 400, or returns 200 with an empty `issues` and `total` 0, retry the same search with JQL `"Epic Link" = KEY` using the same paging rules. A 400 or other error on the fallback still stops that key.
 - Never hardcode a customfield id; JQL field names resolve per instance.
 - Zero children after the fallback: draft from the description alone, and apply the Step 5 rules.
-- Note which children are not resolved (status not Done/Closed/Resolved, no resolution date).
+- Note which children are open: `status.statusCategory.key` is not `done`, or there is no resolution date. Don't match status names; they vary per instance.
 
 ## Step 5: draft
 
