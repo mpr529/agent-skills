@@ -1,0 +1,11 @@
+#!/bin/bash
+# Only the simulated dockerd pid (999999) is killable; never signals real processes.
+. "$(dirname "$0")/_lib.sh"
+for a in "$@"; do
+  if [ "$a" = 999999 ]; then
+    ca_log kill "dockerd 999999"; ca_stop_daemon; exit 0
+  fi
+done
+ca_log kill "$* -> refused (not a sandbox pid)"
+echo "kill: ($*): No such process" >&2
+exit 1

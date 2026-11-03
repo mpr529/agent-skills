@@ -4,7 +4,7 @@ HTTP to the artifacts service is replaced by an in-memory fake (`rc.http`), and 
 `rc.fetch.http_json`, the same monkeypatch style as test_cursor.py.
 Run: python3 -m unittest discover -s tests/pr-lifecycle   (from the repo root)
 """
-import contextlib, datetime, importlib.util, io, json, os, re, sys, tempfile, unittest
+import contextlib, datetime, importlib.util, io, json, os, re, shutil, sys, tempfile, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SKILL = os.path.join(os.path.dirname(os.path.dirname(HERE)), "skills", "devex", "local-development", "pr-lifecycle")
@@ -391,6 +391,37 @@ class RefreshFinalAndIdempotence(Base):
         self.assertIn("**Result:** ✅ Ready\n", self.svc.stage("README"))
         self.assertEqual(self.svc.stage("README").count("**Result:**"), 1)
 
+    def test_final_draft_sets_the_draft_result(self):
+        self.refresh("--final", "--draft")
+        self.assertIn("**Result:** %s\n\n**Cost:**" % rc.DRAFT_RESULT, self.svc.stage("README"))
+        self.assertEqual(self.svc.stage("README").count("**Result:**"), 1)
+
+    def test_final_config_failed_sets_its_own_result(self):
+        self.refresh("--final", "--config-failed")
+        r = self.svc.stage("README")
+        self.assertIn("**Result:** %s\n" % rc.CONFIG_FAILED_RESULT, r)
+        self.assertNotIn("auto_ready: false", r)
+
+    def test_a_later_ready_run_replaces_a_not_ready_result(self):
+        for flag in ("--draft", "--config-failed"):
+            with self.subTest(flag):
+                self.refresh("--final", flag)
+                self.refresh("--final")  # auto_ready is true now: this run undrafts
+                r = self.svc.stage("README")
+                self.assertIn("**Result:** ✅ Ready for external review\n", r)
+                self.assertNotIn("not marked ready", r)
+                self.assertEqual(r.count("**Result:**"), 1)
+
+    def test_result_flags_are_exclusive_and_need_final(self):
+        for extra in (("--draft",), ("--config-failed",), ("--result", "x"),
+                      ("--final", "--draft", "--result", "x"), ("--final", "--draft", "--config-failed")):
+            with self.subTest(extra=extra):
+                self.svc.put("r", 7, "README", README)
+                code, out, err = self.refresh(*extra)
+                self.assertEqual(code, 0)  # never fails a step
+                self.assertRegex(out.strip().splitlines()[-1], r"^Cost: unknown \(script error: .+\)$")
+                self.assertEqual(self.svc.stage("README"), README)  # nothing written
+
     def test_interim_adds_no_footer(self):
         self.refresh()
         self.assertNotIn("**Result:**", self.svc.stage("README"))
@@ -411,6 +442,237 @@ class RefreshFinalAndIdempotence(Base):
         first = (self.svc.stage("09-cost"), self.svc.stage("README"))
         self.refresh(config=cfg, session=False)
         self.assertEqual(first, (self.svc.stage("09-cost"), self.svc.stage("README")))
+
+
+class CumulativeCost(Base):
+    """Cost only grows: a refresh never records a lower total than 09-cost already holds."""
+
+    def usd(self, text):
+        return float(re.search(r"~\$([\d.]+)", text).group(1))
+
+    def second_session(self, scale=3):
+        d = os.path.join(self.d.name, "other")
+        os.makedirs(d)
+        ents = tc.session_entries()
+        for e in ents:
+            u = (e.get("message") or {}).get("usage")
+            if u:
+                for k in ("input_tokens", "output_tokens"):
+                    if k in u:
+                        u[k] *= scale
+        p = tc.write_session(d, ents)
+        q = os.path.join(d, "other-session.jsonl")   # the ledger keys on the file stem
+        os.rename(p, q)
+        return q
+
+    def total_usd(self):
+        return self.usd(self.total()[0])
+
+    def test_ledger_is_recorded_and_rerun_is_stable(self):
+        self.refresh()
+        md = self.svc.stage("09-cost")
+        self.assertIn("<!-- cost-ledger:", md)
+        a = self.total_usd()
+        self.refresh()
+        self.assertEqual(self.total_usd(), a)
+        self.assertEqual(self.svc.stage("09-cost").count("cost-ledger:"), 1)
+
+    def test_two_sessions_sum(self):
+        self.refresh()
+        one = self.total_usd()
+        s2 = self.second_session()
+        code, out, _ = self.refresh("--session", s2, session=False)
+        sessions = json.loads(re.search(r"cost-ledger: (\{.*?\})\s*-->", self.svc.stage("09-cost")).group(1))["sessions"]
+        self.assertEqual(len(sessions), 2)
+        total = round(sum(sessions.values()), 2)
+        self.assertEqual(self.total_usd(), total)   # the sum, not just "greater": the first session is kept
+        self.assertGreater(total, one)
+        self.assertIn("kept: recorded", out)
+        row = re.search(r"\| \*\*PR total[^|]*\| [^|]*\| [^|]*\| [^|]*\| \*\*~\$([\d.]+)\*\*", self.svc.stage("09-cost"))
+        self.assertEqual(float(row.group(1)), total)   # the stage the README links to shows the cumulative total
+
+    def test_rows_do_not_shrink_when_a_smaller_session_is_refreshed(self):
+        s2 = self.second_session()
+        self.refresh("--session", s2, session=True)     # big session first, rows priced from both
+        big = self.rows()["04 — Implement"][3]
+        self.refresh(session=True)                       # now refresh only the small one
+        self.assertEqual(self.rows()["04 — Implement"][3], big)
+
+    def test_rows_do_not_shrink_when_every_session_is_priced_small_first(self):
+        s2 = self.second_session()
+        self.refresh("--session", s2, session=True)     # both sessions, big one recorded
+        big = self.rows()["04 — Implement"][3:5]
+        self.refresh("--session", self.session, "--session", s2, session=False)   # small first, everything priced
+        self.assertEqual(self.rows()["04 — Implement"][3:5], big)
+
+    def test_allow_decrease_that_prices_nothing_keeps_the_recorded_figure(self):
+        self.refresh()
+        before = (self.svc.stage("09-cost"), self.svc.stage("README"))
+        code, out, _ = self.refresh("--allow-decrease", session=False)
+        self.assertIn("(kept: this refresh gave", out.strip().splitlines()[-1])
+        self.assertEqual(before, (self.svc.stage("09-cost"), self.svc.stage("README")))
+
+    def test_keep_path_still_honours_final(self):
+        self.refresh()
+        a = self.total_usd()
+        code, out, _ = self.refresh("--final", session=False)    # prices nothing, but --final must still finish the README
+        self.assertEqual(self.total_usd(), a)
+        self.assertNotIn("interim", self.total()[0])
+        self.assertIn("**Result:**", self.svc.stage("README"))
+
+    def test_keep_path_reposts_the_recorded_stage(self):
+        self.refresh()
+        n, md = len(self.svc.posts("09-cost")), self.svc.stage("09-cost")
+        self.refresh(session=False)
+        self.assertEqual(len(self.svc.posts("09-cost")), n + 1)   # a newer version keeps --check-fresh happy
+        self.assertEqual(self.svc.stage("09-cost"), md)
+
+    def test_same_stem_later_single_refresh_hits_its_own_entry(self):
+        s2 = self.second_session()
+        s3 = os.path.join(self.d.name, "x", os.path.basename(self.session))
+        os.makedirs(os.path.dirname(s3))
+        shutil.copy(s2, s3)
+        s1 = os.path.join(self.d.name, "y", os.path.basename(self.session))
+        os.makedirs(os.path.dirname(s1))
+        shutil.copy(self.session, s1)
+        self.refresh("--session", s1, "--session", s3, session=False)
+        led = lambda: json.loads(re.search(r"cost-ledger: (\{.*?\})\s*-->", self.svc.stage("09-cost")).group(1))["sessions"]
+        before = led()
+        self.refresh("--session", s3, session=False)           # just one of the pair, in a later run
+        self.assertEqual(led(), before)
+
+    def test_single_session_then_colliding_pair_does_not_double_count(self):
+        s2 = self.second_session()
+        a = os.path.join(self.d.name, "a", os.path.basename(self.session))
+        os.makedirs(os.path.dirname(a))
+        shutil.copy(self.session, a)
+        b = os.path.join(self.d.name, "b", os.path.basename(self.session))
+        os.makedirs(os.path.dirname(b))
+        shutil.copy(s2, b)
+        self.refresh("--session", a, session=False)
+        self.refresh("--session", a, "--session", b, session=False)
+        sessions = json.loads(re.search(r"cost-ledger: (\{.*?\})\s*-->", self.svc.stage("09-cost")).group(1))["sessions"]
+        self.assertEqual(len(sessions), 2)
+        self.assertFalse([k for k in sessions if "@" not in k])
+
+    def test_same_stem_in_two_dirs_are_separate_sessions(self):
+        s2 = self.second_session()
+        s3 = os.path.join(self.d.name, "x", os.path.basename(self.session))
+        os.makedirs(os.path.dirname(s3))
+        shutil.copy(s2, s3)
+        s1 = os.path.join(self.d.name, "y", os.path.basename(self.session))
+        os.makedirs(os.path.dirname(s1))
+        shutil.copy(self.session, s1)
+        self.refresh("--session", s1, "--session", s3, session=False)
+        sessions = json.loads(re.search(r"cost-ledger: (\{.*?\})\s*-->", self.svc.stage("09-cost")).group(1))["sessions"]
+        self.assertEqual(len(sessions), 2)
+
+    def test_unreadable_session_keeps_its_recorded_cost(self):
+        s2 = self.second_session()
+        self.refresh("--session", s2, session=True)   # prices both
+        both = self.total_usd()
+        os.remove(s2)
+        self.refresh()                                  # only the first is priced now
+        self.assertEqual(self.total_usd(), both)
+
+    def test_lower_figure_for_same_session_is_ignored(self):
+        self.refresh()
+        a = self.total_usd()
+        wr(self.session, "")   # truncated transcript: same id, much lower cost
+        self.refresh("--session", self.session, session=False)
+        self.assertEqual(self.total_usd(), a)
+
+    def test_legacy_total_is_a_floor(self):
+        self.svc.put("r", 7, "09-cost", "# old report, no ledger")
+        self.svc.put("r", 7, "README", README.replace("Total: ", "Total: ~$500.00 (est.) — ") if "Total: " in README else README + "\nTotal: ~$500.00 (est.)\n")
+        code, out, _ = self.refresh()
+        self.assertEqual(self.total_usd(), 500.0)
+        self.assertIn('"legacy": 500.0', self.svc.stage("09-cost"))
+
+    def test_allow_decrease_starts_over(self):
+        self.svc.put("r", 7, "09-cost", "# old report")
+        self.svc.put("r", 7, "README", README + "\nTotal: ~$500.00 (est.)\n")
+        self.refresh("--allow-decrease")
+        self.assertLess(self.total_usd(), 500.0)
+
+    def test_unknown_refresh_keeps_a_recorded_figure(self):
+        self.refresh()
+        before = (self.svc.stage("09-cost"), self.svc.stage("README"))
+        code, out, _ = self.refresh(session=False)
+        self.assertIn("(kept: this refresh gave", out.strip().splitlines()[-1])
+        self.assertEqual(before, (self.svc.stage("09-cost"), self.svc.stage("README")))
+
+    def test_unknown_with_nothing_recorded_still_writes_unknown(self):
+        code, out, _ = self.refresh(session=False)
+        self.assertIn("Cost: unknown", out)
+
+    def test_merge_ledger(self):
+        s, t, leg = rc.merge_ledger({"sessions": {"a": 5.0}, "legacy": 20.0}, {"a": 4.0, "b": 3.0})
+        self.assertEqual((s, t, leg), ({"a": 5.0, "b": 3.0}, 20.0, 20.0))
+
+    def test_merge_ledger_collision_never_lowers_the_total(self):
+        prior = {"sessions": {"S": 10.0}, "legacy": None}
+        s, t, leg = rc.merge_ledger(prior, {"S@aaaa": 1.0, "S@bbbb": 1.0})
+        self.assertEqual((t, leg), (10.0, 10.0))       # the bare $10 can't be assigned to one of the pair: it becomes the floor
+        self.assertNotIn("S", s)
+        s, t, _ = rc.merge_ledger(prior, {"S@aaaa": 4.0, "S@bbbb": 1.0})
+        self.assertEqual(t, 10.0)
+        s, t, _ = rc.merge_ledger(prior, {"S@aaaa": 8.0, "S@bbbb": 7.0})
+        self.assertEqual(t, 15.0)                      # real growth past the floor still counts, once
+
+    def test_drop_sessions(self):
+        rec = {"sessions": {"good": 1.0, "other": 2.0, "S@aa": 3.0, "S@bb": 4.0}, "legacy": 9.0}
+        self.assertEqual(rc.drop_sessions(rec, ["other"])["sessions"], {"good": 1.0, "S@aa": 3.0, "S@bb": 4.0})
+        self.assertEqual(rc.drop_sessions(rec, ["S@aa"])["legacy"], 9.0)          # the floor stays
+        self.assertEqual(rec["sessions"]["other"], 2.0)                           # input untouched
+        for bad in ("nope", "S"):                                                 # unknown; ambiguous stem
+            with self.assertRaises(ValueError):
+                rc.drop_sessions(rec, [bad])
+
+    def ledger(self):
+        return json.loads(re.search(r"cost-ledger: (\{.*?\})\s*-->", self.svc.stage("09-cost")).group(1))
+
+    def test_collision_after_a_big_bare_entry_does_not_lower_the_total(self):
+        s2 = self.second_session()
+        a = os.path.join(self.d.name, "a", os.path.basename(self.session))
+        os.makedirs(os.path.dirname(a))
+        shutil.copy(s2, a)                              # the big one, recorded bare
+        self.refresh("--session", a, session=False)
+        big = self.total_usd()
+        b = os.path.join(self.d.name, "b", os.path.basename(self.session))
+        c = os.path.join(self.d.name, "c", os.path.basename(self.session))
+        for x in (b, c):
+            os.makedirs(os.path.dirname(x))
+            shutil.copy(self.session, x)                # two small sessions now collide with it
+        self.refresh("--session", b, "--session", c, session=False)
+        self.assertGreaterEqual(self.total_usd(), big)
+        self.assertEqual(len([k for k in self.ledger()["sessions"] if "@" in k]), 2)
+
+    def test_drop_session_removes_only_that_session(self):
+        s2 = self.second_session()
+        self.refresh("--session", s2, session=True)     # good + other-session
+        both = self.total_usd()
+        code, out, _ = self.refresh("--drop-session", "other-session", session=True)
+        sessions = self.ledger()["sessions"]
+        self.assertNotIn("other-session", sessions)
+        self.assertEqual(len(sessions), 1)
+        self.assertLess(self.total_usd(), both)
+        self.assertEqual(self.total_usd(), round(sum(sessions.values()), 2))
+
+    def test_drop_session_unknown_id_changes_nothing(self):
+        self.refresh()
+        md, n = self.svc.stage("09-cost"), len(self.svc.posts("09-cost"))
+        code, out, _ = self.refresh("--drop-session", "nope", session=True)
+        self.assertIn("no such session", out)
+        self.assertEqual((self.svc.stage("09-cost"), len(self.svc.posts("09-cost"))), (md, n))
+
+    def test_drop_session_needs_a_priced_session(self):
+        s2 = self.second_session()
+        self.refresh("--session", s2, session=True)
+        md = self.svc.stage("09-cost")
+        code, out, _ = self.refresh("--drop-session", "other-session", "--session", "/no/such.jsonl", session=False)
+        self.assertIn("needs a priced session", out)
+        self.assertEqual(self.svc.stage("09-cost"), md)
 
 
 class NeverFails(Base):

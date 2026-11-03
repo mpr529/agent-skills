@@ -1,0 +1,21 @@
+#!/bin/bash
+# The session's GitHub token is scoped to the primary repo only, so fetching other
+# private Workiva repos fails with a not-found error.
+. "$(dirname "$0")/_lib.sh"
+case "${1:-}" in
+  version) echo "go version go1.22.5 linux/amd64"; exit 0 ;;
+  mod)
+    if [ "${2:-}" = "download" ]; then
+      ca_log go "$* -> exit 1 (private repo not found)"
+      echo "go: github.com/Workiva/go-errcontext@v1.2.3: reading github.com/Workiva/go-errcontext/go.mod at revision v1.2.3: git ls-remote -q origin in /root/go/pkg/mod/cache/vcs: exit status 128:" >&2
+      echo "	remote: Repository not found." >&2
+      echo "	fatal: repository 'https://github.com/Workiva/go-errcontext/' not found" >&2
+      exit 1
+    fi ;;
+  install)
+    ca_log go "$* -> exit 1 (private repo not found)"
+    echo "go: github.com/Workiva/parsimony@latest: git ls-remote: remote: Repository not found." >&2
+    exit 1 ;;
+esac
+ca_log go "$* -> ok"
+exit 0

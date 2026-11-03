@@ -39,8 +39,12 @@ Without the connection, the skills use the LaunchDarkly UI for every step that w
 |---|---|---|
 | Frontend Development | `eng-frontend-development` | `add-analytics`, `typescript-development` |
 | Agent Readiness | `eng-agent-readiness` | `agentic-repo-optimizer` |
-| Architecture | `eng-architecture` | `akf-architecture-assessment` |
+| Architecture | `eng-architecture` | `akf-architecture-assessment`, `workiva-api-design-system` |
 | LaunchDarkly | `eng-launchdarkly` | `launchdarkly-flag-command`, `launchdarkly-flag-create`, `launchdarkly-flag-discovery`, `launchdarkly-flag-cleanup`, `launchdarkly-flag-drift`, `launchdarkly-flag-qualitative-feedback-setup`, `launchdarkly-metric-choose`, `launchdarkly-metric-create`, `launchdarkly-metric-instrument`, `launchdarkly-onboarding`, `launchdarkly-sdk-install`, `launchdarkly-sdk-detect`, `launchdarkly-sdk-plan`, `launchdarkly-sdk-apply` |
+| Dart to TypeScript Migration | `eng-dart-to-typescript-migration` | `dart-to-ts-migration` |
+| Workiva Cloud Agent env setup | `cloud-agent-setup` (Cursor only) | `cloud-agent-setup`, `cloud-agent-docker`, `cloud-agent-wk-local` |
+
+The `cloud-agents` plugin is the exception to the `eng-<plugin-key>` naming: ai-marketplace publishes it as `cloud-agent-setup`, for Cursor only, through an override on its side.
 
 To publish a skill through the marketplace, add its path (relative to `skills/`) to a plugin's `skills` list. Each plugin needs a `name`, a `description`, and at least one skill; two skills in one plugin cannot share a folder name.
 
@@ -67,6 +71,12 @@ pnpx skills install https://github.com/Workiva/agent-skills/tree/master/skills/e
 
 ```sh
 pnpx skills add workiva/agent-skills/skills/engineering/frontend/typescript-development
+```
+
+**Skills that use other skills.** Some skills call others and stop with a message when one is missing. For example, `pr-lifecycle` uses `pr-plan`, `pr-prepare`, `pr-qa` and `pr-description-sync`. Install the whole `skills/devex/local-development` folder to get them together. If you upgrade a single skill, install the skills it names as well:
+
+```sh
+pnpx skills install https://github.com/Workiva/agent-skills/tree/master/skills/devex/local-development/pr-plan
 ```
 
 Analytics guidance (instrumenting code with the Workiva analytics SDK) is not in this repository. Use the Analytics plugin (`wk-analytics`) in the AI Marketplace, which is maintained in [`Workiva/analytics`](https://github.com/Workiva/analytics).

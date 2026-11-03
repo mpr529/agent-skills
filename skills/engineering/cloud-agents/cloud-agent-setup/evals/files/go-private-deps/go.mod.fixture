@@ -1,0 +1,12 @@
+module github.com/Workiva/billing-service // billing API
+
+go 1.22
+
+require (
+	github.com/Workiva/go-errcontext v1.2.3
+	github.com/Workiva/legacy-utils v0.3.0
+	github.com/Workiva/messages-go/v2 v2.0.1
+	github.com/google/uuid v1.6.0
+)
+
+replace github.com/Workiva/legacy-utils => github.com/Workiva/legacy-utils-fork v0.1.0
