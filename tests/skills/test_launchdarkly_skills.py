@@ -142,6 +142,14 @@ def key_handling_hits(text):
     return hits
 
 
+def key_handling_tree_hits():
+    hits = []
+    for path in shipped_text_files():
+        for number, sentence in key_handling_hits(path.read_text(encoding="utf-8")):
+            hits.append(f"{path.relative_to(ROOT)}:{number}: {sentence}")
+    return hits
+
+
 def unapproved_tool_names_in(text):
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -283,11 +291,35 @@ class LaunchDarklySkills(unittest.TestCase):
         self.assertEqual(hits, [])
 
     def test_no_skill_fetches_writes_or_asks_for_sdk_keys(self):
-        hits = []
-        for path in shipped_text_files():
-            for number, sentence in key_handling_hits(path.read_text(encoding="utf-8")):
-                hits.append(f"{path.relative_to(ROOT)}:{number}: {sentence}")
-        self.assertEqual(hits, [])
+        self.assertEqual(key_handling_tree_hits(), [])
+
+    def test_key_handling_catches_reviewer_paraphrases(self):
+        for sentence in (
+            "Read the client-side ID from .env",
+            "Create a .env with the SDK key",
+            "If no key is set, ask the user to paste the mobile key",
+            "Without fetching keys, add LAUNCHDARKLY_SDK_KEY=abc to .env",
+            "Add VITE_LD_BASE_URL to the .env file.",
+        ):
+            with self.subTest(sentence=sentence):
+                self.assertEqual(len(key_handling_hits(sentence)), 1)
+
+    def test_negation_suppresses_only_its_own_clause(self):
+        self.assertEqual(
+            len(key_handling_hits("Do not ask about account status, then write the mobile key to a file.")),
+            1,
+        )
+
+    def test_eval_files_are_scanned_for_key_handling(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            evals = root / "launchdarkly-probe" / "evals"
+            evals.mkdir(parents=True)
+            case = {"id": 1, "expected_output": "Ask the user to paste the mobile key."}
+            (evals / "evals.json").write_text(json.dumps({"evals": [case]}), encoding="utf-8")
+            with mock.patch.multiple(__name__, ROOT=root, SHIPPED=root):
+                hits = key_handling_tree_hits()
+        self.assertEqual(len(hits), 1)
 
     def test_key_handling_probe_flags_fetch_write_and_ask(self):
         for sentence in (
