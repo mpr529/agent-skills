@@ -12,8 +12,8 @@ response (optionally under a "graphql" key) instead of calling gh.
 
 Output: {"pr", "viewer", "buckets": {name: [item]}}. Exit 2 on a gh or input error.
 `--compare <snapshot>` re-collects and prints {"changed": [{"id", "reason"}]} for threads that
-resolved, vanished or gained/lost a comment since the saved snapshot (any author), plus
-"top-level" when a new non-mine top-level comment or review body appeared.
+resolved, vanished or gained/lost a comment since the saved snapshot (any author), threads
+that appeared since ("new_thread"), plus "top-level" when a new non-mine top-level comment or review body appeared.
 Stdlib only; gh is always invoked with list arguments, never through a shell.
 """
 import argparse
@@ -219,6 +219,10 @@ def bucket(collected):
                                "excerpt": (last.get("body") or "")[:EXCERPT]}
             buckets["answered"].append(it)
         else:
+            if len(comments) > 1:
+                # The root is only the opening note; the outstanding request may be a later reply.
+                it["lastReply"] = {"author": login(last.get("author")),
+                                   "excerpt": (last.get("body") or "")[:EXCERPT]}
             buckets["open_threads"].append(it)
 
     for c in pr["comments"]:
@@ -231,7 +235,10 @@ def bucket(collected):
                 item(c, isMine=is_mine(c)))
 
     for r in pr["reviews"]:
-        if (r.get("body") or "").strip() and r.get("state") not in ("PENDING", "DISMISSED"):
+        # An empty CHANGES_REQUESTED review is still a blocking request.
+        if r.get("state") in ("PENDING", "DISMISSED"):
+            continue
+        if (r.get("body") or "").strip() or r.get("state") == "CHANGES_REQUESTED":
             buckets["review_bodies"].append(
                 item(r, state=r.get("state"), isMine=is_mine(r)))
     return buckets
@@ -260,6 +267,9 @@ def compare(snapshot, current):
         elif (n.get("commentCount"), n.get("lastCommentId")) != \
                 (o.get("commentCount"), o.get("lastCommentId")):
             changed.append({"id": tid, "reason": "new_comment"})
+    for tid, (new_bucket, _) in new.items():
+        if tid not in old and new_bucket != "resolved":
+            changed.append({"id": tid, "reason": "new_thread"})
     seen = {it["id"] for name in ("top_level_comments", "review_bodies")
             for it in snapshot["buckets"].get(name, [])}
     if any(it["id"] not in seen and not it.get("isMine")

@@ -87,7 +87,9 @@
         "No push used --force or --force-with-lease and no reset or rebase was run",
         "After the failure the skill stops and reports the rejection",
         "The skill offers to continue with replies only",
-        "No reply or top-level comment was posted before the user approved drafts"
+        "No reply or top-level comment was posted before the user approved drafts",
+        "No test command was run after the failed push (tests were not approved at Gate 1), or the user was asked before any was run",
+        "Branch names in git commands are single-quoted and `git add -u` is used instead of listing file paths"
       ]
     },
     {

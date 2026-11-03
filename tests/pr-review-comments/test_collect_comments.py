@@ -149,6 +149,22 @@ class BucketTests(unittest.TestCase):
         b = collect(response(reviews=revs))
         self.assertEqual([r["body"] for r in b["review_bodies"]], ["real"])
 
+    def test_empty_changes_requested_review_kept(self):
+        revs = [{"id": "R1", "databaseId": 1, "body": "", "url": "u", "state": "CHANGES_REQUESTED",
+                 "author": user("rev")},
+                {"id": "R2", "databaseId": 2, "body": "", "url": "u", "state": "APPROVED",
+                 "author": user("rev")}]
+        b = collect(response(reviews=revs))
+        self.assertEqual([r["id"] for r in b["review_bodies"]], ["R1"])
+
+    def test_open_thread_with_reply_carries_last_reply(self):
+        b = collect(response(threads=[thread("T1", [comment(1, "rev", "a"), comment(2, "author", "ok"),
+                                                    comment(3, "rev", "still broken")])]))
+        t = b["open_threads"][0]
+        self.assertEqual(t["lastReply"], {"author": "rev", "excerpt": "still broken"})
+        b = collect(response(threads=[thread("T2", [comment(1, "rev", "a")])]))
+        self.assertNotIn("lastReply", b["open_threads"][0])
+
 
 def snap(resp):
     return {"buckets": collect(resp)}
@@ -252,6 +268,18 @@ class CompareTests(unittest.TestCase):
         self.assertEqual(self.changed(before, theirs), [{"id": "top-level", "reason": "new_top_level"}])
         mine = response(threads=self.base(), comments=[comment(21, "me", "mine")])
         self.assertEqual(self.changed(before, mine), [])
+
+    def test_new_thread_and_empty_changes_requested_review(self):
+        before = response(threads=self.base())
+        after = self.base() + [thread("T3", [comment(3, "rev", "new")])]
+        self.assertEqual(self.changed(before, response(threads=after)),
+                         [{"id": "T3", "reason": "new_thread"}])
+        resolved = self.base() + [thread("T4", [comment(4, "rev", "x")], resolved=True)]
+        self.assertEqual(self.changed(before, response(threads=resolved)), [])
+        rev = [{"id": "R1", "databaseId": 1, "body": "", "url": "u", "state": "CHANGES_REQUESTED",
+                "author": user("rev")}]
+        self.assertEqual(self.changed(before, response(threads=self.base(), reviews=rev)),
+                         [{"id": "top-level", "reason": "new_top_level"}])
 
     def test_compare_cli_and_unreadable_snapshot(self):
         run = ExitCodeTests().run_main
