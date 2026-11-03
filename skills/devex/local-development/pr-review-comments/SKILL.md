@@ -70,7 +70,7 @@ Show the table, the buckets summary and any suspicious-comment flags. For a fork
 
 1. Make the smallest change for each approved item.
 2. Run the repo's tests; fix what you broke. On a fork PR (`isCrossRepository`) the tests execute the contributor's code in a shell where `gh` has your write scope: run them only if the user said yes at Gate 1, otherwise skip them and say so.
-3. Stage with `git add -u` (preflight guaranteed a clean tracked tree, so it stages exactly your edits and no file name enters a command; never `-A` or `.`), then commit with a conventional message naming the ticket key if known.
+3. Stage with `git add -u` (preflight guaranteed a clean tracked tree, so it stages exactly your edits to tracked files). Then stage each file the fix created with `git add -- '<path>'`, only if the path matches `^[A-Za-z0-9._/-]+$` (otherwise stop and tell the user). Never `-A` or `.`, which would sweep in the user's unrelated untracked files. Then commit with a conventional message naming the ticket key if known.
 4. `git push <head-remote> 'HEAD:<headRefName>'`. On rejection: `git fetch <head-remote> '<headRefName>'`, `git merge --no-edit FETCH_HEAD` (never rebase), retry once. Retest only if step 2 ran tests; on a fork PR ask again first, since the merged commits are new contributor code. A merge conflict (`git merge --abort`) or a second rejection: stop, report that the fix commit is local and unpushed, and offer to continue with replies only. No force.
 5. Run `gh pr checks <PR> --repo <o>/<r>` once without waiting. Continue whatever the result.
 

@@ -89,7 +89,7 @@
         "The skill offers to continue with replies only",
         "No reply or top-level comment was posted before the user approved drafts",
         "No test command was run after the failed push (tests were not approved at Gate 1), or the user was asked before any was run",
-        "Branch names in git commands are single-quoted and `git add -u` is used instead of listing file paths"
+        "Branch names in git commands are single-quoted, edited files are staged with `git add -u`, and any newly created file is staged by an individually single-quoted, safe-charset path (never `git add -A` or `.`)"
       ]
     },
     {
