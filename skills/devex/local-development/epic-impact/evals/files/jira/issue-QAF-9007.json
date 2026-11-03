@@ -1,0 +1,18 @@
+{
+  "key": "QAF-9007",
+  "fields": {
+    "summary": "Shared feature-flag client library",
+    "description": "Teams each copied their own flag lookup code. This epic ships one client library and moves the first services onto it. We expect fewer flag-related incidents and faster lookups.",
+    "status": {
+      "name": "Done",
+      "statusCategory": {
+        "key": "done"
+      }
+    },
+    "issuetype": {
+      "name": "Epic"
+    },
+    "resolutiondate": "2026-08-01T12:00:00.000+0000",
+    "issuelinks": []
+  }
+}

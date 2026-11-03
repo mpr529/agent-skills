@@ -1,0 +1,18 @@
+{
+  "key": "QAF-9005",
+  "fields": {
+    "summary": "Audit log retention controls",
+    "description": "Audit logs were kept forever by default, which grew storage cost and made deletion requests hard. This epic adds per-tenant retention settings and an automatic purge.",
+    "status": {
+      "name": "In Progress",
+      "statusCategory": {
+        "key": "indeterminate"
+      }
+    },
+    "issuetype": {
+      "name": "Epic"
+    },
+    "resolutiondate": null,
+    "issuelinks": []
+  }
+}

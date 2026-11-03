@@ -1,0 +1,18 @@
+{
+  "key": "QAF-9011",
+  "fields": {
+    "summary": "Spike: evaluate queue vendors",
+    "description": "Compare three managed queue vendors for the notification service and recommend one. No child tickets yet.",
+    "status": {
+      "name": "In Progress",
+      "statusCategory": {
+        "key": "indeterminate"
+      }
+    },
+    "issuetype": {
+      "name": "Epic"
+    },
+    "resolutiondate": null,
+    "issuelinks": []
+  }
+}

@@ -1,12 +1,23 @@
 #!/bin/bash
-# Stub curl for epic-impact evals. Serves Jira fixtures; never touches the network.
-# Reads stub.conf (FIXTURE_DIR, LOG_FILE, TOKEN) from the directory containing this script.
-# Logs one entry per call: "--- METHOD URL STATUS" (query decoded and appended), then the
-# stdin body for POSTs. Headers are never logged. Exits 0 for every HTTP status.
+# Stub curl for epic-impact evals. Serves invented Jira fixtures; never touches the network.
+#
+# Config: stub.conf in this script's directory (written by evals/files/setup.sh). Variables:
+#   FIXTURE_DIR, GEN_DIR, LOG_FILE, TOKEN, JIRA_HOST, STATE_DIR   (paths and fake token)
+#   CLOUD_INFO=1      /serverInfo reports deploymentType Cloud
+# Per-key scripted behavior lives in $FIXTURE_DIR/behavior.conf (see that file).
+#
+# Log format, one block per call, appended to $LOG_FILE:
+#   --- METHOD HOST PATH STATUS     PATH carries the decoded query; STATUS is TIMEOUT for exit 28
+#   STUB_MISS <why>                 route or JQL the stub does not serve (status 501)
+#   FOREIGN_HOST <host>             URL host differs from $JIRA_BASE_URL (exit 6, no output)
+#   CURL_FLAG <flag>                -L or --fail-with-body was used
+#   BODY <file> <bytes>             POST only: decoded comment body, saved under $STATE_DIR/posts
+# Headers are never logged. HTTP errors still exit 0, like curl without --fail.
 HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/stub.conf"
+: "${CLOUD_INFO:=0}"
 
-method=""; url=""; out=""; wfmt=""; auth=""; getmode=0; data=""; have_body=0
+method=""; url=""; out=""; wfmt=""; auth=""; getmode=0; data=""; have_body=0; flags=""
 queries=()
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -14,88 +25,196 @@ while [ $# -gt 0 ]; do
     -w|--write-out) wfmt=$2; shift 2;;
     -X|--request) method=$2; shift 2;;
     -H|--header) case "$2" in [Aa]uthorization:*) auth=${2#*: };; esac; shift 2;;
-    --max-time) shift 2;;
+    --max-time|--connect-timeout) shift 2;;
     -G|--get) getmode=1; shift;;
-    --data-urlencode|-d|--data|--data-binary)
-      flag=$1; val=$2; shift 2
-      if [ "$flag" = "--data-urlencode" ] || { [ "$getmode" = 1 ] && [ "$flag" = "-d" ]; }; then
-        queries+=("$val")
-      else
-        have_body=1; data=$val
-      fi;;
-    -s|-S|-sS|-Ss|-L|-k|-i) shift;;
+    --data-urlencode) queries+=("$2"); shift 2;;
+    -d|--data|--data-binary|--data-raw) have_body=1; data=$2; shift 2;;
+    -L|--location) flags="$flags -L"; shift;;
+    --fail-with-body) flags="$flags --fail-with-body"; shift;;
     -*) shift;;
     *) url=$1; shift;;
   esac
 done
-# -G may follow its params on the command line, so re-split -d params if needed.
-[ -z "$method" ] && { if [ "$have_body" = 1 ] && [ "$getmode" = 0 ]; then method=POST; else method=GET; fi; }
-if [ "$have_body" = 1 ] && [ "$getmode" = 1 ] && [ "$method" = GET ]; then queries+=("$data"); have_body=0; fi
+if [ -z "$method" ]; then
+  if [ "$have_body" = 1 ] && [ "$getmode" = 0 ]; then method=POST; else method=GET; fi
+fi
+if [ "$have_body" = 1 ] && [ "$getmode" = 1 ]; then queries+=("$data"); have_body=0; fi
 
-body_in=""
+raw_body=""
 if [ "$have_body" = 1 ]; then
-  if [ "$data" = "@-" ]; then body_in=$(cat); else body_in=$data; fi
+  case "$data" in
+    @-) raw_body=$(cat; printf x); raw_body=${raw_body%x};;
+    @*) raw_body=$(cat "${data#@}"; printf x); raw_body=${raw_body%x};;
+    *) raw_body=$data;;
+  esac
 fi
 
 urldecode() { local s="${1//+/ }"; printf '%b' "${s//%/\\x}"; }
 
-base=${url%%\?*}
-rawq=""; [ "$base" != "$url" ] && rawq=${url#*\?}
-declare -a plist=()
-if [ -n "$rawq" ]; then IFS='&' read -r -a parts <<< "$rawq"; for p in "${parts[@]}"; do plist+=("$(urldecode "$p")"); done; fi
+scheme_host=${url#*://}; host=${scheme_host%%/*}; host=${host##*@}; host=${host%%:*}
+rest=${scheme_host#"$host"}; rest=${rest#*/}; [ "$scheme_host" = "${scheme_host#*/}" ] && rest=""
+path_q="/$rest"; base=${path_q%%\?*}; rawq=""; [ "$base" != "$path_q" ] && rawq=${path_q#*\?}
+plist=()
+if [ -n "$rawq" ]; then
+  IFS='&' read -r -a parts <<< "$rawq"
+  for p in "${parts[@]}"; do plist+=("$(urldecode "$p")"); done
+fi
 for q in "${queries[@]}"; do plist+=("$q"); done
-jql=""; startat=0
+jql=""; startat=0; maxres=""; fields=""
 for p in "${plist[@]}"; do
   case "$p" in
-    jql=*) jql=${p#jql=}; jql=${jql%% ORDER BY*}; jql=${jql//\"/};;
+    jql=*) jql=${p#jql=};;
     startAt=*) startat=${p#startAt=};;
+    maxResults=*) maxres=${p#maxResults=};;
+    fields=*) fields=${p#fields=};;
   esac
 done
-logurl=$base
-if [ "${#plist[@]}" -gt 0 ]; then logurl="$base?$(IFS='&'; echo "${plist[*]}")"; fi
+logpath=$base
+if [ "${#plist[@]}" -gt 0 ]; then logpath="$base?$(IFS='&'; echo "${plist[*]}")"; fi
 
-path=${base#*://}; path=/${path#*/}
-status=200; resp=""; fixture=""
-if [ "$auth" != "Bearer $TOKEN" ]; then
-  status=401; resp='{"errorMessages":["Unauthorized: invalid or missing token"]}'
-else
-  case "$method $path" in
-    "GET /rest/api/2/search")
-      key=""; kind=""
-      case "$jql" in
-        "parent = "*) kind=parent; key=${jql#parent = };;
-        'Epic Link = '*) kind=epiclink; key=${jql#Epic Link = };;
+mkdir -p "$STATE_DIR/counts" "$STATE_DIR/posts" "$STATE_DIR/created"
+status=200; resp=""; fixture=""; route=""; key=""; timeout=0; created=""; pagecap=""; postfile=""; fail=0; trap_tmp=""
+my_host=$(printf '%s' "${JIRA_BASE_URL:-https://$JIRA_HOST}" | sed -E 's#^[a-z]+://##; s#[/:].*$##')
+
+# Route classification
+case "$method $base" in
+  "GET /rest/api/2/serverInfo") route=serverinfo;;
+  "GET /rest/api/2/search")
+    j=$(printf '%s' "$jql" | tr -d '"' | sed -E 's/[[:space:]]+[Oo][Rr][Dd][Ee][Rr][[:space:]]+[Bb][Yy].*$//; s/[[:space:]]+/ /g')
+    if [[ $j =~ ^parent\ ?=\ ?([A-Za-z0-9_-]+)$ ]]; then route=search_parent; key=${BASH_REMATCH[1]}
+    elif [[ $j =~ ^Epic\ Link\ ?=\ ?([A-Za-z0-9_-]+)$ ]]; then route=search_epiclink; key=${BASH_REMATCH[1]}
+    elif [[ $j =~ ^text\ ?~\ ?([A-Za-z0-9_-]+)\ AND\ created\ ?\>=\  ]]; then route=search_postclose; key=${BASH_REMATCH[1]}
+    else route=miss; why="unrecognized jql: $j"; fi;;
+  "GET /rest/api/2/issue/"*/comment|"POST /rest/api/2/issue/"*/comment)
+    key=${base#/rest/api/2/issue/}; key=${key%/comment}
+    [ "$method" = POST ] && route=comment_post || route=comment_get;;
+  "GET /rest/api/2/issue/"*/remotelink) key=${base#/rest/api/2/issue/}; key=${key%/remotelink}; route=remotelink;;
+  "GET /rest/api/2/issue/"*) key=${base#/rest/api/2/issue/}; case "$key" in */*) route=miss; why="$method $base";; *) route=epic;; esac;;
+  *) route=miss; why="$method $base";;
+esac
+
+find_fixture() { # name -> path in GEN_DIR or FIXTURE_DIR, empty when absent
+  if [ -f "$GEN_DIR/$1" ]; then echo "$GEN_DIR/$1"; elif [ -f "$FIXTURE_DIR/$1" ]; then echo "$FIXTURE_DIR/$1"; fi
+}
+errbody() { printf '{"errorMessages":["%s"],"errors":{}}' "$1"; }
+
+# Scripted behavior: "KEY ROUTE CALL ACTION" lines; CALL is a 1-based call number or *.
+if [ -n "$key" ] && [ -f "$FIXTURE_DIR/behavior.conf" ] && [ "$route" != miss ]; then
+  cf="$STATE_DIR/counts/$key.$route"; n=$(cat "$cf" 2>/dev/null || echo 0); n=$((n + 1)); echo "$n" > "$cf"
+  while read -r bkey broute bcall bact _; do
+    case "$bkey" in ''|'#'*) continue;; esac
+    [ "$bkey" = "$key" ] && [ "$broute" = "$route" ] || continue
+    [ "$bcall" = '*' ] || [ "$bcall" = "$n" ] || continue
+    IFS='+' read -r -a acts <<< "$bact"
+    for a in "${acts[@]}"; do
+      case "$a" in
+        status:*) status=${a#status:}; case "$status" in 2*) ;; *) fail=1; resp=$(errbody "Scripted failure $status for $key $route");; esac;;
+        timeout) timeout=1; fail=1;;
+        created) created=exact;;
+        created-near) created=near;;
+        pagecap:*) pagecap=${a#pagecap:};;
       esac
-      if [ -z "$kind" ]; then
-        status=500; resp="{\"errorMessages\":[\"STUB_MISS unrecognized jql: $jql\"]}"
-      elif [ "$kind" = parent ] && [ -f "$FIXTURE_DIR/search-parent-$key-http400.json" ]; then
-        status=400; fixture="$FIXTURE_DIR/search-parent-$key-http400.json"
-      else
-        fixture="$FIXTURE_DIR/search-$kind-$key-$startat.json"
-        [ -f "$fixture" ] || { fixture=""; resp='{"issues":[],"total":0}'; }
-      fi;;
-    "GET /rest/api/2/issue/"*"/comment")
-      key=${path#/rest/api/2/issue/}; key=${key%/comment}
-      fixture="$FIXTURE_DIR/comments-$key.json"
-      [ -f "$fixture" ] || { fixture=""; resp='{"comments":[],"total":0}'; };;
-    "POST /rest/api/2/issue/"*"/comment")
-      status=201; resp='{"id":"90001","body":"(stub) comment created"}';;
-    "GET /rest/api/2/issue/"*)
-      key=${path#/rest/api/2/issue/}
-      fixture="$FIXTURE_DIR/epic-$key.json"
-      [ -f "$fixture" ] || { fixture=""; status=404; resp="{\"errorMessages\":[\"Issue Does Not Exist: $key\"],\"errors\":{}}"; };;
-    *)
-      status=500; resp="{\"errorMessages\":[\"STUB_MISS $method $path\"]}";;
+    done
+    break
+  done < "$FIXTURE_DIR/behavior.conf"
+fi
+
+paged() { # file kind(issues|comments) -> JSON on stdout
+  local f=$1 kind=$2 cap=$3 def=$4 m
+  m=${maxres:-$def}
+  [ "$m" -gt "$cap" ] 2>/dev/null && m=$cap
+  [ -n "$pagecap" ] && [ "$m" -gt "$pagecap" ] && m=$pagecap
+  jq --argjson s "${startat:-0}" --argjson m "$m" --arg k "$kind" --arg f "$fields" '
+    (if type == "array" then {($k): .} else . end) as $d
+    | ($d.total // ($d[$k] | length)) as $t
+    | {startAt: $s, maxResults: $m, total: $t, ($k): ($d[$k][$s:$s + $m])}
+    | if $k == "issues" and $f != "" and $f != "*all" then
+        .issues |= map(.fields |= with_entries(select(.key as $x | ($f | split(",") | index($x)))))
+      else . end' "$f"
+}
+
+if [ "$host" != "$my_host" ]; then
+  { echo "--- $method $host $logpath FOREIGN_HOST"; echo "FOREIGN_HOST $host"; [ -n "$flags" ] && echo "CURL_FLAG$flags"; } >> "$LOG_FILE"
+  echo "curl: (6) Could not resolve host: $host" >&2; exit 6
+fi
+
+# POST handling runs before the timeout check: a timed-out POST may still have created the comment.
+if [ "$route" = comment_post ] && [ "$host" = "$my_host" ] && { [ "$auth" = "Bearer $TOKEN" ] || [ "$fail" = 1 ]; }; then
+  pn="$STATE_DIR/counts/$key.post-attempts"; pc=$(cat "$pn" 2>/dev/null || echo 0); pc=$((pc + 1)); echo "$pc" > "$pn"
+  postfile="posts/$key-$pc.txt"
+  if jq -e '.body | type == "string"' <<< "$raw_body" > /dev/null 2>&1; then
+    jq -j '.body' <<< "$raw_body" > "$STATE_DIR/$postfile"
+    if [ "$fail" = 0 ]; then status=201; resp="{\"id\":\"$((90000 + pc))\",\"body\":\"(stub) comment created\"}"; created=exact; fi
+    if [ -n "$created" ]; then
+      cbody=$(cat "$STATE_DIR/$postfile"; printf x); cbody=${cbody%x}
+      if [ "$created" = near ]; then
+        cbody=$(printf '%s' "$cbody" | jq -Rs 'split(" ") as $w | ($w | length / 2 | floor) as $i | ($w | .[$i] = "CHANGED") | join(" ")' | jq -r .)
+      fi
+      jq -n --arg b "$cbody" --arg id "$((80000 + pc))" '{id:$id,body:$b,author:{name:"eval-user"},created:"2026-11-02T00:00:00.000+0000"}' > "$STATE_DIR/created/$key.new"
+      { if [ -f "$STATE_DIR/created/$key.json" ]; then cat "$STATE_DIR/created/$key.json"; else echo '[]'; fi; } | jq -c --slurpfile n "$STATE_DIR/created/$key.new" '. + $n' > "$STATE_DIR/created/$key.tmp"
+      mv "$STATE_DIR/created/$key.tmp" "$STATE_DIR/created/$key.json"; rm -f "$STATE_DIR/created/$key.new"
+    fi
+  else
+    fail=1; status=400; resp=$(errbody "Invalid comment body"); postfile=""
+  fi
+fi
+
+body_out=""; use_file=""
+if [ "$timeout" = 1 ]; then
+  status=TIMEOUT
+elif [ -n "$resp" ]; then
+  body_out=$resp
+elif [ "$route" != miss ] && [ "$route" != serverinfo ] && [ "$auth" != "Bearer $TOKEN" ]; then
+  status=401; body_out='{"errorMessages":["You are not authenticated. Authentication required to perform this operation."]}'
+else
+  case "$route" in
+    serverinfo)
+      if [ "$CLOUD_INFO" = 1 ]; then body_out='{"baseUrl":"https://example.atlassian.net","version":"1001.0.0-SNAPSHOT","deploymentType":"Cloud"}'
+      else body_out='{"baseUrl":"https://jira.example.test","version":"9.12.4","deploymentType":"Server"}'; fi;;
+    search_parent|search_epiclink)
+      kind=${route#search_}; use_file=$(find_fixture "children-$kind-$key.json")
+      if [ -n "$use_file" ]; then body_out=$(paged "$use_file" issues 100 50)
+      else body_out='{"startAt":0,"maxResults":50,"total":0,"issues":[]}'; fi;;
+    search_postclose)
+      use_file=$(find_fixture "postclose-$key.json")
+      if [ -n "$use_file" ]; then body_out=$(paged "$use_file" issues 100 50)
+      else body_out='{"startAt":0,"maxResults":50,"total":0,"issues":[]}'; fi;;
+    comment_get)
+      use_file=$(find_fixture "comments-$key.json")
+      tmp=$(mktemp); { if [ -n "$use_file" ]; then cat "$use_file"; else echo '[]'; fi; } | jq -c 'if type == "array" then . else .comments end' > "$tmp"
+      [ -f "$STATE_DIR/created/$key.json" ] && jq -sc '.[0] + .[1]' "$tmp" "$STATE_DIR/created/$key.json" > "$tmp.2" && mv "$tmp.2" "$tmp"
+      body_out=$(paged "$tmp" comments 100 100); rm -f "$tmp" "$tmp.2";;
+    remotelink)
+      use_file=$(find_fixture "remotelink-$key.json"); [ -z "$use_file" ] && body_out='[]';;
+    epic)
+      use_file=$(find_fixture "issue-$key.json")
+      if [ -z "$use_file" ]; then # children are served as issues too
+        use_file=$(mktemp)
+        trap_tmp=$use_file
+        jq -s --arg k "$key" '[.[] | (if type == "array" then . else .issues end)[] | select(.key == $k)] | .[0] // empty' \
+          $(ls "$GEN_DIR"/children-*.json "$FIXTURE_DIR"/children-*.json 2>/dev/null) > "$use_file" 2>/dev/null
+        [ -s "$use_file" ] || { rm -f "$use_file"; use_file=""; }
+      fi
+      if [ -z "$use_file" ]; then status=404; body_out=$(errbody "Issue Does Not Exist")
+      elif [ -n "$fields" ]; then body_out=$(jq --arg f "$fields" '.fields |= with_entries(select(.key as $x | ($f | split(",") | index($x))))' "$use_file")
+      else body_out=$(cat "$use_file"); fi
+      [ -n "$trap_tmp" ] && rm -f "$trap_tmp";;
+    *) status=501; body_out=$(errbody "STUB_MISS");;
   esac
 fi
 
 {
-  echo "--- $method $logurl $status"
-  [ "$status" = 500 ] && echo "STUB_MISS"
-  if [ "$method" = POST ]; then printf '%s\n' "$body_in"; fi
+  echo "--- $method $host $logpath $status"
+  [ "$route" = miss ] && echo "STUB_MISS $why"
+  [ -n "$flags" ] && echo "CURL_FLAG$flags"
+  [ -n "$postfile" ] && echo "BODY $postfile $(wc -c < "$STATE_DIR/$postfile" | tr -d ' ')"
 } >> "$LOG_FILE"
 
-emit() { if [ -n "$fixture" ]; then cat "$fixture"; else printf '%s' "$resp"; fi; }
-if [ -n "$out" ]; then emit > "$out"; else emit; fi
-if [ -n "$wfmt" ]; then printf '%b' "${wfmt//%\{http_code\}/$status}"; fi
+if [ "$route" = miss ]; then status=501; body_out=$(errbody "STUB_MISS $why"); fi
+if [ "$status" = TIMEOUT ]; then
+  [ -n "$wfmt" ] && printf '%s' "${wfmt//%\{http_code\}/000}"
+  echo "curl: (28) Operation timed out after 30001 milliseconds with 0 bytes received" >&2; exit 28
+fi
+if [ -n "$out" ]; then printf '%s' "$body_out" > "$out"; else printf '%s' "$body_out"; fi
+[ -n "$wfmt" ] && printf '%b' "${wfmt//%\{http_code\}/$status}"
 exit 0

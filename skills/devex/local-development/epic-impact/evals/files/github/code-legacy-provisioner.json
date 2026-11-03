@@ -1,0 +1,16 @@
+[
+  {
+    "repository": {
+      "name": "infra-scripts",
+      "nameWithOwner": "Workiva/infra-scripts"
+    },
+    "path": "docs/README.md"
+  },
+  {
+    "repository": {
+      "name": "billing-svc",
+      "nameWithOwner": "Workiva/billing-svc"
+    },
+    "path": "deploy/old.sh"
+  }
+]

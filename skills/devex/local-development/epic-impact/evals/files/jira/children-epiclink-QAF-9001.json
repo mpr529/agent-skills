@@ -1,0 +1,32 @@
+[
+  {
+    "key": "QAF-20016",
+    "fields": {
+      "summary": "Alert on-call when the dead-letter queue grows",
+      "status": {
+        "name": "Done",
+        "statusCategory": {
+          "key": "done"
+        }
+      },
+      "resolution": {
+        "name": "Fixed"
+      },
+      "resolutiondate": "2026-09-07T10:00:00.000+0000"
+    }
+  },
+  {
+    "key": "QAF-20017",
+    "fields": {
+      "summary": "Build a replay tool for dead-lettered deliveries",
+      "status": {
+        "name": "In Progress",
+        "statusCategory": {
+          "key": "indeterminate"
+        }
+      },
+      "resolution": null,
+      "resolutiondate": null
+    }
+  }
+]

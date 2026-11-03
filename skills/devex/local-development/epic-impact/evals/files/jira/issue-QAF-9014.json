@@ -1,0 +1,18 @@
+{
+  "key": "QAF-9014",
+  "fields": {
+    "summary": "Tenant quota enforcement",
+    "description": "Tenants could exceed storage quotas unnoticed. This epic enforces quotas at write time and reports usage.",
+    "status": {
+      "name": "Done",
+      "statusCategory": {
+        "key": "done"
+      }
+    },
+    "issuetype": {
+      "name": "Epic"
+    },
+    "resolutiondate": "2026-09-28T12:00:00.000+0000",
+    "issuelinks": []
+  }
+}

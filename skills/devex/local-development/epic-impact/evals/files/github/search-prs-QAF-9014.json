@@ -1,0 +1,12 @@
+[
+  {
+    "number": 501,
+    "title": "QAF-9014 quota enforcement",
+    "url": "https://github.com/Workiva/quota-service/pull/501",
+    "state": "MERGED",
+    "repository": {
+      "name": "quota-service",
+      "nameWithOwner": "Workiva/quota-service"
+    }
+  }
+]

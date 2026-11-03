@@ -1,0 +1,12 @@
+[
+  {
+    "number": 502,
+    "title": "QAF-20142 quota change",
+    "url": "https://github.com/Workiva/quota-service/pull/502",
+    "state": "MERGED",
+    "repository": {
+      "name": "quota-service",
+      "nameWithOwner": "Workiva/quota-service"
+    }
+  }
+]

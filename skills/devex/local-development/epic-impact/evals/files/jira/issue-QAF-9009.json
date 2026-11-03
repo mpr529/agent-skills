@@ -1,0 +1,18 @@
+{
+  "key": "QAF-9009",
+  "fields": {
+    "summary": "Search index rebuild automation",
+    "description": "Rebuilding the search index was a manual runbook. This epic automates it.",
+    "status": {
+      "name": "In Progress",
+      "statusCategory": {
+        "key": "indeterminate"
+      }
+    },
+    "issuetype": {
+      "name": "Epic"
+    },
+    "resolutiondate": null,
+    "issuelinks": []
+  }
+}

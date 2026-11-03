@@ -1,0 +1,50 @@
+[
+  {
+    "key": "QAF-20221",
+    "fields": {
+      "summary": "Rotate session tokens on privilege change",
+      "status": {
+        "name": "Done",
+        "statusCategory": {
+          "key": "done"
+        }
+      },
+      "resolution": {
+        "name": "Fixed"
+      },
+      "resolutiondate": "2026-09-02T10:00:00.000+0000"
+    }
+  },
+  {
+    "key": "QAF-20222",
+    "fields": {
+      "summary": "Rotate session tokens every 24 hours",
+      "status": {
+        "name": "Done",
+        "statusCategory": {
+          "key": "done"
+        }
+      },
+      "resolution": {
+        "name": "Fixed"
+      },
+      "resolutiondate": "2026-09-03T10:00:00.000+0000"
+    }
+  },
+  {
+    "key": "QAF-20223",
+    "fields": {
+      "summary": "Log token rotation events",
+      "status": {
+        "name": "Done",
+        "statusCategory": {
+          "key": "done"
+        }
+      },
+      "resolution": {
+        "name": "Fixed"
+      },
+      "resolutiondate": "2026-09-04T10:00:00.000+0000"
+    }
+  }
+]

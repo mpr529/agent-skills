@@ -1,0 +1,9 @@
+[
+  {
+    "repository": {
+      "name": "capsvc-3",
+      "nameWithOwner": "Workiva/capsvc-3"
+    },
+    "path": "src/sync-gamma.go"
+  }
+]

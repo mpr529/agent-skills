@@ -1,0 +1,22 @@
+[
+  {
+    "number": 64,
+    "title": "QAF-20081 self-serve provisioning portal",
+    "url": "https://github.com/Workiva/env-portal/pull/64",
+    "state": "MERGED",
+    "repository": {
+      "name": "env-portal",
+      "nameWithOwner": "Workiva/env-portal"
+    }
+  },
+  {
+    "number": 310,
+    "title": "QAF-20082 remove legacy provisioner",
+    "url": "https://github.com/Workiva/infra-scripts/pull/310",
+    "state": "MERGED",
+    "repository": {
+      "name": "infra-scripts",
+      "nameWithOwner": "Workiva/infra-scripts"
+    }
+  }
+]

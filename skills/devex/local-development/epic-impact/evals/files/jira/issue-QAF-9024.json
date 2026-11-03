@@ -1,0 +1,18 @@
+{
+  "key": "QAF-9024",
+  "fields": {
+    "summary": "Rate limit headers",
+    "description": "API clients could not see their limits. This epic adds rate limit headers.",
+    "status": {
+      "name": "In Progress",
+      "statusCategory": {
+        "key": "indeterminate"
+      }
+    },
+    "issuetype": {
+      "name": "Epic"
+    },
+    "resolutiondate": null,
+    "issuelinks": []
+  }
+}

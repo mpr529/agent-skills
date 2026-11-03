@@ -1,0 +1,18 @@
+{
+  "key": "QAF-9022",
+  "fields": {
+    "summary": "Session token rotation",
+    "description": "Session tokens never rotated. This epic rotates them on privilege change and on a schedule.",
+    "status": {
+      "name": "In Progress",
+      "statusCategory": {
+        "key": "indeterminate"
+      }
+    },
+    "issuetype": {
+      "name": "Epic"
+    },
+    "resolutiondate": null,
+    "issuelinks": []
+  }
+}

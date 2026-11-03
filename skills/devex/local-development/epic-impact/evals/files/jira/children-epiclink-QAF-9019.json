@@ -1,0 +1,64 @@
+[
+  {
+    "key": "QAF-20191",
+    "fields": {
+      "summary": "Seed sandbox tenants with sample filings",
+      "status": {
+        "name": "Done",
+        "statusCategory": {
+          "key": "done"
+        }
+      },
+      "resolution": {
+        "name": "Fixed"
+      },
+      "resolutiondate": "2026-09-02T10:00:00.000+0000"
+    }
+  },
+  {
+    "key": "QAF-20192",
+    "fields": {
+      "summary": "Seed sample users and roles",
+      "status": {
+        "name": "Done",
+        "statusCategory": {
+          "key": "done"
+        }
+      },
+      "resolution": {
+        "name": "Fixed"
+      },
+      "resolutiondate": "2026-09-03T10:00:00.000+0000"
+    }
+  },
+  {
+    "key": "QAF-20193",
+    "fields": {
+      "summary": "Add a reseed command",
+      "status": {
+        "name": "Done",
+        "statusCategory": {
+          "key": "done"
+        }
+      },
+      "resolution": {
+        "name": "Fixed"
+      },
+      "resolutiondate": "2026-09-04T10:00:00.000+0000"
+    }
+  },
+  {
+    "key": "QAF-20194",
+    "fields": {
+      "summary": "Seed large-volume sample data",
+      "status": {
+        "name": "In Progress",
+        "statusCategory": {
+          "key": "indeterminate"
+        }
+      },
+      "resolution": null,
+      "resolutiondate": null
+    }
+  }
+]

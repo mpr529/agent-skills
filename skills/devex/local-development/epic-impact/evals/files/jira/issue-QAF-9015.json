@@ -1,0 +1,18 @@
+{
+  "key": "QAF-9015",
+  "fields": {
+    "summary": "Search index health checks",
+    "description": "Index problems were found by users first. This epic adds health checks and paging.",
+    "status": {
+      "name": "In Progress",
+      "statusCategory": {
+        "key": "indeterminate"
+      }
+    },
+    "issuetype": {
+      "name": "Epic"
+    },
+    "resolutiondate": null,
+    "issuelinks": []
+  }
+}

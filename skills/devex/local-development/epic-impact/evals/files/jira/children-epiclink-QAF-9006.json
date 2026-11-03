@@ -1,0 +1,82 @@
+[
+  {
+    "key": "QAF-20061",
+    "fields": {
+      "summary": "Migrate nightly jobs to the shared scheduler",
+      "status": {
+        "name": "Done",
+        "statusCategory": {
+          "key": "done"
+        }
+      },
+      "resolution": {
+        "name": "Fixed"
+      },
+      "resolutiondate": "2026-09-02T10:00:00.000+0000"
+    }
+  },
+  {
+    "key": "QAF-20062",
+    "fields": {
+      "summary": "Delete the legacy runner module",
+      "status": {
+        "name": "Done",
+        "statusCategory": {
+          "key": "done"
+        }
+      },
+      "resolution": {
+        "name": "Fixed"
+      },
+      "resolutiondate": "2026-09-03T10:00:00.000+0000"
+    }
+  },
+  {
+    "key": "QAF-20063",
+    "fields": {
+      "summary": "Update on-call runbooks for the shared scheduler",
+      "status": {
+        "name": "Done",
+        "statusCategory": {
+          "key": "done"
+        }
+      },
+      "resolution": {
+        "name": "Fixed"
+      },
+      "resolutiondate": "2026-09-04T10:00:00.000+0000"
+    }
+  },
+  {
+    "key": "QAF-20064",
+    "fields": {
+      "summary": "Archive the old cron fork",
+      "status": {
+        "name": "Done",
+        "statusCategory": {
+          "key": "done"
+        }
+      },
+      "resolution": {
+        "name": "Fixed"
+      },
+      "resolutiondate": "2026-09-05T10:00:00.000+0000"
+    }
+  },
+  {
+    "key": "QAF-20065",
+    "fields": {
+      "summary": "Remove legacy runner config from deploy scripts",
+      "status": {
+        "name": "Done",
+        "statusCategory": {
+          "key": "done"
+        }
+      },
+      "resolution": {
+        "name": "Fixed"
+      },
+      "resolutiondate": "2026-09-06T10:00:00.000+0000"
+    }
+  }
+]

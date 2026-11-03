@@ -1,0 +1,13 @@
+{
+  "state": "MERGED",
+  "mergedAt": "2026-09-14T10:00:00Z",
+  "additions": 64,
+  "deletions": 14,
+  "files": [
+    {
+      "path": "src/main.go",
+      "additions": 64,
+      "deletions": 14
+    }
+  ]
+}

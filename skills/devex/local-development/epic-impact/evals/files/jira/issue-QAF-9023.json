@@ -1,0 +1,18 @@
+{
+  "key": "QAF-9023",
+  "fields": {
+    "summary": "Backup restore drills",
+    "description": "Restores were untested. This epic automates a monthly restore drill.",
+    "status": {
+      "name": "In Progress",
+      "statusCategory": {
+        "key": "indeterminate"
+      }
+    },
+    "issuetype": {
+      "name": "Epic"
+    },
+    "resolutiondate": null,
+    "issuelinks": []
+  }
+}

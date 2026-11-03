@@ -1,0 +1,18 @@
+{
+  "key": "QAF-9027",
+  "fields": {
+    "summary": "Bulk tenant onboarding",
+    "description": "Onboard tenants in bulk. The tracker holds thousands of onboarding tickets.",
+    "status": {
+      "name": "In Progress",
+      "statusCategory": {
+        "key": "indeterminate"
+      }
+    },
+    "issuetype": {
+      "name": "Epic"
+    },
+    "resolutiondate": null,
+    "issuelinks": []
+  }
+}

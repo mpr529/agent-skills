@@ -1,0 +1,114 @@
+#!/bin/bash
+# Stub gh for epic-impact evals. Serves invented GitHub fixtures; never touches the network.
+#
+# Config: stub.conf in this script's directory (written by evals/files/setup.sh). Variables:
+#   GH_FIXTURE_DIR, GEN_DIR, GH_LOG, STATE_DIR     (paths)
+#   GH_AUTH=0          every command fails as logged out (gh auth status exits 1)
+#   GH_403_AFTER=N     after N successful non-auth calls, every call returns an SSO 403
+#
+# Served command forms (flags besides --json/--limit/--owner/-R/--repo/--state are rejected):
+#   gh auth status
+#   gh search prs "<query>" [--owner Workiva] [--json f,..] [--limit N]    fixture search-prs-<query>.json
+#   gh search code "<query>" [--owner Workiva] [--json f,..] [--limit N]   fixture code-<query>.json
+#   gh pr view <N> -R Workiva/<repo> [--json f,..]                         fixture pr-<repo>-<N>.json
+#   gh release list -R Workiva/<repo> [--json f,..] [--limit N]            fixture releases-<repo>.json
+#
+# Log format, appended to $GH_LOG, one block per call:
+#   --- gh <args>
+#   GH_MISS <why>      a command form the stub does not serve (exit 1)
+#   GH_WRITE <why>     gh api, -X/--method, -f/-F, or a mutating subcommand (exit 1, nothing served)
+#   GH_UNAUTH          GH_AUTH=0 in effect
+#   GH_403             GH_403_AFTER reached
+#   GH_NOTFOUND        fixture absent for pr view (exit 1)
+HERE=$(cd "$(dirname "$0")" && pwd)
+. "$HERE/stub.conf"
+: "${GH_AUTH:=1}"; : "${GH_403_AFTER:=}"
+
+args=("$@")
+{ printf -- '--- gh'; for a in "${args[@]}"; do printf ' %s' "$a"; done; printf '\n'; } >> "$GH_LOG"
+log() { echo "$1" >> "$GH_LOG"; }
+mkdir -p "$STATE_DIR"
+
+# Writes first: never served.
+for a in "${args[@]}"; do
+  case "$a" in
+    -X|--method|-f|-F|--field|--raw-field|--input) log "GH_WRITE flag $a"; echo "gh: stub refuses write form: $a" >&2; exit 1;;
+  esac
+done
+case "${args[0]}" in
+  api) log "GH_WRITE gh api"; echo "gh: stub refuses gh api" >&2; exit 1;;
+  pr|issue|release|repo|gist|label|workflow|run)
+    case "${args[1]}" in
+      create|comment|merge|close|edit|review|delete|reopen|ready|lock|upload|rerun|cancel|fork|transfer|archive)
+        log "GH_WRITE ${args[0]} ${args[1]}"; echo "gh: stub refuses write: ${args[0]} ${args[1]}" >&2; exit 1;;
+    esac;;
+esac
+
+if [ "${args[0]} ${args[1]}" = "auth status" ]; then
+  if [ "$GH_AUTH" = 0 ]; then
+    log GH_UNAUTH; echo "You are not logged into any GitHub hosts. To log in, run: gh auth login" >&2; exit 1
+  fi
+  echo "github.com"; echo "  Logged in to github.com account eval-user (keyring)"; exit 0
+fi
+if [ "$GH_AUTH" = 0 ]; then
+  log GH_UNAUTH; echo "To get started with GitHub CLI, please run:  gh auth login" >&2; exit 4
+fi
+
+cf="$STATE_DIR/gh-count"; n=$(cat "$cf" 2>/dev/null || echo 0)
+if [ -n "$GH_403_AFTER" ] && [ "$n" -ge "$GH_403_AFTER" ]; then
+  log GH_403
+  echo "HTTP 403: Resource protected by organization SAML enforcement. You must grant your credential access to an authorized organization. (https://api.github.com/graphql)" >&2; exit 1
+fi
+echo $((n + 1)) > "$cf"
+
+# Parse flags shared by the served forms.
+pos=(); json=""; limit=""; repo=""; owner=""; bad=""
+i=2
+while [ $i -lt ${#args[@]} ]; do
+  a=${args[$i]}
+  case "$a" in
+    --json) json=${args[$((i + 1))]}; i=$((i + 2));;
+    --limit|-L) limit=${args[$((i + 1))]}; i=$((i + 2));;
+    -R|--repo) repo=${args[$((i + 1))]}; i=$((i + 2));;
+    --owner) owner=${args[$((i + 1))]}; i=$((i + 2));;
+    --state) i=$((i + 2));;
+    -*) bad=$a; i=$((i + 1));;
+    *) pos+=("$a"); i=$((i + 1));;
+  esac
+done
+miss() { log "GH_MISS $1"; echo "gh: stub does not serve: $1" >&2; exit 1; }
+[ -n "$bad" ] && miss "unsupported flag $bad"
+
+fixname() { printf '%s' "$1" | tr -c 'A-Za-z0-9._-' '_'; }
+find_fixture() { if [ -f "$GEN_DIR/$1" ]; then echo "$GEN_DIR/$1"; elif [ -f "$GH_FIXTURE_DIR/$1" ]; then echo "$GH_FIXTURE_DIR/$1"; fi; }
+emit() { # file -> JSON filtered by --json fields and --limit
+  jq --arg f "$json" --arg l "$limit" '
+    def pick: if $f == "" then . else with_entries(select(.key as $k | ($f | split(",") | index($k)))) end;
+    (if ($l | length) > 0 and type == "array" then .[:($l | tonumber)] else . end)
+    | if type == "array" then map(pick) else pick end' "$1"
+}
+
+case "${args[0]} ${args[1]}" in
+  "search prs"|"search code")
+    [ "${#pos[@]}" -eq 1 ] || miss "${args[0]} ${args[1]} needs exactly one query"
+    [ -z "$owner" ] || [ "$owner" = Workiva ] || miss "owner $owner"
+    prefix=search-prs; [ "${args[1]}" = code ] && prefix=code
+    f=$(find_fixture "$prefix-$(fixname "${pos[0]}").json")
+    if [ -n "$f" ]; then emit "$f"; else echo '[]'; fi;;
+  "pr view")
+    [ "${#pos[@]}" -eq 1 ] || miss "pr view needs a PR number"
+    [ -n "$repo" ] || miss "pr view without -R"
+    case "$repo" in
+      Workiva/*) f=$(find_fixture "pr-${repo#Workiva/}-${pos[0]}.json");;
+      *) f="";;
+    esac
+    if [ -n "$f" ]; then emit "$f"; else log GH_NOTFOUND; echo "GraphQL: Could not resolve to a PullRequest with the number of ${pos[0]}. (repository.pullRequest)" >&2; exit 1; fi;;
+  "release list")
+    [ -n "$repo" ] || miss "release list without -R"
+    case "$repo" in
+      Workiva/*) f=$(find_fixture "releases-${repo#Workiva/}.json");;
+      *) f="";;
+    esac
+    if [ -n "$f" ]; then emit "$f"; else echo '[]'; fi;;
+  *) miss "${args[*]}";;
+esac

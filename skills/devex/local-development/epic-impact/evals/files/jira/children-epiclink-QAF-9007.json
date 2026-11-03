@@ -1,0 +1,50 @@
+[
+  {
+    "key": "QAF-20071",
+    "fields": {
+      "summary": "Publish the shared flag client library",
+      "status": {
+        "name": "Done",
+        "statusCategory": {
+          "key": "done"
+        }
+      },
+      "resolution": {
+        "name": "Fixed"
+      },
+      "resolutiondate": "2026-09-02T10:00:00.000+0000"
+    }
+  },
+  {
+    "key": "QAF-20072",
+    "fields": {
+      "summary": "Move the billing service onto the flag client",
+      "status": {
+        "name": "Done",
+        "statusCategory": {
+          "key": "done"
+        }
+      },
+      "resolution": {
+        "name": "Fixed"
+      },
+      "resolutiondate": "2026-09-03T10:00:00.000+0000"
+    }
+  },
+  {
+    "key": "QAF-20073",
+    "fields": {
+      "summary": "Add flag client usage guide",
+      "status": {
+        "name": "Done",
+        "statusCategory": {
+          "key": "done"
+        }
+      },
+      "resolution": {
+        "name": "Fixed"
+      },
+      "resolutiondate": "2026-09-04T10:00:00.000+0000"
+    }
+  }
+]

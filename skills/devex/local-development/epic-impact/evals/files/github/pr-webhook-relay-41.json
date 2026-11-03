@@ -1,0 +1,18 @@
+{
+  "state": "MERGED",
+  "mergedAt": "2026-09-02T09:30:00Z",
+  "additions": 320,
+  "deletions": 40,
+  "files": [
+    {
+      "path": "relay/retry.go",
+      "additions": 280,
+      "deletions": 12
+    },
+    {
+      "path": "relay/send.go",
+      "additions": 40,
+      "deletions": 28
+    }
+  ]
+}

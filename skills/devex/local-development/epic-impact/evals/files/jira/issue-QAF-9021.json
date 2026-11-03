@@ -1,0 +1,18 @@
+{
+  "key": "QAF-9021",
+  "fields": {
+    "summary": "Admin console navigation cleanup",
+    "description": "The admin console had two navigation systems. This epic keeps one.",
+    "status": {
+      "name": "In Progress",
+      "statusCategory": {
+        "key": "indeterminate"
+      }
+    },
+    "issuetype": {
+      "name": "Epic"
+    },
+    "resolutiondate": null,
+    "issuelinks": []
+  }
+}

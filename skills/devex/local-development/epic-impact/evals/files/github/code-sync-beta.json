@@ -1,0 +1,9 @@
+[
+  {
+    "repository": {
+      "name": "capsvc-2",
+      "nameWithOwner": "Workiva/capsvc-2"
+    },
+    "path": "src/sync-beta.go"
+  }
+]

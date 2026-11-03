@@ -1,0 +1,18 @@
+{
+  "state": "MERGED",
+  "mergedAt": "2026-09-10T13:00:00Z",
+  "additions": 90,
+  "deletions": 1450,
+  "files": [
+    {
+      "path": "runner/legacy.py",
+      "additions": 0,
+      "deletions": 1380
+    },
+    {
+      "path": "runner/main.py",
+      "additions": 90,
+      "deletions": 70
+    }
+  ]
+}
