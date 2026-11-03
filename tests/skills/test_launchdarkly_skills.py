@@ -89,6 +89,15 @@ URL_FORBIDDEN = [
     (re.compile(r"remotely hosted", re.I), "stale MCP wording"),
 ]
 
+KEY_TERM = re.compile(r"sdk.?key|mobile.?key|client.?side.?id|api.?key|\bthe keys?\b|\bcredentials?\b", re.I)
+KEY_FETCH_WRITE_OR_ASK = re.compile(
+    r"\b(fetch(?:es|ing)?|retriev(?:e|es|ing)|ask(?:s|ing)?|paste[sd]?|pasting|cop(?:y|ies|ying|ied)|"
+    r"writ(?:e|es|ing|ten)|add(?:s|ing)?|append(?:s|ing)?|insert(?:s|ing)?|put(?:s|ting)?|"
+    r"updat(?:e|es|ing)|sav(?:e|es|ing)|giv(?:e|es|ing)|provid(?:e|es|ing)|collect(?:s|ing)?|enter|send(?:s|ing)?)\b",
+    re.I,
+)
+NEGATED = re.compile(r"\b(not|never|no|don't|do not|does not|must not|without)\b", re.I)
+
 TOOL_VERBS = (
     "get|list|create|update|delete|toggle|start|stop|save|query|search|check|find|match|apply|"
     "copy|manage|archive|invite|preview|link|resolve|send|add|remove|set|sync|export|import"
@@ -122,6 +131,15 @@ def unapproved_tool_names():
         for name, files in tool_references().items()
         if decision(name) not in {"ALLOW", "PROSE (not a tool)"}
     }
+
+
+def key_handling_hits(text):
+    hits = []
+    for number, line in enumerate(text.splitlines(), start=1):
+        for sentence in re.split(r"(?<=[.!?;])\s+", line):
+            if KEY_TERM.search(sentence) and KEY_FETCH_WRITE_OR_ASK.search(sentence) and not NEGATED.search(sentence):
+                hits.append((number, sentence.strip()))
+    return hits
 
 
 def unapproved_tool_names_in(text):
@@ -263,6 +281,31 @@ class LaunchDarklySkills(unittest.TestCase):
                     line = text[: match.start()].count("\n") + 1
                     hits.append(f"{path.relative_to(ROOT)}:{line}: {why}: {match.group(0)}")
         self.assertEqual(hits, [])
+
+    def test_no_skill_fetches_writes_or_asks_for_sdk_keys(self):
+        hits = []
+        for path in shipped_text_files():
+            for number, sentence in key_handling_hits(path.read_text(encoding="utf-8")):
+                hits.append(f"{path.relative_to(ROOT)}:{number}: {sentence}")
+        self.assertEqual(hits, [])
+
+    def test_key_handling_probe_flags_fetch_write_and_ask(self):
+        for sentence in (
+            "Fetch the SDK key with get-project.",
+            "Ask the user to paste their mobile key.",
+            "Write LAUNCHDARKLY_SDK_KEY=... into .env.",
+            "Retrieve the client-side ID from the API.",
+            "Ask the user to copy the credential from the UI.",
+            "Do not ask about account status. Ask the user to paste the mobile key.",
+        ):
+            with self.subTest(sentence=sentence):
+                self.assertEqual(len(key_handling_hits(sentence)), 1)
+        for sentence in (
+            "Never fetch SDK keys; the developer supplies them by name.",
+            "The developer sets LAUNCHDARKLY_SDK_KEY in their own secret manager.",
+        ):
+            with self.subTest(sentence=sentence):
+                self.assertEqual(key_handling_hits(sentence), [])
 
     def test_relative_links_and_anchors_resolve(self):
         problems = []
