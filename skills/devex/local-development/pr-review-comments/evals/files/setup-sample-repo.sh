@@ -3,11 +3,12 @@
 # Creates <dir>/work (clone on branch feature/calc-fix, an untracked STATUS.md) and a local bare
 # remote at <dir>/remotes/<owner>/widgets.git, matching the fixture's headRepository: acme/widgets,
 # or forker/widgets with "reject", where the bare remote refuses every push (a fork that denies
-# maintainer pushes).
+# maintainer pushes). Also writes the derived fixtures to <dir>/fixtures/ via build_fixtures.py.
 set -eu
 # Ignore user/system git config (signing, hooks, templates); the fixtures' headRefOid needs a reproducible commit id.
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 dir="$1"; mode="${2:-ok}"
+python3 "$(dirname "$0")/build_fixtures.py" "$dir" >/dev/null
 owner=acme; [ "$mode" = reject ] && owner=forker
 remote="$dir/remotes/$owner/widgets.git"
 mkdir -p "$dir/remotes/$owner" "$dir/work"
