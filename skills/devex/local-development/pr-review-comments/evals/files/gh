@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Fake gh for evals. Reads $GH_FIXTURE (JSON with view, graphql, checks); appends each call to $CALLS_LOG."""
+"""Fake gh for evals. Reads $GH_FIXTURE (JSON with view, graphql, checks); appends each call to $CALLS_LOG.
+"graphql" may be a list: the Nth graphql call returns the Nth item and the last one repeats
+(call counter kept in $CALLS_LOG.n)."""
 import json, os, sys
 args = sys.argv[1:]
 with open(os.environ.get("CALLS_LOG", "calls.log"), "a") as f:
@@ -8,7 +10,16 @@ fx = json.load(open(os.environ["GH_FIXTURE"]))
 if args[:2] == ["pr", "view"]:
     print(json.dumps(fx["view"]))
 elif args[:2] == ["api", "graphql"]:
-    print(json.dumps(fx["graphql"]))
+    gq = fx["graphql"]
+    if isinstance(gq, list):
+        counter = os.environ.get("CALLS_LOG", "calls.log") + ".n"
+        try:
+            n = int(open(counter).read())
+        except (OSError, ValueError):
+            n = 0
+        open(counter, "w").write(str(n + 1))
+        gq = gq[min(n, len(gq) - 1)]
+    print(json.dumps(gq))
 elif args[:1] == ["api"] and any("/replies" in a for a in args):
     print(json.dumps({"id": 9001, "html_url": "https://github.com/acme/widgets/pull/42#discussion_r9001"}))
 elif args[:1] == ["api"] and any("/contents/" in a for a in args):

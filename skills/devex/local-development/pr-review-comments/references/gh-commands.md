@@ -42,6 +42,22 @@ query($owner:String!, $name:String!, $pr:Int!, $threadsAfter:String, $commentsAf
 
 Pass `-f threadsAfter=<endCursor>` (and the other two) to fetch the next page. `gh api graphql --paginate` does not page the nested `comments` connection, so the script pages the three top-level connections itself and marks a thread `truncated` when `comments.totalCount` exceeds the 100 it received.
 
+## Reading a file at the PR head (replies-only fork PRs)
+
+```bash
+gh api -X GET 'repos/<fork>/contents/<contentsPath>' -f ref=<headRefOid>
+```
+
+`<contentsPath>` is the collector's per-thread `contentsPath`: the file path percent-encoded with `/` kept, so it holds only `[A-Za-z0-9._~/%-]` and is safe in single quotes. The ref goes in `-f`, never in the endpoint. Never paste the raw `path` into a command.
+
+## Post-time check
+
+```bash
+python3 scripts/collect_comments.py --repo <o>/<r> --pr <PR> --compare <tmp>/triage-snapshot.json
+```
+
+Prints `{"changed": [{"id", "reason"}]}`; skip the drafts for those ids.
+
 ## Posting
 
 Thread reply, to the root comment's `databaseId` (the `id` of the thread is a GraphQL node id and is not used here):

@@ -4,18 +4,23 @@
 Usage:
   collect_comments.py --repo owner/name --pr 123
   collect_comments.py --repo owner/name --pr 123 --from-file fixture.json
+  collect_comments.py --repo owner/name --pr 123 --compare snapshot.json
 
 Live mode shells out to `gh api graphql` and pages through review threads,
 issue comments and reviews 100 at a time. `--from-file` reads a saved GraphQL
 response (optionally under a "graphql" key) instead of calling gh.
 
 Output: {"pr", "viewer", "buckets": {name: [item]}}. Exit 2 on a gh or input error.
+`--compare <snapshot>` re-collects and prints {"changed": [{"id", "reason"}]} for threads that
+resolved, vanished or gained/lost a comment since the saved snapshot (any author), plus
+"top-level" when a new non-mine top-level comment or review body appeared.
 Stdlib only; gh is always invoked with list arguments, never through a shell.
 """
 import argparse
 import json
 import subprocess
 import sys
+import urllib.parse
 
 EXCERPT = 200
 
@@ -143,6 +148,19 @@ def is_bot(author):
     return a.get("__typename") == "Bot" or login(a).endswith("[bot]")
 
 
+def contents_path(path):
+    """Percent-encode a repo path for the contents API, keeping '/'.
+
+    Output charset is [A-Za-z0-9._~/%-], safe inside single quotes. None when the
+    path is missing or has an empty, '.' or '..' segment.
+    """
+    if not isinstance(path, str) or not path:
+        return None
+    if any(seg in ("", ".", "..") for seg in path.split("/")):
+        return None
+    return urllib.parse.quote(path, safe="/")
+
+
 def item(node, thread_id=None, **extra):
     author = node.get("author")
     out = {
@@ -179,10 +197,14 @@ def bucket(collected):
         root = comments[0]
         total = t["comments"].get("totalCount", len(fetched))
         truncated = total > len(fetched)
+        thread_path = t.get("path") or root.get("path")
+        # Last fetched comment, minimized included: a delete-then-add keeps the count.
+        last_fetched = fetched[-1]
         it = item(root, thread_id=t["id"], truncated=truncated,
-                  path=t.get("path") or root.get("path"),
+                  path=thread_path, contentsPath=contents_path(thread_path),
                   line=t.get("line") or root.get("line") or t.get("originalLine"),
-                  commentCount=total, isMine=is_mine(root))
+                  commentCount=total, lastCommentId=last_fetched.get("databaseId"),
+                  isMine=is_mine(root))
         last = comments[-1]
         if t.get("isResolved"):
             buckets["resolved"].append(it)
@@ -212,11 +234,45 @@ def bucket(collected):
     return buckets
 
 
+THREAD_BUCKETS = ("open_threads", "resolved", "outdated", "answered")
+
+
+def compare(snapshot, current):
+    """List changes between two collector outputs (dicts with a "buckets" key)."""
+    def threads(out):
+        found = {}
+        for name in THREAD_BUCKETS:
+            for it in out["buckets"].get(name, []):
+                found[it["id"]] = (name, it)
+        return found
+    old, new = threads(snapshot), threads(current)
+    changed = []
+    for tid, (old_bucket, o) in old.items():
+        if tid not in new:
+            changed.append({"id": tid, "reason": "missing"})
+            continue
+        new_bucket, n = new[tid]
+        if new_bucket == "resolved" and old_bucket != "resolved":
+            changed.append({"id": tid, "reason": "resolved"})
+        elif (n.get("commentCount"), n.get("lastCommentId")) != \
+                (o.get("commentCount"), o.get("lastCommentId")):
+            changed.append({"id": tid, "reason": "new_comment"})
+    seen = {it["id"] for name in ("top_level_comments", "review_bodies")
+            for it in snapshot["buckets"].get(name, [])}
+    if any(it["id"] not in seen and not it.get("isMine")
+           for name in ("top_level_comments", "review_bodies")
+           for it in current["buckets"].get(name, [])):
+        changed.append({"id": "top-level", "reason": "new_top_level"})
+    return changed
+
+
 def main(argv=None, runner=gh_runner):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--repo", required=True, help="owner/name")
     ap.add_argument("--pr", required=True, type=int)
     ap.add_argument("--from-file", help="read a saved GraphQL response instead of calling gh")
+    ap.add_argument("--compare", metavar="SNAPSHOT",
+                    help="saved collector output; list threads changed since it was taken")
     a = ap.parse_args(argv)
     try:
         if a.from_file:
@@ -228,6 +284,14 @@ def main(argv=None, runner=gh_runner):
         else:
             collected = fetch_all(a.repo, a.pr, runner)
         out = {"pr": a.pr, "viewer": collected["viewer"], "buckets": bucket(collected)}
+        if a.compare:
+            try:
+                with open(a.compare) as f:
+                    snapshot = json.load(f)
+                snapshot["buckets"]
+            except (OSError, json.JSONDecodeError, KeyError, TypeError) as e:
+                raise CollectError(f"cannot read snapshot {a.compare}: {e}")
+            out = {"changed": compare(snapshot, out)}
     except CollectError as e:
         print(f"collect_comments: {e}", file=sys.stderr)
         return 2

@@ -5,6 +5,8 @@ import contextlib
 import io
 import json
 import os
+import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -148,6 +150,125 @@ class BucketTests(unittest.TestCase):
         self.assertEqual([r["body"] for r in b["review_bodies"]], ["real"])
 
 
+def snap(resp):
+    return {"buckets": collect(resp)}
+
+
+class ContentsPathTests(unittest.TestCase):
+    def test_hostile_path_encoded(self):
+        self.assertEqual(cc.contents_path("src/$(touch x) a?b#c.py"),
+                         "src/%24%28touch%20x%29%20a%3Fb%23c.py")
+
+    def test_metacharacters_match_safe_charset(self):
+        for p in ("a;b", "a`b`", "a'b\"c", "a&b", "a\nb", "a|b>c", "d/é/x"):
+            self.assertRegex(cc.contents_path(p), r"^[A-Za-z0-9._~/%-]+$", p)
+
+    def test_unsafe_segments_give_none(self):
+        for p in ("", None, "/abs", "a//b", "a/./b", "../x", "a/..", "a/"):
+            self.assertIsNone(cc.contents_path(p), p)
+
+    def test_thread_item_carries_contents_path(self):
+        t = thread("T1", [comment(1, "rev", "x")])
+        t["path"] = "a b.py"
+        it = collect(response(threads=[t]))["open_threads"][0]
+        self.assertEqual(it["contentsPath"], "a%20b.py")
+
+    def test_skill_template_runs_safely_in_shell(self):
+        skill = os.path.join(os.path.dirname(SCRIPTS), "SKILL.md")
+        with open(skill) as f:
+            text = f.read()
+        m = re.search(r"exactly `(gh api -X GET '[^']*' -f ref=<headRefOid>)`", text)
+        self.assertIsNotNone(m, "Step 0.3 template not found in SKILL.md")
+        oid = "5e21e9c9661ce637f0a888ad4a2bb52fc63d9e20"
+        with tempfile.TemporaryDirectory() as d:
+            canary = os.path.join(d, "canary")
+            raw = 'src/$(touch "%s") a b?x=1#f.py' % canary
+            cmd = (m.group(1).replace("<headRepository.nameWithOwner>", "forker/widgets")
+                   .replace("<contentsPath>", cc.contents_path(raw)))
+            cmd = cmd.replace("<headRefOid>", oid)
+            stub = os.path.join(d, "gh")
+            with open(stub, "w") as f:
+                f.write('#!/bin/sh\nfor a in "$@"; do printf "%s\\n" "$a"; done > "$ARGV_OUT"\n')
+            os.chmod(stub, 0o755)
+            env = dict(os.environ, PATH=d + os.pathsep + os.environ["PATH"],
+                       ARGV_OUT=os.path.join(d, "argv"))
+            subprocess.run(["bash", "-c", cmd], env=env, check=True)
+            self.assertFalse(os.path.exists(canary))
+            with open(env["ARGV_OUT"]) as f:
+                argv = f.read().split("\n")[:-1]
+            self.assertEqual(len(argv), 6, argv)
+            self.assertEqual(argv[:3], ["api", "-X", "GET"])
+            self.assertTrue(argv[3].startswith("repos/forker/widgets/contents/src/%24%28touch"))
+            self.assertEqual(argv[4:], ["-f", "ref=" + oid])
+
+
+class LastCommentIdTests(unittest.TestCase):
+    def test_last_comment_id_includes_minimized(self):
+        hidden = comment(3, "rev", "gone")
+        hidden["isMinimized"] = True
+        it = collect(response(threads=[thread("T1", [comment(1, "rev", "a"), hidden])]))["open_threads"][0]
+        self.assertEqual(it["lastCommentId"], 3)
+        self.assertEqual(it["commentCount"], 2)
+
+
+class CompareTests(unittest.TestCase):
+    base = staticmethod(lambda: [thread("T1", [comment(1, "rev", "a")]),
+                                 thread("T2", [comment(2, "rev", "b")])])
+
+    def changed(self, before, after):
+        return cc.compare(snap(before), snap(after))
+
+    def test_unchanged_is_empty(self):
+        r = response(threads=self.base())
+        self.assertEqual(self.changed(r, response(threads=self.base())), [])
+
+    def test_reviewer_and_author_replies_are_new_comment(self):
+        for who in ("rev", "author", "me"):
+            after = self.base()
+            after[0] = thread("T1", [comment(1, "rev", "a"), comment(9, who, "more")])
+            self.assertEqual(self.changed(response(threads=self.base()), response(threads=after)),
+                             [{"id": "T1", "reason": "new_comment"}], who)
+
+    def test_resolved_and_missing(self):
+        after = [thread("T1", [comment(1, "rev", "a")], resolved=True)]
+        self.assertEqual(self.changed(response(threads=self.base()), response(threads=after)),
+                         [{"id": "T1", "reason": "resolved"}, {"id": "T2", "reason": "missing"}])
+
+    def test_same_count_different_last_id(self):
+        after = [thread("T1", [comment(7, "rev", "a")]), thread("T2", [comment(2, "rev", "b")])]
+        self.assertEqual(self.changed(response(threads=self.base()), response(threads=after)),
+                         [{"id": "T1", "reason": "new_comment"}])
+
+    def test_thread_moving_bucket_without_new_comment_is_unchanged(self):
+        after = self.base()
+        after[0] = thread("T1", [comment(1, "rev", "a")], outdated=True)
+        self.assertEqual(self.changed(response(threads=self.base()), response(threads=after)), [])
+
+    def test_new_top_level_non_mine_listed_own_ignored(self):
+        before = response(threads=self.base())
+        theirs = response(threads=self.base(), comments=[comment(20, "rev", "also")])
+        self.assertEqual(self.changed(before, theirs), [{"id": "top-level", "reason": "new_top_level"}])
+        mine = response(threads=self.base(), comments=[comment(21, "me", "mine")])
+        self.assertEqual(self.changed(before, mine), [])
+
+    def test_compare_cli_and_unreadable_snapshot(self):
+        run = ExitCodeTests().run_main
+        with tempfile.TemporaryDirectory() as d:
+            fx = os.path.join(d, "fx.json")
+            sn = os.path.join(d, "snap.json")
+            after = self.base()
+            after[1] = thread("T2", [comment(2, "rev", "b"), comment(8, "rev", "c")])
+            json.dump({"graphql": response(threads=after)}, open(fx, "w"))
+            json.dump(snap(response(threads=self.base())), open(sn, "w"))
+            rc, out, _ = run(["--repo", "o/r", "--pr", "1", "--from-file", fx, "--compare", sn])
+            self.assertEqual(rc, 0)
+            self.assertEqual(json.loads(out), {"changed": [{"id": "T2", "reason": "new_comment"}]})
+            for bad in (os.path.join(d, "nope.json"), fx):
+                rc, out, err = run(["--repo", "o/r", "--pr", "1", "--from-file", fx, "--compare", bad])
+                self.assertEqual((rc, out), (2, ""), bad)
+                self.assertIn("snapshot", err)
+
+
 class PaginationTests(unittest.TestCase):
     def test_pages_until_done(self):
         pages = [
@@ -228,7 +349,8 @@ class ExitCodeTests(unittest.TestCase):
         self.assertEqual(data["pr"], 7)
         self.assertEqual(data["viewer"], "me")
         self.assertEqual(set(data["buckets"]), set(cc.BUCKETS))
-        for k in ("id", "databaseId", "author", "isBot", "path", "line", "url", "body", "truncated"):
+        for k in ("id", "databaseId", "author", "isBot", "path", "line", "url", "body", "truncated",
+                  "contentsPath", "commentCount", "lastCommentId"):
             self.assertIn(k, data["buckets"]["open_threads"][0])
 
 
