@@ -13,6 +13,15 @@ Before installing anything, you must understand the project. Identify what the p
 
 This skill is step 1 of `launchdarkly-sdk-install`, **detect**. **Next:** Generate integration plan (`launchdarkly-sdk-plan`) unless the decision tree sends you elsewhere.
 
+SDK reference files live in the `launchdarkly-sdk-install` skill. Locate it before reading them:
+
+```bash
+find_skill_dir() { for b in .claude/skills .cursor/skills .agents/skills "$HOME/.claude/skills" "$HOME/.cursor/skills" "$HOME/.agents/skills"; do [ -d "$b/$1" ] && { echo "$b/$1"; return; }; done; }
+SDK_DIR=$(find_skill_dir launchdarkly-sdk-install)   # empty = not installed
+```
+
+If `SDK_DIR` is empty, stop and tell the user that `launchdarkly-sdk-install` must be installed. Do not write SDK calls from memory.
+
 ### 1. Language and framework
 
 Look for the indicator files below (and related root layout), then read the relevant manifests to infer language and framework.
@@ -170,15 +179,6 @@ Check:
 - Is there initialization code?
 - Is it properly configured or partially set up?
 - Are there already feature flag evaluations?
-
-SDK reference files live in the `launchdarkly-sdk-install` skill. Locate it before reading them:
-
-```bash
-find_skill_dir() { for b in .claude/skills .cursor/skills .agents/skills "$HOME/.claude/skills" "$HOME/.cursor/skills" "$HOME/.agents/skills"; do [ -d "$b/$1" ] && { echo "$b/$1"; return; }; done; }
-SDK_DIR=$(find_skill_dir launchdarkly-sdk-install)   # empty = not installed
-```
-
-If `SDK_DIR` is empty, stop and tell the user that `launchdarkly-sdk-install` must be installed. Do not write SDK calls from memory.
 
 ## SDK confirmation
 
