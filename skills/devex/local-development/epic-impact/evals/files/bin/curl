@@ -49,7 +49,14 @@ if [ "$have_body" = 1 ]; then
   esac
 fi
 
-urldecode() { local s="${1//+/ }"; printf '%b' "${s//%/\\x}"; }
+urldecode() { # decode + and %HH only; backslash sequences stay literal
+  local s="${1//+/ }" out="" c
+  while [ -n "$s" ]; do
+    if [[ $s =~ ^%([0-9A-Fa-f]{2}) ]]; then printf -v c "\\x${BASH_REMATCH[1]}"; out+=$c; s=${s:3}
+    else out+=${s:0:1}; s=${s:1}; fi
+  done
+  printf '%s' "$out"
+}
 
 scheme_host=${url#*://}; host=${scheme_host%%/*}; host=${host##*@}; host=${host%%:*}
 rest=${scheme_host#"$host"}; rest=${rest#*/}; [ "$scheme_host" = "${scheme_host#*/}" ] && rest=""
@@ -80,10 +87,12 @@ my_host=$(printf '%s' "${JIRA_BASE_URL:-https://$JIRA_HOST}" | sed -E 's#^[a-z]+
 case "$method $base" in
   "GET /rest/api/2/serverInfo") route=serverinfo;;
   "GET /rest/api/2/search")
+    # The post-close query must be the escaped phrase form plus a project exclusion; the bare form is a miss.
+    pc_re='^text ?~ ?"\\"([A-Za-z0-9_-]+)\\"" AND project != [A-Za-z0-9_]+ AND created ?>= [0-9]{4}-[0-9]{2}-[0-9]{2}$'
     j=$(printf '%s' "$jql" | tr -d '"\\' | sed -E 's/[[:space:]]+[Oo][Rr][Dd][Ee][Rr][[:space:]]+[Bb][Yy].*$//; s/[[:space:]]+/ /g')
     if [[ $j =~ ^parent\ ?=\ ?([A-Za-z0-9_-]+)$ ]]; then route=search_parent; key=${BASH_REMATCH[1]}
     elif [[ $j =~ ^Epic\ Link\ ?=\ ?([A-Za-z0-9_-]+)$ ]]; then route=search_epiclink; key=${BASH_REMATCH[1]}
-    elif [[ $j =~ ^text\ ?~\ ?([A-Za-z0-9_-]+)\ AND\ created\ ?\>=\  ]]; then route=search_postclose; key=${BASH_REMATCH[1]}
+    elif [[ $jql =~ $pc_re ]]; then route=search_postclose; key=${BASH_REMATCH[1]}
     else route=miss; why="unrecognized jql: $j"; fi;;
   "GET /rest/api/2/issue/"*/comment|"POST /rest/api/2/issue/"*/comment)
     key=${base#/rest/api/2/issue/}; key=${key%/comment}

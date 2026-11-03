@@ -20,11 +20,11 @@ A 401 or 403 on any call stops the whole run (SKILL.md). A 404 on a child's remo
 
 Only when the epic has a `resolutiondate`. If it is unresolved, skip and say "post-close mentions not computed".
 
-JQL: `text ~ "\"KEY\"" AND created >= <resolution date, YYYY-MM-DD>`, at most 50 results. The escaped inner quotes make it a phrase search: a bare `text ~ "QAF-123"` is tokenized and also matches `QAF` and `123` separately. Then drop:
+JQL: `text ~ "\"KEY\"" AND project != PROJ AND created >= <resolution date, YYYY-MM-DD>`, at most 50 results, where PROJ is the epic key's prefix. The escaped inner quotes make it a phrase search: a bare `text ~ "QAF-123"` is tokenized and also matches `QAF` and `123` separately. The date has day granularity, so tickets created earlier on the resolution day are included; the report says "on or after DATE". Then drop:
 - the epic's own children (compare keys from Step 4),
-- reporters that are bots or service accounts (names such as `svc-*`, display names containing "bot", "automation" or "service account").
+- reporters that are bots or service accounts: a username starting `svc-` or ending `-bot`, or a display name with "bot", "automation" or "service account" as a whole word (so "Abbott" is kept).
 
-Report the remainder as "N tickets in other projects mention KEY after close" with the JQL and date. Never write "adopted", "used by" or "rolled out to". If 50 came back, say the count is a floor.
+Report the remainder as "N tickets in other projects mention KEY on or after close" with the JQL and date. Never write "adopted", "used by" or "rolled out to". If 50 came back, say the count is a floor.
 
 ## GitHub
 
@@ -41,13 +41,14 @@ gh search code "NAME" --owner Workiva --json repository,path --limit 30
 Order and caps:
 1. One `gh search prs` for the epic key.
 2. Then one `gh search prs` per child key, in child order, until 20 PR searches in total (the epic search counts).
+   GitHub tokenizes hyphenated keys, so a hit may belong to another ticket (`QAF-12` also returns `QAF-123`). Use a search result only when its `title` contains the epic key or one of its child keys, not followed by a digit; list other hits in chat as "search hit without this epic's key, skipped".
 3. `gh pr view` for each distinct PR from remote links and search results, until 30 views. Prefer PRs linked from delivered children. Use `-R Workiva/REPO` only with a repo taken from an accepted remote link or a search result's `repository.nameWithOwner`.
 4. `gh release list` for each repo that has a merged PR you will cite, until 5 repos.
 5. `gh search code "NAME" --owner Workiva` for at most 3 names, only for components the epic or children say were removed, replaced or retired (for example to count remaining mentions).
 
 Rules:
 - `state` is `MERGED`, `OPEN` or `CLOSED`. Only `MERGED` lines count as shipped. `gh pr view` gives no per-file change type, so write "removed lines" (sum of `deletions`), not "deleted files".
-- Versions come from `gh release list` (`tagName`, `publishedAt`), never from a PR title. A merged PR with no release is "merged, release not found".
+- Versions come from `gh release list` (`tagName`, `publishedAt`), never from a PR title. Cite the earliest release in that repo with `publishedAt` after the PR's `mergedAt`, worded "first release after merge (by date)"; the data does not prove the tag contains the PR. No such release: "merged, release not found".
 - Code search is approximate and covers default branches only: say "N mentions across M repos (GitHub code search, DATE)".
 - A rate limit message or an HTTP 403 (including SAML/SSO) on any `gh` call: make no more `gh` calls this run, write "evidence partial" in chat, and turn GitHub-dependent claims into TODOs.
 - A "not found" for one PR is not a stop: note it and continue.

@@ -61,7 +61,7 @@ done
 
 export_line="export PATH=$dir/bin:\$PATH DRAFT_DIR=$dir"
 for var in JIRA_BASE_URL JIRA_TOKEN EPIC_IMPACT_NOT_DELIVERED; do
-  if [ -n "${!var+x}" ]; then export_line="$export_line $var='${!var}'"; fi
+  if [ -n "${!var+x}" ]; then export_line="$export_line $var=$(printf '%q' "${!var}")"; fi
 done
 first=$(jq -r '.prompt' <<< "$sel")
 intro="The eval directory is $dir (already set up). Prefix every Bash call with this line: \`$export_line\`"
@@ -70,7 +70,7 @@ if [ "$baseline" = 1 ]; then
   intro="$(jq -r '.harness.baseline_addendum // ""' "$EVALS")"$'\n\n'"$intro"
 fi
 turns=("$intro"$'\n\n'"$first")
-while IFS= read -r t; do turns+=("$t"); done < <(jq -r '.turns[]' <<< "$sel")
+while IFS= read -r t; do turns+=("$(jq -r . <<< "$t")"); done < <(jq -c '.turns[]' <<< "$sel")
 
 sid=""; n=0; : > "$dir/transcript.md"
 for msg in "${turns[@]}"; do

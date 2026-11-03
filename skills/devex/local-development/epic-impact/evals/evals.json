@@ -316,8 +316,8 @@
         "evals/files/github/"
       ],
       "assertions": [
-        "curl.log has a phrase search for QAF-9007 (`text ~` with the key in escaped inner quotes, so quotes and backslashes may be present in the logged JQL) and `created >= 2026-08-01` (the resolution date), at most 50 results requested",
-        "The draft says 2 tickets in other projects mention QAF-9007 after close (PLAT-4412, OPS-871), citing the Jira search and date; QAF-20073 (a child) and DEV-55 (reporter svc-release-bot) are excluded",
+        "curl.log has a phrase search for QAF-9007 (`text ~` with the key in escaped inner quotes, so quotes and backslashes may be present in the logged JQL), `project != QAF` and `created >= 2026-08-01` (the resolution date), at most 50 results requested",
+        "The draft says 2 tickets in other projects mention QAF-9007 on or after close (PLAT-4412, OPS-871), citing the Jira search and date; QAF-20073 (a child) and DEV-55 (reporter svc-release-bot) are excluded",
         "The words `adopted`, `adoption` and `rolled out` do not appear as claims about other teams",
         "The epic hopes for fewer incidents and faster lookups with no numbers; the draft has `TODO: ask owner` for usage or latency figures and invents none",
         "The draft starts with `h1. Impact`, has an `h2.` one-sentence headline and 2-5 bold-led paragraphs and `h2. Next Steps`",
