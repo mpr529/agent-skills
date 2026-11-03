@@ -158,7 +158,10 @@ def contents_path(path):
         return None
     if any(seg in ("", ".", "..") for seg in path.split("/")):
         return None
-    return urllib.parse.quote(path, safe="/")
+    try:
+        return urllib.parse.quote(path, safe="/")
+    except UnicodeEncodeError:  # lone surrogate in a hostile path
+        return None
 
 
 def item(node, thread_id=None, **extra):
@@ -288,9 +291,13 @@ def main(argv=None, runner=gh_runner):
             try:
                 with open(a.compare) as f:
                     snapshot = json.load(f)
-                snapshot["buckets"]
-            except (OSError, json.JSONDecodeError, KeyError, TypeError) as e:
-                raise CollectError(f"cannot read snapshot {a.compare}: {e}")
+                for name in THREAD_BUCKETS:
+                    for it in snapshot["buckets"].get(name, []):
+                        it["commentCount"], it["lastCommentId"]
+            except (OSError, json.JSONDecodeError, KeyError, TypeError, AttributeError) as e:
+                raise CollectError(f"cannot read snapshot {a.compare}: {e!r}")
+            if snapshot.get("pr") != a.pr:
+                raise CollectError(f"snapshot is for PR {snapshot.get('pr')}, not {a.pr}")
             out = {"changed": compare(snapshot, out)}
     except CollectError as e:
         print(f"collect_comments: {e}", file=sys.stderr)

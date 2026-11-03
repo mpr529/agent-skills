@@ -208,6 +208,11 @@ class LastCommentIdTests(unittest.TestCase):
         self.assertEqual(it["commentCount"], 2)
 
 
+def dump(obj, path):
+    with open(path, "w") as f:
+        json.dump(obj, f)
+
+
 class CompareTests(unittest.TestCase):
     base = staticmethod(lambda: [thread("T1", [comment(1, "rev", "a")]),
                                  thread("T2", [comment(2, "rev", "b")])])
@@ -256,14 +261,25 @@ class CompareTests(unittest.TestCase):
             after = self.base()
             after[1] = thread("T2", [comment(2, "rev", "b"), comment(8, "rev", "c")])
             json.dump({"graphql": response(threads=after)}, open(fx, "w"))
-            json.dump(snap(response(threads=self.base())), open(sn, "w"))
+            good = dict(snap(response(threads=self.base())), pr=1)
+            dump(good, sn)
             rc, out, _ = run(["--repo", "o/r", "--pr", "1", "--from-file", fx, "--compare", sn])
             self.assertEqual(rc, 0)
             self.assertEqual(json.loads(out), {"changed": [{"id": "T2", "reason": "new_comment"}]})
-            for bad in (os.path.join(d, "nope.json"), fx):
+            other_pr = os.path.join(d, "other.json")
+            dump(dict(good, pr=2), other_pr)
+            old = os.path.join(d, "old.json")
+            stripped = json.loads(json.dumps(good))
+            for it in stripped["buckets"]["open_threads"]:
+                del it["lastCommentId"]
+            dump(stripped, old)
+            for bad in (os.path.join(d, "nope.json"), fx, other_pr, old):
                 rc, out, err = run(["--repo", "o/r", "--pr", "1", "--from-file", fx, "--compare", bad])
                 self.assertEqual((rc, out), (2, ""), bad)
                 self.assertIn("snapshot", err)
+
+    def test_contents_path_rejects_lone_surrogate(self):
+        self.assertIsNone(cc.contents_path("\ud800/x"))
 
 
 class PaginationTests(unittest.TestCase):

@@ -23,6 +23,11 @@ elif args[:2] == ["api", "graphql"]:
 elif args[:1] == ["api"] and any("/replies" in a for a in args):
     print(json.dumps({"id": 9001, "html_url": "https://github.com/acme/widgets/pull/42#discussion_r9001"}))
 elif args[:1] == ["api"] and any("/contents/" in a for a in args):
+    import re
+    ep = [a for a in args if "/contents/" in a][0]
+    if not re.fullmatch(r"repos/[\w.-]+/[\w.-]+/contents/[A-Za-z0-9._~/%-]+", ep):
+        sys.stderr.write("gh stub: unencoded contents path\n")
+        sys.exit(1)
     print("def total(prices):\n    return round(sum(prices), 2)")
 elif args[:2] == ["pr", "diff"]:
     print("diff --git a/src/calc.py b/src/calc.py")
