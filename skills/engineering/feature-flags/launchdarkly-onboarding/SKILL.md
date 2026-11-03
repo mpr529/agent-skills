@@ -87,7 +87,7 @@ When the user asks to set up LaunchDarkly:
 1. Open directly. No "I'll help you" or "Let me start" filler. Two short sentences: a welcome, what onboarding does, and that nothing is committed without their approval. Example (adapt, do not copy verbatim):
    > "Let's get you set up with LaunchDarkly. Once integrated, we'll create a test flag in your app so you can see how it works. No code will be changed without your approval."
 2. Then start working. No roadmap table. One status line is fine ("Scanning your project now."), then go quiet.
-3. Do not ask whether the user has an account. If a key is not available when the SDK key step runs, use placeholders and say what is still needed.
+3. Do not ask whether the user has an account. If the developer has not set a key yet, leave the variable name in place and say what is still needed.
 
 ---
 
@@ -189,9 +189,9 @@ Rules: the SDK key lives in an environment variable, never hardcoded. One client
 
 ### SDK key
 
-Key handling (consent, `.env`, bundler variable names, key types) follows Apply code changes (`launchdarkly-sdk-apply`) Step 2. Follow that section; do not improvise a different flow.
+Key handling follows Apply code changes (`launchdarkly-sdk-apply`) Step 2: the skill never fetches, reads, writes, or asks for keys, and code refers to variable names only. Follow that section; do not improvise a different flow.
 
-If no key is available yet, the apply step writes placeholder variable names so the code compiles. Tell the user plainly that flags cannot evaluate until a real key is set.
+If no key is set yet, the apply step leaves the variable names in place so the code compiles. Tell the user plainly that flags cannot evaluate until the developer sets a real key.
 
 Do not declare the SDK working until a real key is set and initialization is verified.
 

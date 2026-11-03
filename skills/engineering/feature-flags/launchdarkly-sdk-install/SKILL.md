@@ -14,7 +14,7 @@ Installs and initializes the right LaunchDarkly SDK for the user’s project by 
 ## Prerequisites
 
 - Project context from `launchdarkly-onboarding` **Step 1: Explore** (reuse it; only re-run deep detection if something is unclear)
-- **SDK key / client-side ID / mobile key:** Needed when you reach Apply code changes (`launchdarkly-sdk-apply`) (env wiring). **Do not** ask the user for these during detect or plan. Key material is collected at apply.
+- **SDK key / client-side ID / mobile key:** Needed when you reach Apply code changes (`launchdarkly-sdk-apply`) (env wiring). **Do not** ask the user for these during detect or plan. This skill never collects them; the developer supplies them through their own secret store or environment variable.
 
 ## Key types (summary)
 
@@ -24,7 +24,7 @@ Installs and initializes the right LaunchDarkly SDK for the user’s project by 
 | Client-side | Client-side ID (bundler-prefixed env names) | Environments → Client-side ID |
 | Mobile      | `LAUNCHDARKLY_MOBILE_KEY` | Environments → Mobile key     |
 
-**Never hardcode keys.** Full env rules, consent, and bundler tables: Apply code changes (`launchdarkly-sdk-apply`) Step 2.
+**Never hardcode keys.** Full env rules and bundler tables: Apply code changes (`launchdarkly-sdk-apply`) Step 2.
 
 ## Workflow — run these steps in order
 
@@ -34,7 +34,7 @@ Execute **all three** unless the detect decision tree (`launchdarkly-sdk-detect`
 |-------|----------------|------|
 | 1 | Detect repository stack (`launchdarkly-sdk-detect`) | Language, package manager, monorepo target, entrypoint, existing LD usage |
 | 2 | Generate integration plan (`launchdarkly-sdk-plan`) | SDK choice, files to change, env plan -- presented to user (non-blocking; see plan SKILL.md D6) |
-| 3 | Apply code changes (`launchdarkly-sdk-apply`) | Install package(s), `.env` / secrets with consent, init code, compile check (**both** tracks when dual-SDK plan (`launchdarkly-sdk-plan`)) |
+| 3 | Apply code changes (`launchdarkly-sdk-apply`) | Install package(s), credential env var names (the developer sets the values), init code, compile check (**both** tracks when dual-SDK plan (`launchdarkly-sdk-plan`)) |
 
 Shared references for all steps: SDK recipes (`references/sdk/recipes.md`), SDK snippets (`references/sdk/snippets`).
 
@@ -51,7 +51,7 @@ Do not add standalone “sample flag” evaluation in this skill unless the user
 - Match existing codebase conventions for imports, config, and style.
 - Prefer TypeScript in TypeScript projects.
 - If the project uses a shared config layer, initialize LaunchDarkly there.
-- Add `.env.example` entries when the project uses dotenv.
+- Add placeholder variable names to `.env.example` when the project uses dotenv. Names only, no values.
 - **Dependency scope:** Add only LaunchDarkly SDK package(s) from the recipe unless the user **explicitly approves** upgrading or adding other packages (Apply — Permission before changing other dependencies (`launchdarkly-sdk-apply`)).
 
 ## Edge cases

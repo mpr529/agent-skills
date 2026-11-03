@@ -95,7 +95,7 @@ Use the information gathered during Detect repository stack (`launchdarkly-sdk-d
 
 - **Dependency file**: The file identified during detection (e.g., `package.json`, `requirements.txt`, `go.mod`) -- use the detected package manager to add the SDK
 - **Entrypoint file**: The application entrypoint identified during detection -- where SDK initialization code will go. Dual-SDK plans list **two** entrypoints (see [Dual SDK integrations](#dual-sdk-integrations)).
-- **Environment/config file**: Prefer `.env` at the integration root for real secrets (create it if it does not exist); ensure `.env` is listed in `.gitignore` there. Use `.env.example` / `.env.sample` for placeholders only. If the project does not use dotenv, follow its existing config pattern -- see Apply code changes (`launchdarkly-sdk-apply`) Step 2 for consent, writing keys, and hybrid server+client cases.
+- **Environment/config file**: Real secrets live in the developer's own secret store or a `.env` they manage. The plan does not create that file. Ensure `.env` is listed in `.gitignore` at the integration root. Use `.env.example` / `.env.sample` for placeholder names only. If the project does not use dotenv, follow its existing config pattern -- see Apply code changes (`launchdarkly-sdk-apply`) Step 2 for variable names and hybrid server+client cases.
 
 ### 2. Code changes
 
@@ -110,7 +110,7 @@ For **each SDK** in scope (one or two tracks), describe the specific changes:
 
 Check how the project handles configuration:
 
-- **`.env`:** If the stack uses dotenv (or you are introducing it for LaunchDarkly), plan to create `.env` at the integration root when it is missing, then add `LAUNCHDARKLY_SDK_KEY`, `LAUNCHDARKLY_CLIENT_SIDE_ID` / bundler-prefixed client ID, or `LAUNCHDARKLY_MOBILE_KEY` as appropriate (see Apply code changes (`launchdarkly-sdk-apply`) Step 2 for names, consent before real values, and hybrid server+client cases). Plan to verify `.gitignore` includes `.env` at that root (add the entry if missing, with the same user permission as other repo edits).
+- **`.env`:** If the stack uses dotenv, plan the variable names only: `LAUNCHDARKLY_SDK_KEY`, the bundler-prefixed client-side ID name, or `LAUNCHDARKLY_MOBILE_KEY`, as appropriate for hybrid server and client cases. The plan never includes values and never creates or edits `.env` files. The developer sets the values in their own secret store (see Apply code changes (`launchdarkly-sdk-apply`) Step 2).
 - **`.env.example` / `.env.sample`:** If present, plan **placeholder** entries only (no real secrets).
 - **Config module or `process.env`:** If the project does not use `.env`, plan to follow the existing pattern for secrets.
 
@@ -123,7 +123,7 @@ Before making any changes, summarize the plan to the user.
 1. Install `[package name]` using `[install command]`
 2. Add SDK dependency to `[dependency file]`
 3. Add import and initialization to `[entrypoint file]`
-4. Add `[env var]` to `.env` (create if missing; real value after user consent)
+4. Reference `[env var]` by name; the developer sets the value in their own secret store
 5. Ensure `.env` is in `.gitignore`
 6. Add placeholder to `.env.example` if the project uses one
 
@@ -135,11 +135,11 @@ After presenting the plan:
 
 **D6 -- NON-BLOCKING (proceed unless objected):** Present the plan summary to the user with a note like "Here's what I'm going to do -- say stop or let me know if anything looks wrong." Then **continue into Apply code changes (`launchdarkly-sdk-apply`)** without waiting for explicit approval. If the user objects or says something looks wrong, stop and adjust the plan before continuing.
 
-This is intentionally non-blocking to reduce ceremony. The plan is visible to the user and they can interrupt at any time. The real safety gates are D7 (secret consent) and D8 (non-LD dependency changes) in the apply step.
+This is intentionally non-blocking to reduce ceremony. The plan is visible to the user and they can interrupt at any time. The real safety gate is D8 (non-LD dependency changes) in the apply step.
 
 If the entrypoint is ambiguous or multiple SDKs could apply, those specific questions **are** blocking -- ask them as part of the plan presentation using your structured question tool and wait for an answer before proceeding.
 
-**Do not** ask for SDK keys, client-side IDs, or mobile keys as part of plan confirmation -- `launchdarkly-sdk-apply` collects those at Apply code changes (`launchdarkly-sdk-apply`). The **Key type** column above is for technical planning only, not a prompt for secrets.
+**Do not** ask for SDK keys, client-side IDs, or mobile keys as part of plan confirmation. `launchdarkly-sdk-apply` never fetches or asks for them either. The **Key type** column above is for technical planning only, not a prompt for secrets.
 
 **Do not** promise or imply that you will upgrade unrelated dependencies to satisfy the latest SDK -- Apply (`launchdarkly-sdk-apply`) requires **explicit approval** before any non-LaunchDarkly package changes.
 

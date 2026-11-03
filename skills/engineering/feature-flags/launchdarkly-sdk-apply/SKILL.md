@@ -1,6 +1,6 @@
 ---
 name: launchdarkly-sdk-apply
-description: "Apply LaunchDarkly SDK onboarding: install dependency (or dual-SDK pair), configure env and secrets with consent, add init at entrypoint(s), verify compile. Last step of launchdarkly-sdk-install; onboarding continues afterward."
+description: "Apply LaunchDarkly SDK onboarding: install dependency (or dual-SDK pair), reference credential env var names (the developer sets the values), wire init at entrypoint(s), verify compile. Last step of launchdarkly-sdk-install; onboarding continues afterward."
 metadata:
   author: launchdarkly
   owner: ryanburgett-wk
@@ -15,7 +15,7 @@ This skill is step 3 of `launchdarkly-sdk-install`, **apply**. **Prior:** Genera
 
 **Dual SDK:** If the approved plan is **dual SDK** (plan: Dual SDK integrations (`launchdarkly-sdk-plan`)), you must complete Steps 1-3 **for both tracks** -- **two** packages in the manifest, **two** install commands run (or equivalent), **two** credential lines where needed, **two** inits in **different** entrypoints per recipe. **Do not** claim the second SDK is set up without performing its real install and init. If the plan only listed one track but the user asked for both, **stop** and return to plan (`launchdarkly-sdk-plan`) -- do not invent the second half from memory.
 
-**Credential timing:** This is the first step where you ask the user for **SDK key / client-side ID / mobile key** (or consent to fetch/write them). Do not ask about account status.
+**Credentials:** This skill never fetches, reads, writes, or asks for an **SDK key, client-side ID, or mobile key**. The developer supplies each value through their own secret store or environment variable, and the code refers to it by name only. Do not ask about account status.
 
 SDK reference files live in the `launchdarkly-sdk-install` skill. Locate it before reading them:
 
@@ -56,81 +56,34 @@ If the package manager reports peer conflicts or install failures:
 
 If the user **declines** broader changes: keep only the LD package addition if possible, document the conflict, and proceed with placeholders or manual steps.
 
-## Step 2: Add the SDK key to environment configuration
+## Step 2: Reference the credentials by name
 
-**Never hardcode SDK keys, client-side IDs, or mobile keys in application source files** (only reference them via environment variables).
+**Never hardcode SDK keys, client-side IDs, or mobile keys in application source files.** Code refers to each one only through an environment variable name.
 
-### Permission before secrets
+The agent never fetches, reads, writes, prints, or asks for these values. The developer sets each value in their own secret store or environment. Until the developer sets it, the app cannot connect to LaunchDarkly, and the summary to the user must say so.
 
-**D7 -- BLOCKING (MANDATORY -- DO NOT SKIP):** Call your structured question tool now. This decision point exists for security compliance -- the user must explicitly choose how secrets are handled. Skipping this and proceeding to write keys without consent is a critical failure.
-- question: "The SDK needs an SDK key (or client-side ID / mobile key) for your environment. How would you like to set up the secret?"
-- options:
-  - "I'll tell you where to put it"
-  - "I'll set up the secret myself -- just tell me what variable name to use"
-  - "Write it to a `.env` file for me"
-  - "I don't have a key yet -- write placeholders and continue"
-- STOP. Do not write the question as text. Do not fetch keys from LaunchDarkly or write real values into the repo without the user selecting an option first. Do not infer the answer from context or prior conversation -- always present this choice.
+### Variable names and where the developer finds each value
 
-**If the user chooses option 1 ("Tell me where to put it"):**
-1. Ask where they want the secret written (file path, secrets manager, etc.)
-2. Ask the user to write the value into the file themselves, or to paste it
-3. Write the key **only** to the location the user specified
-4. Do not create a `.env` or modify any other file
-
-**If the user chooses option 2 ("I'll set it up myself"):**
-1. Tell them the variable name(s) they need to set (see the table below)
-2. Tell them where the key is: the environment's keys page in the LaunchDarkly UI (**Settings > Environments**, then the environment).
-3. Wait for the user to confirm the secret is in place before proceeding to Step 3
-4. Do not fetch, write, or handle the key value at all
-
-**If the user chooses option 3 ("Write it to a `.env` file for me"):**
-1. Ask the user to write the value into the file themselves, or to paste it
-2. Follow the [Write to `.env`](#write-to-env-when-the-user-consents) section below
-3. Ensure `.env` is in `.gitignore` before writing any real values
-
-**If the user chooses option 4 ("I don't have a key yet"):**
-1. Ensure `.env` is in `.gitignore` before writing (same check as option 3 / [Write to `.env`](#write-to-env-when-the-user-consents))
-2. Write placeholder variable names to `.env` (no real values) so the code compiles
-3. Continue with Step 3 (init code) using the placeholder env var references. The app cannot connect to LaunchDarkly until a real key is set, and the summary to the user must say so.
-
-### Getting the key
-
-The agent does not fetch keys. No approved tool returns SDK keys or client-side IDs. The user copies the key from the environment's keys page in the LaunchDarkly UI, then either writes it into the file or pastes it, as chosen at D7. Choose the key type from the SDK type. The matrix in `$SDK_DIR/references/sdk-api-matrix.md` lists which credential each SDK takes.
-
-Treat key values as sensitive. Write them only to the location the user chose, and never echo full values in chat.
-
-### Variable names and where values come from
-
-| SDK Type | Variable name (typical) | Source in LaunchDarkly |
-|----------|-------------------------|-------------------------|
+| SDK Type | Variable name (typical) | Where the developer finds the value |
+|----------|-------------------------|-------------------------------------|
 | Server-side | `LAUNCHDARKLY_SDK_KEY` | Environment → SDK key (LaunchDarkly UI) |
 | Client-side | Logical / bundler-prefixed name (see below) | Environment → Client-side ID (LaunchDarkly UI) |
 | Mobile | `LAUNCHDARKLY_MOBILE_KEY` | Environment → Mobile key (LaunchDarkly UI) |
 
-**Client-side (browser) projects:** The LaunchDarkly value is still the Client-side ID. In `.env`, use a name the bundler exposes to client code:
+**Client-side (browser) projects:** The LaunchDarkly value is still the Client-side ID. Code reads it through a name the bundler exposes to client code:
 
-| Stack | `.env` key | Read in code |
-|-------|------------|--------------|
+| Stack | Variable name | Read in code |
+|-------|---------------|--------------|
 | Create React App | `REACT_APP_LAUNCHDARKLY_CLIENT_SIDE_ID` | `process.env.REACT_APP_LAUNCHDARKLY_CLIENT_SIDE_ID` |
 | Vite | `VITE_LAUNCHDARKLY_CLIENT_SIDE_ID` | `import.meta.env.VITE_LAUNCHDARKLY_CLIENT_SIDE_ID` |
 | Next.js | `NEXT_PUBLIC_LAUNCHDARKLY_CLIENT_SIDE_ID` | `process.env.NEXT_PUBLIC_LAUNCHDARKLY_CLIENT_SIDE_ID` |
 
 Other stacks may use different prefixes or plain `LAUNCHDARKLY_CLIENT_SIDE_ID` -- match what the project already uses for public env vars.
 
-### Write to `.env` (when the user consents)
+### Wiring the names
 
-Use the **integration root** for the file path (repo root or the target package in a monorepo -- see Detect repository stack (`launchdarkly-sdk-detect`)).
-
-1. **Create or update `.env`:** If `.env` does not exist, create it. If it exists, **append or update** only the LaunchDarkly lines -- do not remove unrelated variables.
-2. **Add what the integration needs:**
-   - Server-only: `LAUNCHDARKLY_SDK_KEY=...`
-   - Client/browser: the **client-side ID** under the correct bundler-prefixed key (e.g. `VITE_LAUNCHDARKLY_CLIENT_SIDE_ID=...`).
-   - **Full-stack or hybrid (e.g. Next.js, SSR + client):** add **both** the server SDK key and the client-side ID lines when both SDKs are in use.
-   - Mobile: `LAUNCHDARKLY_MOBILE_KEY=...` when applicable.
-3. **`.gitignore`:** Ensure `.env` is listed in `.gitignore` at the same root where you created `.env` (or the nearest relevant ignore file in a monorepo). If the entry is missing, add it -- only after the user has agreed to repo changes (same permission scope as writing `.env`). Do not commit files that contain real secrets.
-4. **`.env.example` / `.env.sample`:** If the project uses one, add **placeholder** entries only (no real keys), so teammates know which variables to set.
-
-If the project does not use dotenv and relies on a config module or hosted secrets, follow existing patterns there instead -- the same D7 consent above still applies before writing real values into any file.
+1. **Server-only:** reference `LAUNCHDARKLY_SDK_KEY`. **Client/browser:** reference the bundler-prefixed client-side ID name. **Full-stack or hybrid (e.g. Next.js, SSR + client):** reference both names when both SDKs are in use. **Mobile:** reference `LAUNCHDARKLY_MOBILE_KEY` when applicable.
+2. Do not create, read, or edit `.env` files or any other secret file. If the project loads secrets from a config module or a hosted secrets store, follow the existing pattern there and reference the name.
 
 ## Step 3: Add SDK initialization code
 

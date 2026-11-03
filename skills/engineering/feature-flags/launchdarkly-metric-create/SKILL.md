@@ -105,25 +105,14 @@ Locate the function or handler where the event naturally occurs (e.g. a checkout
 **2. Determine the event key.**
 If the user hasn't specified one, propose a descriptive kebab-case key that matches what the code is doing (e.g. `checkout-completed`, `signup-submitted`). Confirm with the user before using it.
 
-**3. Pick the credential for the SDK type.**
+**3. Pick the credential name for the SDK type.**
 Ask the user which environment to connect to (e.g. "test", "production", "staging") and what kind of app this is.
-- **Browser or React app:** the environment's **client-side ID**. It is public and goes in a bundler-prefixed variable.
-- **Server app** (Node, Python, Go, Java, .NET): the environment's **SDK key**. It is a secret and goes in `LAUNCHDARKLY_SDK_KEY`. Never put it in client code.
+- **Browser or React app:** the environment's **client-side ID**. It is public and goes in a bundler-prefixed variable name.
+- **Server app** (Node, Python, Go, Java, .NET): the environment's **SDK key**. It is a secret and goes in the `LAUNCHDARKLY_SDK_KEY` name. Never put it in client code.
 
-Ask the user to copy the credential from the LaunchDarkly UI, then write it into `.env` themselves or give it to you. Never pass a client-side ID to a server SDK. Never put an SDK key in browser code. If the app has both kinds, keep the two values in separate variables.
+The developer sets the value in their own secret store or environment. This skill never fetches, reads, writes, or asks for the value, and code refers to the variable name only. Never pass a client-side ID to a server SDK. Never put an SDK key in browser code. If the app has both kinds, keep the two names separate.
 
-**4. Write the environment file.**
-Check whether a `.env` file (or equivalent — `.env.local`, `.env.development`, etc.) already exists.
-
-- If the file **does not exist**, create it.
-- If the file **exists and already contains the key** (e.g. `VITE_LD_CLIENT_SIDE_ID`), compare the stored value to the credential the user provided. If they differ, surface the discrepancy to the user:
-  > "Your `.env` already has `VITE_LD_CLIENT_SIDE_ID=<old>`, but you gave me `<new>` for the `<env>` environment. Should I update it?"
-  Do not silently keep the old value — a mismatched credential means events will be sent to the wrong project or environment.
-- If the file exists but the key is absent, add it without touching other values.
-
-Use the variable name appropriate to the project's build tool for browser credentials (e.g. `VITE_LD_CLIENT_SIDE_ID` for Vite, `REACT_APP_LD_CLIENT_SIDE_ID` for CRA, `NEXT_PUBLIC_LD_CLIENT_SIDE_ID` for Next.js). Server SDK keys use `LAUNCHDARKLY_SDK_KEY`.
-
-**4b. Set the SDK base URL if the user is not on app.launchdarkly.com.**
+**4. Set the SDK base URL if the user is not on app.launchdarkly.com.**
 The SDK defaults to `app.launchdarkly.com` for all traffic. If the user is on a different LaunchDarkly deployment (e.g. an internal staging environment like catamorphic, or a dedicated instance), events and flag evaluations will silently go to the wrong host.
 
 Detect this by inspecting any `_links` or UI URLs in MCP API responses — if they point to a host other than `app.launchdarkly.com`, you are on a non-production deployment. When in doubt, ask:
