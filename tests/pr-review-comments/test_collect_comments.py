@@ -189,7 +189,7 @@ class ContentsPathTests(unittest.TestCase):
             stub = os.path.join(d, "gh")
             with open(stub, "w") as f:
                 f.write('#!/bin/sh\nfor a in "$@"; do printf "%s\\n" "$a"; done > "$ARGV_OUT"\n')
-            os.chmod(stub, 0o755)
+            os.chmod(stub, 0o700)
             env = dict(os.environ, PATH=d + os.pathsep + os.environ["PATH"],
                        ARGV_OUT=os.path.join(d, "argv"))
             subprocess.run(["bash", "-c", cmd], env=env, check=True)
