@@ -186,13 +186,10 @@ class ContentsPathTests(unittest.TestCase):
             cmd = (m.group(1).replace("<headRepository.nameWithOwner>", "forker/widgets")
                    .replace("<contentsPath>", cc.contents_path(raw)))
             cmd = cmd.replace("<headRefOid>", oid)
-            stub = os.path.join(d, "gh")
-            with open(stub, "w") as f:
-                f.write('#!/bin/sh\nfor a in "$@"; do printf "%s\\n" "$a"; done > "$ARGV_OUT"\n')
-            os.chmod(stub, 0o700)
-            env = dict(os.environ, PATH=d + os.pathsep + os.environ["PATH"],
-                       ARGV_OUT=os.path.join(d, "argv"))
-            subprocess.run(["bash", "-c", cmd], env=env, check=True)
+            # A shell function named gh stands in for the CLI, so no executable file is needed.
+            stub = 'gh() { for a in "$@"; do printf "%s\\n" "$a"; done > "$ARGV_OUT"; }; '
+            env = dict(os.environ, ARGV_OUT=os.path.join(d, "argv"))
+            subprocess.run(["bash", "-c", stub + cmd], env=env, check=True)
             self.assertFalse(os.path.exists(canary))
             with open(env["ARGV_OUT"]) as f:
                 argv = f.read().split("\n")[:-1]
