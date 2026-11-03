@@ -56,7 +56,7 @@ Your project has 2 release policies:
 
 Policy: "Production guardrails" (applies to: environment=production)
   Auto-attaches to guarded rollouts:
-    ✓ api-error-rate  (count, LowerThanBaseline)
+    ✓ api-error-rate  (occurrence, LowerThanBaseline)
     ✓ p95-latency     (value, LowerThanBaseline)
     ✓ [Metric group] Core Platform Health (3 metrics)
 
@@ -156,7 +156,7 @@ Output a clear, named list. Be explicit about what each metric is for and what's
 Recommended metrics for: new checkout flow guarded rollout (environment: production)
 
 AUTO-ATTACHED (from "Production guardrails" policy):
-  ✓ api-error-rate    (count, LowerThanBaseline)
+  ✓ api-error-rate    (occurrence, LowerThanBaseline)
   ✓ p95-latency       (value, LowerThanBaseline)
 
 ADDITIONAL — recommended for this rollout:

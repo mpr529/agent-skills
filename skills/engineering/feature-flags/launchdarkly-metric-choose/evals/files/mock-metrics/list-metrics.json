@@ -10,7 +10,7 @@
       "key": "api-error-rate",
       "kind": "custom",
       "eventKey": "api-error",
-      "measureType": "count",
+      "measureType": "occurrence",
       "successCriteria": "LowerThanBaseline"
     },
     {

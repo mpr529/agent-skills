@@ -256,6 +256,40 @@ class LaunchDarklySkills(unittest.TestCase):
             r'(?is)explicitly says "error rate".*`occurrence`',
         )
 
+    def test_error_rate_measure_type_is_consistent_across_metric_skills(self):
+        create_text = (SHIPPED / "launchdarkly-metric-create/SKILL.md").read_text(encoding="utf-8")
+        create_proposal = create_text.split("### Step 4:", 1)[1].split("### Step 5:", 1)[0]
+        create_error_rate = None
+        for line in create_proposal.splitlines():
+            cells = [cell.strip().strip("*").lower() for cell in line.strip("|").split("|")]
+            if cells and cells[0] == "error rate":
+                create_error_rate = cells[2].strip("`")
+                break
+        self.assertIsNotNone(create_error_rate, "metric-create must define an error-rate template")
+
+        choose_text = (SHIPPED / "launchdarkly-metric-choose/SKILL.md").read_text(encoding="utf-8")
+        choose_error_rates = re.findall(
+            r"api-error-rate\s+\((count|occurrence),",
+            choose_text,
+        )
+        self.assertGreaterEqual(
+            len(choose_error_rates),
+            2,
+            "metric-choose must show error-rate measure types in both canonical examples",
+        )
+        self.assertEqual(set(choose_error_rates), {create_error_rate})
+
+        fixture = json.loads(
+            (
+                SHIPPED
+                / "launchdarkly-metric-choose/evals/files/mock-metrics/list-metrics.json"
+            ).read_text(encoding="utf-8")
+        )
+        fixture_error_rate = next(
+            item["measureType"] for item in fixture["items"] if item["key"] == "api-error-rate"
+        )
+        self.assertEqual(fixture_error_rate, create_error_rate)
+
     def test_flag_lookup_skills_require_a_resolved_environment(self):
         for skill in ("launchdarkly-flag-command", "launchdarkly-flag-discovery"):
             with self.subTest(skill=skill):
