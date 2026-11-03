@@ -159,7 +159,7 @@ Identify language, framework, and environment type from dependency files (`packa
 
 ## Step 2: MCP (only if already connected)
 
-Do not set up MCP during onboarding and do not ask about it. If the `launchdarkly` MCP server is already connected, use it for `create-flag` and `get-project`. If it is not connected, use the LaunchDarkly UI for every step that would call it.
+Do not set up MCP during onboarding and do not ask about it. If the `launchdarkly` MCP server is already connected, use it for `create-flag`. If it is not connected, use the LaunchDarkly UI for every step that would call it.
 
 Do not assume a project or environment key. The keys are not `default` or `test` by default.
 
