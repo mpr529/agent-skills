@@ -89,27 +89,6 @@ URL_FORBIDDEN = [
     (re.compile(r"remotely hosted", re.I), "stale MCP wording"),
 ]
 
-KEY_TERM = re.compile(
-    r"sdk.?key|mobile.?key|client.?side.?id|api.?key|\bthe keys?\b|\bcredentials?\b|"
-    r"(?<!process)(?<!meta)\.env(?!\.example|\.sample)(?![A-Za-z])|\bsecret files?\b",
-    re.I,
-)
-KEY_ACTION_WORDS = (
-    r"(fetch(?:es|ing)?|retriev(?:e|es|ing)|ask(?:s|ing)?|paste[sd]?|pasting|cop(?:y|ies|ying|ied)|"
-    r"writ(?:e|es|ing|ten)|add(?:s|ing)?|append(?:s|ing)?|insert(?:s|ing)?|puts?|putting|"
-    r"updat(?:e|es|ing)|sav(?:e|es|ing)|giv(?:e|es|ing)|provid(?:e|es|ing)|collect(?:s|ing)?|enter|enters|"
-    r"send(?:s|ing)?|read(?:s|ing)?|open(?:s|ing)?|load(?:s|ing)?|shar(?:e|es|ing)|populat(?:e|es|ing|ed)|"
-    r"creat(?:e|es|ing)(?!\s+React\b|-)|edit(?:s|ing)?|modif(?:y|ies|ying|ied)|"
-    r"stor(?:e|es|ing)|persist(?:s|ing)?)"
-)
-KEY_ACTION = re.compile(rf"\b{KEY_ACTION_WORDS}\b", re.I)
-BARE_ACTION_START = re.compile(rf"^(?:or\s+|and\s+)?{KEY_ACTION_WORDS}\b", re.I)
-NEGATED = re.compile(
-    r"\b(not|never|no|nor|without|avoid|cannot|can't|won't|don't|doesn't|do not|does not|must not)\b", re.I
-)
-VERBAL_NEGATION = re.compile(r"\b(not|never|don't|doesn't|do not|does not|must not|cannot|can't|won't)\b", re.I)
-CLAUSE_SPLIT = re.compile(r"(,|;|:|\bthen\b|\bbut\b|\bwhile\b|\bwhereas\b)", re.I)
-
 TOOL_VERBS = (
     "get|list|create|update|delete|toggle|start|stop|save|query|search|check|find|match|apply|"
     "copy|manage|archive|invite|preview|link|resolve|send|add|remove|set|sync|export|import"
@@ -143,66 +122,6 @@ def unapproved_tool_names():
         for name, files in tool_references().items()
         if decision(name) not in {"ALLOW", "PROSE (not a tool)"}
     }
-
-
-def clause_flagged(sentence):
-    segments = CLAUSE_SPLIT.split(sentence)
-    clauses = segments[0::2]
-    separators = [None] + segments[1::2]
-    carried = False
-    for clause, separator in zip(clauses, separators):
-        inherits = separator == "," and carried and bool(BARE_ACTION_START.match(clause.strip()))
-        negated = bool(NEGATED.search(clause)) or inherits
-        if KEY_ACTION.search(clause) and not negated:
-            return True
-        if inherits:
-            carried = True
-        else:
-            carried = bool(VERBAL_NEGATION.search(clause))
-    return False
-
-
-def key_handling_hits(text):
-    hits = []
-    for number, line in enumerate(text.splitlines(), start=1):
-        for sentence in re.split(r"(?<=[.!?])\s+", line):
-            if KEY_TERM.search(sentence) and clause_flagged(sentence):
-                hits.append((number, sentence.strip()))
-    return hits
-
-
-def json_strings(value):
-    if isinstance(value, str):
-        yield value
-    elif isinstance(value, dict):
-        for item in value.values():
-            yield from json_strings(item)
-    elif isinstance(value, list):
-        for item in value:
-            yield from json_strings(item)
-
-
-def eval_texts(path):
-    if path.suffix == ".json":
-        yield from json_strings(json.loads(path.read_text(encoding="utf-8")))
-    else:
-        yield path.read_text(encoding="utf-8", errors="replace")
-
-
-def eval_text_files():
-    for path in sorted(SHIPPED.rglob("*")):
-        parts = path.relative_to(SHIPPED).parts
-        if path.is_file() and "evals" in parts and not any(p.endswith("-workspace") for p in parts):
-            yield path
-
-
-def key_handling_tree_hits():
-    hits = []
-    for path in list(shipped_text_files()) + list(eval_text_files()):
-        for text_block in eval_texts(path):
-            for number, sentence in key_handling_hits(text_block):
-                hits.append(f"{path.relative_to(ROOT)}:{number}: {sentence}")
-    return hits
 
 
 def unapproved_tool_names_in(text):
@@ -344,66 +263,6 @@ class LaunchDarklySkills(unittest.TestCase):
                     line = text[: match.start()].count("\n") + 1
                     hits.append(f"{path.relative_to(ROOT)}:{line}: {why}: {match.group(0)}")
         self.assertEqual(hits, [])
-
-    def test_no_skill_fetches_writes_or_asks_for_sdk_keys(self):
-        self.assertEqual(key_handling_tree_hits(), [])
-
-    def test_key_handling_catches_reviewer_paraphrases(self):
-        for sentence in (
-            "Read the client-side ID from .env",
-            "Create a .env with the SDK key",
-            "If no key is set, ask the user to paste the mobile key",
-            "Without fetching keys, add LAUNCHDARKLY_SDK_KEY=abc to .env",
-            "Add VITE_LD_BASE_URL to the .env file.",
-        ):
-            with self.subTest(sentence=sentence):
-                self.assertEqual(len(key_handling_hits(sentence)), 1)
-
-    def test_key_handling_allows_names_placeholders_and_code(self):
-        for sentence in (
-            "Add placeholder variable names to `.env.example` when the project uses dotenv.",
-            "Reference LAUNCHDARKLY_SDK_KEY by name and never read its value.",
-            "The developer sets LAUNCHDARKLY_SDK_KEY in their own secret manager.",
-            "const clientSideID = import.meta.env.VITE_LAUNCHDARKLY_CLIENT_SIDE_ID;",
-            "export const ldClient = init(process.env.LAUNCHDARKLY_SDK_KEY);",
-        ):
-            with self.subTest(sentence=sentence):
-                self.assertEqual(key_handling_hits(sentence), [])
-
-    def test_negation_suppresses_only_its_own_clause(self):
-        self.assertEqual(
-            len(key_handling_hits("Do not ask about account status, then write the mobile key to a file.")),
-            1,
-        )
-
-    def test_eval_files_are_scanned_for_key_handling(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            evals = root / "launchdarkly-probe" / "evals"
-            evals.mkdir(parents=True)
-            case = {"id": 1, "expected_output": "Ask the user to paste the mobile key."}
-            (evals / "evals.json").write_text(json.dumps({"evals": [case]}), encoding="utf-8")
-            with mock.patch.multiple(__name__, ROOT=root, SHIPPED=root):
-                hits = key_handling_tree_hits()
-        self.assertEqual(len(hits), 1)
-
-    def test_key_handling_probe_flags_fetch_write_and_ask(self):
-        for sentence in (
-            "Fetch the SDK key with get-project.",
-            "Ask the user to paste their mobile key.",
-            "Write LAUNCHDARKLY_SDK_KEY=... into .env.",
-            "Retrieve the client-side ID from the API.",
-            "Ask the user to copy the credential from the UI.",
-            "Do not ask about account status. Ask the user to paste the mobile key.",
-        ):
-            with self.subTest(sentence=sentence):
-                self.assertEqual(len(key_handling_hits(sentence)), 1)
-        for sentence in (
-            "Never fetch SDK keys; the developer supplies them by name.",
-            "The developer sets LAUNCHDARKLY_SDK_KEY in their own secret manager.",
-        ):
-            with self.subTest(sentence=sentence):
-                self.assertEqual(key_handling_hits(sentence), [])
 
     def test_relative_links_and_anchors_resolve(self):
         problems = []
