@@ -89,14 +89,26 @@ URL_FORBIDDEN = [
     (re.compile(r"remotely hosted", re.I), "stale MCP wording"),
 ]
 
-KEY_TERM = re.compile(r"sdk.?key|mobile.?key|client.?side.?id|api.?key|\bthe keys?\b|\bcredentials?\b", re.I)
-KEY_FETCH_WRITE_OR_ASK = re.compile(
-    r"\b(fetch(?:es|ing)?|retriev(?:e|es|ing)|ask(?:s|ing)?|paste[sd]?|pasting|cop(?:y|ies|ying|ied)|"
-    r"writ(?:e|es|ing|ten)|add(?:s|ing)?|append(?:s|ing)?|insert(?:s|ing)?|put(?:s|ting)?|"
-    r"updat(?:e|es|ing)|sav(?:e|es|ing)|giv(?:e|es|ing)|provid(?:e|es|ing)|collect(?:s|ing)?|enter|send(?:s|ing)?)\b",
+KEY_TERM = re.compile(
+    r"sdk.?key|mobile.?key|client.?side.?id|api.?key|\bthe keys?\b|\bcredentials?\b|"
+    r"(?<!process)(?<!meta)\.env(?!\.example|\.sample)(?![A-Za-z])|\bsecret files?\b",
     re.I,
 )
-NEGATED = re.compile(r"\b(not|never|no|don't|do not|does not|must not|without)\b", re.I)
+KEY_ACTION_WORDS = (
+    r"(fetch(?:es|ing)?|retriev(?:e|es|ing)|ask(?:s|ing)?|paste[sd]?|pasting|cop(?:y|ies|ying|ied)|"
+    r"writ(?:e|es|ing|ten)|add(?:s|ing)?|append(?:s|ing)?|insert(?:s|ing)?|puts?|putting|"
+    r"updat(?:e|es|ing)|sav(?:e|es|ing)|giv(?:e|es|ing)|provid(?:e|es|ing)|collect(?:s|ing)?|enter|enters|"
+    r"send(?:s|ing)?|read(?:s|ing)?|open(?:s|ing)?|load(?:s|ing)?|shar(?:e|es|ing)|populat(?:e|es|ing|ed)|"
+    r"creat(?:e|es|ing)(?!\s+React\b|-)|edit(?:s|ing)?|modif(?:y|ies|ying|ied)|"
+    r"stor(?:e|es|ing)|persist(?:s|ing)?)"
+)
+KEY_ACTION = re.compile(rf"\b{KEY_ACTION_WORDS}\b", re.I)
+BARE_ACTION_START = re.compile(rf"^(?:or\s+|and\s+)?{KEY_ACTION_WORDS}\b", re.I)
+NEGATED = re.compile(
+    r"\b(not|never|no|nor|without|avoid|cannot|can't|won't|don't|doesn't|do not|does not|must not)\b", re.I
+)
+VERBAL_NEGATION = re.compile(r"\b(not|never|don't|doesn't|do not|does not|must not|cannot|can't|won't)\b", re.I)
+CLAUSE_SPLIT = re.compile(r"(,|;|:|\bthen\b|\bbut\b|\bwhile\b|\bwhereas\b)", re.I)
 
 TOOL_VERBS = (
     "get|list|create|update|delete|toggle|start|stop|save|query|search|check|find|match|apply|"
@@ -133,20 +145,63 @@ def unapproved_tool_names():
     }
 
 
+def clause_flagged(sentence):
+    segments = CLAUSE_SPLIT.split(sentence)
+    clauses = segments[0::2]
+    separators = [None] + segments[1::2]
+    carried = False
+    for clause, separator in zip(clauses, separators):
+        inherits = separator == "," and carried and bool(BARE_ACTION_START.match(clause.strip()))
+        negated = bool(NEGATED.search(clause)) or inherits
+        if KEY_ACTION.search(clause) and not negated:
+            return True
+        if inherits:
+            carried = True
+        else:
+            carried = bool(VERBAL_NEGATION.search(clause))
+    return False
+
+
 def key_handling_hits(text):
     hits = []
     for number, line in enumerate(text.splitlines(), start=1):
-        for sentence in re.split(r"(?<=[.!?;])\s+", line):
-            if KEY_TERM.search(sentence) and KEY_FETCH_WRITE_OR_ASK.search(sentence) and not NEGATED.search(sentence):
+        for sentence in re.split(r"(?<=[.!?])\s+", line):
+            if KEY_TERM.search(sentence) and clause_flagged(sentence):
                 hits.append((number, sentence.strip()))
     return hits
 
 
+def json_strings(value):
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from json_strings(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from json_strings(item)
+
+
+def eval_texts(path):
+    if path.suffix == ".json":
+        yield from json_strings(json.loads(path.read_text(encoding="utf-8")))
+    else:
+        yield path.read_text(encoding="utf-8", errors="replace")
+
+
+def eval_text_files():
+    for path in sorted(SHIPPED.rglob("*")):
+        parts = path.relative_to(SHIPPED).parts
+        if path.is_file() and "evals" in parts and not any(p.endswith("-workspace") for p in parts):
+            yield path
+
+
 def key_handling_tree_hits():
     hits = []
-    for path in shipped_text_files():
-        for number, sentence in key_handling_hits(path.read_text(encoding="utf-8")):
-            hits.append(f"{path.relative_to(ROOT)}:{number}: {sentence}")
+    for path in list(shipped_text_files()) + list(eval_text_files()):
+        for text_block in eval_texts(path):
+            for number, sentence in key_handling_hits(text_block):
+                hits.append(f"{path.relative_to(ROOT)}:{number}: {sentence}")
     return hits
 
 
