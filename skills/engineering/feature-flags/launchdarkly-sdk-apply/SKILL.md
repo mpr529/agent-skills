@@ -15,7 +15,7 @@ This skill is step 3 of `launchdarkly-sdk-install`, **apply**. **Prior:** Genera
 
 **Dual SDK:** If the approved plan is **dual SDK** (plan: Dual SDK integrations (`launchdarkly-sdk-plan`)), you must complete Steps 1-3 **for both tracks** -- **two** packages in the manifest, **two** install commands run (or equivalent), **two** credential lines where needed, **two** inits in **different** entrypoints per recipe. **Do not** claim the second SDK is set up without performing its real install and init. If the plan only listed one track but the user asked for both, **stop** and return to plan (`launchdarkly-sdk-plan`) -- do not invent the second half from memory.
 
-**Credentials:** This skill never fetches, reads, writes, or asks for an **SDK key, client-side ID, or mobile key**. The developer supplies each value through their own secret store or environment variable, and the code refers to it by name only. Do not ask about account status.
+Do not ask about account status.
 
 SDK reference files live in the `launchdarkly-sdk-install` skill. Locate it before reading them:
 

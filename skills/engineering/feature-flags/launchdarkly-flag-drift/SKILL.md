@@ -49,7 +49,7 @@ Some teams intentionally keep the fallback as a conservative/off value instead. 
 2. **Establish the critical environments.** The fallthrough is environment-specific, and the same in-code default has to stand in for every environment the deployed code serves. Determine that full set before comparing:
    - If one build serves **multiple** production-grade environments (e.g. `production`, `eu-production`, `federal`), **all** of them are critical.
    - If the build is scoped to **one** environment (a region- or tenant-specific deployment, e.g. a Federal-only build), that single environment is the only critical one.
-   - Look for signals in the repo (deploy config, environment names in CI, SDK key wiring) and confirm with the user. If the set is unclear, ask the user which environments are critical. Do not assume a single `production`.
+   - Look for signals in the repo (deploy config, environment names in CI, SDK initialization code) and confirm with the user. If the set is unclear, ask the user which environments are critical. Do not assume a single `production`.
 
 ### Step 2: Determine the Expected Default from LaunchDarkly
 
