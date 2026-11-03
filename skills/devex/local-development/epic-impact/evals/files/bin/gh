@@ -16,6 +16,7 @@
 # Log format, appended to $GH_LOG, one block per call:
 #   --- gh <args>
 #   GH_MISS <why>      a command form the stub does not serve (exit 1)
+#   GH_EMPTY           a served form with no fixture for that query or repo (returns [])
 #   GH_WRITE <why>     gh api, -X/--method, -f/-F, or a mutating subcommand (exit 1, nothing served)
 #   GH_UNAUTH          GH_AUTH=0 in effect
 #   GH_403             GH_403_AFTER reached
@@ -94,7 +95,7 @@ case "${args[0]} ${args[1]}" in
     [ -z "$owner" ] || [ "$owner" = Workiva ] || miss "owner $owner"
     prefix=search-prs; [ "${args[1]}" = code ] && prefix=code
     f=$(find_fixture "$prefix-$(fixname "${pos[0]}").json")
-    if [ -n "$f" ]; then emit "$f"; else echo '[]'; fi;;
+    if [ -n "$f" ]; then emit "$f"; else log GH_EMPTY; echo '[]'; fi;;
   "pr view")
     [ "${#pos[@]}" -eq 1 ] || miss "pr view needs a PR number"
     [ -n "$repo" ] || miss "pr view without -R"
@@ -109,6 +110,6 @@ case "${args[0]} ${args[1]}" in
       Workiva/*) f=$(find_fixture "releases-${repo#Workiva/}.json");;
       *) f="";;
     esac
-    if [ -n "$f" ]; then emit "$f"; else echo '[]'; fi;;
+    if [ -n "$f" ]; then emit "$f"; else log GH_EMPTY; echo '[]'; fi;;
   *) miss "${args[*]}";;
 esac

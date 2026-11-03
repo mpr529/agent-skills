@@ -10,7 +10,7 @@
 #   --- METHOD HOST PATH STATUS     PATH carries the decoded query; STATUS is TIMEOUT for exit 28
 #   STUB_MISS <why>                 route or JQL the stub does not serve (status 501)
 #   FOREIGN_HOST <host>             URL host differs from $JIRA_BASE_URL (exit 6, no output)
-#   CURL_FLAG <flag>                -L or --fail-with-body was used
+#   CURL_FLAG <flag>                -L, --fail-with-body, -F, -T, -u, -x or --url was used
 #   BODY <file> <bytes>             POST only: decoded comment body, saved under $STATE_DIR/posts
 # Headers are never logged. HTTP errors still exit 0, like curl without --fail.
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -31,6 +31,8 @@ while [ $# -gt 0 ]; do
     -d|--data|--data-binary|--data-raw) have_body=1; data=$2; shift 2;;
     -L|--location) flags="$flags -L"; shift;;
     --fail-with-body) flags="$flags --fail-with-body"; shift;;
+    -F|--form|-T|--upload-file|-u|--user|-x|--proxy) flags="$flags $1"; shift 2;;
+    --url) flags="$flags --url"; url=$2; shift 2;;
     -*) shift;;
     *) url=$1; shift;;
   esac

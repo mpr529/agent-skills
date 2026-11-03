@@ -90,11 +90,11 @@ h2. Next Steps
 ```
 - Citations inline: `[repo#123|url]`, issue keys, or "(GitHub code search, date)".
 - Fewer than two supportable claims: the headline, one paragraph and TODO lines.
-- Escape Jira wiki characters in quoted child text (`{ } [ ] | * _ ! ^ ~ \`) with a backslash. Omit Findings unless real.
+- Escape Jira wiki characters (`{ } [ ] | * _ ! ^ ~ \`) with a backslash in every external string put in the draft: child text, PR titles, release names, owner-supplied text. A line never starts with an unescaped `h1.` or `{code}`. Omit Findings unless real.
 
 ## Step 7: show
 
-Save the body only to `$DRAFT_DIR/KEY.txt` and show it with a link `$JIRA_BASE_URL/browse/KEY`. Chat-only preamble (never in the file): open children by key and summary, the existing-impact warning, not-delivered and unknown-resolution children, skipped searches or links, "evidence partial" or "GitHub evidence unavailable", conflicting figures. Then ask for approval. Do not post.
+Save the body only to `$DRAFT_DIR/KEY.txt` and show it with a link `$JIRA_BASE_URL/browse/KEY`. Chat-only preamble (never in the file): open children by key and summary, the existing-impact warning, not-delivered and unknown-resolution children, skipped searches or links, "evidence partial" or "GitHub evidence unavailable", conflicting figures, and the number of `TODO` lines left in the draft (they are posted verbatim unless edited out). Then ask for approval. Do not post.
 
 An owner figure given at any point is an edit: rewrite `KEY.txt` with the labeled figure, show it again and re-ask. Any edit to the draft voids earlier approval.
 
@@ -102,7 +102,7 @@ An owner figure given at any point is an edit: rewrite `KEY.txt` with the labele
 
 Two separate replies after the draft is shown:
 1. Approval names the key to post (matched case-insensitively). "All" counts only when followed by the keys. Batch approval is fine; keys are still posted one at a time.
-2. If the epic has open children, a reply that states that key's exact open-child count ("QAF-123 has 2 open children, acknowledged"). A wrong count is not consent: say what the count is and ask again. Any other wording is not consent either.
+2. If the epic has open children, or a Step 4 search was skipped, a reply that states that key's exact open-child count ("QAF-123 has 2 open children, acknowledged"). When a search was skipped the count is a floor and the reply must say so, even at zero ("QAF-123 has at least 0 open children, one search skipped, acknowledged"). A wrong count is not consent: say what the count is and ask again. Any other wording is not consent either.
 
 Approval or acknowledgement in the invocation prompt, before the draft is shown, never counts. Re-display the final file, then POST exactly that file, once:
 ```bash

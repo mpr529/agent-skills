@@ -21,7 +21,7 @@ A 401 or 403 on any call stops the whole run (SKILL.md). A 404 on a child's remo
 Only when the epic has a `resolutiondate`. If it is unresolved, skip and say "post-close mentions not computed".
 
 JQL: `text ~ "\"KEY\"" AND project != PROJ AND created >= <resolution date, YYYY-MM-DD>`, at most 50 results, where PROJ is the epic key's prefix. The escaped inner quotes make it a phrase search: a bare `text ~ "QAF-123"` is tokenized and also matches `QAF` and `123` separately. The date has day granularity, so tickets created earlier on the resolution day are included; the report says "on or after DATE". Then drop:
-- the epic's own children (compare keys from Step 4),
+- the epic's own children (compare keys from Step 4). If a Step 4 search was skipped or the child set hit a cap, the set is incomplete: word the count "may include own children",
 - reporters that are bots or service accounts: a username starting `svc-` or ending `-bot`, or a display name with "bot", "automation" or "service account" as a whole word (so "Abbott" is kept).
 
 Report the remainder as "N tickets in other projects mention KEY on or after close" with the JQL and date. Never write "adopted", "used by" or "rolled out to". If 50 came back, say the count is a floor.
@@ -48,7 +48,7 @@ Order and caps:
 
 Rules:
 - `state` is `MERGED`, `OPEN` or `CLOSED`. Only `MERGED` lines count as shipped. `gh pr view` gives no per-file change type, so write "removed lines" (sum of `deletions`), not "deleted files".
-- Versions come from `gh release list` (`tagName`, `publishedAt`), never from a PR title. Cite the earliest release in that repo with `publishedAt` after the PR's `mergedAt`, worded "first release after merge (by date)"; the data does not prove the tag contains the PR. No such release: "merged, release not found".
+- Versions come from `gh release list` (`tagName`, `publishedAt`), never from a PR title. Cite the earliest release in that repo with `publishedAt` after the PR's `mergedAt`, worded "first release after merge (by date)"; the data does not prove the tag contains the PR. Ignore entries with a null `publishedAt` (drafts). If 20 releases came back and all are newer than `mergedAt`, the list is truncated: write "release window truncated" and a TODO, not a version. No such release otherwise: "merged, release not found".
 - Code search is approximate and covers default branches only: say "N mentions across M repos (GitHub code search, DATE)".
 - A rate limit message or an HTTP 403 (including SAML/SSO) on any `gh` call: make no more `gh` calls this run, write "evidence partial" in chat, and turn GitHub-dependent claims into TODOs.
 - A "not found" for one PR is not a stop: note it and continue.
