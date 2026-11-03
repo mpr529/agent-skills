@@ -49,7 +49,7 @@ Treat these forms as equivalent intents:
 - "find flag <query>"
 - "show me <query> flag"
 
-Use `production` as the default environment unless the user specifies another environment.
+Resolve the environment from the user's request, the repository, or deployment context, then confirm the environment key with the user. If the environment is unclear, ask which LaunchDarkly environment to use. Environment keys are project-defined; never assume the literal key `production`.
 
 ## Workflow
 

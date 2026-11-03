@@ -185,9 +185,11 @@ Tie the question to their context:
 - **Experiments** — occurrence is common for conversion goals (did the treatment cause more users to do X?); count is better for engagement or volume goals (did the treatment cause more total actions?)
 - **Guarded rollouts / release policies** — occurrence is typical for error rate guardrails (what fraction of users hit an error?); count suits absolute volume guardrails (total error events)
 - **If the user explicitly says "percent of users" or "conversion rate"** → `occurrence`
+- **If the user explicitly says "error rate"** → `occurrence`
+- **If the user explicitly says "error count" or "total errors"** → `count`
 - **If the user explicitly says "number of times" or "total events"** → `count`
 
-Only skip asking if the intent is unambiguous from context (e.g. "API latency" → `value`, "error rate" → `count`, "signup conversion" → `occurrence`).
+Only skip asking if the intent is unambiguous from context (e.g. "API latency" → `value`, "error rate" → `occurrence`, "error count" → `count`, "signup conversion" → `occurrence`).
 
 | What the user wants to measure | Measure type | Means |
 |-------------------------------|-------------|-------|
@@ -208,7 +210,8 @@ Only skip asking if the intent is unambiguous from context (e.g. "API latency" �
 | Button / link click rate | `click` | `occurrence` | `HigherThanBaseline` | — |
 | API latency / page load time | `custom` | `value` (average) | `LowerThanBaseline` | `ms` |
 | Signup / conversion rate | `custom` | `occurrence` | `HigherThanBaseline` | — |
-| Error count / rate | `custom` | `count` | `LowerThanBaseline` | — |
+| Error count | `custom` | `count` | `LowerThanBaseline` | — |
+| Error rate | `custom` | `occurrence` | `LowerThanBaseline` | — |
 | Revenue per user | `custom` | `value` (sum) | `HigherThanBaseline` | `USD` |
 
 **Present the proposed config** before creating — don't silently fire the API:
@@ -281,7 +284,7 @@ The `create-metric` tool translates `measureType` to the LD API fields internall
 
 | measureType | isNumeric | unitAggregationType | Use for |
 |-------------|-----------|---------------------|---------|
-| `count` | false | sum | Raw event counts — error rate, click count |
+| `count` | false | sum | Raw event counts — error count, click count |
 | `occurrence` | false | average | Conversion — did the user do the thing? |
 | `value` (average) | true | average | Per-user mean — average latency, average session length |
 | `value` (sum) | true | sum | Per-user total — total revenue, total items purchased |

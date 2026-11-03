@@ -68,18 +68,19 @@ This tells the user what's already covered before they choose anything additiona
 
 If no policies exist or none have metrics configured, note that all metrics must be selected manually.
 
-### Step 3: Inventory Available Metrics with Event Health
+### Step 3: Inventory Available Metrics with Kind-Specific Health
 
-Call `list-metrics` to see all metrics in the project, then cross-reference with `list-metric-events`.
+Call `list-metrics` to see all metrics in the project. Classify health by metric kind:
 
-Organize into two groups:
+| Kind | Healthy | At-risk |
+|------|---------|---------|
+| `custom` | Has an event key that appears in `list-metric-events` | Event key is missing or absent from `list-metric-events` |
+| `pageview` | Has at least one valid URL match rule with a non-empty URL | URL configuration is missing or invalid |
+| `click` | Has at least one valid URL match rule and a non-empty CSS selector | URL configuration or selector is missing or invalid |
 
-| Group | Criteria | Note |
-|-------|----------|------|
-| **Healthy** | Event key appears in `list-metric-events` | Safe to recommend |
-| **At-risk** | Event key absent from `list-metric-events` | Warn: may not produce data |
+Call `list-metric-events` to check event flow for `custom` metrics only. Pageview and click metrics are collected automatically and have no event key, so never mark them at-risk merely because they are absent from `list-metric-events`.
 
-Show this inventory before recommending — it may reveal that a metric the user has in mind has no events flowing.
+Organize the inventory into **Healthy** and **At-risk** groups before recommending. State the kind-specific reason for each classification. This may reveal either a custom metric with no events flowing or an auto-collected metric with incomplete URL or selector configuration.
 
 ### Step 4: Recommend
 
@@ -99,7 +100,7 @@ The primary metric must directly measure that hypothesis — not a proxy, not a 
 
 **Propose one primary metric.** It must:
 - Directly measure the hypothesis
-- Have events actively flowing
+- Be healthy for its kind: active event flow for `custom`, valid URL configuration for `pageview`, or valid URL and selector configuration for `click`
 - Have an unambiguous success direction (`HigherThanBaseline` or `LowerThanBaseline`)
 
 **Propose typed secondary metrics.** Suggest at least one of each type that applies:
@@ -124,7 +125,7 @@ Guarded rollouts are safety mechanisms, not experiments. Each metric you add is 
 - Bias toward reliability — engineering metrics (error rate, latency, crash rate) with stable, predictable baselines
 - Avoid exploratory product metrics that are noisy or hard to interpret under regression analysis
 - **Fewer is better.** Two or three high-signal metrics is the right size. More than five creates false positive rollback risk.
-- **Only recommend metrics with events actively flowing.** An at-risk metric in a guarded rollout either produces no signal or, worse, triggers a false rollback due to data quality issues, not a real regression.
+- **Only recommend metrics that are healthy for their kind.** For custom metrics, that means active event flow. For pageview and click metrics, it means valid URL and selector configuration. An at-risk metric in a guarded rollout either produces no signal or, worse, triggers a false rollback due to data quality issues, not a real regression.
 
 Suggested starting point for any guarded rollout (if not already covered by a policy):
 1. Error rate — are we seeing more errors in the new variation?
@@ -174,7 +175,7 @@ Then close with next steps:
 ## Important Context
 
 - **Mid-experiment metric changes require a restart.** LaunchDarkly snapshots the metric configuration when an experiment starts. Adding, removing, or changing metrics after launch requires stopping the experiment and restarting it — historical data from before the change is not comparable. Raise this immediately if the user mentions they're mid-experiment.
-- **A primary metric with no events is worse than no primary metric.** The experiment produces no statistical output. Event health is a hard requirement for the primary metric.
+- **A custom primary metric with no events is worse than no primary metric.** The experiment produces no statistical output. Custom event flow—or valid URL/selector configuration for an auto-collected metric—is a hard requirement for the primary metric.
 - **CUPED and percentile analysis are incompatible.** If the experiment uses CUPED variance reduction, percentile-based metrics (e.g. p95 latency) silently degrade to mean-based analysis. Flag this if the user selects a percentile metric in a CUPED-enabled experiment.
 - **Context kind mismatches cause missing data.** If the metric event is tracked with a `device` context but the experiment randomizes on `user`, the event won't be attributed correctly. Confirm that the context kind in `track()` calls matches the experiment's randomization unit.
 - **Release policy metrics must share the same context kind.** All metrics in a guarded rollout release policy must use the same randomization unit. If the user proposes metrics with mismatched context kinds, flag it before they try to configure the policy.

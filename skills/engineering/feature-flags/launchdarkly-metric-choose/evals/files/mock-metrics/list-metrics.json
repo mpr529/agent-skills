@@ -33,6 +33,29 @@
       "kind": "custom",
       "eventKey": "recommendation-clicked",
       "measureType": "occurrence"
+    },
+    {
+      "key": "checkout-page-view",
+      "kind": "pageview",
+      "urls": [
+        {
+          "kind": "substring",
+          "url": "/checkout"
+        }
+      ],
+      "measureType": "occurrence"
+    },
+    {
+      "key": "checkout-submit-click",
+      "kind": "click",
+      "urls": [
+        {
+          "kind": "substring",
+          "url": "/checkout"
+        }
+      ],
+      "selector": "#checkout-submit",
+      "measureType": "occurrence"
     }
   ]
 }

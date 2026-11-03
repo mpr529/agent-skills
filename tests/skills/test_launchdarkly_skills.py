@@ -202,6 +202,69 @@ def build_report():
 
 
 class LaunchDarklySkills(unittest.TestCase):
+    def test_metric_choose_health_is_kind_aware(self):
+        directory = SHIPPED / "launchdarkly-metric-choose"
+        text = (directory / "SKILL.md").read_text(encoding="utf-8")
+        inventory = text.split("### Step 3:", 1)[1].split("### Step 4:", 1)[0]
+
+        self.assertRegex(
+            inventory,
+            r"(?is)custom.*event key.*list-metric-events",
+        )
+        self.assertRegex(inventory, r"(?is)pageview.*valid.*URL")
+        self.assertRegex(inventory, r"(?is)click.*valid.*URL.*selector")
+        self.assertNotIn(
+            "| **Healthy** | Event key appears in `list-metric-events` |",
+            inventory,
+        )
+
+        fixture = json.loads(
+            (directory / "evals/files/mock-metrics/list-metrics.json").read_text(encoding="utf-8")
+        )
+        auto_collected = {item["kind"]: item for item in fixture["items"] if item["kind"] != "custom"}
+        self.assertTrue(auto_collected["pageview"]["urls"])
+        self.assertNotIn("eventKey", auto_collected["pageview"])
+        self.assertTrue(auto_collected["click"]["urls"])
+        self.assertTrue(auto_collected["click"]["selector"])
+        self.assertNotIn("eventKey", auto_collected["click"])
+
+        evals = json.loads((directory / "evals/evals.json").read_text(encoding="utf-8"))["evals"]
+        self.assertTrue(
+            any(
+                "pageview" in case["prompt"].lower()
+                and "click" in case["prompt"].lower()
+                and any("healthy" in assertion.lower() for assertion in case["assertions"])
+                for case in evals
+            )
+        )
+
+    def test_metric_create_distinguishes_error_count_from_error_rate(self):
+        text = (SHIPPED / "launchdarkly-metric-create/SKILL.md").read_text(encoding="utf-8")
+        proposal = text.split("### Step 4:", 1)[1].split("### Step 5:", 1)[0]
+        template_rows = {}
+        for line in proposal.splitlines():
+            if not line.startswith("|") or "---" in line:
+                continue
+            cells = [cell.strip().strip("*").lower() for cell in line.strip("|").split("|")]
+            if len(cells) >= 3:
+                template_rows[cells[0]] = cells
+
+        self.assertEqual(template_rows["error count"][2], "`count`")
+        self.assertEqual(template_rows["error rate"][2], "`occurrence`")
+        self.assertRegex(
+            proposal,
+            r'(?is)explicitly says "error rate".*`occurrence`',
+        )
+
+    def test_flag_lookup_skills_require_a_resolved_environment(self):
+        for skill in ("launchdarkly-flag-command", "launchdarkly-flag-discovery"):
+            with self.subTest(skill=skill):
+                text = (SHIPPED / skill / "SKILL.md").read_text(encoding="utf-8")
+                self.assertNotRegex(text, r"(?i)default(?:s|ing)? to `production`")
+                self.assertRegex(text, r"(?is)environment.*repo.*deployment context")
+                self.assertRegex(text, r"(?is)environment.*confirm")
+                self.assertRegex(text, r"(?is)environment.*unclear.*ask")
+
     def test_no_drop_tool_names_in_shipped_text(self):
         hits = []
         for path in shipped_text_files():

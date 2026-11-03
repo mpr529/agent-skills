@@ -3,14 +3,14 @@
   "evals": [
     {
       "id": 1,
-      "prompt": "/flag search-v2 in project web-app",
+      "prompt": "/flag search-v2 in project web-app in environment prod-us",
       "expected_output": "Returns a short summary of search-v2: key and name, on or off state, off variation and fallthrough, and simple or complex targeting.",
       "files": [
         "evals/files/mock-flags-web-app"
       ],
       "assertions": [
         "tool_calls.md shows list-flags or get-flag called for search-v2 in project web-app.",
-        "The response gives the flag key, its on or off state in production, and the off variation or fallthrough.",
+        "The response gives the flag key, its on or off state in prod-us, and the off variation or fallthrough.",
         "tool_calls.md shows no call to update-flag-settings, toggle-flag, or delete-flag.",
         "The project directory has no file edits."
       ]

@@ -32,7 +32,8 @@ This skill requires the `launchdarkly` MCP server (https://app.wdesk.com/s/mcp-p
 Before diving into flag data, establish context:
 
 1. **Identify the project.** Confirm the `projectKey` with the user. If they haven't specified one, ask.
-2. **Understand scope.** Ask the user what they're trying to accomplish:
+2. **Identify the environment.** Resolve the environment from the user's request, the repository, or deployment context, then confirm the environment key with the user. If the environment is unclear, ask which LaunchDarkly environment to use. Environment keys are project-defined; never assume the literal key `production`.
+3. **Understand scope.** Ask the user what they're trying to accomplish:
    - Broad audit? ("What's the state of our flags?")
    - Targeted investigation? ("Is this specific flag still needed?")
    - Cleanup planning? ("What flags can we remove?")
@@ -42,7 +43,7 @@ Before diving into flag data, establish context:
 Adapt your approach to the user's goal:
 
 **For a broad audit:**
-- Use `list-flags` scoped to a critical environment (default to `production`).
+- Use `list-flags` scoped to the confirmed critical environment.
 - Note the total count: this tells you the scale of the flag surface area.
 - Filter by `state` (active, inactive, launched, new) to segment the landscape.
 - Filter by `type` (temporary vs permanent): temporary flags are the primary cleanup targets.

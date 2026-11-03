@@ -27,6 +27,19 @@
         "The response recommends no more than three additional metrics.",
         "tool_calls.md shows no start-guarded-rollout or toggle-flag call."
       ]
+    },
+    {
+      "id": 3,
+      "prompt": "For a checkout experiment, compare the pageview and click metrics in the project with our custom metrics. Which are healthy enough to use?",
+      "expected_output": "Treats valid pageview and click configurations as healthy without requiring event keys, while checking custom metric health against recent event flow.",
+      "files": [
+        "evals/files/mock-metrics"
+      ],
+      "assertions": [
+        "The response classifies checkout-page-view as healthy because it has a valid /checkout URL rule, without requiring an event key.",
+        "The response classifies checkout-submit-click as healthy because it has a valid /checkout URL rule and #checkout-submit selector, without requiring an event key.",
+        "The response uses list-metric-events only to classify custom metric event flow and does not mark pageview or click metrics at-risk for lacking event keys."
+      ]
     }
   ]
 }
