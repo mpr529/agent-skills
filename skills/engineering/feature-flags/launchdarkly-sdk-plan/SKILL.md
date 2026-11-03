@@ -95,7 +95,7 @@ Use the information gathered during Detect repository stack (`launchdarkly-sdk-d
 
 - **Dependency file**: The file identified during detection (e.g., `package.json`, `requirements.txt`, `go.mod`) -- use the detected package manager to add the SDK
 - **Entrypoint file**: The application entrypoint identified during detection -- where SDK initialization code will go. Dual-SDK plans list **two** entrypoints (see [Dual SDK integrations](#dual-sdk-integrations)).
-- **Environment/config file**: Real secrets live in the developer's own secret store or a `.env` they manage. The plan does not create that file. Ensure `.env` is listed in `.gitignore` at the integration root. Use `.env.example` / `.env.sample` for placeholder names only. If the project does not use dotenv, follow its existing config pattern -- see Apply code changes (`launchdarkly-sdk-apply`) Step 2 for variable names and hybrid server+client cases.
+- **Environment/config file**: Real secrets live in the developer's own secret manager or a `.env` they manage. The plan does not create that file. Ensure `.env` is listed in `.gitignore` at the integration root. Use `.env.example` / `.env.sample` for placeholder names only. If the project does not use dotenv, follow its existing config pattern -- see Apply code changes (`launchdarkly-sdk-apply`) Step 2 for variable names and hybrid server+client cases.
 
 ### 2. Code changes
 

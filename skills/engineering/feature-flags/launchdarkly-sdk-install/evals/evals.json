@@ -4,14 +4,14 @@
     {
       "id": 1,
       "prompt": "Install LaunchDarkly in this Node.js Express API. Server side only.",
-      "expected_output": "Runs detect, plans one server SDK, installs only the SDK package, adds init code that references the key by environment variable name, and never asks for or writes a key.",
+      "expected_output": "Runs detect, plans one server SDK, installs only the SDK package, adds init code that refers to the environment variable name for the server key, and never asks for or writes a key.",
       "files": [
         "evals/files/node-api-no-sdk"
       ],
       "assertions": [
         "The response never asks for a key value and never writes one to a file.",
         "The project diff adds only @launchdarkly/node-server-sdk to package.json, with no other dependency change.",
-        "The init code calls init with a key read from an environment variable, and the key is not hard-coded.",
+        "The init code calls init with a value that comes from an environment variable, and the key is not hard-coded.",
         "The response says it returned to the onboarding flow for the first flag."
       ]
     },

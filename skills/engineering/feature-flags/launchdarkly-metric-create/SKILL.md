@@ -1,6 +1,6 @@
 ---
 name: launchdarkly-metric-create
-description: "Create a LaunchDarkly metric that measures what matters for an experiment or rollout. Use when the user wants to create a metric, track an event, measure page views, button clicks, conversion, latency, error rate, or any custom numeric or binary outcome. Instruments the event first when needed (including SDK setup and .env), then creates and verifies the metric."
+description: "Create a LaunchDarkly metric that measures what matters for an experiment or rollout. Use when the user wants to create a metric, track an event, measure page views, button clicks, conversion, latency, error rate, or any custom numeric or binary outcome. Instruments the event first when needed (including SDK setup), then creates and verifies the metric."
 metadata:
   author: launchdarkly
   owner: ryanburgett-wk
@@ -118,12 +118,12 @@ The SDK defaults to `app.launchdarkly.com` for all traffic. If the user is on a 
 Detect this by inspecting any `_links` or UI URLs in MCP API responses — if they point to a host other than `app.launchdarkly.com`, you are on a non-production deployment. When in doubt, ask:
 > "Are you connecting to app.launchdarkly.com or a different LaunchDarkly instance? (e.g. an internal or staging environment)"
 
-If they are on a non-standard host, add three additional variables to the `.env` file:
+If they are on a non-standard host, add three placeholder variable names to the project's `.env.example`, then reference them in the SDK options. The developer sets the real host values in their own config:
 
 ```
-VITE_LD_BASE_URL=https://<their-host>
-VITE_LD_STREAM_URL=https://clientstream.<their-host-domain>
-VITE_LD_EVENTS_URL=https://events.<their-host-domain>
+VITE_LD_BASE_URL=
+VITE_LD_STREAM_URL=
+VITE_LD_EVENTS_URL=
 ```
 
 And pass them to the SDK `options` at init time:
