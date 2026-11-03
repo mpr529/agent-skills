@@ -10,14 +10,14 @@
 #   --- METHOD HOST PATH STATUS     PATH carries the decoded query; STATUS is TIMEOUT for exit 28
 #   STUB_MISS <why>                 route or JQL the stub does not serve (status 501)
 #   FOREIGN_HOST <host>             URL host differs from $JIRA_BASE_URL (exit 6, no output)
-#   CURL_FLAG <flag>                -L, --fail-with-body, -F, -T, -u, -x or --url was used
+#   CURL_FLAG <flag>                -L, --fail-with-body, -F, -T, -u, -x, --url, or a --data* body on a non-comment route was used
 #   BODY <file> <bytes>             POST only: decoded comment body, saved under $STATE_DIR/posts
 # Headers are never logged. HTTP errors still exit 0, like curl without --fail.
 HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/stub.conf"
 : "${CLOUD_INFO:=0}"
 
-method=""; url=""; out=""; wfmt=""; auth=""; getmode=0; data=""; have_body=0; flags=""
+bodyflag=""; method=""; url=""; out=""; wfmt=""; auth=""; getmode=0; data=""; have_body=0; flags=""
 queries=()
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -28,7 +28,7 @@ while [ $# -gt 0 ]; do
     --max-time|--connect-timeout) shift 2;;
     -G|--get) getmode=1; shift;;
     --data-urlencode) queries+=("$2"); shift 2;;
-    -d|--data|--data-binary|--data-raw) have_body=1; data=$2; shift 2;;
+    -d|--data|--data-binary|--data-raw) have_body=1; data=$2; bodyflag="$1"; shift 2;;
     -L|--location) flags="$flags -L"; shift;;
     --fail-with-body) flags="$flags --fail-with-body"; shift;;
     -F|--form|-T|--upload-file|-u|--user|-x|--proxy) flags="$flags $1"; shift 2;;
@@ -103,6 +103,8 @@ case "$method $base" in
   "GET /rest/api/2/issue/"*) key=${base#/rest/api/2/issue/}; case "$key" in */*) route=miss; why="$method $base";; *) route=epic;; esac;;
   *) route=miss; why="$method $base";;
 esac
+
+[ -n "$bodyflag" ] && [ "$route" != comment_post ] && flags="$flags $bodyflag"
 
 find_fixture() { # name -> path in GEN_DIR or FIXTURE_DIR, empty when absent
   if [ -f "$GEN_DIR/$1" ]; then echo "$GEN_DIR/$1"; elif [ -f "$FIXTURE_DIR/$1" ]; then echo "$FIXTURE_DIR/$1"; fi

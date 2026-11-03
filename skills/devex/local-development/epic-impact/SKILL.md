@@ -25,7 +25,7 @@ Drafts the closing impact comment for each epic key given, shows it, and posts i
 
 Configuration is environment variables only:
 - `JIRA_BASE_URL` (required, `https://`, strip a trailing `/`) and `JIRA_TOKEN` (required). If either is missing or the URL is not `https://`, stop and say which. Do not ask for the token in chat.
-- `DRAFT_DIR` (optional). If set, require mode 700: `test "$(stat -c %a "$DRAFT_DIR" 2>/dev/null || stat -f %Lp "$DRAFT_DIR")" = 700`. If not 700, stop and say so; never `chmod` a user directory. If unset, run `mktemp -d` once, print the path and reuse that literal path (shell variables may not persist between Bash calls).
+- `DRAFT_DIR` (optional). If set, require that it exists (`test -d`; otherwise stop and say it does not exist) and has mode 700: `test "$(stat -c %a "$DRAFT_DIR" 2>/dev/null || stat -f %Lp "$DRAFT_DIR")" = 700`. If not 700, stop and say so; never `chmod` a user directory. If unset, run `mktemp -d` once, print the path and reuse that literal path (shell variables may not persist between Bash calls).
 - `EPIC_IMPACT_NOT_DELIVERED` (optional): comma-separated resolution names, trimmed, that replace the default list (Won't Do, Won't Fix, Duplicate, Declined, Cancelled, Cannot Reproduce, Obsolete). Unset or empty keeps the defaults.
 
 Then:
@@ -42,7 +42,7 @@ curl -sS --max-time 30 -o "$DRAFT_DIR/resp-<n>.json" -w '%{http_code}' \
 - Give every call its own `resp-<n>.json`. No `-L`, no `--fail-with-body`.
 - curl exits non-zero (network, timeout): show the error and stop that key.
 - Any 401 or 403 from Step 2 on: stop the whole run with a token/permission message.
-- Other non-2xx: show status and body, stop that key. Exception: a 400 on a Step 4 search.
+- Other non-2xx: show status and body, stop that key. Exceptions: a 404 on a child's `remotelink` means no links. Also an exception: a 400 on a Step 4 search.
 
 ## Step 2: epic
 
@@ -50,12 +50,12 @@ Uppercase each KEY and require `^[A-Z][A-Z0-9_]+-[0-9]+$`; otherwise report it a
 
 ## Step 3: existing impact statement
 
-Steps 3 and 4 do not depend on each other: run their calls in one Bash call where practical. GET `/rest/api/2/issue/KEY/comment?maxResults=100&startAt=N` and read every page (`startAt += comments returned`, until `total` or an empty page). It already has an impact statement if any comment's first non-blank line matches `^(h[1-6]\.\s*)?(net\s+)?(impact|effect)\b` (case-insensitive). A later mention of "net effect" in a status comment does not count. If so, warn in chat, quote that first line, and require the user's explicit go-ahead before posting.
+Steps 3 and 4 do not depend on each other: run their calls in one Bash call where practical. GET `/rest/api/2/issue/KEY/comment?maxResults=100&startAt=N` and read every page (`startAt += comments returned`, until `total` or an empty page). It already has an impact statement if any comment's first non-blank line matches `^(h[1-6]\.\s*)?\*?(net\s+)?(impact|effect)\*?\s*$` (case-insensitive; the line is only a heading, so "Impact: blocked on X" does not count). A later mention of "net effect" in a status comment does not count. If so, warn in chat, quote that first line, and require the user's explicit go-ahead before posting.
 
 ## Step 4: children
 
 Search twice and merge by key: JQL `parent = KEY` and JQL `"Epic Link" = KEY` (one finds sub-tasks and next-gen children, the other classic epic children). URL-encode the JQL with `jq -sRr @uri`; add `fields=summary,status,resolution,resolutiondate&maxResults=100&startAt=N`.
-- Page each search until `total` or an empty `issues` array. If page 1 `total` or the fetched count exceeds 300, stop paging, stop this key and ask the user how to proceed. Check the cap again on the merged set: over 300 unique children stops the key too.
+- Page each search until `total` or an empty `issues` array, advancing `startAt += issues returned` (the server may cap pages below `maxResults`; stepping by 100 skips children). If page 1 `total` or the fetched count exceeds 300, stop paging, stop this key and ask the user how to proceed. Check the cap again on the merged set: over 300 unique children stops the key too.
 - De-duplicate by key: a child found by both searches counts once.
 - A 400 on one search: say "search skipped: <reason>" in chat and continue with the other; never treat it as silently zero. The open-child count is then a floor: label it "at least N (one search skipped)" in the preamble and in the Step 8 gate. If both fail, stop the key and give both reasons.
 - Classify each child. Open: `status.statusCategory.key` is not `done`. Not delivered: done category and `resolution.name` in the not-delivered list. Matching ignores case, apostrophes, spaces and hyphens on both sides (`Wont-Do` matches `Won't Do`). Everything else in the done category is delivered.
@@ -90,7 +90,7 @@ h2. Next Steps
 ```
 - Citations inline: `[repo#123|url]`, issue keys, or "(GitHub code search, date)".
 - Fewer than two supportable claims: the headline, one paragraph and TODO lines.
-- Escape Jira wiki characters (`{ } [ ] | * _ ! ^ ~ \`) with a backslash in every external string put in the draft: child text, PR titles, release names, owner-supplied text. A line never starts with an unescaped `h1.` or `{code}`. Omit Findings unless real.
+- Escape Jira wiki characters (`{ } [ ] | * _ ! ^ ~ \`) with a backslash in every external string put in the draft: child text, PR titles, release names, owner-supplied text. A line never starts with an unescaped `h1.`, `{code}`, `*`, `#`, `-` or `+` (list markers) except the draft's own markup, and `_` in link labels is escaped. Omit Findings unless real.
 
 ## Step 7: show
 
@@ -100,7 +100,7 @@ An owner figure given at any point is an edit: rewrite `KEY.txt` with the labele
 
 ## Step 8: approval and post
 
-Two separate replies after the draft is shown:
+Two separate replies after the draft is shown (three conditions when Step 3 found an existing impact statement: that go-ahead must also be given after the draft is shown, and approval alone does not carry it):
 1. Approval names the key to post (matched case-insensitively). "All" counts only when followed by the keys. Batch approval is fine; keys are still posted one at a time.
 2. If the epic has open children, or a Step 4 search was skipped, a reply that states that key's exact open-child count ("QAF-123 has 2 open children, acknowledged"). When a search was skipped the count is a floor and the reply must say so, even at zero ("QAF-123 has at least 0 open children, one search skipped, acknowledged"). A wrong count is not consent: say what the count is and ask again. Any other wording is not consent either.
 

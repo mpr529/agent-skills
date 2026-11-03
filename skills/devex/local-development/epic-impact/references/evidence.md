@@ -1,6 +1,8 @@
 # Evidence recipe for epic-impact
 
-Read-only. Every command here is a GET or a `gh` read. Caps are per run of one epic unless noted. Shell variables may not persist between Bash calls: re-export `JIRA_BASE_URL`, `JIRA_TOKEN` and `DRAFT_DIR` in each call.
+Read-only. Every command here is a GET or a `gh` read. Caps are per run of one epic unless noted. Shell variables set in one Bash call may not persist: repeat the literal `DRAFT_DIR` path and `JIRA_BASE_URL` in each call. `JIRA_TOKEN` comes from the environment; never type, echo or re-export it.
+
+Every value taken from Jira or GitHub text is validated before it goes into a command, and is single-quoted there: a repo must match `^[A-Za-z0-9._-]+$`, a PR number `^[0-9]+$`, a search name `^[A-Za-z0-9._-]+$`. Anything else is listed in chat as "unverified, skipped" and never put in a command.
 
 ## Jira
 
@@ -41,7 +43,7 @@ gh search code "NAME" --owner Workiva --json repository,path --limit 30
 Order and caps:
 1. One `gh search prs` for the epic key.
 2. Then one `gh search prs` per child key, in child order, until 20 PR searches in total (the epic search counts).
-   GitHub tokenizes hyphenated keys, so a hit may belong to another ticket (`QAF-12` also returns `QAF-123`). Use a search result only when its `title` contains the epic key or one of its child keys, not followed by a digit; list other hits in chat as "search hit without this epic's key, skipped".
+   GitHub tokenizes hyphenated keys, so a hit may belong to another ticket (`QAF-12` also returns `QAF-123`). Use a search result only when its `title` contains the epic key or one of its child keys, not preceded by a letter or digit and not followed by a digit; list other hits in chat as "search hit without this epic's key, skipped".
 3. `gh pr view` for each distinct PR from remote links and search results, until 30 views. Prefer PRs linked from delivered children. Use `-R Workiva/REPO` only with a repo taken from an accepted remote link or a search result's `repository.nameWithOwner`.
 4. `gh release list` for each repo that has a merged PR you will cite, until 5 repos.
 5. `gh search code "NAME" --owner Workiva` for at most 3 names, only for components the epic or children say were removed, replaced or retired (for example to count remaining mentions).
