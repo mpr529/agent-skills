@@ -124,6 +124,16 @@ def unapproved_tool_names():
     }
 
 
+def unapproved_tool_names_in(text):
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        skill = root / "launchdarkly-probe" / "SKILL.md"
+        skill.parent.mkdir()
+        skill.write_text(text + "\n", encoding="utf-8")
+        with mock.patch.multiple(__name__, ROOT=root, SHIPPED=root):
+            return unapproved_tool_names()
+
+
 def decision(name):
     if name in DROP:
         return "DROP"
@@ -223,14 +233,16 @@ class LaunchDarklySkills(unittest.TestCase):
             "`launchdarkly/get-environments`",
         ):
             with self.subTest(form=form):
-                with tempfile.TemporaryDirectory() as tmp:
-                    root = Path(tmp)
-                    skill = root / "launchdarkly-probe" / "SKILL.md"
-                    skill.parent.mkdir()
-                    skill.write_text(f"Call {form} before listing flags.\n", encoding="utf-8")
-                    with mock.patch.multiple(__name__, ROOT=root, SHIPPED=root):
-                        unapproved = unapproved_tool_names()
+                unapproved = unapproved_tool_names_in(f"Call {form} before listing flags.")
                 self.assertIn("get-environments", unapproved)
+
+    def test_deny_by_default_catches_drop_names_in_every_reference_form(self):
+        for name in ("delete-flag", "get-environment"):
+            self.assertEqual(decision(name), "DROP")
+            for form in (f"`{name}`", f"`mcp__launchdarkly__{name}`", f"`launchdarkly/{name}`"):
+                with self.subTest(name=name, form=form):
+                    unapproved = unapproved_tool_names_in(f"Call {form} before listing flags.")
+                    self.assertIn(name, unapproved)
 
     def test_no_known_wrong_sdk_calls_in_shipped_text(self):
         hits = []
