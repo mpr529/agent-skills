@@ -18,9 +18,6 @@ This skill requires the `launchdarkly` MCP server (https://app.wdesk.com/s/mcp-p
 **Required MCP tools:**
 - `list-metric-events` — verify events are flowing after instrumentation
 
-**Optional MCP tools (enhance workflow):**
-- `get-project` — retrieve the SDK key for the right environment when SDK initialization is needed
-
 ## Workflow
 
 ### Step 1: Detect the SDK
@@ -53,9 +50,7 @@ Skip this step if the SDK is already in the codebase.
 
 2. **Install the appropriate SDK** using the detected package manager. See [SDK Track Patterns](references/sdk-track-patterns.md) for the right package name per language.
 
-3. **Get the SDK key** using `get-project` — fetch the project and choose the key for the environment the user wants to instrument (typically `production` or `staging` for initial testing).
-
-4. **Add SDK initialization** following the patterns already in this codebase. If there's a central config or service layer, add the LD client there. See [SDK Track Patterns](references/sdk-track-patterns.md) for initialization examples.
+3. **Add SDK initialization** following the patterns already in this codebase. If there's a central config or service layer, add the LD client there. See [SDK Track Patterns](references/sdk-track-patterns.md) for initialization examples.
 
 ### Step 3: Find the Right Placement
 
