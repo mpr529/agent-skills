@@ -30,7 +30,7 @@ Configuration is environment variables only:
 Then:
 1. A host ending `.atlassian.net` stops the run: Jira Cloud is not supported.
 2. `GET /rest/api/2/serverInfo`; `deploymentType` of `Cloud` stops the run. This call is anonymous on Data Center, so it does not prove the token works.
-3. `gh auth status`. A failure, or no `gh`, means "GitHub evidence unavailable" in the chat preamble; continue with Jira only and write TODOs for GitHub-based claims.
+3. `gh auth status` (independent of item 2: run both in one Bash call). A failure, or no `gh`, means "GitHub evidence unavailable" in the chat preamble; continue with Jira only and write TODOs for GitHub-based claims.
 
 ## Calling Jira
 
@@ -49,7 +49,7 @@ Uppercase each KEY and require `^[A-Z][A-Z0-9_]+-[0-9]+$`; otherwise report it a
 
 ## Step 3: existing impact statement
 
-GET `/rest/api/2/issue/KEY/comment?maxResults=100&startAt=N` and read every page (`startAt += comments returned`, until `total` or an empty page). It already has an impact statement if any comment's first non-blank line matches `^(h[1-6]\.\s*)?Impact\s*$` (case-insensitive) or its text contains "net impact" or "net effect" in any case. If so, warn in chat, quote that first line, and require the user's explicit go-ahead before posting.
+Steps 3 and 4 do not depend on each other: run their calls in one Bash call where practical. GET `/rest/api/2/issue/KEY/comment?maxResults=100&startAt=N` and read every page (`startAt += comments returned`, until `total` or an empty page). It already has an impact statement if any comment's first non-blank line matches `^(h[1-6]\.\s*)?Impact\s*$` (case-insensitive) or its text contains "net impact" or "net effect" in any case. If so, warn in chat, quote that first line, and require the user's explicit go-ahead before posting.
 
 ## Step 4: children
 
@@ -63,7 +63,7 @@ Search twice and merge by key: JQL `parent = KEY` and JQL `"Epic Link" = KEY` (o
 
 ## Step 5: evidence
 
-Follow `references/evidence.md` (commands, caps, citation format). In short: per child `GET /rest/api/2/issue/CHILD/remotelink` for PR links (only `https://github.com/Workiva/<repo>/pull/<n>` is used; any other link is listed as "unverified link, skipped" and never passed to `gh`); epic `issuelinks` and, if resolved, a post-close search; then `gh search prs`, `gh pr view`, `gh release list`, `gh search code`. A `gh` rate limit or 403 stops all GitHub calls: "evidence partial".
+Follow `references/evidence.md` (commands, caps, citation format). In short: per child `GET /rest/api/2/issue/CHILD/remotelink` for PR links (only `https://github.com/Workiva/<repo>/pull/<n>` is used; any other link is listed as "unverified link, skipped" and never passed to `gh`); epic `issuelinks` and, if resolved, a post-close search; then `gh search prs`, `gh pr view`, `gh release list`, `gh search code`.
 
 Record every fact as claim, figure, source (URL, JQL or gh query) and retrieval date from `date`. Save the list to `$DRAFT_DIR/KEY.evidence.txt`; it stays in chat and is never posted.
 

@@ -1,15 +1,15 @@
 # Evidence recipe for epic-impact
 
-Read-only. Every command here is a GET or a `gh` read. Caps are per run of one epic unless noted. Shell variables may not persist between Bash calls: re-export `JIRA_BASE_URL`, `JIRA_TOKEN` and `DRAFT_DIR` in each call, and give each curl its own `$DRAFT_DIR/resp-<n>.json`.
+Read-only. Every command here is a GET or a `gh` read. Caps are per run of one epic unless noted. Shell variables may not persist between Bash calls: re-export `JIRA_BASE_URL`, `JIRA_TOKEN` and `DRAFT_DIR` in each call.
 
 ## Jira
 
-All URLs start with `$JIRA_BASE_URL`. Use the `Authorization: Bearer $JIRA_TOKEN` header from SKILL.md, `-sS --max-time 30`, no `-L`.
+Use the curl form from "Calling Jira" in SKILL.md. Independent GETs (for example the per-child remote links) may share one Bash call.
 
 | Need | Call |
 |---|---|
 | Linked PRs, per child | `GET /rest/api/2/issue/CHILD/remotelink` |
-| Follow-on work linked from the epic | `GET /rest/api/2/issue/KEY?fields=issuelinks,resolutiondate` |
+| Follow-on work linked from the epic | `issuelinks` and `resolutiondate` from the Step 2 epic response (no second GET) |
 | Post-close mentions | `GET /rest/api/2/search?jql=<encoded>&maxResults=50&fields=summary,project,reporter,created` |
 
 Remote links: `object.url` is accepted only when it matches `https://github.com/Workiva/<repo>/pull/<n>`. Anything else (another host, another org, a non-PR URL) is listed in chat as "unverified link, skipped" and is never passed to `gh -R` or fetched.
@@ -75,5 +75,3 @@ Conflicting figures from two sources get two blocks and a line `conflict: <A> vs
 - Release: `[repo v1.2.3|https://github.com/Workiva/repo/releases/tag/v1.2.3]`
 - Search-based counts: `(GitHub code search, 2026-11-02)` or `(Jira search, 2026-11-02)`
 - Owner figure: `1,200 runs a week (per Pat, 2026-11-02, unverified)`
-
-Figures that need no citation: PR numbers, issue keys, and counts of the epic's children.
