@@ -359,6 +359,17 @@ class LaunchDarklySkills(unittest.TestCase):
             with self.subTest(sentence=sentence):
                 self.assertEqual(len(key_handling_hits(sentence)), 1)
 
+    def test_key_handling_allows_names_placeholders_and_code(self):
+        for sentence in (
+            "Add placeholder variable names to `.env.example` when the project uses dotenv.",
+            "Reference LAUNCHDARKLY_SDK_KEY by name and never read its value.",
+            "The developer sets LAUNCHDARKLY_SDK_KEY in their own secret manager.",
+            "const clientSideID = import.meta.env.VITE_LAUNCHDARKLY_CLIENT_SIDE_ID;",
+            "export const ldClient = init(process.env.LAUNCHDARKLY_SDK_KEY);",
+        ):
+            with self.subTest(sentence=sentence):
+                self.assertEqual(key_handling_hits(sentence), [])
+
     def test_negation_suppresses_only_its_own_clause(self):
         self.assertEqual(
             len(key_handling_hits("Do not ask about account status, then write the mobile key to a file.")),
