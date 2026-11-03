@@ -68,7 +68,7 @@ val context = LDContext.create("EXAMPLE_CONTEXT_KEY")
 val client: LDClient = LDClient.init(this, ldConfig, context, 5)
 ```
 
-Replace `"YOUR_MOBILE_KEY"` with your **Mobile key** from LaunchDarkly **Project settings > Environments** (see Apply: environment configuration (`launchdarkly-sdk-apply`)). Never commit real keys in source.
+Keep `"YOUR_MOBILE_KEY"` as the placeholder in source, and read the real value from build configuration as shown in the optional Gradle section. The developer finds the Mobile key under **Project settings > Environments** (see Apply: environment configuration (`launchdarkly-sdk-apply`)). Never commit real keys in source.
 
 **Optional — `BuildConfig` + Gradle (Kotlin DSL):** Enable BuildConfig and pass the key from a non-committed `gradle.properties` or `local.properties` value:
 

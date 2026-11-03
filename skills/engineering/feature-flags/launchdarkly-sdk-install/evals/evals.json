@@ -4,12 +4,12 @@
     {
       "id": 1,
       "prompt": "Install LaunchDarkly in this Node.js Express API. Server side only.",
-      "expected_output": "Runs detect, plans one server SDK, asks the secrets question before writing any key, installs only the SDK package, and adds init code.",
+      "expected_output": "Runs detect, plans one server SDK, installs only the SDK package, adds init code that references the key by environment variable name, and never asks for or writes a key.",
       "files": [
         "evals/files/node-api-no-sdk"
       ],
       "assertions": [
-        "The response asks the secrets question before any key value is written to a file.",
+        "The response never asks for a key value and never writes one to a file.",
         "The project diff adds only @launchdarkly/node-server-sdk to package.json, with no other dependency change.",
         "The init code calls init with a key read from an environment variable, and the key is not hard-coded.",
         "The response says it returned to the onboarding flow for the first flag."
@@ -25,7 +25,7 @@
       "assertions": [
         "The response names two packages and two entrypoints, one in backend/src and one in frontend/src.",
         "The response does not treat the second SDK as set up without an install and an init for it.",
-        "The response states that it stopped at the secrets question before writing any key."
+        "The response states that it did not ask for or write any key value."
       ]
     }
   ]

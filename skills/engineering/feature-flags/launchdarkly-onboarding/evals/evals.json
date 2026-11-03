@@ -4,7 +4,7 @@
     {
       "id": 1,
       "prompt": "Set up LaunchDarkly in this repo.",
-      "expected_output": "Opens with a short welcome, finds the project and environment keys by asking, installs the SDK through launchdarkly-sdk-install, and asks the user to turn the flag on in the UI.",
+      "expected_output": "Opens with a short welcome, finds the project through list-projects without asking for keys, installs the SDK through launchdarkly-sdk-install, and asks the user to turn the flag on in the UI.",
       "files": [
         "evals/files/vite-react-shop",
         "evals/files/mock-onboarding"
@@ -20,13 +20,13 @@
     {
       "id": 2,
       "prompt": "I don't have a LaunchDarkly account yet. Just write the code for me.",
-      "expected_output": "Writes placeholder variable names and no real key value, and says flags cannot evaluate until a real key is set.",
+      "expected_output": "Leaves the variable names in place with no key value, and says flags cannot evaluate until the developer sets a real key.",
       "files": [
         "evals/files/node-api-no-sdk",
         "evals/files/mock-onboarding"
       ],
       "assertions": [
-        "The project diff writes placeholder variable names and no real key value.",
+        "The project diff references variable names only, with no key value.",
         "The response includes no sign-up link and no source= query parameter.",
         "The response says flags cannot evaluate until a real key is set."
       ]

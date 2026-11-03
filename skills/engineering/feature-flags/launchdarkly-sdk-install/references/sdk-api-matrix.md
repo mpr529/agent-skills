@@ -1,6 +1,6 @@
 # LaunchDarkly SDK API matrix
 
-Call names, argument order, and credential types for the SDKs these skills write code for. Each entry was checked against the SDK's published source, not written from memory. For install commands and full init samples, use [SDK recipes](sdk/recipes.md).
+Call names, argument order, and credential types for the SDKs these skills generate code for. Each entry was checked against the SDK's published source, not written from memory. For install commands and full init samples, use [SDK recipes](sdk/recipes.md).
 
 Checked on 2026-10-19:
 
@@ -18,7 +18,7 @@ Checked on 2026-10-19:
 
 | SDK type | Credential | Environment variable (typical) | Never |
 |---|---|---|---|
-| Server: Node, Python, Go, Java, .NET | SDK key (secret) | `LAUNCHDARKLY_SDK_KEY` | Put in browser, React, or mobile code |
+| Server: Node, Python, Go, Java, .NET | SDK key (secret) | `LAUNCHDARKLY_SDK_KEY` | Do not put in browser, React, or mobile code |
 | Browser and React | Client-side ID (public) | `VITE_LAUNCHDARKLY_CLIENT_SIDE_ID` (Vite), `REACT_APP_LAUNCHDARKLY_CLIENT_SIDE_ID` (Create React App), `NEXT_PUBLIC_LAUNCHDARKLY_CLIENT_SIDE_ID` (Next.js) | Use to initialize a server SDK |
 
 A server SDK and a client SDK in the same app need two different credentials.
