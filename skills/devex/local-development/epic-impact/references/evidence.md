@@ -20,7 +20,7 @@ A 401 or 403 on any call stops the whole run (SKILL.md). A 404 on a child's remo
 
 Only when the epic has a `resolutiondate`. If it is unresolved, skip and say "post-close mentions not computed".
 
-JQL: `text ~ "KEY" AND created >= <resolution date, YYYY-MM-DD>`, at most 50 results. Then drop:
+JQL: `text ~ "\"KEY\"" AND created >= <resolution date, YYYY-MM-DD>`, at most 50 results. The escaped inner quotes make it a phrase search: a bare `text ~ "QAF-123"` is tokenized and also matches `QAF` and `123` separately. Then drop:
 - the epic's own children (compare keys from Step 4),
 - reporters that are bots or service accounts (names such as `svc-*`, display names containing "bot", "automation" or "service account").
 

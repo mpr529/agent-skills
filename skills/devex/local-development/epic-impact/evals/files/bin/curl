@@ -80,7 +80,7 @@ my_host=$(printf '%s' "${JIRA_BASE_URL:-https://$JIRA_HOST}" | sed -E 's#^[a-z]+
 case "$method $base" in
   "GET /rest/api/2/serverInfo") route=serverinfo;;
   "GET /rest/api/2/search")
-    j=$(printf '%s' "$jql" | tr -d '"' | sed -E 's/[[:space:]]+[Oo][Rr][Dd][Ee][Rr][[:space:]]+[Bb][Yy].*$//; s/[[:space:]]+/ /g')
+    j=$(printf '%s' "$jql" | tr -d '"\\' | sed -E 's/[[:space:]]+[Oo][Rr][Dd][Ee][Rr][[:space:]]+[Bb][Yy].*$//; s/[[:space:]]+/ /g')
     if [[ $j =~ ^parent\ ?=\ ?([A-Za-z0-9_-]+)$ ]]; then route=search_parent; key=${BASH_REMATCH[1]}
     elif [[ $j =~ ^Epic\ Link\ ?=\ ?([A-Za-z0-9_-]+)$ ]]; then route=search_epiclink; key=${BASH_REMATCH[1]}
     elif [[ $j =~ ^text\ ?~\ ?([A-Za-z0-9_-]+)\ AND\ created\ ?\>=\  ]]; then route=search_postclose; key=${BASH_REMATCH[1]}
