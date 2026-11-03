@@ -11,6 +11,8 @@ metadata:
 
 You're using a skill that will guide you through checking whether a feature flag's **in-code SDK fallback default** has drifted from its **LaunchDarkly default rule (fallthrough)**, and reconciling the code if it has. Your job is to determine the flag's current default rule value from LaunchDarkly, locate the default argument passed to every SDK evaluation in code, compare them, and, only when they differ, update the in-code default so it matches. You never remove the flag or change its evaluation logic.
 
+**Credentials.** Never fetch, read, print, write, or ask for SDK keys, mobile keys, or client-side IDs. Never create, read, or edit `.env` or other secret files. The developer supplies these values through their own config. The one exception is names-only placeholders in `.env.example`.
+
 ## Prerequisites
 
 This skill requires the `launchdarkly` MCP server (https://app.wdesk.com/s/mcp-proxy/launchdarkly/mcp) to be configured in your environment.

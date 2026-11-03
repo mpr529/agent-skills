@@ -11,6 +11,8 @@ metadata:
 
 Installs and initializes the right LaunchDarkly SDK for the user’s project by following **three steps in order**. **Do not** skip ahead to feature flags here—the parent LaunchDarkly onboarding (`launchdarkly-onboarding`) continues with **Step 4: First flag**.
 
+**Credentials.** Never fetch, read, print, write, or ask for SDK keys, mobile keys, or client-side IDs. Never create, read, or edit `.env` or other secret files. The developer supplies these values through their own config. The one exception is names-only placeholders in `.env.example`.
+
 ## Prerequisites
 
 - Project context from `launchdarkly-onboarding` **Step 1: Explore** (reuse it; only re-run deep detection if something is unclear)

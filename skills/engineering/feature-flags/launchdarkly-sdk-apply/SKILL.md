@@ -26,6 +26,8 @@ SDK_DIR=$(find_skill_dir launchdarkly-sdk-install)   # empty = not installed
 
 If `SDK_DIR` is empty, stop and tell the user that `launchdarkly-sdk-install` must be installed. Do not write SDK calls from memory.
 
+**Credentials.** Never fetch, read, print, write, or ask for SDK keys, mobile keys, or client-side IDs. Never create, read, or edit `.env` or other secret files. The developer supplies these values through their own config. The one exception is names-only placeholders in `.env.example`.
+
 ## Step 1: Install the SDK dependency
 
 Use the **exact** package or module name and install command from the SDK row you already matched in SDK recipes (`$SDK_DIR/references/sdk/recipes.md`), with the project's package manager. Do not copy a generic install line from elsewhere -- each recipe names the right artifact.

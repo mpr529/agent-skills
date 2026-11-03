@@ -11,6 +11,8 @@ metadata:
 
 You're using a skill that will guide you through introducing a new feature flag into a codebase. Your job is to explore how flags are already used in this codebase, create the flag in LaunchDarkly in a way that fits, add the evaluation code matching existing patterns, and verify everything is wired up correctly.
 
+**Credentials.** Never fetch, read, print, write, or ask for SDK keys, mobile keys, or client-side IDs. Never create, read, or edit `.env` or other secret files. The developer supplies these values through their own config. The one exception is names-only placeholders in `.env.example`.
+
 ## Prerequisites
 
 This skill requires the `launchdarkly` MCP server (https://app.wdesk.com/s/mcp-proxy/launchdarkly/mcp) to be configured in your environment.

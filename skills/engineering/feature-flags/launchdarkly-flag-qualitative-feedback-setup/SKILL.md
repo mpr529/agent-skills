@@ -17,6 +17,8 @@ Qualitative feedback ties user sentiment (positive / neutral / negative) and opt
 
 **Availability:** JavaScript SDK v3.0+ (client-side only). React components are provided for convenience.
 
+**Credentials.** Never fetch, read, print, write, or ask for SDK keys, mobile keys, or client-side IDs. Never create, read, or edit `.env` or other secret files. The developer supplies these values through their own config. The one exception is names-only placeholders in `.env.example`.
+
 ## Prerequisites
 
 This skill requires the `launchdarkly` MCP server (https://app.wdesk.com/s/mcp-proxy/launchdarkly/mcp) to be configured in your environment.

@@ -22,6 +22,8 @@ SDK_DIR=$(find_skill_dir launchdarkly-sdk-install)   # empty = not installed
 
 If `SDK_DIR` is empty, stop and tell the user that `launchdarkly-sdk-install` must be installed. Do not write SDK calls from memory.
 
+**Credentials.** Never fetch, read, print, write, or ask for SDK keys, mobile keys, or client-side IDs. Never create, read, or edit `.env` or other secret files. The developer supplies these values through their own config. The one exception is names-only placeholders in `.env.example`.
+
 ## Choose the right SDK
 
 Use the SDK recipes (`$SDK_DIR/references/sdk/recipes.md`) reference to match the detected stack to an SDK. Start with **Top 10 SDKs (start here)** in that file for common stacks; use the **(other)** sections for less common SDKs.

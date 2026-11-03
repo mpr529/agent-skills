@@ -11,6 +11,8 @@ metadata:
 
 You're using a skill that will guide you through adding a `track()` call to a codebase so a LaunchDarkly metric can measure it. Your job is to detect the SDK in use, find the right place in code to add the call, write it correctly, and verify that events are reaching LaunchDarkly.
 
+**Credentials.** Never fetch, read, print, write, or ask for SDK keys, mobile keys, or client-side IDs. Never create, read, or edit `.env` or other secret files. The developer supplies these values through their own config. The one exception is names-only placeholders in `.env.example`.
+
 ## Prerequisites
 
 This skill requires the `launchdarkly` MCP server (https://app.wdesk.com/s/mcp-proxy/launchdarkly/mcp) to be configured in your environment.

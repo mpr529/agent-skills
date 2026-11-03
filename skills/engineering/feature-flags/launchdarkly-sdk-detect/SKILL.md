@@ -180,6 +180,8 @@ Check:
 - Is it properly configured or partially set up?
 - Are there already feature flag evaluations?
 
+**Credentials.** Never fetch, read, print, write, or ask for SDK keys, mobile keys, or client-side IDs. Never create, read, or edit `.env` or other secret files. The developer supplies these values through their own config. The one exception is names-only placeholders in `.env.example`.
+
 ## SDK confirmation
 
 After detecting the stack, confirm the SDK choice with the user:
