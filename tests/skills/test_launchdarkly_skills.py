@@ -317,6 +317,10 @@ class LaunchDarklySkills(unittest.TestCase):
                     problems.append(f"{where}: top-level {key} is not a repo convention")
         self.assertEqual(problems, [])
 
+    def test_onboarding_skill_never_names_get_project(self):
+        onboarding = SHIPPED / "launchdarkly-onboarding" / "SKILL.md"
+        self.assertNotIn("get-project", onboarding.read_text(encoding="utf-8"))
+
     def test_marketplace_plugin_lists_exactly_the_skill_directories(self):
         listed = marketplace_plugin_skills(MARKETPLACE.read_text(encoding="utf-8"), PLUGIN_KEY)
         expected = sorted(d.relative_to(ROOT / "skills").as_posix() for d in skill_dirs())
