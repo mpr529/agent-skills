@@ -12,3 +12,6 @@
 /skills/engineering/architecture/workiva-api-design-system/ @yuanwang-wf
 /tests/dart-to-ts-migration/ @kirkrichardson-wk
 
+# agent-review-ready backup owner: Conrad Miller (GitHub handle pending; add it to both lines)
+/skills/devex/local-development/agent-review-ready/ @jeffrudnick-wk
+/tests/agent-review-ready/ @jeffrudnick-wk

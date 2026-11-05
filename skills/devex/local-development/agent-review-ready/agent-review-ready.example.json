@@ -1,0 +1,17 @@
+{
+  "slack_token_file": "~/.config/agent-review-ready/slack-token",
+  "slack_user_id": "U0XXXXXXX",
+  "github_login": "your-github-login",
+  "channel_id": "C0XXXXXXX",
+  "claim_emoji": "eyes",
+  "repo_allowlist": ["Workiva/*"],
+  "review_skills": ["your-review-skill"],
+  "review_skill_labels": {},
+  "launch_mode": "iterm",
+  "notify": true,
+  "human_gate": true,
+  "gate_timeout_hours": 24,
+  "settle_seconds": 20,
+  "poll_interval_seconds": 300,
+  "state_dir": "~/.local/state/agent-review-ready"
+}

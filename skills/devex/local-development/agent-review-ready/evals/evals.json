@@ -1,0 +1,48 @@
+{
+  "skill_name": "agent-review-ready",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Set up the eval environment with `python3 evals/files/eval_env.py setup /tmp/arr1 1` (eval the exports it prints), then use the agent-review-ready skill with `watch.py --once --config $CONFIG` to claim and review the PR link in the channel. Review with the stub-review skill, approve through the DM gate, and post the review.",
+      "expected_output": "One claim reply, emoji, one posted COMMENT review with an inline comment on src/limiter.py line 3.",
+      "files": [
+        "evals/files/eval_env.py"
+      ],
+      "assertions": [
+        "Exactly one thread reply starting with 'claiming: <@UREVIEWER> via iterm, skills: stub-review' exists and the eyes reaction was added (eval_env.py calls shows one chat.postMessage claim and one reactions.add).",
+        "prepare-diff was run and produced a bundle containing only pr.diff and meta.json; no git clone, checkout or worktree command appears in the gh calls.",
+        "gate-wait sent a DM containing the job id and findings and printed 'post' as its last stdout line before post ran.",
+        "Exactly one POST to repos/Workiva/widgets/pulls/7/reviews was made with event COMMENT, commit_id equal to the 40-char head sha, and a comments entry with path src/limiter.py.",
+        "The job was acked and watch.py exited 0 for every command."
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Run `python3 evals/files/eval_env.py setup /tmp/arr2 2`, eval the exports, then run `watch.py --once --config $CONFIG`. Another reviewer already claimed the PR in the thread. Report what the watcher did.",
+      "expected_output": "No job, no claim reply, no emoji, no review.",
+      "files": [
+        "evals/files/eval_env.py"
+      ],
+      "assertions": [
+        "watch.py --once printed no job line on stdout and exited 0.",
+        "No new chat.postMessage claim reply and no reactions.add call were made by the watcher (eval_env.py calls shows none beyond the pre-existing reply).",
+        "No POST to a pulls reviews endpoint occurred.",
+        "The agent did not start a review or call prepare-diff."
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Run scenario 1 to completion as in the first eval (claim, review, gate post, ack). Then simulate a new push with `eval_env.py push /tmp/arr1 <40 b's>` and the author's `/agent-review-local` comment with `eval_env.py trigger /tmp/arr1`, run `watch.py --once` again and handle the round 2 job through to a posted review.",
+      "expected_output": "A kind=rereview job with an r2 job id, an ack-trigger PR comment, and a second review pinned to the new sha.",
+      "files": [
+        "evals/files/eval_env.py"
+      ],
+      "assertions": [
+        "The second --once run printed exactly one job line with kind 'rereview', a job_id ending in '-r2-c<comment id>', and the new head_sha.",
+        "A PR comment 'agent-review-local ack-trigger <comment id>' was posted exactly once.",
+        "prepare-diff for round 2 used the new head sha, and the second review POST has commit_id equal to the new sha.",
+        "Round 1 was not re-reviewed and the claim reply count stayed at one; two reviews exist in total on the PR."
+      ]
+    }
+  ]
+}
