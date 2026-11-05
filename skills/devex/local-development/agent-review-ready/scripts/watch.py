@@ -952,9 +952,7 @@ class Watcher:
         return holder["job"]
 
     def emit(self):
-        printed = []
-        for job in self.new_jobs:
-            printed.append(job)
+        printed = list(self.new_jobs)
         if self.mode == "loop":
             seen = {j["job_id"] for j in printed}
             for entry in self.store.jobs():
@@ -1266,7 +1264,6 @@ class Watcher:
         if url is None:
             self.store.update(lambda s, j: s["claims"][key].update(status="post_failed", updated_at=now()))
             print("post_failed")
-            rc = 7
             text = "agent-review-ready: posting the review for %s failed after retries; the draft is kept." % job_id
             try:
                 ch = self.dm_channel()
@@ -1277,7 +1274,7 @@ class Watcher:
                 self.say(claim, text)
             except AuthError as exc:
                 log("auth error while reporting post_failed: %s" % exc.code)
-            return rc
+            return 7
         self.finish_round(key, job_id, "posted", review_url=url)
         print(url)
         self.say(claim, "agent-review-ready: posted review for %s: %s" % (job_id, url))
