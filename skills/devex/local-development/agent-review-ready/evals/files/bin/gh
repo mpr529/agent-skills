@@ -1,0 +1,119 @@
+#!/usr/bin/env python3
+"""Fake `gh` for agent-review-ready tests and evals. State file: $GH_STUB_STATE (JSON); calls are
+appended to $GH_STUB_STATE.calls.jsonl. Supports only the `gh api` forms watch.py uses.
+
+State: {"user": "reviewer", "page_size": 100, "prs": {"o/r#1": {"state","merged","draft","title","author",
+"base_ref","head_sha","head_repo","diff","comments":[{id,user,body,created_at}],"reviews":[...]}},
+"post_failures": 0, "post_422": false, "lose_response": false}
+"""
+import json
+import os
+import re
+import sys
+
+path = os.environ["GH_STUB_STATE"]
+args = sys.argv[1:]
+stdin = None
+if "--input" in args:
+    stdin = sys.stdin.read()
+state = json.load(open(path))
+with open(path + ".calls.jsonl", "a") as fh:
+    fh.write(json.dumps({"args": args, "input": json.loads(stdin) if stdin else None}) + "\n")
+
+
+def save():
+    json.dump(state, open(path, "w"))
+
+
+def fail(code, msg=""):
+    sys.stderr.write("gh: %s (HTTP %d)\n" % (msg or "error", code))
+    sys.exit(1)
+
+
+if not args or args[0] != "api":
+    fail(400, "unsupported")
+rest = [a for a in args[1:] if a not in ("--paginate",)]
+method = "GET"
+accept = None
+endpoint = None
+i = 0
+while i < len(rest):
+    a = rest[i]
+    if a == "-X":
+        method = rest[i + 1]
+        i += 2
+    elif a == "-H":
+        accept = rest[i + 1]
+        i += 2
+    elif a == "--input":
+        i += 2
+    else:
+        endpoint = a
+        i += 1
+paginate = "--paginate" in args
+
+
+def emit_pages(items):
+    size = int(state.get("page_size", 100))
+    if not paginate or not items:
+        print(json.dumps(items))
+        return
+    for n in range(0, len(items), size):
+        print(json.dumps(items[n:n + size]))
+
+
+if endpoint == "user":
+    print(json.dumps({"login": state["user"]}))
+    sys.exit(0)
+m = re.match(r"^repos/([^/]+)/([^/]+)/(pulls|issues|compare)/(.+)$", endpoint or "")
+if not m:
+    fail(404, "Not Found")
+owner, repo, kind, tail = m.groups()
+if kind == "compare":
+    base, head = tail.split("...")
+    for key, pr in state["prs"].items():
+        if key.startswith("%s/%s#" % (owner, repo)) and pr["base_ref"] == base:
+            print(pr["diff"])
+            sys.exit(0)
+    fail(404, "Not Found")
+num, _, sub = tail.partition("/")
+pr = state["prs"].get("%s/%s#%s" % (owner, repo, num))
+if pr is None or pr.get("http_error"):
+    fail((pr or {}).get("http_error", 404), "Not Found")
+if kind == "pulls" and sub == "":
+    print(json.dumps({"state": pr["state"], "merged": pr.get("merged", False), "draft": pr.get("draft", False),
+                      "title": pr["title"], "user": {"login": pr["author"]},
+                      "base": {"ref": pr["base_ref"]}, "head": {"sha": pr["head_sha"], "repo": (
+                          {"full_name": pr["head_repo"]} if pr.get("head_repo") else None)}}))
+elif kind == "issues" and sub == "comments" and method == "GET":
+    emit_pages([{"id": c["id"], "user": {"login": c["user"]}, "body": c["body"], "created_at": c["created_at"]}
+                for c in pr["comments"]])
+elif kind == "issues" and sub == "comments" and method == "POST":
+    body = json.loads(stdin)["body"]
+    cid = max([c["id"] for c in pr["comments"]] + [1000]) + 1
+    pr["comments"].append({"id": cid, "user": state["user"], "body": body, "created_at": "2099-01-01T00:00:00Z"})
+    save()
+    print(json.dumps({"id": cid}))
+elif kind == "pulls" and sub == "reviews" and method == "GET":
+    emit_pages(pr.get("reviews", []))
+elif kind == "pulls" and sub == "reviews" and method == "POST":
+    payload = json.loads(stdin)
+    if state.get("post_failures", 0) > 0:
+        state["post_failures"] -= 1
+        save()
+        fail(500, "server error")
+    if state.get("post_422") and payload.get("comments"):
+        fail(422, "Unprocessable Entity: line not in diff")
+    rid = len(pr.get("reviews", [])) + 1
+    review = {"id": rid, "user": {"login": state["user"]}, "commit_id": payload["commit_id"],
+              "state": "COMMENTED", "body": payload["body"],
+              "html_url": "https://github.com/%s/%s/pull/%s#pullrequestreview-%d" % (owner, repo, num, rid)}
+    pr.setdefault("reviews", []).append(review)
+    save()
+    if state.get("lose_response"):
+        state["lose_response"] = False
+        save()
+        fail(502, "bad gateway")
+    print(json.dumps(review))
+else:
+    fail(404, "Not Found")

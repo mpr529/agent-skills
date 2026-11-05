@@ -1,0 +1,3 @@
+#!/bin/sh
+# Fake osascript: records each invocation in $OSASCRIPT_LOG.
+echo "$@" >> "${OSASCRIPT_LOG:-/dev/null}"
