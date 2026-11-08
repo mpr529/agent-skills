@@ -1006,8 +1006,8 @@ class Watcher:
                 self.notify(job)
         return printed
 
-    def notify(self, job):
-        text = "Review ready: %s" % job["pr_url"]
+    def notify(self, job, text=None):
+        text = text or "Review ready: %s" % job["pr_url"]
         try:
             subprocess.run(["osascript", "-e", 'display notification %s with title "agent-review-ready"'
                             % json.dumps(text)], capture_output=True)
@@ -1240,6 +1240,8 @@ class Watcher:
                 "chat.postMessage", channel=claim["channel"], thread_ts=claim["thread_ts"], unfurl_links=False,
                 text="<@%s> gate pending for %s: %s" % (self.cfg.slack_user_id, job_id, link)))
             record(notice_ts=note["ts"])
+            if self.cfg.notify:  # the DM and thread note are self-messages and never alert; this does
+                self.notify(job, "Gate pending: %s" % job["pr_url"])
         outcome = self.poll_gate(key, job_id, guarded, record)
         if outcome in ("discard", "timeout"):
             self.finish_round(key, job_id, outcome)
@@ -1305,7 +1307,7 @@ class Watcher:
         if pr["head"]["sha"] != head:
             body += "\n\nreviewed %s" % head
         marker = review_marker(job_id)
-        body += "\n\n_Agent-generated review (agent-review-ready), approved by the reviewer before posting._\n" + marker
+        footer = review_footer(self.cfg.human_gate, marker)  # always last, after findings and fallback lists
         path_api = "repos/%s/%s/pulls/%d/reviews" % (owner, repo, number)
         inline, extra = [], []
         for f in data.get("findings", []):
@@ -1314,10 +1316,10 @@ class Watcher:
                                "body": "[%s] %s" % (f.get("severity", "info"), f.get("text", ""))})
             else:
                 extra.append("- [%s] %s" % (f.get("severity", "info"), f.get("text", "")))
-        full_body = body + ("\n\n" + "\n".join(extra) if extra else "")
+        full_body = body + ("\n\n" + "\n".join(extra) if extra else "") + footer
         fallback_body = body + "\n\n" + "\n".join(
             ["- %s:%s [%s] %s" % (f.get("path"), f.get("line"), f.get("severity", "info"), f.get("text", ""))
-             for f in data.get("findings", [])])
+             for f in data.get("findings", [])]) + footer
         url = self.post_with_retries(path_api, job_id, head, full_body, inline, fallback_body, key, marker)
         if url is None:
             self.store.update(lambda s, j: s["claims"][key].update(status="post_failed", updated_at=now()))
@@ -1365,6 +1367,11 @@ class Watcher:
             if attempt < 2:
                 sleep(2 ** attempt)
         return None
+
+
+def review_footer(human_gate, marker):
+    how = "approved by the reviewer before posting" if human_gate else "posted without a human approval gate"
+    return "\n\n_Agent-generated review (agent-review-ready), %s._\n%s" % (how, marker)
 
 
 def review_marker(job_id):

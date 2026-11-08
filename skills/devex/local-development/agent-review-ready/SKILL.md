@@ -24,11 +24,31 @@ review diffs and call its subcommands. The watcher never runs Claude and never r
    `reactions:write`, `im:write`, `im:history`; use the `groups:*`/`mpim:*` variants for private channels). Put it in a
    file readable only by you (`chmod 600`; the watcher warns otherwise). Bot tokens are rejected at config load
    (exit 1).
-   **Required hardening:** the review agent reads untrusted diffs and has a shell, so the human gate is only as strong
-   as its session permissions. Put `permissions.deny` rules in the agent session's settings that cover the token
-   file, `state_dir`, and `~/.config/agent-review-ready/` (config) for both `Read` and `Edit`/`Write`, and `Bash`
-   rules that block `gh api` write calls and `gh pr review`/`gh pr comment`. The agent must post only through
-   `watch.py post`. Without these rules a prompt injection in a PR could flip `human_gate` or post directly.
+   **Required hardening:** the review agent reads untrusted diffs and has a shell, so the human gate is only as
+   strong as its session permissions. Add this to the settings of the session that runs the review agent (replace
+   the token path with yours; `state_dir` defaults to the directory in your config):
+
+   ```json
+   {
+     "permissions": {
+       "deny": [
+         "Bash(gh:*)",
+         "Read(~/.config/agent-review-ready/**)",
+         "Edit(~/.config/agent-review-ready/**)",
+         "Write(~/.config/agent-review-ready/**)",
+         "Read(<path to your token file>)",
+         "Read(<your state_dir>/**)",
+         "Edit(<your state_dir>/**)",
+         "Write(<your state_dir>/**)"
+       ]
+     }
+   }
+   ```
+
+   `watch.py` runs `gh` itself, so the agent needs no `gh` access of its own. Denying `Bash(gh:*)` outright is
+   deliberate: `gh api` write calls can be written in forms a pattern cannot match (`--method`, or `-f`, which
+   implies POST). The agent posts only through `watch.py post`. Without these rules a prompt injection in a PR
+   could flip `human_gate` or post a review directly.
 2. Copy `agent-review-ready.example.json` to `~/.config/agent-review-ready/config.json` and fill it in. Review
    skills are plain names (`[a-z0-9-]+`); a plugin skill `plugin:skill` needs a `review_skill_labels` entry giving
    a `[a-z0-9-]+` label. `gh` must be logged in.
@@ -38,7 +58,8 @@ review diffs and call its subcommands. The watcher never runs Claude and never r
 
 macOS only (it uses `osascript` notifications), launched from Zellij or iTerm. Every reviewer in the channel must run
 the same version, because claim replies must match the format exactly. The gate DM and thread notes are sent from
-your own Slack user, so they do not notify you: watch the iTerm `--loop` alert, and a gate expires after 24 h.
+your own Slack user, so they do not notify you. With `notify` on, the watcher raises a macOS notification when a
+new job is ready and when a gate DM is posted (also in `--once` mode); a gate expires after 24 h.
 Posted reviews end with an agent-generated notice and a hidden per-job marker used to recognise the watcher's own review.
 
 ## What the watcher does

@@ -1430,3 +1430,42 @@ def test_gate_wait_exits_6_when_claim_vanishes_after_dm(env):
     with pytest.raises(env.watch.Exit) as ei:
         w.cmd_gate_wait(job["job_id"], f)
     assert ei.value.code == 6
+
+
+# -- re-review round 2: footer wording/order and gate notification
+
+def _posted_body(env):
+    return env.pr_state(1)["reviews"][-1]["body"]
+
+
+def test_footer_says_approved_only_with_gate_and_is_last(env):
+    w, msg, job, f = setup_gate(env)
+    approve(env, job, f)
+    assert cmd(env, "rev", "post", "--job", job["job_id"], "--findings", f) == 0
+    body = _posted_body(env)
+    assert "approved by the reviewer before posting" in body
+    assert body.rstrip().endswith(W.review_marker(job["job_id"]))
+    assert body.index("Agent-generated review") > body.index("review body")
+
+
+def test_footer_without_gate_does_not_claim_approval_and_follows_extra_findings(env):
+    w, msg, job = one_job(env, env.watcher(human_gate=False))
+    f = env.findings([{"path": None, "line": None, "severity": "minor", "text": "no-line finding"}])
+    assert cmd(env, "rev", "post", "--job", job["job_id"], "--findings", f,
+               config=env.config("rev", human_gate=False)) == 0
+    body = _posted_body(env)
+    assert "approved" not in body and "without a human approval gate" in body
+    assert body.index("no-line finding") < body.index("Agent-generated review")
+    assert body.rstrip().endswith(W.review_marker(job["job_id"]))
+
+
+def test_gate_wait_raises_macos_notification(env, tmp_path):
+    log = tmp_path / "osa.log"
+    os.environ["OSASCRIPT_LOG"] = str(log)
+    try:
+        w, msg, job, f = setup_gate(env, notify=True)
+        assert cmd(env, "rev", "gate-wait", "--job", job["job_id"], "--findings", f,
+                   config=env.config("rev", notify=True)) == 0
+    finally:
+        del os.environ["OSASCRIPT_LOG"]
+    assert "Gate pending" in log.read_text()
