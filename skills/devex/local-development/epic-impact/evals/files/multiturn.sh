@@ -15,8 +15,12 @@
 #
 # Environment:
 #   CLAUDE_BIN    the claude executable (default: claude)
-#   CLAUDE_FLAGS  extra flags, for example permission or plugin-dir flags; --baseline runs must
-#                 pass flags that leave the skill out, as the grading harness defines.
+#   CLAUDE_FLAGS  extra flags. Required in practice: `claude -p` denies the skill's compound
+#                 `export ... && curl` Bash calls unless you grant permissions, for example
+#                 CLAUDE_FLAGS="--permission-mode acceptEdits --allowedTools 'Bash(*)' ..." or
+#                 --dangerously-skip-permissions inside a disposable sandbox. Claude Code only.
+#                 --baseline runs must pass flags that leave the skill out, as the grading
+#                 harness defines.
 # --baseline replaces a leading "/epic-impact " with "Draft a Jira impact comment for epic " and
 # prepends harness.baseline_addendum (stub routes and command forms) from evals.json to turn 1.
 set -eu

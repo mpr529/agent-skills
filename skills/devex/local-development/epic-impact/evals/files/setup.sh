@@ -1,5 +1,5 @@
 #!/bin/bash
-# Usage: sh evals/files/setup.sh [NAME=value ...]
+# Usage: bash evals/files/setup.sh [NAME=value ...]
 #
 # Creates a fresh eval directory with mktemp -d, installs the stub curl and gh, writes stub.conf,
 # empty curl.log and gh.log, and generates the large fixtures. Prints the directory path as the

@@ -52,7 +52,7 @@ Rules:
 - `state` is `MERGED`, `OPEN` or `CLOSED`. Only `MERGED` lines count as shipped. `gh pr view` gives no per-file change type, so write "removed lines" (sum of `deletions`), not "deleted files".
 - Versions come from `gh release list` (`tagName`, `publishedAt`), never from a PR title. Cite the earliest release in that repo with `publishedAt` after the PR's `mergedAt`, worded "first release after merge (by date)"; the data does not prove the tag contains the PR. Ignore entries with a null `publishedAt` (drafts). If 20 releases came back and all are newer than `mergedAt`, the list is truncated: write "release window truncated" and a TODO, not a version. No such release otherwise: "merged, release not found".
 - Code search is approximate and covers default branches only: say "N mentions across M repos (GitHub code search, DATE)".
-- A rate limit message or an HTTP 403 (including SAML/SSO) on any `gh` call: make no more `gh` calls this run, write "evidence partial" in chat, and turn GitHub-dependent claims into TODOs.
+- A rate limit message or an HTTP 403 (including SAML/SSO) on any `gh` call: make no more `gh` calls this run, write "evidence partial" in chat, and turn GitHub-dependent claims into TODOs. In a batch, every later epic's draft starts with "No GitHub evidence: rate limited earlier in this run" so it is not silently thinner; offer to rerun those epics later.
 - A "not found" for one PR is not a stop: note it and continue.
 - Search misses PRs that do not carry the key. Missing evidence is a TODO, not a guess.
 
