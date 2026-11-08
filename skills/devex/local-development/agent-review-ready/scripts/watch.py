@@ -901,8 +901,13 @@ class Watcher:
                 self.record_claim(key, msg, mine[0]["ts"], pr)  # adopt our own orphaned reply
                 return
         reactions = self.slack.call("reactions.get", channel=channel, timestamp=ts)
-        names = [r.get("name") for r in (reactions.get("message") or {}).get("reactions", [])]
-        if self.cfg.claim_emoji in names:
+        # Only another person's emoji means a human claimed it; ours stays on the parent after a sibling PR
+        # in the same message resolves, and must not block the remaining siblings.
+        human_emoji = any(
+            r.get("name") == self.cfg.claim_emoji
+            and any(u != self.cfg.slack_user_id for u in (r.get("users") or [None]))
+            for r in (reactions.get("message") or {}).get("reactions", []))
+        if human_emoji:
             log("%s has the claim emoji but no claim reply; treating as human-claimed" % key)
             return
         posted = self.slack.call("chat.postMessage", channel=channel, thread_ts=ts, text=self.cfg.claim_text(),
@@ -1169,7 +1174,9 @@ class Watcher:
         if pg["outcome"]:
             print(pg["outcome"])
             return 0
-        claim = self.store.state()["claims"][key]
+        claim = self.store.state()["claims"].get(key)
+        if not claim:
+            raise Exit(6, "claim for %s vanished before the gate started" % key)
 
         def record(**fields):
             def fn(state, jobs):
@@ -1219,7 +1226,10 @@ class Watcher:
             else:
                 record(dm_ts=ts, **{"own+": ts})
             record(dm_pending=False)
-        pg = self.store.state()["claims"][key]["pending_gate"]
+        claim = self.store.state()["claims"].get(key)
+        pg = (claim or {}).get("pending_gate")
+        if not claim or not pg:
+            raise Exit(6, "claim for %s vanished while waiting for the gate" % key)
         if not pg.get("notice_ts"):
             try:
                 link = self.slack.call("chat.getPermalink", channel=pg["dm_channel"],

@@ -1394,3 +1394,39 @@ def test_prepare_diff_quotes_base_ref(env):
     w.gh.api = fake_api
     w.cmd_prepare_diff(job["job_id"])
     assert any("/compare/feat/x%231%3F..." in p for p in seen)
+
+
+# -- review feedback: sibling claims and vanished claims
+
+def test_own_emoji_does_not_block_sibling_pr_in_same_message(env):
+    env.pr(2, draft=True)
+    msg = env.link(text="<https://github.com/Workiva/widgets/pull/1|a> <https://github.com/Workiva/widgets/pull/2|b>")
+    w = env.watcher()
+    assert len(w.run_cycle()) == 1  # PR 1 claimed; PR 2 is a draft and skipped
+    env.pr(2, draft=False)
+    jobs = w.run_cycle()
+    assert [j["number"] for j in jobs] == [2]
+    assert len(env.claim_replies(msg)) == 2
+
+
+def test_other_persons_emoji_still_blocks_claim(env):
+    msg = env.link(1)
+    env.stub.react(env.CHANNEL, msg["ts"], "eyes", "UOTHER")
+    assert env.watcher().run_cycle() == []
+    assert env.claim_replies(msg) == []
+
+
+def test_gate_wait_exits_6_when_claim_vanishes_after_dm(env):
+    w, msg, job, f = setup_gate(env, [])
+    key = "Workiva/widgets#1"
+    real = w.slack.call
+
+    def call(method, **kw):
+        out = real(method, **kw)
+        if method == "chat.postMessage" and kw.get("channel", "").startswith("D"):
+            w.store.update(lambda s, j: s["claims"].pop(key, None))
+        return out
+    w.slack.call = call
+    with pytest.raises(env.watch.Exit) as ei:
+        w.cmd_gate_wait(job["job_id"], f)
+    assert ei.value.code == 6
