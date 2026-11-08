@@ -1304,3 +1304,14 @@ def test_main_maps_slack_and_gh_errors_to_exit_4(env, monkeypatch):
             raise exc
         monkeypatch.setattr(env.watch, "dispatch", boom)
         assert env.watch.main(["--once"]) == 4
+
+
+# -- round 3 hardening
+
+def test_late_gate_outcome_does_not_revive_released_claim(env):
+    w, msg, job = one_job(env)
+    key = "Workiva/widgets#1"
+    w.release_claim(key)
+    w.finish_round(key, job["job_id"], "discard")
+    claim = env.state()["claims"][key]
+    assert claim["status"] == "released"

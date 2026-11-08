@@ -730,7 +730,8 @@ class Watcher:
                 pg["outcome"] = outcome
             if not any(r.get("job_id") == job_id for r in c["rounds"]):
                 c["rounds"].append(dict({"job_id": job_id, "outcome": outcome}, **extra))
-            c["status"] = "done"
+            if c["status"] != "released":  # a released claim stays released; a late gate must not revive it
+                c["status"] = "done"
             c["updated_at"] = now()
         self.store.update(fn)
 
@@ -1061,7 +1062,8 @@ class Watcher:
         owner, repo, number = parse_key(job["repo"] + "#" + str(job["number"]))
         pr = self.gh.api("repos/%s/%s/pulls/%d" % (owner, repo, number))
         base = pr["base"]["ref"]
-        diff = self.gh.api("repos/%s/%s/compare/%s...%s" % (owner, repo, base, job["head_sha"]),
+        diff = self.gh.api("repos/%s/%s/compare/%s...%s" % (owner, repo, urllib.parse.quote(base, safe="/"),
+                                                                   job["head_sha"]),
                            accept="application/vnd.github.v3.diff")
         meta = {"pr_url": job["pr_url"], "owner": owner, "repo": repo, "pr": number, "title": pr.get("title", ""),
                 "base_ref": base, "head_sha": job["head_sha"], "author": (pr.get("user") or {}).get("login", "")}
@@ -1168,7 +1170,9 @@ class Watcher:
 
         def record(**fields):
             def fn(state, jobs):
-                p = state["claims"][key]["pending_gate"]
+                p = (state["claims"].get(key) or {}).get("pending_gate")
+                if not p:
+                    return
                 for k, v in fields.items():
                     if k.startswith("own+"):
                         p["own_ts"].append(v)
@@ -1234,8 +1238,8 @@ class Watcher:
         while True:
             claim = self.store.state()["claims"].get(key)
             pg = (claim or {}).get("pending_gate")
-            if not pg:
-                raise Exit(6, "claim for %s is gone; stop work on this job" % key)
+            if not pg or claim["status"] == "released":
+                raise Exit(6, "claim for %s is gone or released; stop work on this job" % key)
             if pg.get("outcome"):
                 return pg["outcome"]
             if now() - pg["started_at"] > self.cfg.gate_timeout_hours * 3600:
