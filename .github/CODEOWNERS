@@ -14,6 +14,6 @@
 /skills/devex/local-development/pr-review-comments/ @jeffrudnick-wk
 /tests/pr-review-comments/ @jeffrudnick-wk
 
-# agent-review-ready backup owner: Conrad Miller (GitHub handle pending; add it to both lines)
-/skills/devex/local-development/agent-review-ready/ @jeffrudnick-wk
-/tests/agent-review-ready/ @jeffrudnick-wk
+# agent-review-ready backup owner: Conrad Miller (@conradmiller-wk)
+/skills/devex/local-development/agent-review-ready/ @jeffrudnick-wk @conradmiller-wk
+/tests/agent-review-ready/ @jeffrudnick-wk @conradmiller-wk
