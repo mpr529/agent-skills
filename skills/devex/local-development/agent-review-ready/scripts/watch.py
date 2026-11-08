@@ -158,7 +158,7 @@ class Config:
         self.launch_mode = data["launch_mode"]
         self.notify = data["notify"]
         self.max_messages = data["max_messages_per_cycle"]
-        self.slack_base = os.environ.get("AGENT_REVIEW_READY_SLACK_BASE") or data["slack_api_base"]
+        self.slack_base = check_slack_base(os.environ.get("AGENT_REVIEW_READY_SLACK_BASE") or data["slack_api_base"])
         self._github_login = data.get("github_login")
 
     def claim_text(self):
@@ -167,6 +167,15 @@ class Config:
 
     def repo_allowed(self, full_name):
         return any(fnmatch.fnmatch(full_name.lower(), p.lower()) for p in self.repo_allowlist)
+
+
+def check_slack_base(base):
+    """urllib also opens file:// URLs; only https (or plain http on loopback, for the test stub) is allowed."""
+    parts = urllib.parse.urlsplit(str(base))
+    loopback = parts.hostname in ("127.0.0.1", "localhost", "::1")
+    if parts.scheme == "https" or (parts.scheme == "http" and loopback):
+        return base
+    raise Exit(1, "slack_api_base %r must be an https URL" % (base,))
 
 
 def _bad(msg):
@@ -231,6 +240,11 @@ def load_config(path):
             token = fh.read().strip()
     except OSError as exc:
         _bad("cannot read slack_token_file: %s" % exc.strerror)
+    try:
+        if os.stat(token_path).st_mode & 0o077:
+            log("warning: %s is readable by other users; run chmod 600 on it" % token_path)
+    except OSError:
+        pass
     if not token.startswith("xoxp-"):
         _bad("slack token must be a per-user xoxp- token; bot tokens are unsupported")
     return Config(data, token)
@@ -322,11 +336,18 @@ class Store:
         self.lock_path = os.path.join(state_dir, "state.lock")
 
     def load(self):
+        state = {}
         try:
             with open(self.state_path) as fh:
-                state = json.load(fh)
-        except (OSError, ValueError):
-            state = {}
+                text = fh.read()
+            if text.strip():
+                state = json.loads(text)
+        except OSError:
+            pass
+        except ValueError as exc:
+            raise Exit(1, "%s is corrupt (%s); move it aside to start fresh" % (self.state_path, exc))
+        if not isinstance(state, dict):
+            raise Exit(1, "%s is corrupt: not a JSON object" % self.state_path)
         state.setdefault("version", 1)
         state.setdefault("claims", {})
         jobs = []
@@ -335,8 +356,10 @@ class Store:
                 for line in fh:
                     if line.strip():
                         jobs.append(json.loads(line))
-        except (OSError, ValueError):
+        except OSError:
             pass
+        except ValueError as exc:
+            raise Exit(1, "%s is corrupt (%s); move it aside to start fresh" % (self.jobs_path, exc))
         return state, jobs
 
     def state(self):
@@ -460,6 +483,8 @@ class GH:
 def extract_pr_refs(text):
     seen, refs = set(), []
     for m in PR_URL_RE.finditer(text or ""):
+        if m.group(2) in (".", "..") or m.group(3) in (".", ".."):
+            continue
         ref = (m.group(1).lower(), m.group(2), m.group(3), int(m.group(4)))
         if ref not in seen:
             seen.add(ref)
@@ -469,7 +494,7 @@ def extract_pr_refs(text):
 
 def parse_pr_url(url):
     m = re.match(r"^https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/pull/(\d+)/?$", url or "")
-    if not m:
+    if not m or m.group(1) in (".", "..") or m.group(2) in (".", ".."):
         raise Exit(1, "not a github.com PR URL: %s" % url)
     return m.group(1), m.group(2), int(m.group(3))
 
@@ -496,12 +521,17 @@ def split_chunks(text, limit):
     return chunks
 
 
+def slack_escape(value):
+    """Slack mrkdwn treats & < > as markup; escape them so review text cannot render as a link or mention."""
+    return str(value).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
 def render_gate_text(job_id, pr_url, body, findings):
-    lines = ["agent-review-ready gate: %s" % job_id, pr_url, "", "Review body:", body, "",
+    lines = ["agent-review-ready gate: %s" % job_id, pr_url, "", "Review body:", slack_escape(body), "",
              "Findings (%d):" % len(findings)]
     for f in findings:
-        lines.append("- %s:%s [%s/%s] %s" % (f.get("path"), f.get("line"), f.get("side"),
-                                             f.get("severity"), f.get("text")))
+        lines.append("- %s:%s [%s/%s] %s" % tuple(slack_escape(f.get(k)) for k in ("path", "line", "side",
+                                                                                   "severity", "text")))
     lines += ["", "Reply in this thread with `post` to post this review, or `discard`."]
     return "\n".join(lines)
 
@@ -516,6 +546,8 @@ def load_findings(path):
     if not isinstance(data, dict) or not isinstance(data.get("body", ""), str) \
             or not isinstance(data.get("findings", []), list):
         raise Exit(1, "findings file must be {body, findings: [...]}")
+    if not all(isinstance(f, dict) for f in data.get("findings", [])):
+        raise Exit(1, "every entry in findings must be an object")
     return data, hashlib.sha256(raw).hexdigest()
 
 
@@ -1004,8 +1036,9 @@ class Watcher:
             sha = pr["head"]["sha"]
 
             def fn(state, jobs, e=entry):
+                out = None
                 for x in jobs:
-                    if x["job_id"] == e["job_id"]:
+                    if x["job_id"] == e["job_id"] and x["status"] == "queued":
                         x["status"] = "reviewing"
                         x["updated_at"] = now()
                         x["job"]["head_sha"] = sha
@@ -1017,6 +1050,8 @@ class Watcher:
                     c["updated_at"] = now()
                 return out
             job = self.store.update(fn)
+            if job is None:
+                continue  # another next-job caller took it first
             print(json.dumps(job, sort_keys=True))
             return 0
 
@@ -1242,7 +1277,6 @@ class Watcher:
             if pg.get("job_id") != job_id or pg.get("outcome") != "post" or pg.get("sha256") != digest:
                 log("post refused: the human gate has not passed for %s" % job_id)
                 return 5
-        self.store.update(lambda s, j: s["claims"][key].__setitem__("post_started", {"job_id": job_id, "at": now()}))
         pr = self.gh.api("repos/%s/%s/pulls/%d" % (owner, repo, number))
         head = job["head_sha"]
         body = data.get("body", "")

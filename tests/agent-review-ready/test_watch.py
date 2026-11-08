@@ -580,7 +580,7 @@ def test_post_one_review_call_with_commit_and_inline_comments(env, capsys):
     assert payload["event"] == "COMMENT" and payload["commit_id"] == "a" * 40
     assert payload["comments"] == [{"path": "src/a.py", "line": 2, "side": "RIGHT", "body": "[minor] Handle errors"}]
     claim = env.state()["claims"]["Workiva/widgets#1"]
-    assert claim["status"] == "done" and claim["rounds"][0]["outcome"] == "posted" and claim["post_started"]
+    assert claim["status"] == "done" and claim["rounds"][0]["outcome"] == "posted"
     assert [r for r in env.replies(msg) if "posted review" in r["text"]]
 
 
@@ -1255,3 +1255,42 @@ def test_e2e_claim_bundle_stub_skill_gate_post(env, tmp_path):
     assert run_cli(env, "ack", job["job_id"]).returncode == 0
     assert len(env.claim_replies(msg)) == 1
     assert [d for d in os.listdir(env.tmp) if d == ".git"] == []
+
+
+# -- round 1 hardening
+
+def test_gate_text_escapes_slack_markup(env):
+    text = env.watch.render_gate_text("j1", "https://github.com/Workiva/w/pull/1", "see <!channel> & <http://x|y>",
+                                      [{"path": "a<b>.py", "line": 1, "side": "RIGHT", "severity": "minor",
+                                        "text": "<@U1> & co"}])
+    assert "<!channel>" not in text and "<@U1>" not in text and "&lt;!channel&gt; &amp;" in text
+
+
+def test_slack_base_must_be_https_or_loopback_http(env):
+    assert env.watch.check_slack_base("https://slack.com/api") == "https://slack.com/api"
+    assert env.watch.check_slack_base("http://127.0.0.1:9999") == "http://127.0.0.1:9999"
+    for bad in ("file:///etc/passwd", "http://evil.example/api", "ftp://x"):
+        with pytest.raises(env.watch.Exit):
+            env.watch.check_slack_base(bad)
+
+
+def test_corrupt_state_file_fails_loudly(env):
+    cfg_path = env.config()
+    cfg = env.watch.load_config(cfg_path)
+    os.makedirs(cfg.state_dir, exist_ok=True)
+    with open(os.path.join(cfg.state_dir, "state.json"), "w") as fh:
+        fh.write("{not json")
+    with pytest.raises(env.watch.Exit):
+        env.watch.Store(cfg.state_dir).load()
+
+
+def test_world_readable_token_warns(env, capsys):
+    cfg_path = env.config()
+    os.chmod(env.tmp / "token-rev", 0o644)
+    env.watch.load_config(cfg_path)
+    assert "readable by other users" in capsys.readouterr().err
+
+
+def test_dot_segments_are_not_pr_refs(env):
+    refs = env.watch.extract_pr_refs("https://github.com/../x/pull/1 https://github.com/Workiva/./pull/2")
+    assert refs == []

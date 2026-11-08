@@ -101,6 +101,7 @@ class Env:
     def config(self, name="rev", **over):
         tok = self.tmp / ("token-" + name)
         tok.write_text("xoxp-%s\n" % name)
+        tok.chmod(0o600)
         uid = {"rev": "UREV", "rev2": "UREV2"}[name]
         cfg = {"slack_token_file": str(tok), "slack_user_id": uid, "github_login": name + "-gh",
                "channel_id": self.CHANNEL, "claim_emoji": "eyes", "repo_allowlist": ["Workiva/*"],

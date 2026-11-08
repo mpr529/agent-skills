@@ -22,7 +22,9 @@ review diffs and call its subcommands. The watcher never runs Claude and never r
 
 1. Create a Slack user token (`xoxp-`, scopes `channels:history`, `channels:read`, `chat:write`, `reactions:read`,
    `reactions:write`, `im:write`, `im:history`; use the `groups:*`/`mpim:*` variants for private channels). Put it in a
-   file readable only by you. Bot tokens are rejected at config load (exit 1).
+   file readable only by you (`chmod 600`; the watcher warns otherwise). Bot tokens are rejected at config load
+   (exit 1). Hardening: deny the review agent session reads of the token file and `state_dir` (for example with
+   `permissions.deny` `Read(...)` rules), so untrusted PR content cannot lead it to the token.
 2. Copy `agent-review-ready.example.json` to `~/.config/agent-review-ready/config.json` and fill it in. Review
    skills are plain names (`[a-z0-9-]+`); a plugin skill `plugin:skill` needs a `review_skill_labels` entry giving
    a `[a-z0-9-]+` label. `gh` must be logged in.
