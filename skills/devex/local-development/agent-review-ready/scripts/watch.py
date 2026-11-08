@@ -672,7 +672,7 @@ class Watcher:
             log("claim re-read failed: %s" % exc)
             return True
         mine = claim.get("reply_ts")
-        return not any(tskey(m["ts"]) < tskey(mine) for m in valid)
+        return not any(tskey(m["ts"]) < tskey(mine) and m.get("user") != self.cfg.slack_user_id for m in valid)
 
     # -- cycle
     def run_cycle(self):
@@ -1232,7 +1232,12 @@ class Watcher:
 
     def poll_gate(self, key, job_id, guarded, record):
         while True:
-            pg = self.store.state()["claims"][key]["pending_gate"]
+            claim = self.store.state()["claims"].get(key)
+            pg = (claim or {}).get("pending_gate")
+            if not pg:
+                raise Exit(6, "claim for %s is gone; stop work on this job" % key)
+            if pg.get("outcome"):
+                return pg["outcome"]
             if now() - pg["started_at"] > self.cfg.gate_timeout_hours * 3600:
                 record(outcome="timeout")
                 return "timeout"
@@ -1326,9 +1331,9 @@ class Watcher:
             except GhError as exc:
                 log("listing reviews failed: %s" % exc)
                 existing = []
-            for r in existing:
-                if (r.get("user") or {}).get("login", "").lower() == self.github_login.lower() \
-                        and r.get("commit_id") == head and r.get("html_url") not in prior:
+            for r in existing:  # also on attempt 0: a crashed earlier run may have posted
+                if r.get("state") != "PENDING" and r.get("commit_id") == head and r.get("html_url") not in prior \
+                        and (r.get("user") or {}).get("login", "").lower() == self.github_login.lower():
                     return r["html_url"]
             try:
                 resp = self.gh.post(path_api, payload)
@@ -1452,6 +1457,9 @@ def main(argv=None):
         return 2
     except (RateLimited, SlackFatal) as exc:
         log("Slack unavailable: %s" % exc)
+        return 4
+    except (SlackError, GhError) as exc:
+        log("Slack or GitHub call failed: %s" % exc)
         return 4
     except KeyboardInterrupt:
         return 130

@@ -1294,3 +1294,13 @@ def test_world_readable_token_warns(env, capsys):
 def test_dot_segments_are_not_pr_refs(env):
     refs = env.watch.extract_pr_refs("https://github.com/../x/pull/1 https://github.com/Workiva/./pull/2")
     assert refs == []
+
+
+# -- round 2 hardening
+
+def test_main_maps_slack_and_gh_errors_to_exit_4(env, monkeypatch):
+    for exc in (env.watch.SlackError("channel_not_found"), env.watch.GhError(404, "boom")):
+        def boom(args, exc=exc):
+            raise exc
+        monkeypatch.setattr(env.watch, "dispatch", boom)
+        assert env.watch.main(["--once"]) == 4

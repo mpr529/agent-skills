@@ -55,8 +55,8 @@ For each job line (fields: `job_id`, `kind` review|rereview, `pr_url`, `repo`, `
    Findings without a path and integer line go in the review body.
 4. No findings: `ack <job_id> --outcome no-findings`. Every skill failed: `ack <job_id> --outcome all-skills-failed`.
    Neither posts a review; each writes a thread note.
-5. Otherwise `gate-wait --job <id> --findings <file>`; the last stdout line is `post`, `discard` or `timeout`.
-   On `post`, run `post --job <id> --findings <file>`; it prints the review URL. Then `ack <job_id>`.
+5. Otherwise, when the job's `human_gate` is true, `gate-wait --job <id> --findings <file>`; the last stdout line is `post`, `discard` or `timeout`.
+   With `human_gate` false skip `gate-wait` and go straight to `post`. On `post`, run `post --job <id> --findings <file>`; it prints the review URL. Then `ack <job_id>`.
 6. `release <pr_url>` abandons a claim (deletes your reply, removes the emoji you added).
 
 Unsupported review skills: skills that need a checkout or write to the repo (for example `pr-prepare`) cannot run
