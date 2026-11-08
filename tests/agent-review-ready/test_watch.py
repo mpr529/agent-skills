@@ -1315,3 +1315,27 @@ def test_late_gate_outcome_does_not_revive_released_claim(env):
     w.finish_round(key, job["job_id"], "discard")
     claim = env.state()["claims"][key]
     assert claim["status"] == "released"
+
+
+def test_poll_gate_stops_when_claim_released(env):
+    w, msg, job = one_job(env)
+    key = "Workiva/widgets#1"
+    w.store.update(lambda s, j: s["claims"][key].update(
+        pending_gate={"job_id": job["job_id"], "outcome": None, "started_at": time.time(), "dm_channel": "D1",
+                      "dm_ts": "1.0", "own_ts": [], "seen_ts": []}))
+    w.release_claim(key)
+    with pytest.raises(env.watch.Exit) as exc:
+        w.poll_gate(key, job["job_id"], lambda c: c(), lambda **kw: None)
+    assert exc.value.code == 6
+
+
+def test_prepare_diff_quotes_base_ref(env):
+    w, msg, job = one_job(env)
+    seen = []
+
+    def fake_api(path, paginate=False, accept=None):
+        seen.append(path)
+        return "diff" if accept else {"base": {"ref": "feat/x#1?"}, "title": "t", "user": {"login": "u"}}
+    w.gh.api = fake_api
+    w.cmd_prepare_diff(job["job_id"])
+    assert any("/compare/feat/x%231%3F..." in p for p in seen)
