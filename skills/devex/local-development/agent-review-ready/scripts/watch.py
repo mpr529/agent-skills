@@ -548,7 +548,7 @@ def load_findings(path):
         raise Exit(1, "findings file must be {body, findings: [...]}")
     if not all(isinstance(f, dict) for f in data.get("findings", [])):
         raise Exit(1, "every entry in findings must be an object")
-    return data, hashlib.sha256(raw).hexdigest()
+    return data, hashlib.sha512(raw).hexdigest()
 
 
 # ----------------------------------------------------------------------------- watcher
@@ -1152,12 +1152,12 @@ class Watcher:
                 raise Exit(1, "no claim for %s" % key)
             pg = c.get("pending_gate")
             if pg and pg.get("job_id") == job_id:
-                if pg["sha256"] != digest or pg["findings_path"] != path:
+                if pg["digest"] != digest or pg["findings_path"] != path:
                     raise Exit(1, "findings differ from the file recorded for this gate")
                 resumed["yes"] = True
                 return dict(pg)
             c["pending_gate"] = {"job_id": job_id, "dm_pending": True, "dm_ts": None, "dm_channel": None,
-                                 "outcome": None, "findings_path": path, "sha256": digest, "started_at": now(),
+                                 "outcome": None, "findings_path": path, "digest": digest, "started_at": now(),
                                  "own_ts": [], "seen_ts": [], "notice_ts": None}
             c["status"] = "gated"
             c["updated_at"] = now()
@@ -1283,7 +1283,7 @@ class Watcher:
             return 0
         if self.cfg.human_gate:
             pg = claim.get("pending_gate") or {}
-            if pg.get("job_id") != job_id or pg.get("outcome") != "post" or pg.get("sha256") != digest:
+            if pg.get("job_id") != job_id or pg.get("outcome") != "post" or pg.get("digest") != digest:
                 log("post refused: the human gate has not passed for %s" % job_id)
                 return 5
         pr = self.gh.api("repos/%s/%s/pulls/%d" % (owner, repo, number))
@@ -1291,6 +1291,8 @@ class Watcher:
         body = data.get("body", "")
         if pr["head"]["sha"] != head:
             body += "\n\nreviewed %s" % head
+        marker = review_marker(job_id)
+        body += "\n\n_Agent-generated review (agent-review-ready), approved by the reviewer before posting._\n" + marker
         path_api = "repos/%s/%s/pulls/%d/reviews" % (owner, repo, number)
         inline, extra = [], []
         for f in data.get("findings", []):
@@ -1303,7 +1305,7 @@ class Watcher:
         fallback_body = body + "\n\n" + "\n".join(
             ["- %s:%s [%s] %s" % (f.get("path"), f.get("line"), f.get("severity", "info"), f.get("text", ""))
              for f in data.get("findings", [])])
-        url = self.post_with_retries(path_api, job_id, head, full_body, inline, fallback_body, key)
+        url = self.post_with_retries(path_api, job_id, head, full_body, inline, fallback_body, key, marker)
         if url is None:
             self.store.update(lambda s, j: s["claims"][key].update(status="post_failed", updated_at=now()))
             print("post_failed")
@@ -1323,7 +1325,7 @@ class Watcher:
         self.say(claim, "agent-review-ready: posted review for %s: %s" % (job_id, url))
         return 0
 
-    def post_with_retries(self, path_api, job_id, head, full_body, inline, fallback_body, key):
+    def post_with_retries(self, path_api, job_id, head, full_body, inline, fallback_body, key, marker):
         prior = {r.get("review_url") for r in self.store.state()["claims"][key]["rounds"]}
         payload = {"commit_id": head, "event": "COMMENT", "body": full_body}
         if inline:
@@ -1337,7 +1339,7 @@ class Watcher:
                 existing = []
             for r in existing:  # also on attempt 0: a crashed earlier run may have posted
                 if r.get("state") != "PENDING" and r.get("commit_id") == head and r.get("html_url") not in prior \
-                        and (r.get("user") or {}).get("login", "").lower() == self.github_login.lower():
+                        and marker in (r.get("body") or "") and (r.get("user") or {}).get("login", "").lower() == self.github_login.lower():
                     return r["html_url"]
             try:
                 resp = self.gh.post(path_api, payload)
@@ -1350,6 +1352,10 @@ class Watcher:
             if attempt < 2:
                 sleep(2 ** attempt)
         return None
+
+
+def review_marker(job_id):
+    return "<!-- agent-review-ready:job=%s -->" % job_id
 
 
 def parse_key(key):

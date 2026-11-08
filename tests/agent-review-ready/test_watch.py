@@ -10,7 +10,9 @@ import time
 
 import pytest
 
-from conftest import FILES, SCRIPT
+from conftest import FILES, SCRIPT, load_watch
+
+W = load_watch()
 
 GATE_POST = {"when_text": "^agent-review-ready gate:", "channel_prefix": "D", "user": "UREV", "reply": "post"}
 
@@ -474,13 +476,13 @@ def test_gate_invalid_auth_exits_2_and_resumes_without_second_dm(env, capsys):
 def _crash_state(env, job, f, with_dm):
     import hashlib
     cfg = env.watcher().cfg
-    digest = hashlib.sha256(open(f, "rb").read()).hexdigest()
+    digest = hashlib.sha512(open(f, "rb").read()).hexdigest()
 
     def fn(state, jobs):
         c = state["claims"]["Workiva/widgets#1"]
         c["status"] = "gated"
         c["pending_gate"] = {"job_id": job["job_id"], "dm_pending": True, "dm_ts": None, "dm_channel": None,
-                             "outcome": None, "findings_path": os.path.realpath(f), "sha256": digest,
+                             "outcome": None, "findings_path": os.path.realpath(f), "digest": digest,
                              "started_at": env.watch.now(), "own_ts": [], "seen_ts": [], "notice_ts": None}
     env.watch.Store(cfg.state_dir).update(fn)
     if with_dm:
@@ -691,11 +693,25 @@ def test_post_rerun_after_crash_posts_nothing(env, capsys):
     w, msg, job, f = setup_gate(env)
     approve(env, job, f)
     env.pr(1, reviews=[{"id": 9, "user": {"login": "rev-gh"}, "commit_id": "a" * 40, "state": "COMMENTED",
+                        "body": "x\n" + W.review_marker(job["job_id"]),
                         "html_url": "https://github.com/Workiva/widgets/pull/1#pullrequestreview-9"}])
     capsys.readouterr()
     assert cmd(env, "rev", "post", "--job", job["job_id"], "--findings", f) == 0
     assert capsys.readouterr().out.strip().endswith("pullrequestreview-9")
     assert env.reviews_posted() == []
+
+
+def test_post_ignores_manual_review_by_same_login(env, capsys):
+    w, msg, job, f = setup_gate(env)
+    approve(env, job, f)
+    env.pr(1, reviews=[{"id": 9, "user": {"login": "rev-gh"}, "commit_id": "a" * 40, "state": "COMMENTED",
+                        "body": "my own manual review",
+                        "html_url": "https://github.com/Workiva/widgets/pull/1#pullrequestreview-9"}])
+    capsys.readouterr()
+    assert cmd(env, "rev", "post", "--job", job["job_id"], "--findings", f) == 0
+    assert not capsys.readouterr().out.strip().endswith("pullrequestreview-9")
+    body = env.pr_state(1)["reviews"][-1].get("body", "")
+    assert "Agent-generated review" in body and W.review_marker(job["job_id"]) in body
 
 
 def test_unknown_job_ids_exit_1(env):

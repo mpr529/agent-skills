@@ -23,12 +23,23 @@ review diffs and call its subcommands. The watcher never runs Claude and never r
 1. Create a Slack user token (`xoxp-`, scopes `channels:history`, `channels:read`, `chat:write`, `reactions:read`,
    `reactions:write`, `im:write`, `im:history`; use the `groups:*`/`mpim:*` variants for private channels). Put it in a
    file readable only by you (`chmod 600`; the watcher warns otherwise). Bot tokens are rejected at config load
-   (exit 1). Hardening: deny the review agent session reads of the token file and `state_dir` (for example with
-   `permissions.deny` `Read(...)` rules), so untrusted PR content cannot lead it to the token.
+   (exit 1).
+   **Required hardening:** the review agent reads untrusted diffs and has a shell, so the human gate is only as strong
+   as its session permissions. Put `permissions.deny` rules in the agent session's settings that cover the token
+   file, `state_dir`, and `~/.config/agent-review-ready/` (config) for both `Read` and `Edit`/`Write`, and `Bash`
+   rules that block `gh api` write calls and `gh pr review`/`gh pr comment`. The agent must post only through
+   `watch.py post`. Without these rules a prompt injection in a PR could flip `human_gate` or post directly.
 2. Copy `agent-review-ready.example.json` to `~/.config/agent-review-ready/config.json` and fill it in. Review
    skills are plain names (`[a-z0-9-]+`); a plugin skill `plugin:skill` needs a `review_skill_labels` entry giving
    a `[a-z0-9-]+` label. `gh` must be logged in.
 3. Start it per `references/launch-modes.md` (Zellij cron with `--once`, or an iTerm pane with `--loop`).
+
+## Scope
+
+macOS only (it uses `osascript` notifications), launched from Zellij or iTerm. Every reviewer in the channel must run
+the same version, because claim replies must match the format exactly. The gate DM and thread notes are sent from
+your own Slack user, so they do not notify you: watch the iTerm `--loop` alert, and a gate expires after 24 h.
+Posted reviews end with an agent-generated notice and a hidden per-job marker used to recognise the watcher's own review.
 
 ## What the watcher does
 
