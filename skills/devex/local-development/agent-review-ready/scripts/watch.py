@@ -670,7 +670,7 @@ class Watcher:
             valid = self.valid_claims(msgs, claim["thread_ts"])
         except SlackError as exc:
             log("claim re-read failed: %s" % exc)
-            return True
+            raise  # fail closed: unknown winner must not post or start work (main maps SlackError to exit 4)
         mine = claim.get("reply_ts")
         return not any(tskey(m["ts"]) < tskey(mine) and m.get("user") != self.cfg.slack_user_id for m in valid)
 
@@ -792,7 +792,10 @@ class Watcher:
         if not triggers or claim["status"] not in ("done", "post_failed"):
             return
         latest = max(triggers, key=lambda c: c["id"])
-        if now() - parse_iso(latest["created_at"]) > self.cfg.gate_timeout_hours * 3600:
+        # A trigger that arrived while this claim was busy (before it finished) was not missed by an offline
+        # watcher, however long the gate took, so only triggers newer than the finish time can be stale.
+        arrived_while_busy = parse_iso(latest["created_at"]) <= float(claim.get("updated_at") or 0)
+        if not arrived_while_busy and now() - parse_iso(latest["created_at"]) > self.cfg.gate_timeout_hours * 3600:
             self.offline_notice(key, claim, latest, author)
             return
         ids = [c["id"] for c in triggers]

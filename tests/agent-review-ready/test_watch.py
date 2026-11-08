@@ -797,6 +797,45 @@ def test_trigger_during_review_queues_one_rereview_after(env):
     assert len(jobs) == 1 and jobs[0]["kind"] == "rereview"
 
 
+def _age_claim(env, claim_age_h, finished_age_h):
+    st = env.watch.Store(str(env.tmp / "state-rev"))
+    key = "Workiva/widgets#1"
+
+    def fn(s, j):
+        s["claims"][key]["claim_ts"] = "%.6f" % (time.time() - claim_age_h * 3600)
+        s["claims"][key]["updated_at"] = time.time() - finished_age_h * 3600
+    st.update(fn)
+
+
+def _iso_ago(hours):
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - hours * 3600))
+
+
+def test_old_trigger_that_arrived_while_busy_still_rereviews(env):
+    w, msg, job = rereview_setup(env)
+    _age_claim(env, claim_age_h=40, finished_age_h=1)
+    comment(env, 95, created=_iso_ago(30))  # arrived mid-round, finished 1h ago
+    jobs = w.run_cycle()
+    assert len(jobs) == 1 and jobs[0]["kind"] == "rereview"
+    assert env.state()["claims"]["Workiva/widgets#1"]["status"] != "released"
+
+
+def test_old_trigger_after_finish_still_gets_offline_notice(env):
+    w, msg, job = rereview_setup(env)
+    _age_claim(env, claim_age_h=60, finished_age_h=50)
+    comment(env, 96, created=_iso_ago(30))  # arrived after finish, unseen for >24h
+    assert w.run_cycle() == []
+    assert env.state()["claims"]["Workiva/widgets#1"]["status"] == "released"
+
+
+def test_still_winner_fails_closed_on_slack_error(env):
+    w, msg, job = one_job(env, env.watcher(human_gate=False))
+    claim = env.state()["claims"]["Workiva/widgets#1"]
+    env.stub.fail("conversations.replies", "channel_not_found")
+    with pytest.raises(env.watch.SlackError):
+        w.still_winner("Workiva/widgets#1", claim)
+
+
 def test_trigger_before_claim_ignored(env):
     w, msg, job = rereview_setup(env)
     comment(env, 91, created="2000-01-01T00:00:00Z")
