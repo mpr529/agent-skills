@@ -1,0 +1,12 @@
+#!/bin/bash
+. "$(dirname "$0")/_lib.sh"
+if [ "$UNAME_VALUE" != "Linux" ]; then exec /usr/bin/uname "$@"; fi
+case "${1:-}" in
+  -s|"") echo "Linux" ;;
+  -m|-p|-i) echo "x86_64" ;;
+  -r) echo "6.8.0-cursor" ;;
+  -n) echo "$HOSTNAME_VALUE" ;;
+  -o) echo "GNU/Linux" ;;
+  -v) echo "#1 SMP PREEMPT_DYNAMIC" ;;
+  *) echo "Linux $HOSTNAME_VALUE 6.8.0-cursor #1 SMP PREEMPT_DYNAMIC x86_64 x86_64 x86_64 GNU/Linux" ;;
+esac

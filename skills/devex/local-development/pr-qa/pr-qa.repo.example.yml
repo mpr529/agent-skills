@@ -1,0 +1,65 @@
+# pr-qa REPO configuration — commit as .claude/pr-qa.yml at the repo root.
+# Read from the BASE branch (a PR cannot change its own QA config); changes take
+# effect once merged. artifacts_*, slack_*, secrets_env_file, check_env_vars and
+# bender_mcp_url are ignored here.
+
+# How the PR is exercised. `bender-http` (default) deploys via Bender and runs
+# HTTP checks; the keys below it (qa_services ... auto_tags) apply only to it.
+# `script` is for repos with no deployable service (e.g. a GitHub Action): a
+# repo-owned script, read from the BASE branch, does the exercising. Contract
+# (QA_MODE=list|run, QA_OUT/plan.json and results.json) is in pr-qa's SKILL.md.
+# qa_driver: bender-http
+# qa_driver: script
+# qa_script: qa/run.sh
+# (starting point: qa-run.example.sh next to this file; one relative path, [A-Za-z0-9._/-] only)
+# qa_script_timeout_minutes: 20     # default 20, max 60
+# qa_script_env: [MY_QA_TOKEN]      # must also be in your user config's check_env_vars
+
+# Several kinds of QA in one repo (e.g. a deployed service plus a CLI/worker):
+# put each kind's keys under `qa_types` and mark one `default: true`. Run with
+# /pr-qa <PR> [type=<name>]. Each entry overrides the top-level keys for its run;
+# keys outside `qa_types` are the shared defaults. Shallow merge: a type inherits
+# top-level keys it doesn't set (e.g. `qa_services`), so give every type its own
+# `qa_driver` and targets. Without `qa_types` the file
+# is used as is.
+# qa_types:
+#   service:
+#     default: true
+#     qa_driver: bender-http
+#     qa_services: [my-service-dev-01]
+#   worker:
+#     qa_driver: script
+#     qa_script: qa/worker/run.sh
+#     qa_script_env: [MY_QA_TOKEN]
+
+# Deploy targets, tried in order; the first one Bender reports available is used.
+# Override per run with /pr-qa <PR> service=<name>.
+qa_services:
+  - my-service-dev-01
+  - my-service-dev-02
+
+# Deploy target -> committed regression suite directory (qa/checks/<suite>/).
+# Single-service repos can leave this out and keep checks flat in qa/checks/.
+# qa_suites:
+#   my-service-dev-01: api
+#   my-ui-dev-01: ui
+
+# {service} is replaced with the chosen qa_services entry. The resolved host must
+# match *.wk-dev.wdesk.org or pr-qa stops.
+# base_url_template: "https://h.wk-dev.wdesk.org/s/{service}"
+# cluster: wk-dev
+# reserve_minutes: 60
+
+# Readiness after the deployed SHA matches: poll until this returns `status`.
+# Prefer a route that fails until the service is fully initialised, not just a
+# liveness probe. ${VARS} must be listed in your user config's check_env_vars.
+ready_check:
+  path: /health
+  # headers:
+  #   Authorization: "Bearer ${MY_SERVICE_QA_TOKEN}"
+  status: 200
+  timeout_minutes: 15
+
+# Tags executed automatically. `cluster` needs kubectl access; `human` is always
+# handed back as a checklist.
+# auto_tags: [auto]

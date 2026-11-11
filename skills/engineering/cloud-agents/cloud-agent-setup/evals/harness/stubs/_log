@@ -1,0 +1,4 @@
+#!/bin/bash
+# Internal: append a line to commands.log (used by generated install scripts).
+. "$(dirname "$0")/_lib.sh"
+ca_log "$@"
