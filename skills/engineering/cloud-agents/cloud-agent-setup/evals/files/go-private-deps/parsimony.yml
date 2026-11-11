@@ -1,0 +1,4 @@
+name: billing-service
+git:
+  repo: https://github.com/Workiva/parsimony-specs.git # shared API specs
+  ref: master

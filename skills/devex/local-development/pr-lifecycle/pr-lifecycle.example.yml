@@ -1,0 +1,79 @@
+# pr-lifecycle USER configuration — settings that follow you across repos.
+# Copy to pr-lifecycle.yml inside the skill's install dir and customize. The dir is
+# wherever your tool installed the skill: .claude/skills/pr-lifecycle,
+# .cursor/skills/pr-lifecycle or .agents/skills/pr-lifecycle (project), or the same
+# under ~ (user). SKILL.md's find_skill_dir resolves it.
+#
+# Repo-specific settings (QA runner/paths, merge-gate checks, plan-review depth)
+# belong in the target repo's committed .claude/pr-lifecycle.yml — see
+# pr-lifecycle.repo.example.yml. Repo config overrides this file key-by-key,
+# except artifacts_*, jira_*, slack_*, and cursor_* keys, which are only read from here.
+
+# Must match /pr-prepare's rounds.yml — Step 7 hands off to it and both skills
+# read/write the same PR's stages in the ai-sdlc-artifacts service.
+artifacts_base_url: "https://h.wk-dev.wdesk.org/s/ai-sdlc-artifacts"
+# File containing a line API_KEY=<key>.
+artifacts_api_key_source: ~/.env.myapp.local
+
+# Jira access for Step 2 (ticket snapshot) — same pattern as the jira-ticket skill.
+jira_base: https://jira.atl.workiva.net
+jira_token_env: JIRA_TOKEN
+
+# Optional: Cursor as a usage source for cost tracking, used when there is no Claude Code
+# transcript (e.g. running in Cursor). Not set = Claude transcripts only. User config only;
+# a repo config cannot set any cursor_* key.
+# File containing a line CURSOR_API_KEY=<key>. Cloud Agent usage needs a user/service-account
+# key; local-session usage (Admin API) needs a team admin key. The key is read only by
+# fetch-cursor-usage.py and never passed on a command line.
+# cursor_api_key_source: ~/.env.cursor
+# Cursor Cloud Agent id (bc-...); the CURSOR_AGENT_ID env var overrides it.
+# cursor_agent_id: bc-00000000-0000-0000-0000-000000000001
+# Your Cursor account email, for local sessions (usage events for you from the PR's start until
+# now). Window-attributed and approximate: hourly aggregation, may lag, may include unrelated work.
+# cursor_user_email: you@example.com
+
+# Slack notifications — same shape as pr-prepare's config. If enabled, this skill
+# posts its own dispatch/ticket/plan/implement/CI updates as separate messages;
+# it never posts into pr-prepare's own review-cycle thread.
+slack_notifications: false
+# slack_channel: D...
+# slack_token_env: MY_SLACK_BOT_TOKEN
+# slack_token_source: ~/.env.myapp.local
+
+# Sub-agent roles -> model names (whatever your tool accepts). Empty or omitted =
+# your tool's default model. Pick different models for planner vs plan_reviewer vs
+# adversarial_verifier where you can, so the critic doesn't share the author's
+# blind spots. Tools with no sub-agent facility ignore this and run each role
+# sequentially in a fresh pass.
+agent_models: {}
+# agent_models:
+#   planner: opus
+#   plan_reviewer: sonnet
+#   adversarial_verifier: opus
+#   implementer: sonnet
+
+# Optional personal defaults for repo-scoped caps, used when a repo doesn't set
+# them. Don't put qa_* keys here — QA paths and services never carry across repos.
+# plan_review_rounds: 0
+# max_ci_fix_attempts: 2
+# max_merge_conflict_attempts: 2
+# max_qa_attempts: 2
+
+# Optional: enables dollar figures in the 09-cost stage. USD per million tokens,
+# keyed by model id. Look the numbers up yourself; the skill never hardcodes
+# prices. Optional: overrides the shared daily rate card (public AWS list prices,
+# fetched by fetch-prices.py) for specific models, e.g. negotiated rates.
+# model_prices:
+#   claude-opus-5-5:
+#     input: 0.00
+#     output: 0.00
+#     cache_read: 0.00
+#     cache_write: 0.00
+
+# price_tier: standard   # or global
+# price_region: us-east-1
+
+# Your default for whether Finalization undrafts the PR (`gh pr ready`). false
+# leaves it as a draft so you choose when reviewers are pinged; a repo config
+# can't turn it back on. See auto_ready in SKILL.md.
+# auto_ready: false

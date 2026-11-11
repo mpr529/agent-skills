@@ -1,7 +1,6 @@
 ---
 name: migrate-pnpm10-to-pnpm11
 description: Migrate the current repository to pnpm v11
-user_invocable: true
 metadata:
   author: Matthew Nitschke
   version: "1.0"
@@ -14,23 +13,21 @@ Follow these steps in order. Complete each step fully before moving to the next.
 ## 1. Adopt `@workiva/pnpm-plugin-config`
 
 First determine the necessary metadata using the following pnpm command:
-```console
-$ pnpm view @workiva/pnpm-plugin-config version dist.integrity
-version = '<latest version>'
-dist.integrity = 'sha512-<hash>'
+```shell
+$ pnpm view @workiva/pnpm-plugin-config version
 ```
 
-Add the following to the root `pnpm-workspace.yaml`, at the end of the file, based on the version and dist.integrity provided by the above command
+Add the following to the root `pnpm-workspace.yaml`, at the end of the file, based on the version provided by the above command
 ```yaml
 configDependencies:
-  "@workiva/pnpm-plugin-config": {{version}}+{{dist.integrity}}
+  "@workiva/pnpm-plugin-config": {{version}}
 ```
 
 ## 2. Update pnpm version to v11
 
 First determine the latest version of pnpm. Use this version in both `2a.` and `2b.` steps below
 
-```console
+```shell
 $ pnpm view pnpm version
 ```
 
@@ -76,27 +73,14 @@ Do not move `onlyBuiltDependencies`, this setting is removed in pnpm v11 and wil
 
 ## 4. Update dependabot to respect minimumReleaseAge
 
-Run the following command
-
-```console
-$ node --input-type=module --eval "
-import { hooks } from './node_modules/.pnpm-config/@workiva/pnpm-plugin-config/pnpmfile.mjs';
-const { minimumReleaseAge = 1440 } = hooks.updateConfig({});
-const days = Math.ceil(minimumReleaseAge / 1440);
-console.log(days);
-"
-```
-
-The npm package-ecosystem should be updated to include a `cooldown` of the above output number and exclude workiva deps
-
-* Do not add this if there is not an existing npm package-ecosystem. Assume dependencies are bumped other ways
+The npm package-ecosystem should be updated to include a `cooldown` of 8 days
 
 ```yaml
 updates:
   - package-ecosystem: npm
     # ...
     cooldown:
-      default-days: {{result from script}}
+      default-days: 8
       exclude: ["@workiva/*"]
 ```
 

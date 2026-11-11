@@ -1,30 +1,52 @@
 name: CI
 
 on:
-  push:
-    branches: 
-      - "master"
-      - "experiments/**/*"
-      - "_integration/**/*"
-    tags:
-      - "*"
   pull_request:
-    branches: 
-      - "*"
+  push:
+    branches:
+      - master
+    tags:
+      - "**"
 
 permissions:
   contents: read
   id-token: write
 
 jobs:
-  build-and-test:
+  validate:
+    name: Validate Agent Skills
+    uses: ./.github/workflows/validate.yaml
+  package:
+    name: Package Agent Skills
+    uses: ./.github/workflows/package.yaml
+  
+  tests:
     runs-on: small-al2023
     steps:
-      - uses: Workiva/gha-setup-credentials@v2.1.15
+      - uses: Workiva/gha-setup-credentials/python@v3.0.6
+        with:
+          package-manager: pip
       - uses: actions/checkout@v7
-
-      - name: Store Build Artifacts
-        uses: Workiva/gha-store-artifacts@v2.0.55
-
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install pytest and PyYAML
+        run: pip install pytest==9.1.1 pyyaml==6.0.2
+      - name: Run tests
+        run: |
+          # gha-setup-credentials exports these job-wide; only the pip
+          # install needs them, so test code does not inherit them.
+          unset ARTIFACTORY_PRO_USER ARTIFACTORY_PRO_PASS PIP_INDEX_URL PIP_EXTRA_INDEX_URL
+          rc=0
+          for dir in tests/*/; do
+            if [ -f "${dir}conftest.py" ]; then
+              python3 -m pytest "$dir" -q || rc=1
+            else
+              python3 -m unittest discover -s "$dir" -v || rc=1
+            fi
+          done
+          exit $rc
       - name: Upload Test Artifacts
-        uses: Workiva/gha-upload-test-reports@v2.0.45
+        if: always()
+        uses: Workiva/gha-upload-test-reports@v2.0.50
+    

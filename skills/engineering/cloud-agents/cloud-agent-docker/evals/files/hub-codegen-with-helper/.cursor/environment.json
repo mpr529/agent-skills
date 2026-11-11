@@ -1,0 +1,4 @@
+{
+  "install": "bash .cursor/docker-up.sh && ./generate.sh",
+  "start": "bash .cursor/docker-up.sh"
+}

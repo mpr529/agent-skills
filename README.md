@@ -1,10 +1,28 @@
 # agent-skills
 
-A curated repository of **recommended, vetted and supported agent skills** for engineering, product, and UX.
+The Engineering domain's governed repository of reusable AI agent skills. Skills developed here are owned by the engineering community and follow the agentskills.io SKILL.md spec. Skills promoted to the promoted/ folder are automatically packaged as plugins and distributed through the Workiva AI Marketplace.
 
 ## Purpose
 
 This repository defines the **standard, endorsed way of working with AI agents** at Workiva.
+
+---
+
+## Workiva AI Marketplace plugins
+
+[`marketplace.yaml`](./marketplace.yaml) groups skills into plugins. The [Workiva/ai-marketplace](https://github.com/Workiva/ai-marketplace) nightly sync reads it from the published `@workiva/agent-skills` package and publishes each plugin as `eng-<plugin-key>`, so changes appear in the marketplace after the next release of this package.
+
+| Plugin | Marketplace name | Skills |
+|---|---|---|
+| Frontend Development | `eng-frontend-development` | `add-analytics`, `typescript-development` |
+| Agent Readiness | `eng-agent-readiness` | `agentic-repo-optimizer` |
+| Architecture | `eng-architecture` | `akf-architecture-assessment`, `workiva-api-design-system` |
+| Dart to TypeScript Migration | `eng-dart-to-typescript-migration` | `dart-to-ts-migration` |
+| Workiva Cloud Agent env setup | `cloud-agent-setup` (Cursor only) | `cloud-agent-setup`, `cloud-agent-docker`, `cloud-agent-wk-local` |
+
+The `cloud-agents` plugin is the exception to the `eng-<plugin-key>` naming: ai-marketplace publishes it as `cloud-agent-setup`, for Cursor only, through an override on its side.
+
+To publish a skill through the marketplace, add its path (relative to `skills/`) to a plugin's `skills` list. Each plugin needs a `name`, a `description`, and at least one skill; two skills in one plugin cannot share a folder name.
 
 ---
 
@@ -21,15 +39,23 @@ Example — install all skills under `skills/engineering/frontend`:
 pnpx skills install https://github.com/Workiva/agent-skills/tree/master/skills/engineering/frontend
 ```
 
-Example — install just the `add-analytics` skill (GitHub tree URL or repo shorthand):
+Example — install just the `typescript-development` skill (GitHub tree URL or repo shorthand):
 
 ```sh
-pnpx skills install https://github.com/Workiva/agent-skills/tree/master/skills/engineering/frontend/add-analytics
+pnpx skills install https://github.com/Workiva/agent-skills/tree/master/skills/engineering/frontend/typescript-development
 ```
 
 ```sh
-pnpx skills add workiva/agent-skills/skills/engineering/frontend/add-analytics
+pnpx skills add workiva/agent-skills/skills/engineering/frontend/typescript-development
 ```
+
+**Skills that use other skills.** Some skills call others and stop with a message when one is missing. For example, `pr-lifecycle` uses `pr-plan`, `pr-prepare`, `pr-qa` and `pr-description-sync`. Install the whole `skills/devex/local-development` folder to get them together. If you upgrade a single skill, install the skills it names as well:
+
+```sh
+pnpx skills install https://github.com/Workiva/agent-skills/tree/master/skills/devex/local-development/pr-plan
+```
+
+Analytics guidance (instrumenting code with the Workiva analytics SDK) is not in this repository. Use the Analytics plugin (`wk-analytics`) in the AI Marketplace, which is maintained in [`Workiva/analytics`](https://github.com/Workiva/analytics).
 
 Browse the [`skills/`](./skills) tree to pick a folder or a specific skill path.
 
@@ -80,6 +106,14 @@ Do NOT add:
 ## How to contribute
 
 All contributions go through pull requests and must meet the standards in [`CONTRIBUTING.md`](./CONTRIBUTING.md).
+
+---
+
+## Published package contents
+
+The `@workiva/agent-skills` npm package contains only `skills/`, `marketplace.yaml`, and this README, as set by the `files` field in [`package.json`](./package.json). Skill `evals/` directories and Python bytecode (`__pycache__/`, `*.pyc`) stay in the repository for local development but are not published. Skill runtime files such as `general-skill-creator/eval-viewer/` are published.
+
+Run `pnpm test:pack` to build the tarball and check it. The check fails if the tarball contains an excluded path or is missing a skill listed in `marketplace.yaml`. CI runs the same check on every pull request.
 
 ---
 
