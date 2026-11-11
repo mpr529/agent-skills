@@ -5,7 +5,6 @@ description: >
   developer stories, tech radar, and Thursday CoP Client Tech meeting notes from Google Drive,
   then updates repo-local AI coding guidance to stay aligned. Run after each Thursday CoP meeting
   or any time golden path guidance may have changed.
-user_invocable: true
 metadata:
   owner: FEDX
   version: "1.0.0"
