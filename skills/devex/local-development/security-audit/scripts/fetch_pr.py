@@ -17,7 +17,7 @@ Every GitHub call goes through _gh(), which accepts only three read-only forms:
 Anything else raises DisallowedGhCall before a process is started.
 
 Exit codes: 0 ok, 2 bad input or disallowed call, 3 gh failure.
-Runtime dependencies: python3, gh; PyYAML only for the Aviary check (absent: parse_error).
+Runtime dependencies: python3, gh 2.48.0 or newer (`gh api --slurp` was added in 2.48.0); PyYAML only for the Aviary check (absent: parse_error).
 """
 import argparse
 import json
@@ -29,8 +29,9 @@ import sys
 import tempfile
 import urllib.parse
 
-# Raven is expected to post as one of these. Unverified guesses; edit when InfoSec confirms.
-TRUSTED_RAVEN_AUTHORS = ("gha-security-scanner[bot]", "github-actions[bot]")
+# Raven authors. btr-github-actions[bot] is verified (it posted the real Raven comment on PR #230).
+# github-actions[bot] is unverified and spoofable (any workflow can post as it); kept as a fallback.
+TRUSTED_RAVEN_AUTHORS = ("btr-github-actions[bot]", "github-actions[bot]")
 # Representative production-looking paths. An exclusion that matches any of them is broad.
 SAMPLE_PROD_PATHS = (
     "src/main.py", "src/app.ts", "lib/app.js", "lib/x.ts", "app/server.go", "app/models/user.rb",
@@ -139,7 +140,10 @@ def _gh(args):
     except FileNotFoundError:
         raise GhFailure("gh is not installed or not on PATH")
     if proc.returncode != 0:
-        raise GhFailure(f"gh failed: {(proc.stderr or '').strip()}", proc.stderr or "")
+        stderr = proc.stderr or ""
+        if "--slurp" in stderr and re.search(r"unknown flag|flag provided but not defined", stderr, re.I):
+            raise GhFailure("upgrade gh (needs --slurp support, gh 2.48.0 or newer)", stderr)
+        raise GhFailure(f"gh failed: {stderr.strip()}", stderr)
     return proc.stdout
 
 
@@ -507,6 +511,10 @@ def _fetch_into(out_dir, repo, number):
             present -= {last[-1].group(1), last[-1].group(2)}
         unreviewed = sorted(set(unreviewed) | {f["filename"] for f in files if f["filename"] not in present})
 
+    diff_bytes = len(diff.encode("utf-8"))
+    diff_lines = diff.count("\n") + (1 if diff and not diff.endswith("\n") else 0)
+    files_missing = max(meta["changedFiles"] - len(files), 0)
+
     comments = []
     for kind, path, ts in (("issue", f"repos/{repo}/issues/{n}/comments", "updated_at"),
                            ("review_comment", f"repos/{repo}/pulls/{n}/comments", "updated_at"),
@@ -539,6 +547,7 @@ def _fetch_into(out_dir, repo, number):
                 "headRefOid": head_oid, "baseSha": base_sha, "changedFiles": meta["changedFiles"],
                 "isCrossRepository": meta.get("isCrossRepository"), "missing": missing,
                 "diff_source": diff_source, "diff_truncated": diff_truncated,
+                "diff_lines": diff_lines, "diff_bytes": diff_bytes, "files_missing": files_missing,
                 "unreviewed": unreviewed, "head_moved": head_now != head_oid}
     _write_json(out_dir, "meta.json", meta_out)
     _write_text(out_dir, "diff.patch", diff)
@@ -573,8 +582,16 @@ def save_report(out, text, force=False):
         raise UsageError(f"--out must be inside the current directory: {out}")
     if any(p.startswith(".") for p in os.path.relpath(real, cwd).split(os.sep)):
         raise UsageError(f"--out may not have a path component starting with '.': {out}")
-    if os.path.exists(real) and not force:
-        raise UsageError(f"--out exists (use --force to overwrite): {out}")
+    if os.path.exists(real):
+        if not force:
+            raise UsageError(f"--out exists (use --force to overwrite): {out}")
+        try:
+            with open(real, encoding="utf-8") as f:
+                head = f.read(256)
+        except (OSError, UnicodeDecodeError):
+            head = ""
+        if not head.lstrip().startswith(REPORT_PREFIX):
+            raise UsageError(f"--force only overwrites an earlier report (a file starting with the report title): {out}")
     os.makedirs(os.path.dirname(real), exist_ok=True)
     flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
     if not force:

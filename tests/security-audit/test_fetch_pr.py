@@ -611,12 +611,20 @@ class SaveReport(unittest.TestCase):
             self.assertEqual(os.listdir(other), [])
 
     def test_existing_needs_force(self):
-        wr("r.md", "old")
+        wr("r.md", REPORT + "old")
         with self.assertRaises(fp.UsageError):
             fp.save_report("r.md", REPORT)
-        self.assertEqual(rd("r.md"), "old")
+        self.assertEqual(rd("r.md"), REPORT + "old")
         fp.save_report("r.md", REPORT, force=True)
         self.assertEqual(rd("r.md"), REPORT)
+
+    def test_force_refuses_non_report_files(self):
+        for name in ("README.md", "CONTRIBUTING.md", "notes.txt"):
+            with self.subTest(name=name):
+                wr(name, "# precious\n")
+                with self.assertRaises(fp.UsageError):
+                    fp.save_report(name, REPORT, force=True)
+                self.assertEqual(rd(name), "# precious\n")
 
     def test_cli_exit_codes(self):
         rc = Cli().run_main(["save-report", "--out", "r.md"], "nope")[0]
@@ -836,3 +844,48 @@ class EvalFixtures(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Review3(unittest.TestCase):
+    def test_real_raven_comment_shape_from_btr_bot(self):
+        body = ("## Security Audit Results\n\n## [Raven](https://example.com/raven)\n\n"
+                "✅ 41 global file checks pass\n\n"
+                "❌ `a` match in `src/a.py` requires `security +1` review\n"
+                "❌ `b` match in `src/b.py` requires `security +1` review\n"
+                "❌ `c` match in `infra/c.yaml` requires `security +1` review\n\n"
+                "<details>\n<summary>Passed checks</summary>\n\n✅ one\n✅ two\n\n</details>\n")
+        r = raven_of(issue(1, body, author="btr-github-actions[bot]"))["raven.json"]
+        self.assertTrue(r["found"])
+        self.assertEqual((r["verdict"], len(r["items"])), ("⚠️ 3 unresolved", 3))
+        self.assertEqual(r["author"], "btr-github-actions[bot]")
+
+    def test_other_bots_not_trusted(self):
+        for a in ("btr-rmconsole-2[bot]", "gha-security-scanner[bot]"):
+            r = raven_of(issue(1, HEAD + "- :x: a\n", author=a))["raven.json"]
+            self.assertFalse(r["found"], a)
+            self.assertEqual(len(r["unverified"]), 1)
+
+    def test_diff_and_files_meta(self):
+        diff = "diff --git a/a b/a\n+x\n+y"
+        m = fetch_bundle(FakeGh(files=[pfile("a")], diff=diff))["meta.json"]
+        self.assertEqual((m["diff_lines"], m["diff_bytes"], m["files_missing"]), (3, len(diff), 0))
+        m = fetch_bundle(FakeGh(files=[pfile("a")], diff="a\nb\n"))["meta.json"]
+        self.assertEqual(m["diff_lines"], 2)
+
+    def test_diff_meta_after_truncation(self):
+        diff = "diff --git a/a.py b/a.py\n" + "x" * (fp.DIFF_CAP + 10)
+        b = fetch_bundle(FakeGh(files=[pfile("a.py")], diff=diff))
+        self.assertEqual(b["meta.json"]["diff_bytes"], len(b["diff.patch"].encode()))
+        self.assertLessEqual(b["meta.json"]["diff_bytes"], fp.DIFF_CAP)
+
+    def test_files_missing_on_incomplete_fallback(self):
+        fake = FakeGh(files=[pfile("a.py")], diff_fails=True, changed_files=4)
+        m = fetch_bundle(fake)["meta.json"]
+        self.assertEqual((m["diff_source"], m["files_missing"]), ("files_api", 3))
+
+    def test_old_gh_without_slurp(self):
+        proc = subprocess.CompletedProcess([], 1, "", "unknown flag: --slurp\n")
+        with mock.patch.object(fp.subprocess, "run", return_value=proc):
+            with self.assertRaises(fp.GhFailure) as cm:
+                fp.gh_list("repos/o/r/pulls/1/files")
+        self.assertIn("upgrade gh (needs --slurp support", str(cm.exception))
