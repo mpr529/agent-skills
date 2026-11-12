@@ -43,12 +43,10 @@ When it passes after fixes, the tested code includes changes that aren't on GitH
 
 ## Fails on someone else's PR
 
-Don't offer the fixer. Show the findings, then offer to leave a review for the author:
+Don't offer the fixer. First produce the final outputs (step 11), so the user has the QA comment, which states the failures, whatever they decide about a review. Then show the findings, and offer to leave a review for the author:
 - **Draft it.** A short summary, then one inline comment per finding at its suspected `file:line`, each with repro, expected vs actual, and the screenshot file name. Findings whose location is `unknown` go in the review body.
 - **Suggest the event.** `REQUEST_CHANGES` when any finding is a blocker or major, `COMMENT` for minor-only. The user picks.
 - **Show the full draft, and post only after an explicit yes**, with `gh api repos/<owner>/<repo>/pulls/<N>/reviews` and `event`, `body`, `commit_id` (the tested head SHA) and `comments[]` (`path`, `line`, `side: "RIGHT"`, `body`).
 - The GitHub API can't attach images. Tell the user they can edit the review to drag in the named screenshots.
-
-Then go to final outputs, so the user also has the QA comment, which states the failures.
 
 `env` items never go in the review as defects. Report them to the user separately.

@@ -14,13 +14,17 @@ Once the plan is written, post a short comment so people know QA is running:
 
 To post, try these in order: a built-in pull-request tool that can comment; the GitHub MCP `add_issue_comment` (PR comments are issue comments); `gh pr comment <N> --body-file <file>`. If every one fails with a permissions error, keep going, put the final comment in chat at the end, and say why: the agent's GitHub token can't write comments.
 
-## 2. Serve the app
+## 2. Check the credentials first
+
+Before installing or serving anything, find the test account and check that its variables are set (section 4, "Find the test account"). If the app needs a login and they're missing, QA is blocked: go straight to section 8. Don't spend the run serving an app you can't sign in to.
+
+## 3. Serve the app
 
 Find out how, in this order: the repo config (`repo-config.md`); `AGENTS.md`, especially any section for cloud agents; `.cursor/environment.json`, whose `terminals` may already be serving the app (check `tmux ls`); then the repo's other docs. Prefer a local or mock backend mode if the repo has one.
 
 Start servers from the worktree in the background, and poll each `ready_url` until it responds. Then confirm the server serves the PR's code, not a stale build: fetch a changed file or bundle from the server and look for a string that exists only in the PR's version. Restart the servers after any checkout.
 
-## 3. Sign in without a human
+## 4. Sign in without a human
 
 Skip this if the app has no login, e.g. it runs against a mock backend.
 
@@ -30,9 +34,9 @@ Skip this if the app has no login, e.g. it runs against a mock backend.
 for v in QA_TEST_USER QA_TEST_PASSWORD; do [ -n "$(printenv "$v")" ] && echo "$v set" || echo "$v missing"; done
 ```
 
-If any is missing, QA is blocked (section 7).
+If any is missing, QA is blocked (section 8).
 
-**Log in with a script.** The credentials stay inside the script's process. Never echo, log or write their values. Never pass them as command-line arguments, and never put them in the plan, results, comment or chat. Write `/tmp/pr-browser-qa/login.mjs`:
+**Log in with a script.** The credentials stay inside the script's process. Never echo, log or write their values. Never pass them as command-line arguments, and never put them in the plan, results, comment or chat. Write `/tmp/pr-browser-qa/pr-<N>/login.mjs`:
 
 ```js
 import { chromium } from 'playwright';   // or '@playwright/test'; resolve from the worktree's node_modules
@@ -45,26 +49,26 @@ await page.getByLabel(/email|user/i).fill(process.env[USER_ENV]);
 await page.getByLabel(/password/i).fill(process.env[PASS_ENV]);
 await page.getByRole('button', { name: /sign in|log in|continue/i }).click();
 await page.waitForSelector(SIGNED_IN_SELECTOR, { timeout: 60000 });
-await context.storageState({ path: '/tmp/pr-browser-qa/auth.json' });
+await context.storageState({ path: '/tmp/pr-browser-qa/pr-<N>/auth.json' });
 await browser.close();
 ```
 
-- Run it with `LOGIN_URL=… USER_ENV=QA_TEST_USER PASS_ENV=QA_TEST_PASSWORD SIGNED_IN_SELECTOR=… node /tmp/pr-browser-qa/login.mjs`. The env var *names* go on the command line; the values never do.
+- Run it with `LOGIN_URL=… USER_ENV=QA_TEST_USER PASS_ENV=QA_TEST_PASSWORD SIGNED_IN_SELECTOR=… node /tmp/pr-browser-qa/pr-<N>/login.mjs`. The env var *names* go on the command line; the values never do.
 - Adjust the locators to the real login form, which the repo's own e2e login helper usually shows.
-- If the worktree has no Playwright, install one into `/tmp/pr-browser-qa`, not the worktree: `npm i --prefix /tmp/pr-browser-qa playwright && npx --prefix /tmp/pr-browser-qa playwright install chromium`.
+- If the worktree has no Playwright, install one into `/tmp/pr-browser-qa/pr-<N>`, not the worktree: `npm i --prefix /tmp/pr-browser-qa/pr-<N> playwright && npx --prefix /tmp/pr-browser-qa/pr-<N> playwright install chromium`.
 - `auth.json` holds session cookies. Treat it as a secret: keep it in `/tmp`, never copy it into the run directory, and delete it at the end.
 
-## 4. Run the tester
+## 5. Run the tester
 
-Spawn the tester as in step 9, with `mode: cloud`, the storage-state path, the login command (to re-run if the session expires), and, in a Cursor agent, the agent id. In cloud mode the tester drives Playwright from Node scripts in `/tmp/pr-browser-qa/`, opening every context with `storageState: '/tmp/pr-browser-qa/auth.json'`. The mocking recipes in `network-mocking.md` are the same `page.route` calls.
+Spawn the tester as in step 9, with `mode: cloud`, the storage-state path, the login command (to re-run if the session expires), and, in a Cursor agent, the agent id. In cloud mode the tester drives Playwright from Node scripts in `/tmp/pr-browser-qa/pr-<N>/`, opening every context with `storageState: '/tmp/pr-browser-qa/pr-<N>/auth.json'`. The mocking recipes in `network-mocking.md` are the same `page.route` calls.
 
-## 5. Triage
+## 6. Triage
 
 - **Fails, whoever the author is:** don't run the fixer, and don't draft a review. The comment states each failure plainly, with its severity and suspected location.
 - **Stopped early with `signed-out`:** re-run the login script once, then resume the same run as `triage.md` describes. If it fails again, mark the remaining scenarios `skipped`, with the note "session couldn't be restored", and carry on.
 - **`browser-closed` or `app-unreachable`:** restart what you started, once, and resume. Otherwise skip as above.
 
-## 6. Screenshots and posting the results
+## 7. Screenshots and posting the results
 
 **Screenshots.** GitHub's API can't attach images to a comment.
 - In a Cursor Cloud Agent: copy each screenshot to `/opt/cursor/artifacts/`, and link it as `https://cursor.com/agents/<agent-id>/artifacts?path=%2Fopt%2Fcursor%2Fartifacts%2F<file>`.
@@ -82,7 +86,7 @@ Spawn the tester as in step 9, with `mode: cloud`, the storage-state path, the l
 
 Never push, commit or edit the PR.
 
-## 7. Blocked
+## 8. Blocked
 
 If you can't serve the app or sign in after a real effort, don't report anything as passing. Post a blocked comment instead, and stop:
 
@@ -99,6 +103,6 @@ If you can't serve the app or sign in after a real effort, don't report anything
 
 Name secrets by the exact variable names the repo or config already uses. Never propose a new kind of credential.
 
-## 8. Cleanup
+## 9. Cleanup
 
-Stop the servers you started, and delete `/tmp/pr-browser-qa/auth.json`. Leave the run directory and the outputs in place.
+Stop the servers you started, and delete `/tmp/pr-browser-qa/pr-<N>/auth.json`. Leave the run directory and the outputs in place.

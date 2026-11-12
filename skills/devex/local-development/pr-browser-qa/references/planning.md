@@ -18,9 +18,11 @@ Every behaviour a user could observe:
 
 The scope is what the PR adds or changes, plus regression checks around it, not every branch of the surrounding feature.
 
+Then build the **Backend contracts** section (`backend-contracts.md`). Each response the backend can return that the UI doesn't handle adds a mocked scenario.
+
 For each scenario, decide:
 - **real**: reachable with a real test user and data;
-- **mocked**: name the exact method, endpoint and response (status, and the body fields that matter) to mock. Take them from the PR's code and tests, never invent them.
+- **mocked**: name the exact method, endpoint and response (status, headers that matter, and the body fields that matter) to mock. Take them from the backend contracts, the PR's code and its tests. Never invent them.
 
 Leave out what only unit tests can reach, and list it under "Covered by automated tests" with the test file.
 
@@ -42,11 +44,16 @@ Decide whether each applies, and record the decision in the plan. Details are in
 - **Signed-in check:** <how the tester tells the session is still valid, e.g. "the account menu is visible and the URL doesn't match /login">
 - **Optional checks:** a11y <on|off> (<why>); matrix <off | viewports …, schemes …> (<why>)
 
+## Backend contracts
+
+<table from backend-contracts.md>
+
 ## Scenarios
 
 | id | title | real/mocked | setup (mocks, data) | steps | expected result (exact copy) | screenshot slug |
 |---|---|---|---|---|---|---|
 | S1 | … | mocked | `POST /api/v1/…` → 409 `{…}` | … | Toast: "…" | already-shared-toast |
+| S2 | Domain not allowed (possible UX gap) | mocked | `POST /api/v1/…` → 422 `{error: {code: "domain_not_allowed", …}}` (backend: `shares.go:57`) | … | A specific message naming the allowed domains (judgment call; the UI has no 422 branch) | domain-not-allowed |
 
 ## Covered by automated tests
 

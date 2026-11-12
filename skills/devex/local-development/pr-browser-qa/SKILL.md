@@ -1,6 +1,6 @@
 ---
 name: pr-browser-qa
-description: Browser QA of a front-end GitHub pull request. Plans every scenario and logic branch the PR adds, runs the app from a worktree, and hands testing to a tester subagent that drives the real UI through Playwright, mocks API responses a test user can't reach (403, 404, 409, 5xx, empty or odd payloads, flags), screenshots each scenario and writes a QA comment. Works in a local session, where the user signs in to a debuggable Chrome and pastes the comment, and in a cloud agent (Cursor Cloud Agent, Claude Code on the web), where it signs in with test-account secrets and posts the comment itself. On the user's own PR a fixer subagent can fix defects and QA re-runs; on someone else's PR it drafts a review. Use when asked to "QA this PR", "test this PR in the browser", "self-QA my PR", "capture QA screenshots", "write a QA comment", or to check a PR's UI states, error handling or copy end to end. Not for backend-only, library or CI-only PRs.
+description: Browser QA of a front-end GitHub pull request. Plans every scenario and logic branch the PR adds, reads the real backend handlers through a Sourcegraph MCP when one is present so mocks cover every status and payload they can return, runs the app from a worktree, and hands testing to a tester subagent that drives the UI through Playwright, mocks API responses a test user can't reach, screenshots each scenario and writes a QA comment. Runs locally, where the user signs in to a debuggable Chrome and pastes the comment, or in a cloud agent (Cursor Cloud Agent, Claude Code on the web), where it signs in with test-account secrets and posts the comment itself. On the user's own PR a fixer subagent fixes defects and QA re-runs; on someone else's it drafts a review. Use for "QA this PR", "test this PR in the browser", "self-QA my PR", "capture QA screenshots", "write a QA comment", or checking a PR's UI states, error handling or copy end to end. Not for backend-only, library or CI-only PRs.
 metadata:
   owner: forrestmusgrove-wk
   version: "1.0.0"
@@ -24,6 +24,7 @@ SKILL_DIR="${CLAUDE_SKILL_DIR:-$(find_skill_dir pr-browser-qa)}"
 ```
 
 - `references/planning.md`: how to find every scenario, and the `qa-plan.md` format.
+- `references/backend-contracts.md`: tracing each endpoint the UI calls to its backend handler, to learn every status and payload it can return.
 - `references/network-mocking.md`: Playwright mock recipes.
 - `references/qa-comment-format.md`: the comment and screenshot naming.
 - `references/results-format.md`: the `results.md` the tester writes and triage parses.
@@ -99,9 +100,13 @@ git worktree add "<root>/../<repo-name>-pr-<N>-browser-qa" "pr-browser-qa/<N>"
 
 ## 5. Plan
 
-Follow `references/planning.md`: read the description, the full diff and its tests, list every observable branch, mark each scenario **real** or **mocked** with the exact endpoint, method and response, and decide whether the optional checks apply. Write `run-1/qa-plan.md` in the format given there.
+Follow `references/planning.md`: read the description, the full diff and its tests, list every observable branch, mark each scenario **real** or **mocked** with the exact endpoint, method and response, and decide whether the optional checks apply.
 
-Show the user a compact version (scenario titles, real or mocked, and any optional checks) and ask for additions or removals before going on.
+Then follow `references/backend-contracts.md`. If a Sourcegraph MCP is available (any tool whose name contains `sourcegraph`, however the server is registered), find the backend handler behind each endpoint the change calls, and list every status and payload shape it can return. Every response the UI doesn't handle becomes a mocked scenario, flagged as a possible UX gap, with the backend's real body shape. Without one, infer the contracts from the PR's tests and any API spec, and say so.
+
+Write `run-1/qa-plan.md` in the format given in `planning.md`, with the **Backend contracts** section.
+
+Show the user a compact version (scenario titles, real or mocked, the possible UX gaps the backend contracts turned up, and any optional checks) and ask for additions or removals before going on.
 
 ## 6. Dev servers
 
