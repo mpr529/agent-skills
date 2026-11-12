@@ -59,7 +59,7 @@ Audit the eight domains from the prompt against `diff.patch`. Rules:
 
 ### 3. Raven (from `raven.json`)
 
-The script finds Raven comments; you report its verdict. A Raven comment is one from a trusted author (`trusted_authors` in `raven.json`) whose body has a Markdown heading naming "Security Audit Results" or "Raven". The newest match wins; older matches are `superseded`. An item is a line (or heading text) containing `❌` or `:x:`. It is resolved only when its first status marker is `✅`/`:white_check_mark:`, or when the `❌` itself is inside `~~strikethrough~~`; a later `✅` or a struck span elsewhere does not resolve it, and unclear lines count as unresolved. Resolved items are not counted. A code fence left open at the end of a comment is not skipped, so no items are dropped. A pass marker line alone never gives `✅`.
+The script finds Raven comments; you report its verdict. A Raven comment is one from a trusted author (`trusted_authors` in `raven.json`) whose body has a Markdown heading naming "Security Audit Results" or "Raven". The newest match wins; older matches are `superseded`. An item is a line (or heading text) containing `❌` or `:x:`. It is resolved only when its first status marker is `✅`/`:white_check_mark:`, or when the `❌` itself is inside `~~strikethrough~~`; a later `✅` or a struck span elsewhere does not resolve it, and unclear lines count as unresolved. Resolved items are not counted. A code fence left open at the end of a comment is not skipped, so no items are dropped.
 
 | `raven.json` | Report line |
 |---|---|
@@ -70,7 +70,7 @@ The script finds Raven comments; you report its verdict. A Raven comment is one 
 | `verdict` `⚠️ conflicting Raven comments, review manually` (an older trusted comment had more unresolved items than the newest) | `⚠️`, detail from `raven.json` with both URLs; review both comments manually; never `✅` |
 | `body_truncated: true` | `⚠️`, detail "Raven comment truncated, review manually"; never `✅` |
 
-A comment from an untrusted author that mentions Raven is listed in `unverified`; mention its URL under Detailed findings and never let it change the verdict. The Raven verdict is advisory: any workflow can post as `github-actions[bot]`, so a spoofed comment is possible. The default trusted-author list and pass markers are unverified guesses.
+A comment from an untrusted author that mentions Raven is listed in `unverified`; mention its URL under Detailed findings and never let it change the verdict. The Raven verdict is advisory: any workflow can post as `github-actions[bot]`, so a spoofed comment is possible. The default trusted-author list is an unverified guess.
 
 ### 4. Aviary (from `aviary.json`)
 
@@ -78,13 +78,13 @@ Only the repo-root `aviary.yaml` is checked; one elsewhere is out of scope and t
 
 | `aviary.json` | Report line |
 |---|---|
-| `checked: false` | `N/A` |
+| `checked: false`, or `checked: true` with `changed: false` and no `parse_error` (aviary.yaml unchanged) | `N/A` (detail "aviary.yaml unchanged" when checked) |
 | `file_removed: true` | `⚠️ aviary.yaml removed — review manually` |
-| `parse_error` set (invalid YAML, a non-mapping top level, or any top-level key other than `version`/`exclude`, or `exclude` missing while other keys exist) | `⚠️ Overly broad`, detail "not evaluated: <error>; review manually" |
+| `parse_error` set (invalid YAML, a non-mapping top level, or or any top-level key other than `version`/`exclude`; a file with only `version` has no exclusions) | `⚠️ Overly broad`, detail "not evaluated: <error>; review manually" |
 | `overly_broad` or `invalid` non-empty | `⚠️ Overly broad`; name each pattern (an invalid regex counts as broad) |
 | otherwise | `✅ Appropriately scoped` |
 
-List `removed` exclusions under Detailed findings; they are never flagged as broad. If `files_truncated` is true, add the detail line "file list truncated; aviary.yaml compared by content". Only the base file at the PR's base SHA is compared with the head file. The broad test is a positive allowlist: a pattern is not broad (`✅`) only when it positively looks like test/vendor/generated paths (`test`, `tests`, `__tests__`, `vendor`, `node_modules`, `fixtures`, `mock`, `docs`) and matches no sample production path; every other pattern is `⚠️` review. Patterns over 200 characters, with nested quantifiers, or that fail to compile are not evaluated and are listed in `invalid` (`⚠️`). Check that exclusions cover only test files and vendored dependencies.
+List `removed` exclusions under Detailed findings; they are never flagged as broad. If `files_truncated` is true, add the detail line "file list truncated; aviary.yaml compared by content". Only the base file at the PR's base SHA is compared with the head file. The broad test judges what a pattern matches, not its wording: a pattern that matches any representative production path (`src/app.ts`, `lib/x.ts`, `services/auth/login.py`, `main.go`, `build/output.js` and similar) is `⚠️` review, however test-like its text looks. Patterns over 200 characters, with nested quantifiers, or that fail to compile are not evaluated and are listed in `invalid` (`⚠️`). Check that exclusions cover only test files and vendored dependencies.
 
 ### 5. Report
 

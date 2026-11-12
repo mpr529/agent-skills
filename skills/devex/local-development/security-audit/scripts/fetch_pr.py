@@ -23,6 +23,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -30,11 +31,13 @@ import urllib.parse
 
 # Raven is expected to post as one of these. Unverified guesses; edit when InfoSec confirms.
 TRUSTED_RAVEN_AUTHORS = ("gha-security-scanner[bot]", "github-actions[bot]")
-# Whole-line markers (case-insensitive) meaning Raven found nothing. Unverified guesses.
-RAVEN_PASS_MARKERS = ("all checks passed", "no issues")
+# Representative production-looking paths. An exclusion that matches any of them is broad.
 SAMPLE_PROD_PATHS = (
-    "src/main.py", "lib/app.js", "app/server.go", "cmd/main.go", "package.json",
-    "Dockerfile", ".github/workflows/ci.yml", "infra/template.yaml", "aviary.yaml",
+    "src/main.py", "src/app.ts", "lib/app.js", "lib/x.ts", "app/server.go", "app/models/user.rb",
+    "cmd/main.go", "internal/core/server.go", "pkg/util/strings.go", "services/auth/login.py",
+    "services/api/handler.java", "main.go", "index.js", "app.py", "server.ts", "build/output.js",
+    "generated/api.ts", "foo/bar.py", "package.json", "Dockerfile", ".github/workflows/ci.yml",
+    "infra/template.yaml", "aviary.yaml",
 )
 REPORT_PREFIX = "\U0001F916 Automated InfoSec Pre-Analysis"
 META_FIELDS = "title,body,url,number,baseRefName,headRefOid,changedFiles,isCrossRepository"
@@ -132,7 +135,7 @@ def _gh(args):
     """The only place a process is started. Returns stdout text."""
     check_gh_args(args)
     try:
-        proc = subprocess.run(["gh", *args], capture_output=True, text=True, encoding="utf-8")
+        proc = subprocess.run(["gh", *args], capture_output=True, text=True, encoding="utf-8", errors="replace")
     except FileNotFoundError:
         raise GhFailure("gh is not installed or not on PATH")
     if proc.returncode != 0:
@@ -218,11 +221,11 @@ def is_resolved(text):
 
 
 def scan_body(body, skip_fences=True):
-    """Return (heading, items, resolved, pass_marker_line) for a comment body; heading None = no marker.
+    """Return (heading, items, resolved) for a comment body; heading None = no marker.
 
     A fence left open at the end of the body means the skipped text is not trustworthy as
     "code", so the body is reparsed without fence skipping (items are never silently dropped)."""
-    heading, items, resolved, marker = None, [], [], None
+    heading, items, resolved = None, [], []
     fence = None
     for raw in body.splitlines():
         stripped = raw.strip()
@@ -241,16 +244,14 @@ def scan_body(body, skip_fences=True):
         if hm:
             if heading is None and MARKER_RE.search(hm.group(1)):
                 heading = _line(raw)
-                continue
+                if not FAIL_RE.search(hm.group(1)):
+                    continue
             text = hm.group(1)
         if FAIL_RE.search(text):
             (resolved if is_resolved(text) else items).append(_line(raw))
-            continue
-        if marker is None and stripped.strip("*_ ").lower() in RAVEN_PASS_MARKERS:
-            marker = _line(raw)
     if fence is not None:
         return scan_body(body, skip_fences=False)
-    return heading, items, resolved, marker
+    return heading, items, resolved
 
 
 def analyze_raven(comments):
@@ -261,17 +262,17 @@ def analyze_raven(comments):
         body, truncated = _cap(c.get("body"))
         public.append({"id": c["id"], "kind": c["kind"], "author": c["author"], "url": c["url"],
                        "updated_at": c["updated_at"], "trusted": trusted})
-        heading, items, resolved, marker = scan_body(body)
+        heading, items, resolved = scan_body(body)
         if heading is None:
             continue
         if not trusted:
             unverified.append(c["url"])
             continue
         matches.append({"c": c, "heading": heading, "items": items, "resolved": resolved,
-                        "marker": marker, "truncated": truncated})
-    out = {"found": False, "verdict": "N/A", "row": 1, "detail": "no Raven comment found",
+                        "truncated": truncated})
+    out = {"found": False, "verdict": "N/A", "detail": "no Raven comment found",
            "comment_url": None, "author": None, "heading": None, "items": [], "resolved": [],
-           "pass_marker_line": None, "body_truncated": False, "superseded": [],
+           "body_truncated": False, "superseded": [],
            "unverified": unverified, "trusted_authors": list(TRUSTED_RAVEN_AUTHORS)}
     if not matches:
         return out, public
@@ -280,22 +281,22 @@ def analyze_raven(comments):
     best = matches[0]
     out.update(found=True, comment_url=best["c"]["url"], author=best["c"]["author"],
                heading=best["heading"], items=best["items"], resolved=best["resolved"],
-               pass_marker_line=best["marker"], body_truncated=best["truncated"],
+               body_truncated=best["truncated"],
                superseded=[m["c"]["url"] for m in matches[1:]], detail=None)
     n = len(best["items"])
     worse = [m for m in matches[1:] if len(m["items"]) > n]
     if best["truncated"]:
-        out.update(verdict="⚠️ Raven comment truncated, review manually", row=5)
+        out.update(verdict="⚠️ Raven comment truncated, review manually")
     elif worse:
-        out.update(verdict="⚠️ conflicting Raven comments, review manually", row=6,
+        out.update(verdict="⚠️ conflicting Raven comments, review manually",
                    detail="newest: " + best["c"]["url"] + "; older with more unresolved items: "
                    + ", ".join(m["c"]["url"] for m in worse))
     elif n:
-        out.update(verdict=f"⚠️ {n} unresolved", row=2)
+        out.update(verdict=f"⚠️ {n} unresolved")
     elif best["resolved"]:
-        out.update(verdict="✅ All addressed", row=3)
+        out.update(verdict="✅ All addressed")
     else:
-        out.update(verdict="⚠️ 0 unresolved", row=4, detail="Raven comment not parsed")
+        out.update(verdict="⚠️ 0 unresolved", detail="Raven comment not parsed")
     return out, public
 
 
@@ -304,8 +305,8 @@ def analyze_raven(comments):
 def _exclusions(text, strict=False):
     """List of exclude patterns from aviary.yaml text; raises ValueError with a message.
 
-    strict (used for the head): any top-level key besides version/exclude, or other keys without
-    exclude, is not understood, so it raises rather than being read as "no exclusions"."""
+    strict (used for the head): any top-level key besides version/exclude is not understood, so it
+    raises rather than being read as "no exclusions". A version-only file has no exclusions."""
     try:
         import yaml  # noqa: PLC0415 - imported late so a missing PyYAML is a parse_error, not a crash
     except ImportError:
@@ -318,7 +319,7 @@ def _exclusions(text, strict=False):
         data = {}
     if not isinstance(data, dict):
         raise ValueError("top level is not a mapping")
-    if strict and data and (set(data) - {"version", "exclude"} or "exclude" not in data):
+    if strict and set(data) - {"version", "exclude"}:
         raise ValueError("unsupported top-level keys: " + ", ".join(sorted(map(str, data))))
     ex = data.get("exclude")
     if ex is None:
@@ -329,7 +330,6 @@ def _exclusions(text, strict=False):
 
 
 NESTED_QUANT_RE = re.compile(r"\((?:[^()\\]|\\.)*[*+}](?:[^()\\]|\\.)*\)\s*[*+{]")
-SAFE_PATH_RE = re.compile(r"(?<![A-Za-z])(?:tests?|__tests__|vendor|node_modules|fixtures|mocks?|docs)(?![A-Za-z])")
 
 
 def compile_pattern(pattern):
@@ -345,8 +345,8 @@ def compile_pattern(pattern):
 
 
 def is_broad(pattern):
-    """(broad, invalid) for one exclusion pattern. Only a pattern that positively looks like
-    test/vendor/generated paths and matches no sample production path is not broad."""
+    """(broad, invalid) for one exclusion pattern. Judged by what it matches: broad when it matches
+    any representative production path (or is a match-everything pattern), whatever its text says."""
     try:
         rx = compile_pattern(pattern)
     except ValueError:
@@ -358,9 +358,7 @@ def is_broad(pattern):
         bare = bare[:-1]
     if bare in (".*", ".+", ".", ""):
         return True, False
-    if any(rx.search(p) for p in SAMPLE_PROD_PATHS):
-        return True, False
-    return not SAFE_PATH_RE.search(pattern), False
+    return any(rx.search(p) for p in SAMPLE_PROD_PATHS), False
 
 
 def aviary_check_needed(files, changed_files):
@@ -449,21 +447,31 @@ def diff_file_names(diff):
 
 
 def prepare_out_dir(out_dir):
+    """Return (dir, created): created is True only for a directory this call made."""
     if out_dir is None:
-        return tempfile.mkdtemp(prefix="security-audit-")
+        return tempfile.mkdtemp(prefix="security-audit-"), True
     if os.path.exists(out_dir):
         if not os.path.isdir(out_dir) or os.listdir(out_dir):
             raise UsageError(f"--out-dir must be empty or absent: {out_dir}")
-    else:
-        os.makedirs(out_dir)
-    return out_dir
+        return out_dir, False
+    os.makedirs(out_dir)
+    return out_dir, True
 
 
 def fetch(ref, repo=None, out_dir=None):
     if repo is not None and not REPO_RE.match(repo):
         raise UsageError(f"bad --repo: {repo}")
     repo, number = parse_pr_ref(ref, repo)
-    out_dir = prepare_out_dir(out_dir)
+    out_dir, created = prepare_out_dir(out_dir)
+    try:
+        return _fetch_into(out_dir, repo, number)
+    except BaseException:
+        if created:  # never leave a half-made bundle behind; only remove a dir we made
+            shutil.rmtree(out_dir, ignore_errors=True)
+        raise
+
+
+def _fetch_into(out_dir, repo, number):
     if repo is None:
         url = gh_json(["pr", "view", str(number), "--json", "url"]).get("url", "")
         m = URL_RE.match(url)
@@ -494,6 +502,9 @@ def fetch(ref, repo=None, out_dir=None):
         diff = raw[:DIFF_CAP].decode("utf-8", "ignore")
         diff_truncated = True
         present = diff_file_names(diff)
+        last = list(re.finditer(r"^diff --git a/(.+) b/(.+)\n", diff, re.M))
+        if last:  # the cut can fall inside the last file's hunks, so its header alone proves nothing
+            present -= {last[-1].group(1), last[-1].group(2)}
         unreviewed = sorted(set(unreviewed) | {f["filename"] for f in files if f["filename"] not in present})
 
     comments = []
@@ -605,6 +616,9 @@ def main(argv=None):
     except (json.JSONDecodeError, KeyError) as e:
         print(f"error: unexpected gh output: {e!r}", file=sys.stderr)
         return 3
+    except OSError as e:
+        print(f"error: {type(e).__name__}: {e}", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":

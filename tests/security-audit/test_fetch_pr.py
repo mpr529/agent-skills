@@ -246,11 +246,13 @@ class Raven(unittest.TestCase):
     def test_pass_marker_alone_is_not_green(self):
         r = self.verdict(issue(1, HEAD + "All checks passed\n"))
         self.assertEqual(r["verdict"], "⚠️ 0 unresolved")
-        self.assertEqual(r["pass_marker_line"], "All checks passed")
+        self.assertNotIn("pass_marker_line", r)
+        self.assertNotIn("row", r)
 
-    def test_pass_marker_mid_line_ignored(self):
-        r = self.verdict(issue(1, HEAD + "we found no issues with the cache layer\n"))
-        self.assertIsNone(r["pass_marker_line"])
+    def test_heading_line_with_fail_marker_counts_as_item(self):
+        r = self.verdict(issue(1, "## Raven Security Audit Results ❌ 2 findings\n"))
+        self.assertEqual(r["verdict"], "⚠️ 1 unresolved")
+        self.assertEqual(len(r["items"]), 1)
 
     def test_items_win_over_pass_marker(self):
         r = self.verdict(issue(1, HEAD + "All checks passed\n- :x: a.py:3 bad\n"))
@@ -380,11 +382,15 @@ class Aviary(unittest.TestCase):
         self.assertIn("review manually", a["detail"])
 
     def test_unknown_top_level_key_is_review(self):
-        for head in ("version: 1\nexclude:\n  - ^vendor/\nextra: x\n", "version: 1\n"):
+        for head in ("version: 1\nexclude:\n  - ^vendor/\nextra: x\n", "version: 1\nextra: x\n"):
             with self.subTest(head=head):
                 a = aviary_bundle("exclude: []\n", head)["aviary.json"]
                 self.assertIsNotNone(a["parse_error"])
                 self.assertNotEqual(a["verdict"], "✅ Appropriately scoped")
+
+    def test_version_only_head_is_scoped(self):
+        a = aviary_bundle("exclude:\n  - ^vendor/\n", "version: 1\n")["aviary.json"]
+        self.assertEqual((a["parse_error"], a["verdict"], a["removed"]), (None, "✅ Appropriately scoped", ["^vendor/"]))
 
     def test_version_and_exclude_ok_and_empty_file_is_no_exclusions(self):
         a = aviary_bundle("exclude:\n  - ^vendor/\n", "version: 1\nexclude:\n  - ^vendor/\n  - (^|/)test/\n")["aviary.json"]
@@ -428,6 +434,36 @@ class Fetch(unittest.TestCase):
         m = b["meta.json"]
         self.assertEqual((m["changedFiles"], m["diff_source"], m["head_moved"], m["repo"]), (2, "pr_diff", False, "o/r"))
 
+    def test_gh_decodes_non_utf8_with_replacement(self):
+        proc = subprocess.CompletedProcess([], 0, "ok", "")
+        with mock.patch.object(fp.subprocess, "run", return_value=proc) as run:
+            fp._gh(["pr", "diff", "7", "-R", "o/r"])
+        self.assertEqual(run.call_args.kwargs.get("errors"), "replace")
+
+    def test_truncated_diff_last_file_is_unreviewed(self):
+        def part(n, pad=0):
+            return f"diff --git a/{n} b/{n}\n--- a/{n}\n+++ b/{n}\n@@ -0,0 +1 @@\n+x{'y' * pad}\n"
+        diff = part("a.py", 10) + part("b.py", fp.DIFF_CAP)
+        cut = diff[:fp.DIFF_CAP]
+        self.assertIn("diff --git a/b.py b/b.py\n", cut)
+        m = fetch_bundle(FakeGh(files=[pfile("a.py"), pfile("b.py")], diff=diff))["meta.json"]
+        self.assertTrue(m["diff_truncated"])
+        self.assertEqual(m["unreviewed"], ["b.py"])
+
+    def test_failed_fetch_removes_created_dir_only(self):
+        fake = FakeGh(files=[pfile("a")])
+        with tempfile.TemporaryDirectory() as td, mock.patch.object(fp, "_gh", fake):
+            target = os.path.join(td, "b")
+            with mock.patch.object(fp, "analyze_raven", side_effect=fp.GhFailure("boom")):
+                with self.assertRaises(fp.GhFailure):
+                    fp.fetch("7", "o/r", target)
+                self.assertFalse(os.path.exists(target))
+                pre = os.path.join(td, "pre")
+                os.mkdir(pre)
+                with self.assertRaises(fp.GhFailure):
+                    fp.fetch("7", "o/r", pre)
+                self.assertTrue(os.path.isdir(pre))
+
     def test_head_moved(self):
         self.assertTrue(fetch_bundle(FakeGh(files=[pfile("a")], head_after="f" * 40))["meta.json"]["head_moved"])
 
@@ -458,7 +494,7 @@ class Fetch(unittest.TestCase):
         b = fetch_bundle(fake)
         self.assertTrue(b["meta.json"]["diff_truncated"])
         self.assertLessEqual(len(b["diff.patch"].encode()), fp.DIFF_CAP)
-        self.assertEqual(b["meta.json"]["unreviewed"], ["z.py"])
+        self.assertEqual(b["meta.json"]["unreviewed"], ["a.py", "z.py"])  # last file in a cut diff is unreviewed too
 
     def test_bare_number_without_repo_uses_pr_view_url(self):
         fake = FakeGh(files=[pfile("a")])
@@ -498,6 +534,13 @@ class Cli(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             wr(os.path.join(td, "x"), "")
             self.assertEqual(self.run_main(["fetch", "1", "--repo", "o/r", "--out-dir", td])[0], 2)
+
+    def test_exit_2_oserror(self):
+        for exc in (FileExistsError("x"), IsADirectoryError("x"), PermissionError("x")):
+            with self.subTest(exc=type(exc).__name__), mock.patch.object(fp, "fetch", side_effect=exc):
+                rc, out, err = self.run_main(["fetch", "1"])
+                self.assertEqual((rc, out), (2, ""))
+                self.assertIn(type(exc).__name__, err)
 
     def test_exit_2_disallowed_call(self):
         with mock.patch.object(fp, "fetch", side_effect=fp.DisallowedGhCall("no")):
@@ -588,7 +631,7 @@ class ReviewRound1(unittest.TestCase):
 
     # 1. headings
     def test_heading_items_evaluated_but_marker_heading_is_not_an_item(self):
-        r = self.raven("## Security Audit Results ❌\n### ❌ a.py:1 bad\n#### :x: b.py:2 worse\n")
+        r = self.raven("## Security Audit Results\n### ❌ a.py:1 bad\n#### :x: b.py:2 worse\n")
         self.assertEqual(len(r["items"]), 2)
         self.assertTrue(r["heading"].startswith("## Security Audit Results"))
 
@@ -617,14 +660,14 @@ class ReviewRound1(unittest.TestCase):
         diff = "diff --git a/src/a.py b/src/a.py\n" + "x" * (fp.DIFF_CAP + 10)
         fake = FakeGh(files=[pfile("src/a.py"), pfile("a.py")], diff=diff)
         m = fetch_bundle(fake)["meta.json"]
-        self.assertEqual(m["unreviewed"], ["a.py"])  # "b/a.py" is a substring of "b/src/a.py"
+        self.assertEqual(m["unreviewed"], ["a.py", "src/a.py"])  # last file always unreviewed; "b/a.py" is a substring of "b/src/a.py"
 
     def test_unreviewed_ignores_header_text_in_content_and_partial_header(self):
         pad = "x" * (fp.DIFF_CAP - 60)
         diff = "diff --git a/a.py b/a.py\n+diff --git a/z.py b/z.py\n" + pad + "\ndiff --git a/q.py b/q.py\n"
         diff += "y" * (fp.DIFF_CAP)
         m = fetch_bundle(FakeGh(files=[pfile("a.py"), pfile("z.py"), pfile("q.py")], diff=diff))["meta.json"]
-        self.assertEqual(m["unreviewed"], ["q.py", "z.py"])
+        self.assertEqual(m["unreviewed"], ["a.py", "q.py", "z.py"])
 
     # 5. base sha
     def test_aviary_base_read_at_pr_base_sha(self):
@@ -656,7 +699,12 @@ class ReviewRound1(unittest.TestCase):
                     r".*_test\.go$"):
             with self.subTest(pat=pat):
                 self.assertEqual(fp.is_broad(pat), (False, False))
-        for pat in ("^build/", "^generated$", "^cmd/", "^internal/", "foo", "^src/", "vendor|.*"):
+        for pat in ("^build/", "^generated/", "^cmd/", "^internal/", "^src/", "vendor|.*"):
+            with self.subTest(pat=pat):
+                self.assertEqual(fp.is_broad(pat), (True, False))
+
+    def test_is_broad_judges_matches_not_text(self):
+        for pat in (r"^lib/(?!tests/).*\.ts$", "^services/auth/|test", r"test|\.ts$", "^src/|vendor/", "docs|.*"):
             with self.subTest(pat=pat):
                 self.assertEqual(fp.is_broad(pat), (True, False))
 

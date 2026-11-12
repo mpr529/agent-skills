@@ -22,10 +22,8 @@ if args[:2] == ["pr", "view"]:
     if fields == ["url"]:
         print(json.dumps({"url": meta["url"]}))
     elif fields == ["headRefOid"]:
-        counter = os.environ.get("CALLS_LOG", "calls.log") + ".n"
-        n = int(open(counter).read()) if os.path.exists(counter) else 0
-        open(counter, "w").write(str(n + 1))
-        print(json.dumps({"headRefOid": fx.get("head_after", meta["headRefOid"]) if n else meta["headRefOid"]}))
+        # only the final head-moved check asks for headRefOid alone
+        print(json.dumps({"headRefOid": fx.get("head_after", meta["headRefOid"])}))
     else:
         print(json.dumps({k: meta[k] for k in fields}))
 elif args[:2] == ["pr", "diff"]:
