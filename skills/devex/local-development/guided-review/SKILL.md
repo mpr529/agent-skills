@@ -13,7 +13,7 @@ description: >-
   human gates, one informational COMMENT review plus
   replies on matching existing review threads (human or AI reviewer), identifiers prefixed AUTO, no sign-offs.
 metadata:
-  owner: tomdeering-wf
+  owner: data-sharing-squad
   version: "1.0.0"
 ---
 
