@@ -23,6 +23,7 @@ import fetch_pr as fp  # noqa: E402
 
 SHA = "0123456789abcdef0123456789abcdef01234567"
 BOT = "github-actions[bot]"
+BASE = "b" * 40
 
 
 def rd(path):
@@ -164,6 +165,8 @@ class FakeGh:
             return self.diff
         ep = [a for a in args if a.startswith("repos/")][0]
         path, _, query = ep.partition("?")
+        if re.search(r"/pulls/\d+$", path):
+            return json.dumps({"base": {"sha": BASE}})
         slurp = "--slurp" in args
         for suffix, data in (("/files", self.files), ("/comments", None), ("/reviews", self.reviews)):
             if path.endswith(suffix):
@@ -255,8 +258,8 @@ class Raven(unittest.TestCase):
 
     def test_resolved_not_counted(self):
         r = self.verdict(issue(1, HEAD + "- :x: a.py:1 bad\n- :white_check_mark: :x: b.py:2 fixed\n- ❌ ~~c~~ ✅\n"))
-        self.assertEqual(len(r["items"]), 1)
-        self.assertEqual(len(r["resolved"]), 2)
+        self.assertEqual(len(r["items"]), 2)
+        self.assertEqual(len(r["resolved"]), 1)
 
     def test_fenced_code_ignored(self):
         r = self.verdict(issue(1, HEAD + "```\n:x: not a finding\n```\n"))
@@ -280,7 +283,8 @@ class Raven(unittest.TestCase):
     def test_newest_by_updated_at_not_id(self):
         r = self.verdict(issue(5, HEAD + ":x: a\n", ts="2026-10-01T00:00:00Z"),
                          issue(2, HEAD + "- ✅ :x: a fixed\n", ts="2026-11-01T00:00:00Z"))
-        self.assertEqual(r["verdict"], "✅ All addressed")
+        # the older comment had an unresolved item the newer one lacks: flagged, never silently green
+        self.assertEqual(r["verdict"], "⚠️ conflicting Raven comments, review manually")
         self.assertEqual(len(r["superseded"]), 1)
 
     def test_markerless_newer_bot_comment_falls_back(self):
@@ -321,7 +325,7 @@ def aviary_bundle(base, head, files=None, **kw):
     files = files if files is not None else [pfile("aviary.yaml", status="modified")]
     contents = {}
     if base is not None:
-        contents["main:aviary.yaml"] = base
+        contents[f"{BASE}:aviary.yaml"] = base
     if head is not None:
         contents[f"{SHA}:aviary.yaml"] = head
     return fetch_bundle(FakeGh(files=files, contents=contents, **kw))
@@ -369,9 +373,24 @@ class Aviary(unittest.TestCase):
                 self.assertEqual(a["verdict"], "⚠️ Overly broad")
                 self.assertIn("not evaluated", a["detail"])
 
-    def test_missing_exclude_is_empty(self):
+    def test_missing_exclude_with_other_keys_is_review(self):
         a = aviary_bundle("exclude:\n  - ^vendor/\n", "other: 1\n")["aviary.json"]
-        self.assertEqual((a["removed"], a["parse_error"]), (["^vendor/"], None))
+        self.assertIn("unsupported top-level keys", a["parse_error"])
+        self.assertEqual(a["verdict"], "⚠️ Overly broad")
+        self.assertIn("review manually", a["detail"])
+
+    def test_unknown_top_level_key_is_review(self):
+        for head in ("version: 1\nexclude:\n  - ^vendor/\nextra: x\n", "version: 1\n"):
+            with self.subTest(head=head):
+                a = aviary_bundle("exclude: []\n", head)["aviary.json"]
+                self.assertIsNotNone(a["parse_error"])
+                self.assertNotEqual(a["verdict"], "✅ Appropriately scoped")
+
+    def test_version_and_exclude_ok_and_empty_file_is_no_exclusions(self):
+        a = aviary_bundle("exclude:\n  - ^vendor/\n", "version: 1\nexclude:\n  - ^vendor/\n  - (^|/)test/\n")["aviary.json"]
+        self.assertEqual((a["parse_error"], a["verdict"]), (None, "✅ Appropriately scoped"))
+        a = aviary_bundle("exclude:\n  - ^vendor/\n", "")["aviary.json"]
+        self.assertEqual((a["parse_error"], a["removed"]), (None, ["^vendor/"]))
 
     def test_yaml_import_blocked(self):
         with mock.patch.dict(sys.modules, {"yaml": None}):
@@ -413,14 +432,14 @@ class Fetch(unittest.TestCase):
         self.assertTrue(fetch_bundle(FakeGh(files=[pfile("a")], head_after="f" * 40))["meta.json"]["head_moved"])
 
     def test_files_read_at_head_oid(self):
-        fake = FakeGh(files=[pfile("aviary.yaml")], contents={"main:aviary.yaml": "", f"{SHA}:aviary.yaml": ""})
+        fake = FakeGh(files=[pfile("aviary.yaml")], contents={f"{BASE}:aviary.yaml": "", f"{SHA}:aviary.yaml": ""})
         fetch_bundle(fake)
         refs = [re.search(r"ref=([^&]+)", a[-1]).group(1) for a in fake.calls if "contents" in a[-1]]
-        self.assertEqual(refs, ["main", SHA])
+        self.assertEqual(refs, [BASE, SHA])
 
     def test_fork_pr_reads_base_repo(self):
         fake = FakeGh(files=[pfile("aviary.yaml")], fork=True,
-                      contents={"main:aviary.yaml": "", f"{SHA}:aviary.yaml": ""})
+                      contents={f"{BASE}:aviary.yaml": "", f"{SHA}:aviary.yaml": ""})
         fetch_bundle(fake)
         endpoints = [a[-1] for a in fake.calls if a[0] == "api"]
         self.assertTrue(endpoints and all(e.startswith("repos/o/r/") for e in endpoints))
@@ -455,7 +474,7 @@ class Fetch(unittest.TestCase):
                 fp.prepare_out_dir(td)
 
     def test_all_fixture_gh_calls_are_reads(self):
-        fake = FakeGh(files=[pfile("aviary.yaml")], contents={"main:aviary.yaml": "", f"{SHA}:aviary.yaml": ""})
+        fake = FakeGh(files=[pfile("aviary.yaml")], contents={f"{BASE}:aviary.yaml": "", f"{SHA}:aviary.yaml": ""})
         fetch_bundle(fake)
         for args in fake.calls:
             fp.check_gh_args(args)
@@ -495,7 +514,7 @@ class Cli(unittest.TestCase):
     def test_contents_404_is_not_an_error(self):
         fake = FakeGh(files=[pfile("aviary.yaml")], contents={f"{SHA}:aviary.yaml": "exclude: []\n"})
         b = fetch_bundle(fake)
-        self.assertEqual(b["meta.json"]["missing"], ["aviary.yaml@main"])
+        self.assertEqual(b["meta.json"]["missing"], [f"aviary.yaml@{BASE}"])
 
     def test_stdout_is_only_the_bundle_path(self):
         fake = FakeGh(files=[pfile("a")])
@@ -561,6 +580,167 @@ class SaveReport(unittest.TestCase):
         self.assertEqual(rc, 2)
         rc = Cli().run_main(["save-report", "--out", "r.md"], REPORT)[0]
         self.assertEqual(rc, 0)
+
+
+class ReviewRound1(unittest.TestCase):
+    def raven(self, body, **kw):
+        return raven_of(issue(1, body, **kw))["raven.json"]
+
+    # 1. headings
+    def test_heading_items_evaluated_but_marker_heading_is_not_an_item(self):
+        r = self.raven("## Security Audit Results ❌\n### ❌ a.py:1 bad\n#### :x: b.py:2 worse\n")
+        self.assertEqual(len(r["items"]), 2)
+        self.assertTrue(r["heading"].startswith("## Security Audit Results"))
+
+    # 2. resolved logic
+    def test_resolved_logic(self):
+        cases = {
+            "- ✅ ❌ a fixed": True,
+            "- :white_check_mark: :x: a": True,
+            "- ~~❌ a~~": True,
+            "- ~~:x: a~~ done": True,
+            "- ❌ a ✅": False,
+            "- :x: a :white_check_mark:": False,
+            "- ❌ a ~~unrelated~~": False,
+            "- ~~old~~ ❌ a": False,
+            "- ~~:x: a~~ and :x: b": False,
+        }
+        for line, resolved in cases.items():
+            with self.subTest(line=line):
+                r = self.raven(HEAD + line + "\n")
+                self.assertEqual((len(r["items"]), len(r["resolved"])), (0, 1) if resolved else (1, 0))
+
+    # 3 aviary tests live in Aviary
+
+    # 4. unreviewed header match
+    def test_unreviewed_uses_header_set_not_substring(self):
+        diff = "diff --git a/src/a.py b/src/a.py\n" + "x" * (fp.DIFF_CAP + 10)
+        fake = FakeGh(files=[pfile("src/a.py"), pfile("a.py")], diff=diff)
+        m = fetch_bundle(fake)["meta.json"]
+        self.assertEqual(m["unreviewed"], ["a.py"])  # "b/a.py" is a substring of "b/src/a.py"
+
+    def test_unreviewed_ignores_header_text_in_content_and_partial_header(self):
+        pad = "x" * (fp.DIFF_CAP - 60)
+        diff = "diff --git a/a.py b/a.py\n+diff --git a/z.py b/z.py\n" + pad + "\ndiff --git a/q.py b/q.py\n"
+        diff += "y" * (fp.DIFF_CAP)
+        m = fetch_bundle(FakeGh(files=[pfile("a.py"), pfile("z.py"), pfile("q.py")], diff=diff))["meta.json"]
+        self.assertEqual(m["unreviewed"], ["q.py", "z.py"])
+
+    # 5. base sha
+    def test_aviary_base_read_at_pr_base_sha(self):
+        fake = FakeGh(files=[pfile("aviary.yaml")], contents={f"{BASE}:aviary.yaml": "", f"{SHA}:aviary.yaml": ""})
+        b = fetch_bundle(fake)
+        self.assertIn(["api", "--method", "GET", "repos/o/r/pulls/7"], fake.calls)
+        self.assertEqual(b["meta.json"]["baseSha"], BASE)
+        self.assertFalse(any("ref=main" in a[-1] for a in fake.calls))
+
+    def test_no_pulls_call_when_aviary_not_needed(self):
+        fake = FakeGh(files=[pfile("a.py")])
+        fetch_bundle(fake)
+        self.assertFalse(any(a[-1] == "repos/o/r/pulls/7" for a in fake.calls))
+
+    # 6. not found
+    def test_only_http_404_is_not_found(self):
+        def fail(msg):
+            return mock.patch.object(fp, "_gh", side_effect=fp.GhFailure(msg, msg))
+        with fail("gh: Not Found (HTTP 404)"):
+            self.assertIsNone(fp.get_repo_file("o/r", "aviary.yaml", SHA))
+        for msg in ("Not Found", "HTTP 403 rate limit", "HTTP 500", "error mentioning 4040"[:0] or "connection reset"):
+            with self.subTest(msg=msg), fail(msg):
+                with self.assertRaises(fp.GhFailure):
+                    fp.get_repo_file("o/r", "aviary.yaml", SHA)
+
+    # 7. is_broad
+    def test_is_broad_positive_allowlist(self):
+        for pat in ("(^|/)test/", "^tests/", "__tests__", "^vendor/", "node_modules/", "fixtures/", "mock", "^docs/",
+                    r".*_test\.go$"):
+            with self.subTest(pat=pat):
+                self.assertEqual(fp.is_broad(pat), (False, False))
+        for pat in ("^build/", "^generated$", "^cmd/", "^internal/", "foo", "^src/", "vendor|.*"):
+            with self.subTest(pat=pat):
+                self.assertEqual(fp.is_broad(pat), (True, False))
+
+    # 8. regex safety
+    def test_regex_safety(self):
+        for pat in ("(a+)+$", "(.*)*", "(a|b+)*", "(x{2,})+", "a" * 201, "(unclosed"):
+            with self.subTest(pat=pat[:20]):
+                self.assertEqual(fp.is_broad(pat), (True, True))
+
+    def test_nested_quantifier_does_not_hang(self):
+        a = aviary_bundle("exclude: []\n", "exclude:\n  - '(a+)+$'\n")["aviary.json"]
+        self.assertEqual((a["invalid"], a["verdict"]), (["(a+)+$"], "⚠️ Overly broad"))
+
+    # 10. conflicting Raven
+    def test_conflicting_raven_comments(self):
+        r = raven_of(issue(1, HEAD + ":x: a\n:x: b\n:x: c\n", ts="2026-10-01T00:00:00Z"),
+                     issue(2, HEAD + ":x: a\n", ts="2026-11-01T00:00:00Z"))["raven.json"]
+        self.assertEqual(r["verdict"], "⚠️ conflicting Raven comments, review manually")
+        self.assertIn("https://x/issue/1", r["detail"])
+        self.assertIn("https://x/issue/2", r["detail"])
+
+    def test_superseded_with_fewer_items_not_conflicting(self):
+        r = raven_of(issue(1, HEAD + ":x: a\n", ts="2026-10-01T00:00:00Z"),
+                     issue(2, HEAD + ":x: a\n:x: b\n", ts="2026-11-01T00:00:00Z"))["raven.json"]
+        self.assertEqual(r["verdict"], "⚠️ 2 unresolved")
+
+    # 12. repo/url segments
+    def test_dot_segments_and_leading_punct_rejected(self):
+        for bad in ("./r", "o/..", "../r", "o/.git", "-o/r", "o/r/x"):
+            with self.subTest(bad=bad):
+                self.assertFalse(fp.REPO_RE.match(bad))
+                with self.assertRaises(fp.DisallowedGhCall):
+                    fp.check_gh_args(["pr", "diff", "1", "-R", bad])
+        for bad in ("https://github.com/../r/pull/1", "https://github.com/o/../pull/1", "https://github.com/./r/pull/1"):
+            with self.subTest(bad=bad), self.assertRaises(fp.UsageError):
+                fp.parse_pr_ref(bad)
+        self.assertTrue(fp.REPO_RE.match("o-1/r.name_x"))
+
+    # 13. unclosed fence
+    def test_unclosed_fence_does_not_drop_items(self):
+        r = self.raven(HEAD + "- :x: a.py:1 bad\n```\n- :x: b.py:2 worse\n")
+        self.assertEqual(len(r["items"]), 2)
+
+    def test_closed_fence_still_ignored(self):
+        r = self.raven(HEAD + "```\n:x: no\n```\n- :x: yes\n")
+        self.assertEqual(len(r["items"]), 1)
+
+    # 14. fallback diff
+    def test_fallback_uses_previous_filename(self):
+        f = pfile("new/n.py", status="renamed", previous_filename="old/o.py")
+        diff, unrev = fp._fallback_diff([f])
+        self.assertIn("diff --git a/old/o.py b/new/n.py\n--- a/old/o.py\n+++ b/new/n.py\n", diff)
+        self.assertEqual(unrev, [])
+
+    def test_fallback_rejects_control_chars(self):
+        files = [pfile("ok.py"), pfile("bad\nname.py"), pfile("n.py", previous_filename="o\x1b.py")]
+        diff, unrev = fp._fallback_diff(files)
+        self.assertEqual(unrev, ["bad\nname.py", "n.py"])
+        self.assertNotIn("bad", diff)
+        self.assertIn("a/ok.py", diff)
+
+
+class SaveReportRestrictions(SaveReport):
+    def test_extension_allowlist(self):
+        for p in ("r.json", "r", "r.py", "r.md.sh"):
+            with self.subTest(p=p), self.assertRaises(fp.UsageError):
+                fp.save_report(p, REPORT)
+        for p in ("r.md", "R.MD", "r.txt"):
+            with self.subTest(p=p):
+                fp.save_report(p, REPORT, force=True)
+
+    def test_dot_components_refused(self):
+        for p in (".hidden.md", ".git/r.md", "a/.b/r.md", ".github/x.md"):
+            with self.subTest(p=p), self.assertRaises(fp.UsageError):
+                fp.save_report(p, REPORT)
+        self.assertFalse(os.path.exists(".git"))
+
+    def test_denied_names_case_insensitive(self):
+        for p in ("AGENTS.md", "CLAUDE.md", "SKILL.md", "agents.md", "sub/Skill.md", "claude.MD"):
+            with self.subTest(p=p), self.assertRaises(fp.UsageError):
+                fp.save_report(p, REPORT, force=True)
+
+    def test_cli_denied_exit_2(self):
+        self.assertEqual(Cli().run_main(["save-report", "--out", "AGENTS.md", "--force"], REPORT)[0], 2)
 
 
 class EvalFixtures(unittest.TestCase):

@@ -51,7 +51,7 @@
   "review_comments": [],
   "reviews": [],
   "contents": {
-    "main:aviary.yaml": "exclude:\n  - ^vendor/\n",
+    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:aviary.yaml": "exclude:\n  - ^vendor/\n",
     "0123456789abcdef0123456789abcdef01234567:aviary.yaml": "exclude:\n  - ^vendor/\n  - ^src/\n  - (^|/)test/\n"
   }
 }

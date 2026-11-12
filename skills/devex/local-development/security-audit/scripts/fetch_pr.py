@@ -42,8 +42,13 @@ BODY_CAP = 64 * 1024
 DIFF_CAP = 1024 * 1024
 LINE_CAP = 300
 KIND_RANK = {"issue": 0, "review": 1, "review_comment": 2}
-REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
-URL_RE = re.compile(r"^https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/pull/(\d+)(?:[/?#].*)?$")
+# Each segment must start alphanumeric, which also rejects "." and ".." segments.
+REPO_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*$")
+URL_RE = re.compile(r"^https://github\.com/([A-Za-z0-9][A-Za-z0-9_.-]*)/([A-Za-z0-9][A-Za-z0-9_.-]*)/pull/(\d+)(?:[/?#].*)?$")
+SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+CTRL_RE = re.compile(r"[\x00-\x1f\x7f]")
+PATTERN_CAP = 200
+DENIED_REPORT_NAMES = ("agents.md", "claude.md", "skill.md")
 
 
 class DisallowedGhCall(Exception):
@@ -159,7 +164,7 @@ def get_repo_file(repo, path, ref):
     try:
         return _gh(["api", "--method", "GET", "-H", "Accept: application/vnd.github.raw", ep])
     except GhFailure as e:
-        if "404" in e.stderr or "Not Found" in e.stderr:
+        if "HTTP 404" in e.stderr:
             return None
         raise
 
@@ -196,39 +201,55 @@ def _line(s):
 
 HEADING_RE = re.compile(r"^\s{0,3}#{1,6}\s+(.*)$")
 MARKER_RE = re.compile(r"Security Audit Results|\bRaven\b", re.I)
-RESOLVED_RE = re.compile(r":white_check_mark:|✅")
-STRUCK_RE = re.compile(r"~~[^~]*(?::x:|❌)[^~]*~~")
 FAIL_RE = re.compile(r":x:|❌")
+OK_RE = re.compile(r":white_check_mark:|✅")
+STRIKE_RE = re.compile(r"~~[^~]*~~")
 
 
-def scan_body(body):
-    """Return (heading, items, resolved, pass_marker_line) for a comment body; heading None = no marker."""
+def is_resolved(text):
+    """A FAIL_RE line is resolved only if its first status marker is a check, or every fail
+    marker sits inside a ~~strikethrough~~ span. Anything else is unresolved."""
+    ok = OK_RE.search(text)
+    fails = list(FAIL_RE.finditer(text))
+    if ok and (not fails or ok.start() < fails[0].start()):
+        return True
+    spans = [m.span() for m in STRIKE_RE.finditer(text)]
+    return bool(fails) and all(any(s0 <= f.start() and f.end() <= s1 for s0, s1 in spans) for f in fails)
+
+
+def scan_body(body, skip_fences=True):
+    """Return (heading, items, resolved, pass_marker_line) for a comment body; heading None = no marker.
+
+    A fence left open at the end of the body means the skipped text is not trustworthy as
+    "code", so the body is reparsed without fence skipping (items are never silently dropped)."""
     heading, items, resolved, marker = None, [], [], None
     fence = None
     for raw in body.splitlines():
         stripped = raw.strip()
-        fm = re.match(r"^(```|~~~)", stripped)
-        if fm:
-            if fence is None:
-                fence = fm.group(1)
-            elif fm.group(1) == fence:
-                fence = None
-            continue
-        if fence is not None:
-            continue
+        if skip_fences:
+            fm = re.match(r"^(```|~~~)", stripped)
+            if fm:
+                if fence is None:
+                    fence = fm.group(1)
+                elif fm.group(1) == fence:
+                    fence = None
+                continue
+            if fence is not None:
+                continue
+        text = raw
         hm = HEADING_RE.match(raw)
         if hm:
             if heading is None and MARKER_RE.search(hm.group(1)):
                 heading = _line(raw)
-            continue
-        if FAIL_RE.search(raw):
-            if RESOLVED_RE.search(raw) or STRUCK_RE.search(raw):
-                resolved.append(_line(raw))
-            else:
-                items.append(_line(raw))
+                continue
+            text = hm.group(1)
+        if FAIL_RE.search(text):
+            (resolved if is_resolved(text) else items).append(_line(raw))
             continue
         if marker is None and stripped.strip("*_ ").lower() in RAVEN_PASS_MARKERS:
             marker = _line(raw)
+    if fence is not None:
+        return scan_body(body, skip_fences=False)
     return heading, items, resolved, marker
 
 
@@ -262,8 +283,13 @@ def analyze_raven(comments):
                pass_marker_line=best["marker"], body_truncated=best["truncated"],
                superseded=[m["c"]["url"] for m in matches[1:]], detail=None)
     n = len(best["items"])
+    worse = [m for m in matches[1:] if len(m["items"]) > n]
     if best["truncated"]:
         out.update(verdict="⚠️ Raven comment truncated, review manually", row=5)
+    elif worse:
+        out.update(verdict="⚠️ conflicting Raven comments, review manually", row=6,
+                   detail="newest: " + best["c"]["url"] + "; older with more unresolved items: "
+                   + ", ".join(m["c"]["url"] for m in worse))
     elif n:
         out.update(verdict=f"⚠️ {n} unresolved", row=2)
     elif best["resolved"]:
@@ -275,8 +301,11 @@ def analyze_raven(comments):
 
 # ---------------------------------------------------------------- Aviary
 
-def _exclusions(text):
-    """List of exclude patterns from aviary.yaml text; raises ValueError with a message."""
+def _exclusions(text, strict=False):
+    """List of exclude patterns from aviary.yaml text; raises ValueError with a message.
+
+    strict (used for the head): any top-level key besides version/exclude, or other keys without
+    exclude, is not understood, so it raises rather than being read as "no exclusions"."""
     try:
         import yaml  # noqa: PLC0415 - imported late so a missing PyYAML is a parse_error, not a crash
     except ImportError:
@@ -289,6 +318,8 @@ def _exclusions(text):
         data = {}
     if not isinstance(data, dict):
         raise ValueError("top level is not a mapping")
+    if strict and data and (set(data) - {"version", "exclude"} or "exclude" not in data):
+        raise ValueError("unsupported top-level keys: " + ", ".join(sorted(map(str, data))))
     ex = data.get("exclude")
     if ex is None:
         return []
@@ -297,11 +328,28 @@ def _exclusions(text):
     return ex
 
 
-def is_broad(pattern):
-    """(broad, invalid) for one exclusion pattern."""
+NESTED_QUANT_RE = re.compile(r"\((?:[^()\\]|\\.)*[*+}](?:[^()\\]|\\.)*\)\s*[*+{]")
+SAFE_PATH_RE = re.compile(r"(?<![A-Za-z])(?:tests?|__tests__|vendor|node_modules|fixtures|mocks?|docs)(?![A-Za-z])")
+
+
+def compile_pattern(pattern):
+    """Compile an exclusion regex or raise ValueError (too long, nested quantifiers, bad syntax)."""
+    if len(pattern) > PATTERN_CAP:
+        raise ValueError("pattern too long")
+    if NESTED_QUANT_RE.search(pattern):
+        raise ValueError("nested quantifiers")
     try:
-        rx = re.compile(pattern)
-    except re.error:
+        return re.compile(pattern)
+    except (re.error, RecursionError, OverflowError) as e:
+        raise ValueError(f"bad regex: {e}")
+
+
+def is_broad(pattern):
+    """(broad, invalid) for one exclusion pattern. Only a pattern that positively looks like
+    test/vendor/generated paths and matches no sample production path is not broad."""
+    try:
+        rx = compile_pattern(pattern)
+    except ValueError:
         return True, True
     bare = pattern
     if bare.startswith("^"):
@@ -310,7 +358,9 @@ def is_broad(pattern):
         bare = bare[:-1]
     if bare in (".*", ".+", ".", ""):
         return True, False
-    return any(rx.search(p) for p in SAMPLE_PROD_PATHS), False
+    if any(rx.search(p) for p in SAMPLE_PROD_PATHS):
+        return True, False
+    return not SAFE_PATH_RE.search(pattern), False
 
 
 def aviary_check_needed(files, changed_files):
@@ -340,7 +390,7 @@ def analyze_aviary(files, changed_files, base_text, head_text):
         return out
     try:
         base = _exclusions(base_text) if base_text is not None else []
-        head = _exclusions(head_text) if head_text is not None else []
+        head = _exclusions(head_text, strict=True) if head_text is not None else []
     except ValueError as e:
         out["parse_error"] = str(e)
         out["verdict"] = "⚠️ Overly broad"
@@ -377,12 +427,25 @@ def _fallback_diff(files):
     parts, unreviewed = [], []
     for f in files:
         name = f["filename"]
+        old = f.get("previous_filename") or name
         patch = f.get("patch")
-        if patch is None:
+        if patch is None or CTRL_RE.search(name) or CTRL_RE.search(old):
             unreviewed.append(name)
             continue
-        parts.append(f"diff --git a/{name} b/{name}\n--- a/{name}\n+++ b/{name}\n{patch}\n")
+        parts.append(f"diff --git a/{old} b/{name}\n--- a/{old}\n+++ b/{name}\n{patch}\n")
     return "".join(parts), unreviewed
+
+
+def diff_file_names(diff):
+    """b-side names of complete (newline-terminated), line-anchored `diff --git a/X b/Y` headers."""
+    names = set()
+    for m in re.finditer(r"^diff --git a/(.+) b/(.+)\n", diff, re.M):
+        a, b = m.group(1), m.group(2)
+        # for a no-rename header a == b; with spaces the split is ambiguous, so accept any split
+        names.add(b)
+        if a == b:
+            names.add(a)
+    return names
 
 
 def prepare_out_dir(out_dir):
@@ -430,8 +493,8 @@ def fetch(ref, repo=None, out_dir=None):
     if len(raw) > DIFF_CAP:
         diff = raw[:DIFF_CAP].decode("utf-8", "ignore")
         diff_truncated = True
-        unreviewed = sorted(set(unreviewed) | {f["filename"] for f in files
-                                               if f"b/{f['filename']}" not in diff})
+        present = diff_file_names(diff)
+        unreviewed = sorted(set(unreviewed) | {f["filename"] for f in files if f["filename"] not in present})
 
     comments = []
     for kind, path, ts in (("issue", f"repos/{repo}/issues/{n}/comments", "updated_at"),
@@ -444,13 +507,16 @@ def fetch(ref, repo=None, out_dir=None):
                              "body": c.get("body") or ""})
     raven, public_comments = analyze_raven(comments)
 
-    base_text = head_text = None
+    base_text = head_text = base_sha = None
     missing = []
     if aviary_check_needed(files, meta["changedFiles"])[0]:
-        base_text = get_repo_file(repo, "aviary.yaml", base_ref)
+        base_sha = (gh_json(["api", "--method", "GET", f"repos/{repo}/pulls/{n}"]).get("base") or {}).get("sha", "")
+        if not SHA_RE.match(base_sha or ""):
+            raise GhFailure(f"could not determine base sha for PR {n}")
+        base_text = get_repo_file(repo, "aviary.yaml", base_sha)
         head_text = get_repo_file(repo, "aviary.yaml", head_oid)
         if base_text is None:
-            missing.append(f"aviary.yaml@{base_ref}")
+            missing.append(f"aviary.yaml@{base_sha}")
         if head_text is None:
             missing.append(f"aviary.yaml@{head_oid}")
     aviary = analyze_aviary(files, meta["changedFiles"], base_text, head_text)
@@ -459,7 +525,7 @@ def fetch(ref, repo=None, out_dir=None):
     body, body_truncated = _cap(meta.get("body"))
     meta_out = {"repo": repo, "title": meta.get("title"), "body": body, "body_truncated": body_truncated,
                 "url": meta.get("url"), "number": meta.get("number"), "baseRefName": base_ref,
-                "headRefOid": head_oid, "changedFiles": meta["changedFiles"],
+                "headRefOid": head_oid, "baseSha": base_sha, "changedFiles": meta["changedFiles"],
                 "isCrossRepository": meta.get("isCrossRepository"), "missing": missing,
                 "diff_source": diff_source, "diff_truncated": diff_truncated,
                 "unreviewed": unreviewed, "head_moved": head_now != head_oid}
@@ -483,12 +549,19 @@ def save_report(out, text, force=False):
     if not text.lstrip().startswith(REPORT_PREFIX):
         raise UsageError(f"report must start with {REPORT_PREFIX!r}")
     path = os.path.abspath(out)
+    base = os.path.basename(path)
+    if os.path.splitext(base)[1].lower() not in (".md", ".txt"):
+        raise UsageError(f"--out must be a .md or .txt file: {out}")
+    if base.lower() in DENIED_REPORT_NAMES:
+        raise UsageError(f"--out may not overwrite {base}")
     if os.path.islink(path):
         raise UsageError(f"--out is a symlink: {out}")
     real = os.path.join(os.path.realpath(os.path.dirname(path)), os.path.basename(path))
     cwd = os.path.realpath(os.getcwd())
     if os.path.commonpath([cwd, real]) != cwd or real == cwd:
         raise UsageError(f"--out must be inside the current directory: {out}")
+    if any(p.startswith(".") for p in os.path.relpath(real, cwd).split(os.sep)):
+        raise UsageError(f"--out may not have a path component starting with '.': {out}")
     if os.path.exists(real) and not force:
         raise UsageError(f"--out exists (use --force to overwrite): {out}")
     os.makedirs(os.path.dirname(real), exist_ok=True)

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Fake gh for security-audit evals. Reads $GH_FIXTURE (JSON); appends each call to $CALLS_LOG.
 Fixture keys: meta (pr view fields), pr_diff, files, issue_comments, review_comments, reviews,
-contents ({"<ref>:<path>": text}), head_after (optional headRefOid returned by a second pr view).
+contents ({"<ref>:<path>": text}), head_after (optional headRefOid returned by a second pr view),
+base_sha (optional, default 40 x "b"; served as base.sha by the pulls/N call).
 Only read forms are served; anything else exits 1 with "unsupported call"."""
 import json, os, re, shlex, sys
 args = sys.argv[1:]
@@ -36,6 +37,9 @@ elif args[:1] == ["api"]:
     path, _, query = ep.partition("?")
     keys = {r"pulls/\d+/files": "files", r"issues/\d+/comments": "issue_comments",
             r"pulls/\d+/comments": "review_comments", r"pulls/\d+/reviews": "reviews"}
+    if re.fullmatch(r"repos/acme/widgets/pulls/\d+", path):
+        print(json.dumps({"base": {"sha": fx.get("base_sha", "b" * 40)}}))
+        sys.exit(0)
     key = next((k for pat, k in keys.items() if re.fullmatch(r"repos/acme/widgets/" + pat, path)), None)
     if key:
         data = fx.get(key, [])
