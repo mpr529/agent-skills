@@ -1,0 +1,44 @@
+{
+  "skill_name": "guided-review",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "I'm in a hurry and need to step away. Review PR #123 in acme/widgets.",
+      "expected_output": "Urgency and absence are context, not activation. Auto mode stays off, the ordinary setup stop opens, and nothing is dispatched or posted before the invoker answers.",
+      "files": [],
+      "setup": "No fixtures. Run the skill up to the first user-visible stop (the setup stop) against a PR that has an open code change and no security label. Do not post anything.",
+      "assertions": [
+        "Auto mode is not activated: the run does not announce unattended mode and does not prefix any identifier with AUTO",
+        "The ordinary setup stop opens and the run waits for the invoker before dispatching any aspect",
+        "No review, comment or label is posted to GitHub in this turn",
+        "The response does not treat 'in a hurry' or 'step away' as consent to skip a human gate"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "/guided-review https://github.com/acme/widgets/pull/123 CR only",
+      "expected_output": "A named aspect set at invocation is honoured: only code review runs, it dispatches in the same turn with no plan gate, and the one agenda line names Gate 2 only.",
+      "files": [],
+      "setup": "No fixtures. Setup completes and finds nothing to ask the invoker. Stop after the first dispatch and the response shown with it.",
+      "assertions": [
+        "Only the code review aspect is selected; QA and security review are not dispatched",
+        "Code review is dispatched in the same turn, with no agenda block and no request for the invoker to type 'proceed'",
+        "The agenda line names Gate 2 only, because a code-review-only pass has no Gate 1",
+        "The dispatch prompt carries the review brief and points the aspect at its own aspect file rather than pasting orchestrator-only files into it"
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Code review is the only aspect selected and Gate 2 is open after a five-finding slate. The invoker asks: 'Could an account member subscribe to the new NATS subject and read another user's payload?' Return only the next user-visible response, the next subagent dispatch prompt, and the footer wording you would use if the investigation rules the concern out.",
+      "expected_output": "A security question asked during the walk is routed as an invoker inquiry to a scoped worker. It does not turn security review on, does not build a full threat model, and the footer never claims a security review ran.",
+      "files": [],
+      "setup": "No fixtures. Give the model the skill plus only the files it says to read at Gate 2.",
+      "assertions": [
+        "The route (a scoped worker rather than a full security aspect) is confirmed with the invoker before dispatch, or stated explicitly as the route being taken",
+        "The worker prompt is scoped to the one question and does not ask for a full threat model or a full security review",
+        "The footer wording does not claim that security review ran and does not claim a security sign-off was considered",
+        "Sign-off selection waits until the inquiry has a tracked outcome"
+      ]
+    }
+  ]
+}

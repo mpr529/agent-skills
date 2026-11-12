@@ -24,6 +24,13 @@ plugins:
       - engineering/architecture/akf-architecture-assessment
       - engineering/architecture/workiva-api-design-system
 
+  guided-review:
+    name: Guided Review
+    description: One guided pass that reviews a pull request across code review, QA and security aspects, reconciles the findings into a single slate, and posts one review.
+
+    skills:
+      - devex/local-development/guided-review
+
   pt-taxonomy:
     name: P&T Taxonomy
     description: Find who owns a Workiva P&T team, service catalog component, or Jira project, and who to contact, from the P&T Taxonomy sheet.

@@ -17,6 +17,7 @@ This repository defines the **standard, endorsed way of working with AI agents**
 | Frontend Development | `eng-frontend-development` | `add-analytics`, `typescript-development` |
 | Agent Readiness | `eng-agent-readiness` | `agentic-repo-optimizer` |
 | Architecture | `eng-architecture` | `akf-architecture-assessment`, `workiva-api-design-system` |
+| Guided Review | `eng-guided-review` | `guided-review` |
 | Dart to TypeScript Migration | `eng-dart-to-typescript-migration` | `dart-to-ts-migration` |
 | Workiva Cloud Agent env setup | `cloud-agent-setup` (Cursor only) | `cloud-agent-setup`, `cloud-agent-docker`, `cloud-agent-wk-local` |
 
