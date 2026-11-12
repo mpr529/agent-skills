@@ -24,6 +24,13 @@ plugins:
       - engineering/architecture/akf-architecture-assessment
       - engineering/architecture/workiva-api-design-system
 
+  standards:
+    name: Engineering Standards
+    description: Implement Workiva engineering standards and compliance requirements in a service, such as customer data deletion.
+
+    skills:
+      - engineering/standards/customer-data-deletion
+
   pt-taxonomy:
     name: P&T Taxonomy
     description: Find who owns a Workiva P&T team, service catalog component, or Jira project, and who to contact, from the P&T Taxonomy sheet.

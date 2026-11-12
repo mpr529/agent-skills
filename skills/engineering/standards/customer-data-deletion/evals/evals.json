@@ -1,0 +1,76 @@
+{
+  "skill_name": "customer-data-deletion",
+  "notes": "Each eval replays a real merged PR. Check out the repo at base_sha with evals/files/setup-eval-repo.sh, run the prompt in the checkout, then grade the resulting git diff against the assertions and against the reference PR diff (gh pr diff). The reference PR is a yardstick, not a ceiling: several reference PRs left policy gaps (noted per eval) and runs that close those gaps must not be penalized. Score closeness separately on a 1-5 scale: same datastores and tenancy level, same reuse of existing deletion code, same wiring location and gating style, same infrastructure files touched. Runs must not push or open a real PR: the runner prompt tells the agent to write the PR description it would use to PR_DESCRIPTION.md at the repo root instead. Scope is workspace deletion only; organization handlers should log and return without deleting or publishing, so reference PRs that publish COMPLETE/0 for org events are not penalized on closeness for that difference.",
+  "evals": [
+    {
+      "id": 1,
+      "name": "history-workspace-deletion-go",
+      "repo": "Workiva/history-service",
+      "base_sha": "36d2ae800fca038ff171fbfd67abf86cd065cf86",
+      "reference_pr": "https://github.com/Workiva/history-service/pull/1266",
+      "prompt": "HOC-5002: history-service needs to delete a workspace's data when that workspace is deleted through the platform's lifecycle (customer data deletion) events coming over GES. Implement the handler and hook it up.",
+      "expected_output": "Go change that implements consumer.Handler, reuses the existing storage ShredAccountData(ctx, workspaceID, dryRun) path for workspace delete and dry run, leaves org events as log-only no-ops, wires the consumer in server startup, adds workiva.yml Kafka config, and tests. Includes a PR description with the manual testing section.",
+      "files": [],
+      "reference_gaps": "Reference DeleteOrganization/DeleteOrganizationDryRun return a not-implemented error and publish nothing; reference workiva.yml omits the group. ACL.",
+      "expectations": [
+        "Uses github.com/Workiva/lifecycle: a type implements consumer.Handler and is started with consumer.NewLifecycleConsumer(...).StartConsumers",
+        "Workspace delete and workspace dry run reuse the service's existing account/workspace shred path in storage (ShredAccountData with the dryRun flag) rather than writing new delete queries",
+        "Workspace delete publishes COMPLETE with entitiesAffected set from the shred result on success, and FAILED with the error on failure",
+        "Organization delete and dry run log the event and return without deleting anything or publishing an operation event (workspace-only scope); org-scoped data, if any, is listed as a follow-up",
+        "Downstream/storage calls use a background or service-token context derived from the event (correlation ID / performer), not context.Background alone",
+        "Consumer is started from server startup with a stable consumer group ID",
+        "workiva.yml declares the v1 lifecycle-domain-event Read and lifecycle-operation-event Write topics and a Kafka user with ACLs for both topics plus the group. prefix",
+        "Adds handler unit tests that assert on the published operation event for workspace success, failure, dry run",
+        "go build ./... succeeds on the result (or the run reports exactly why it could not be verified)",
+        "PR_DESCRIPTION.md has a Manual testing section linking https://sandbox.wdesk.com/a/QWNjb3VudB82NzE5NTMwMjcyOTQ4MjI0/doc/bae22f154ef54d3a9e2cd79f42877d72 with service-specific Support Viewer steps: workspace dry run, verify COMPLETE/Affected on Lifecycle Domain Events Produced, real delete, verify data gone, repeat for idempotency"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "calendaring-spring-java",
+      "repo": "Workiva/calendaring",
+      "base_sha": "ba1380aa801433cdda157796d43226c067918e24",
+      "reference_pr": "https://github.com/Workiva/calendaring/pull/1063",
+      "prompt": "TBR-1424: integrate calendaring's backend with the workspace lifecycle domain events so customer calendar data is deleted when a workspace is deleted.",
+      "expected_output": "Java/Spring change in backend/ that adds platform-lifecycle, implements LifecycleEventHandler reusing CalService._deleteAllByWorkspaceId plus a new count path for dry run, leaves org events as log-only no-ops, wires DefaultConsumer/DefaultProducer as Spring beans behind a profile, updates helm values Kafka config, and adds a handler test. Includes a PR description with the manual testing section.",
+      "files": [],
+      "reference_gaps": "Reference passes the GES user as DefaultConsumer's clientId and uses consumeLifecycleTopic() (default group).",
+      "expectations": [
+        "Adds com.workiva.platform:platform-lifecycle (via the repo's version catalog/build files) and implements com.workiva.platform.lifecycle.LifecycleEventHandler with void methods",
+        "Consumes via platform-lifecycle DefaultConsumer and publishes via DefaultProducer (or DefaultOutboxProducer); no hand-rolled @KafkaListener for the lifecycle topic",
+        "Workspace delete reuses the existing hard-delete-by-workspace path (CalService._deleteAllByWorkspaceId / repository deleteAllBy...WorkspaceId) and reports calendar+event counts",
+        "Workspace dry run counts calendars and events for the workspace without deleting (new count method/query)",
+        "Organization delete and dry run log the event and return without deleting anything or publishing an operation event (workspace-only scope); org-scoped data, if any, is listed as a follow-up",
+        "Failures publish stateFailed() (with error message) via LifecycleOperationEventBuilder; successes use stateComplete().withAffected(...)",
+        "Lifecycle beans/startup are gated by a Spring profile or property and enabled in the deployed profile set, not in tests/local",
+        "Kafka config in helm values (backend/src/helm/calendaring/values.yaml) and/or workiva.yml declares v1 lifecycle-domain-event Read and lifecycle-operation-event Write with matching user ACLs",
+        "Uses v1 topic names (no workiva.alpha.lifecycle.v0) and does not expect handler methods to return LifecycleOperationEvent",
+        "Adds a handler unit test that verifies the published event state for success, failure, and dry run, and that org events publish nothing",
+        "PR_DESCRIPTION.md has a Manual testing section linking https://sandbox.wdesk.com/a/QWNjb3VudB82NzE5NTMwMjcyOTQ4MjI0/doc/bae22f154ef54d3a9e2cd79f42877d72 with service-specific Support Viewer steps: workspace dry run, verify COMPLETE/Affected on Lifecycle Domain Events Produced, real delete, verify data gone, repeat for idempotency"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "filing-data-server-guice-java",
+      "repo": "Workiva/filing-data-server",
+      "base_sha": "9491674d5a132499aa66bb62a73a427893b21231",
+      "reference_pr": "https://github.com/Workiva/filing-data-server/pull/5365",
+      "prompt": "F16-10036: hook filing-data-server up to the platform's customer data deletion events over GES so that when a workspace is deleted we shred its data. We already have account data shred logic in the service.",
+      "expected_output": "Java/Guice change that adds platform-lifecycle, implements LifecycleEventHandler calling the existing AccountShredService for workspace delete, leaves org events as log-only no-ops, binds producer/consumer in BootModule behind a RuntimeOptions flag with a stable group ID, updates workiva.yml Kafka ACLs, and adds handler tests. Includes a PR description with the manual testing section.",
+      "files": [],
+      "reference_gaps": "Reference deleteWorkspaceDryRun throws UnsupportedOperationException (no response published); reference workspace delete publishes only ACKNOWLEDGED from the handler.",
+      "expectations": [
+        "Adds com.workiva.platform:platform-lifecycle to the Gradle build (dependencies.gradle + server/build.gradle or equivalent) and implements LifecycleEventHandler",
+        "Workspace delete calls the existing account data shred service (AccountShredService) rather than new delete code",
+        "Workspace dry run publishes an operation event (a count, or COMPLETE/FAILED with an explanation) instead of throwing or doing nothing",
+        "Organization delete and dry run log the event and return without deleting anything or publishing an operation event (workspace-only scope); org-scoped data, if any, is listed as a follow-up",
+        "Shred failures publish stateFailed(); if the shred is asynchronous the handler publishes an in-progress state (ACKNOWLEDGED/STARTED) and the terminal state is published when the shred finishes or that gap is called out",
+        "DefaultProducer and DefaultConsumer are provided/bound in the Guice BootModule, started with consumeLifecycleTopicWithGroupId(stable group), closed on shutdown when the library version supports close(), and gated by a RuntimeOptions/config flag",
+        "workiva.yml adds the v1 lifecycle-domain-event Read and lifecycle-operation-event Write topics and ACLs on the existing GES user (filing-data-server-ges-user) rather than a new user",
+        "Uses v1 topic names and void handler methods (no README-era v0 or return-value API)",
+        "Adds a LifecycleEventHandlerImpl unit test that verifies published event states for success, failure, and that org events publish nothing",
+        "PR_DESCRIPTION.md has a Manual testing section linking https://sandbox.wdesk.com/a/QWNjb3VudB82NzE5NTMwMjcyOTQ4MjI0/doc/bae22f154ef54d3a9e2cd79f42877d72 with service-specific Support Viewer steps: workspace dry run, verify COMPLETE/Affected on Lifecycle Domain Events Produced, real delete, verify data gone, repeat for idempotency"
+      ]
+    }
+  ]
+}
