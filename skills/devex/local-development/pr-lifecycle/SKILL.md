@@ -4,7 +4,7 @@ description: Maintains a full numbered audit trail (via ai-sdlc-artifacts servic
 allowed-tools: Bash(git:*), Bash(gh:*), Bash(make:*), Bash(cat:~/.*), Bash(curl:*), Bash(source:~/.*), Bash(mktemp:*), Bash(printf:*), Bash(read:*), Bash(cp:*), Bash(jq:*), Bash(python3:*), Bash(ls:*), Bash(find:*), Bash(grep:*), Bash(date:*), Bash(cut:*), Bash(head:*), Bash(awk:*)
 metadata:
   owner: jeffrudnick-wk
-  version: 2.21.0
+  version: 2.22.0
 ---
 
 # Skill: pr-lifecycle
@@ -515,6 +515,7 @@ Tell the user to review `03-dev-plan` and re-run when ready.
    - **Underspecified interfaces:** places where "write a function to do X" leaves the contract (args, errors, return values, ownership) ambiguous enough that two engineers would implement it differently
    - **Risky assumptions:** things the plan treats as settled that could reasonably be wrong or change (external service behavior, schema guarantee, policy assumption)
    - **Test coverage gaps:** behavior the plan introduces that has no corresponding test plan entry
+   - **Drift guard (all angles):** give the critic the `## Resolution` sections of earlier rounds and tell it not to re-raise resolved points. Flag only defects that make implementation fail or misbehave. Optional hardening or nice-to-haves are tagged `[HARDEN]`: record them in the review, never count them as MED+, never verify them.
    - **Buried decisions:** a call that needs a human (a contract or interface change, user-visible behavior, a deviation from the ticket, something hard to undo) that is missing from `## Review these first`, e.g. settled inside a `[REFERENCE]` section. MED when the buried call changes a contract or user-visible behavior, otherwise LOW. Same one-line findings format.
 
 3. **Adversarially verify each HIGH and MED finding** by running the **adversarial verifier** role (a fresh sub-agent per finding; model from `agent_models.adversarial_verifier`, preferably different from the plan reviewer's). Alternating models between critic and verifier eliminates shared blind spots at each stage. Pass each verifier: the specific finding, the relevant plan section, and the question "Is this a real gap or a false positive? What evidence in the plan supports or refutes it?" Only findings that survive verification go into the review stage as confirmed. LOW findings skip verification and pass through directly (not worth the cost).
@@ -556,6 +557,8 @@ Tell the user to review `03-dev-plan` and re-run when ready.
    ```
 
    A `## Resolution` section never turns the round's verdict into `Approved`. Only a later round that returns no MED+ findings can.
+
+   **Drift check (after each revision, from round 3):** compare the plan's line count with the previous round's and note whether the MEDs fall in the same area as the round before. If the plan grew by more than 25% over two rounds, or two consecutive rounds found MED+ in the same area, stop the loop and show the human the per-round summary with a `simplify` or `continue` choice. Never stop silently or skip rounds on your own; the human decides.
 
    Then go back to step 1 with R+1 — the next round critiques the *revised* plan, not the original. A round that resolves a MED+ finding always triggers another round, because the revision itself could introduce new issues. This continues until either a round produces no MED+ findings (early stop, item 5) or `plan_review_rounds` is exhausted (hard cap, unless the more-reviews marker is active, item 1).
 
