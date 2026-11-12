@@ -64,9 +64,6 @@ class UsageError(Exception):
 
 # ---------------------------------------------------------------- gh wrapper
 
-_API_REJECT = {"-f", "-F", "--field", "--raw-field", "--input", "-X", "--method=POST"}
-
-
 def check_gh_args(args):
     """Raise DisallowedGhCall unless args is one of the three accepted read-only forms."""
     args = list(args)
@@ -78,8 +75,6 @@ def check_gh_args(args):
         i = 1
         while i < len(args):
             a = args[i]
-            if a in _API_REJECT or a.startswith("--input") or a.startswith("--field"):
-                raise DisallowedGhCall(f"gh api flag not allowed: {a}")
             if a == "--method":
                 if i + 1 >= len(args) or args[i + 1] != "GET":
                     raise DisallowedGhCall("gh api requires --method GET")
@@ -114,11 +109,10 @@ def check_gh_args(args):
         if not rest or not rest[0].isdigit():
             raise DisallowedGhCall("gh pr view needs a PR number")
         rest = rest[1:]
-        repo = None
         if rest[:1] == ["-R"]:
             if len(rest) < 2 or not REPO_RE.match(rest[1]):
                 raise DisallowedGhCall("bad -R value")
-            repo, rest = rest[1], rest[2:]
+            rest = rest[2:]
         if len(rest) != 2 or rest[0] != "--json" or not re.fullmatch(r"[A-Za-z,]+", rest[1]):
             raise DisallowedGhCall("gh pr view accepts only --json <fields>")
         return
@@ -281,15 +275,10 @@ def analyze_raven(comments):
 
 # ---------------------------------------------------------------- Aviary
 
-def _load_yaml():
-    import yaml  # noqa: PLC0415 - imported late so a missing PyYAML is a parse_error, not a crash
-    return yaml
-
-
 def _exclusions(text):
     """List of exclude patterns from aviary.yaml text; raises ValueError with a message."""
     try:
-        yaml = _load_yaml()
+        import yaml  # noqa: PLC0415 - imported late so a missing PyYAML is a parse_error, not a crash
     except ImportError:
         raise ValueError("pyyaml not installed")
     try:
@@ -324,17 +313,19 @@ def is_broad(pattern):
     return any(rx.search(p) for p in SAMPLE_PROD_PATHS), False
 
 
-def analyze_aviary(files, changed_files, base_text, head_text):
-    names = set()
-    for f in files:
-        names.add(f.get("filename"))
-        if f.get("previous_filename"):
-            names.add(f["previous_filename"])
+def aviary_check_needed(files, changed_files):
+    """(needed, truncated): aviary.yaml touched, or the file list is truncated so it cannot be ruled out."""
+    names = {f.get("filename") for f in files} | {f.get("previous_filename") for f in files}
     truncated = len(files) >= 3000 or len(files) != changed_files
+    return "aviary.yaml" in names or truncated, truncated
+
+
+def analyze_aviary(files, changed_files, base_text, head_text):
+    needed, truncated = aviary_check_needed(files, changed_files)
     out = {"checked": False, "verdict": "N/A", "detail": None, "changed": False, "added": [],
            "removed": [], "file_removed": False, "overly_broad": [], "invalid": [],
            "parse_error": None, "files_truncated": truncated}
-    if "aviary.yaml" not in names and not truncated:
+    if not needed:
         out["detail"] = "aviary.yaml not modified"
         return out
     out["checked"] = True
@@ -455,8 +446,7 @@ def fetch(ref, repo=None, out_dir=None):
 
     base_text = head_text = None
     missing = []
-    names = {f["filename"] for f in files} | {f.get("previous_filename") for f in files}
-    if "aviary.yaml" in names or len(files) >= 3000 or len(files) != meta["changedFiles"]:
+    if aviary_check_needed(files, meta["changedFiles"])[0]:
         base_text = get_repo_file(repo, "aviary.yaml", base_ref)
         head_text = get_repo_file(repo, "aviary.yaml", head_oid)
         if base_text is None:
