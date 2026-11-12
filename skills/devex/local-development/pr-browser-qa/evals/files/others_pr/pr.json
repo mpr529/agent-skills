@@ -1,0 +1,39 @@
+{
+  "number": 59,
+  "title": "Show pending invites in the Share dialog",
+  "state": "OPEN",
+  "isDraft": false,
+  "url": "https://github.com/acme/workbench/pull/59",
+  "author": {
+    "login": "dana-dev"
+  },
+  "baseRefName": "main",
+  "headRefName": "dana/pending-invites",
+  "headRefOid": "9e4b2c7a1f3d5e6b8a0c2e4f6a8b0d2c4e6f8a13",
+  "body": "Shows pending invites under the email field in the Share dialog, with **Resend** and revoke actions.\n\n- `GET /api/v1/workspaces/:id/invites?status=pending` loads the list; empty state \"No pending invites\".\n- Resend: `POST /api/v1/workspaces/:id/invites/:inviteId/resend`.\n- Revoke: `DELETE /api/v1/workspaces/:id/invites/:inviteId`.\n\n## Test plan\n- [x] Unit tests\n- [ ] Browser QA\n",
+  "labels": [
+    {
+      "name": "frontend"
+    }
+  ],
+  "files": [
+    {
+      "path": "src/share/ShareDialog.test.tsx",
+      "additions": 36,
+      "deletions": 0
+    },
+    {
+      "path": "src/share/ShareDialog.tsx",
+      "additions": 71,
+      "deletions": 3
+    },
+    {
+      "path": "src/share/api.ts",
+      "additions": 18,
+      "deletions": 0
+    }
+  ],
+  "changedFiles": 3,
+  "additions": 125,
+  "deletions": 3
+}

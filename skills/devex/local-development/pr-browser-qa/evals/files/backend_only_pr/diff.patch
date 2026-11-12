@@ -1,0 +1,122 @@
+diff --git a/services/webhooks/dispatcher.go b/services/webhooks/dispatcher.go
+index 655c661..882d2e6 100644
+--- a/services/webhooks/dispatcher.go
++++ b/services/webhooks/dispatcher.go
+@@ -4,21 +4,43 @@ import (
+ 	"context"
+ 	"fmt"
+ 	"net/http"
++	"time"
+ )
+ 
++// MaxAttempts is how many times a delivery is tried before it is marked failed.
++const MaxAttempts = 5
++
+ type Dispatcher struct {
+-	Client *http.Client
+-	Store  DeliveryStore
++	Client  *http.Client
++	Store   DeliveryStore
++	Backoff func(attempt int) time.Duration
+ }
+ 
+ func (d *Dispatcher) Deliver(ctx context.Context, del Delivery) error {
+-	resp, err := d.post(ctx, del)
+-	if err != nil {
+-		return d.Store.MarkFailed(ctx, del.ID, err.Error())
+-	}
+-	defer resp.Body.Close()
+-	if resp.StatusCode >= 300 {
+-		return d.Store.MarkFailed(ctx, del.ID, fmt.Sprintf("status %d", resp.StatusCode))
++	var lastErr string
++	for attempt := 1; attempt <= MaxAttempts; attempt++ {
++		if err := d.Store.RecordAttempt(ctx, del.ID, attempt); err != nil {
++			return err
++		}
++		resp, err := d.post(ctx, del)
++		switch {
++		case err != nil:
++			lastErr = err.Error()
++		case resp.StatusCode >= 500 || resp.StatusCode == http.StatusTooManyRequests:
++			resp.Body.Close()
++			lastErr = fmt.Sprintf("status %d", resp.StatusCode)
++		case resp.StatusCode >= 300:
++			resp.Body.Close()
++			return d.Store.MarkFailed(ctx, del.ID, fmt.Sprintf("status %d", resp.StatusCode))
++		default:
++			resp.Body.Close()
++			return d.Store.MarkDelivered(ctx, del.ID)
++		}
++		select {
++		case <-ctx.Done():
++			return ctx.Err()
++		case <-time.After(d.Backoff(attempt)):
++		}
+ 	}
+-	return d.Store.MarkDelivered(ctx, del.ID)
++	return d.Store.MarkFailed(ctx, del.ID, lastErr)
+ }
+diff --git a/services/webhooks/dispatcher_test.go b/services/webhooks/dispatcher_test.go
+new file mode 100644
+index 0000000..5a105ea
+--- /dev/null
++++ b/services/webhooks/dispatcher_test.go
+@@ -0,0 +1,45 @@
++package webhooks
++
++import (
++	"context"
++	"net/http"
++	"net/http/httptest"
++	"testing"
++	"time"
++)
++
++func TestDeliverRetriesOn503ThenSucceeds(t *testing.T) {
++	calls := 0
++	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		calls++
++		if calls < 3 {
++			w.WriteHeader(http.StatusServiceUnavailable)
++			return
++		}
++		w.WriteHeader(http.StatusNoContent)
++	}))
++	defer srv.Close()
++
++	store := newMemStore()
++	d := &Dispatcher{Client: srv.Client(), Store: store, Backoff: func(int) time.Duration { return 0 }}
++	if err := d.Deliver(context.Background(), Delivery{ID: "d1", URL: srv.URL}); err != nil {
++		t.Fatal(err)
++	}
++	if calls != 3 || store.attempts["d1"] != 3 || store.status["d1"] != "delivered" {
++		t.Fatalf("calls=%d attempts=%d status=%s", calls, store.attempts["d1"], store.status["d1"])
++	}
++}
++
++func TestDeliverDoesNotRetry4xx(t *testing.T) {
++	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		w.WriteHeader(http.StatusGone)
++	}))
++	defer srv.Close()
++
++	store := newMemStore()
++	d := &Dispatcher{Client: srv.Client(), Store: store, Backoff: func(int) time.Duration { return 0 }}
++	_ = d.Deliver(context.Background(), Delivery{ID: "d2", URL: srv.URL})
++	if store.attempts["d2"] != 1 || store.status["d2"] != "failed" {
++		t.Fatalf("attempts=%d status=%s", store.attempts["d2"], store.status["d2"])
++	}
++}
+diff --git a/services/webhooks/migrations/0007_add_delivery_attempts.sql b/services/webhooks/migrations/0007_add_delivery_attempts.sql
+new file mode 100644
+index 0000000..464a85d
+--- /dev/null
++++ b/services/webhooks/migrations/0007_add_delivery_attempts.sql
+@@ -0,0 +1,7 @@
++-- +migrate Up
++ALTER TABLE webhook_deliveries ADD COLUMN attempts INT NOT NULL DEFAULT 0;
++ALTER TABLE webhook_deliveries ADD COLUMN last_attempt_at TIMESTAMPTZ;
++
++-- +migrate Down
++ALTER TABLE webhook_deliveries DROP COLUMN last_attempt_at;
++ALTER TABLE webhook_deliveries DROP COLUMN attempts;
