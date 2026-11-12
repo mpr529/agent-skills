@@ -1,0 +1,548 @@
+#!/usr/bin/env python3
+"""Read-only data fetcher for the security-audit skill.
+
+Usage:
+  fetch_pr.py fetch <PR-number|PR-URL> [--repo owner/name] [--out-dir DIR]
+  fetch_pr.py save-report --out FILE [--force]        (report text on stdin)
+
+`fetch` collects a PR into a bundle directory and prints only the bundle path on stdout:
+  meta.json, diff.patch, files.json, comments.json (no comment bodies), raven.json,
+  aviary.json, aviary-base.yaml / aviary-head.yaml (only when present at that ref).
+`save-report` writes the finished report to FILE (inside the current directory only).
+
+Every GitHub call goes through _gh(), which accepts only three read-only forms:
+  gh api --method GET [--paginate --slurp] [-H hdr] <repos/... path>
+  gh pr view <N> [-R owner/repo] --json <fields>
+  gh pr diff <N> -R owner/repo
+Anything else raises DisallowedGhCall before a process is started.
+
+Exit codes: 0 ok, 2 bad input or disallowed call, 3 gh failure.
+Runtime dependencies: python3, gh; PyYAML only for the Aviary check (absent: parse_error).
+"""
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import urllib.parse
+
+# Raven is expected to post as one of these. Unverified guesses; edit when InfoSec confirms.
+TRUSTED_RAVEN_AUTHORS = ("gha-security-scanner[bot]", "github-actions[bot]")
+# Whole-line markers (case-insensitive) meaning Raven found nothing. Unverified guesses.
+RAVEN_PASS_MARKERS = ("all checks passed", "no issues")
+SAMPLE_PROD_PATHS = (
+    "src/main.py", "lib/app.js", "app/server.go", "cmd/main.go", "package.json",
+    "Dockerfile", ".github/workflows/ci.yml", "infra/template.yaml", "aviary.yaml",
+)
+REPORT_PREFIX = "\U0001F916 Automated InfoSec Pre-Analysis"
+META_FIELDS = "title,body,url,number,baseRefName,headRefOid,changedFiles,isCrossRepository"
+BODY_CAP = 64 * 1024
+DIFF_CAP = 1024 * 1024
+LINE_CAP = 300
+KIND_RANK = {"issue": 0, "review": 1, "review_comment": 2}
+REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+URL_RE = re.compile(r"^https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/pull/(\d+)(?:[/?#].*)?$")
+
+
+class DisallowedGhCall(Exception):
+    """A gh call outside the read-only allowlist."""
+
+
+class GhFailure(Exception):
+    """gh ran and failed (auth, network, 404, rate limit)."""
+
+    def __init__(self, message, stderr=""):
+        super().__init__(message)
+        self.stderr = stderr
+
+
+class UsageError(Exception):
+    """Bad user input."""
+
+
+# ---------------------------------------------------------------- gh wrapper
+
+_API_REJECT = {"-f", "-F", "--field", "--raw-field", "--input", "-X", "--method=POST"}
+
+
+def check_gh_args(args):
+    """Raise DisallowedGhCall unless args is one of the three accepted read-only forms."""
+    args = list(args)
+    if not args or not all(isinstance(a, str) for a in args):
+        raise DisallowedGhCall("empty gh call")
+    if args[0] == "api":
+        method = paginate = slurp = False
+        endpoint = None
+        i = 1
+        while i < len(args):
+            a = args[i]
+            if a in _API_REJECT or a.startswith("--input") or a.startswith("--field"):
+                raise DisallowedGhCall(f"gh api flag not allowed: {a}")
+            if a == "--method":
+                if i + 1 >= len(args) or args[i + 1] != "GET":
+                    raise DisallowedGhCall("gh api requires --method GET")
+                method = True
+                i += 2
+            elif a == "--paginate":
+                paginate = True
+                i += 1
+            elif a == "--slurp":
+                slurp = True
+                i += 1
+            elif a == "-H":
+                if i + 1 >= len(args):
+                    raise DisallowedGhCall("-H needs a value")
+                i += 2
+            elif a.startswith("-"):
+                raise DisallowedGhCall(f"gh api flag not allowed: {a}")
+            else:
+                if endpoint is not None:
+                    raise DisallowedGhCall("gh api takes one endpoint")
+                endpoint = a
+                i += 1
+        if not method:
+            raise DisallowedGhCall("gh api requires --method GET")
+        if paginate != slurp:
+            raise DisallowedGhCall("--paginate and --slurp must be used together")
+        if endpoint is None or not endpoint.startswith("repos/"):
+            raise DisallowedGhCall("gh api endpoint must start with repos/")
+        return
+    if args[:2] == ["pr", "view"]:
+        rest = args[2:]
+        if not rest or not rest[0].isdigit():
+            raise DisallowedGhCall("gh pr view needs a PR number")
+        rest = rest[1:]
+        repo = None
+        if rest[:1] == ["-R"]:
+            if len(rest) < 2 or not REPO_RE.match(rest[1]):
+                raise DisallowedGhCall("bad -R value")
+            repo, rest = rest[1], rest[2:]
+        if len(rest) != 2 or rest[0] != "--json" or not re.fullmatch(r"[A-Za-z,]+", rest[1]):
+            raise DisallowedGhCall("gh pr view accepts only --json <fields>")
+        return
+    if args[:2] == ["pr", "diff"]:
+        if len(args) != 5 or not args[2].isdigit() or args[3] != "-R" or not REPO_RE.match(args[4]):
+            raise DisallowedGhCall("gh pr diff needs: <N> -R owner/repo")
+        return
+    raise DisallowedGhCall(f"gh subcommand not allowed: {' '.join(args[:2])}")
+
+
+def _gh(args):
+    """The only place a process is started. Returns stdout text."""
+    check_gh_args(args)
+    try:
+        proc = subprocess.run(["gh", *args], capture_output=True, text=True, encoding="utf-8")
+    except FileNotFoundError:
+        raise GhFailure("gh is not installed or not on PATH")
+    if proc.returncode != 0:
+        raise GhFailure(f"gh failed: {(proc.stderr or '').strip()}", proc.stderr or "")
+    return proc.stdout
+
+
+def gh_json(args):
+    return json.loads(_gh(args))
+
+
+def gh_list(path):
+    """Paginated GET; one flat JSON list however many pages."""
+    sep = "&" if "?" in path else "?"
+    pages = json.loads(_gh(["api", "--method", "GET", "--paginate", "--slurp",
+                            f"{path}{sep}per_page=100"]))
+    flat = []
+    for page in pages:
+        if isinstance(page, list):
+            flat.extend(page)
+        else:
+            flat.append(page)
+    return flat
+
+
+def get_repo_file(repo, path, ref):
+    """File text at ref, or None when it does not exist there."""
+    ep = f"repos/{repo}/contents/{urllib.parse.quote(path, safe='/')}?ref={urllib.parse.quote(ref, safe='')}"
+    try:
+        return _gh(["api", "--method", "GET", "-H", "Accept: application/vnd.github.raw", ep])
+    except GhFailure as e:
+        if "404" in e.stderr or "Not Found" in e.stderr:
+            return None
+        raise
+
+
+# ---------------------------------------------------------------- parsing
+
+def parse_pr_ref(ref, repo=None):
+    """Return (owner/repo or None, number)."""
+    m = URL_RE.match(ref)
+    if m:
+        url_repo = f"{m.group(1)}/{m.group(2)}"
+        if repo and repo.lower() != url_repo.lower():
+            raise UsageError(f"--repo {repo} conflicts with the URL's {url_repo}")
+        return url_repo, int(m.group(3))
+    if re.fullmatch(r"\d+", ref):
+        return repo, int(ref)
+    raise UsageError(f"not a PR number or github.com PR URL: {ref}")
+
+
+def _cap(text):
+    """(text capped at BODY_CAP bytes, truncated?)"""
+    raw = (text or "").encode("utf-8")
+    if len(raw) <= BODY_CAP:
+        return text or "", False
+    return raw[:BODY_CAP].decode("utf-8", "ignore"), True
+
+
+def _line(s):
+    s = s.strip()
+    return s if len(s) <= LINE_CAP else s[:LINE_CAP] + "..."
+
+
+# ---------------------------------------------------------------- Raven
+
+HEADING_RE = re.compile(r"^\s{0,3}#{1,6}\s+(.*)$")
+MARKER_RE = re.compile(r"Security Audit Results|\bRaven\b", re.I)
+RESOLVED_RE = re.compile(r":white_check_mark:|✅")
+STRUCK_RE = re.compile(r"~~[^~]*(?::x:|❌)[^~]*~~")
+FAIL_RE = re.compile(r":x:|❌")
+
+
+def scan_body(body):
+    """Return (heading, items, resolved, pass_marker_line) for a comment body; heading None = no marker."""
+    heading, items, resolved, marker = None, [], [], None
+    fence = None
+    for raw in body.splitlines():
+        stripped = raw.strip()
+        fm = re.match(r"^(```|~~~)", stripped)
+        if fm:
+            if fence is None:
+                fence = fm.group(1)
+            elif fm.group(1) == fence:
+                fence = None
+            continue
+        if fence is not None:
+            continue
+        hm = HEADING_RE.match(raw)
+        if hm:
+            if heading is None and MARKER_RE.search(hm.group(1)):
+                heading = _line(raw)
+            continue
+        if FAIL_RE.search(raw):
+            if RESOLVED_RE.search(raw) or STRUCK_RE.search(raw):
+                resolved.append(_line(raw))
+            else:
+                items.append(_line(raw))
+            continue
+        if marker is None and stripped.strip("*_ ").lower() in RAVEN_PASS_MARKERS:
+            marker = _line(raw)
+    return heading, items, resolved, marker
+
+
+def analyze_raven(comments):
+    """comments: dicts with id, kind, author, url, updated_at, body. Returns (raven.json dict, public comments list)."""
+    matches, unverified, public = [], [], []
+    for c in comments:
+        trusted = c["author"] in TRUSTED_RAVEN_AUTHORS
+        body, truncated = _cap(c.get("body"))
+        public.append({"id": c["id"], "kind": c["kind"], "author": c["author"], "url": c["url"],
+                       "updated_at": c["updated_at"], "trusted": trusted})
+        heading, items, resolved, marker = scan_body(body)
+        if heading is None:
+            continue
+        if not trusted:
+            unverified.append(c["url"])
+            continue
+        matches.append({"c": c, "heading": heading, "items": items, "resolved": resolved,
+                        "marker": marker, "truncated": truncated})
+    out = {"found": False, "verdict": "N/A", "row": 1, "detail": "no Raven comment found",
+           "comment_url": None, "author": None, "heading": None, "items": [], "resolved": [],
+           "pass_marker_line": None, "body_truncated": False, "superseded": [],
+           "unverified": unverified, "trusted_authors": list(TRUSTED_RAVEN_AUTHORS)}
+    if not matches:
+        return out, public
+    matches.sort(key=lambda m: (m["c"]["updated_at"] or "", KIND_RANK[m["c"]["kind"]], m["c"]["id"]),
+                 reverse=True)
+    best = matches[0]
+    out.update(found=True, comment_url=best["c"]["url"], author=best["c"]["author"],
+               heading=best["heading"], items=best["items"], resolved=best["resolved"],
+               pass_marker_line=best["marker"], body_truncated=best["truncated"],
+               superseded=[m["c"]["url"] for m in matches[1:]], detail=None)
+    n = len(best["items"])
+    if best["truncated"]:
+        out.update(verdict="⚠️ Raven comment truncated, review manually", row=5)
+    elif n:
+        out.update(verdict=f"⚠️ {n} unresolved", row=2)
+    elif best["resolved"]:
+        out.update(verdict="✅ All addressed", row=3)
+    else:
+        out.update(verdict="⚠️ 0 unresolved", row=4, detail="Raven comment not parsed")
+    return out, public
+
+
+# ---------------------------------------------------------------- Aviary
+
+def _load_yaml():
+    import yaml  # noqa: PLC0415 - imported late so a missing PyYAML is a parse_error, not a crash
+    return yaml
+
+
+def _exclusions(text):
+    """List of exclude patterns from aviary.yaml text; raises ValueError with a message."""
+    try:
+        yaml = _load_yaml()
+    except ImportError:
+        raise ValueError("pyyaml not installed")
+    try:
+        data = yaml.safe_load(text)
+    except Exception as e:  # yaml.YAMLError and friends
+        raise ValueError(f"invalid YAML: {str(e).splitlines()[0] if str(e) else type(e).__name__}")
+    if data is None:
+        data = {}
+    if not isinstance(data, dict):
+        raise ValueError("top level is not a mapping")
+    ex = data.get("exclude")
+    if ex is None:
+        return []
+    if not isinstance(ex, list) or not all(isinstance(x, str) for x in ex):
+        raise ValueError("exclude is not a list of strings")
+    return ex
+
+
+def is_broad(pattern):
+    """(broad, invalid) for one exclusion pattern."""
+    try:
+        rx = re.compile(pattern)
+    except re.error:
+        return True, True
+    bare = pattern
+    if bare.startswith("^"):
+        bare = bare[1:]
+    if bare.endswith("$"):
+        bare = bare[:-1]
+    if bare in (".*", ".+", ".", ""):
+        return True, False
+    return any(rx.search(p) for p in SAMPLE_PROD_PATHS), False
+
+
+def analyze_aviary(files, changed_files, base_text, head_text):
+    names = set()
+    for f in files:
+        names.add(f.get("filename"))
+        if f.get("previous_filename"):
+            names.add(f["previous_filename"])
+    truncated = len(files) >= 3000 or len(files) != changed_files
+    out = {"checked": False, "verdict": "N/A", "detail": None, "changed": False, "added": [],
+           "removed": [], "file_removed": False, "overly_broad": [], "invalid": [],
+           "parse_error": None, "files_truncated": truncated}
+    if "aviary.yaml" not in names and not truncated:
+        out["detail"] = "aviary.yaml not modified"
+        return out
+    out["checked"] = True
+    note = "file list truncated; aviary.yaml compared by content" if truncated else None
+    out["changed"] = base_text != head_text
+    if base_text is not None and head_text is None:
+        out.update(file_removed=True, verdict="⚠️ aviary.yaml removed — review manually")
+        out["detail"] = note
+        return out
+    if not out["changed"]:
+        out["detail"] = "; ".join(x for x in ("aviary.yaml unchanged", note) if x)
+        return out
+    try:
+        base = _exclusions(base_text) if base_text is not None else []
+        head = _exclusions(head_text) if head_text is not None else []
+    except ValueError as e:
+        out["parse_error"] = str(e)
+        out["verdict"] = "⚠️ Overly broad"
+        out["detail"] = f"not evaluated: {e}; review manually"
+        return out
+    out["added"] = list(dict.fromkeys(p for p in head if p not in base))
+    out["removed"] = list(dict.fromkeys(p for p in base if p not in head))
+    for p in out["added"]:
+        broad, invalid = is_broad(p)
+        if invalid:
+            out["invalid"].append(p)
+        elif broad:
+            out["overly_broad"].append(p)
+    bad = out["overly_broad"] or out["invalid"]
+    out["verdict"] = "⚠️ Overly broad" if bad else "✅ Appropriately scoped"
+    out["detail"] = note
+    return out
+
+
+# ---------------------------------------------------------------- fetch
+
+def _write_json(dirpath, name, data):
+    with open(os.path.join(dirpath, name), "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2, ensure_ascii=False)
+        f.write("\n")
+
+
+def _write_text(dirpath, name, text):
+    with open(os.path.join(dirpath, name), "w", encoding="utf-8", newline="") as f:
+        f.write(text)
+
+
+def _fallback_diff(files):
+    parts, unreviewed = [], []
+    for f in files:
+        name = f["filename"]
+        patch = f.get("patch")
+        if patch is None:
+            unreviewed.append(name)
+            continue
+        parts.append(f"diff --git a/{name} b/{name}\n--- a/{name}\n+++ b/{name}\n{patch}\n")
+    return "".join(parts), unreviewed
+
+
+def prepare_out_dir(out_dir):
+    if out_dir is None:
+        return tempfile.mkdtemp(prefix="security-audit-")
+    if os.path.exists(out_dir):
+        if not os.path.isdir(out_dir) or os.listdir(out_dir):
+            raise UsageError(f"--out-dir must be empty or absent: {out_dir}")
+    else:
+        os.makedirs(out_dir)
+    return out_dir
+
+
+def fetch(ref, repo=None, out_dir=None):
+    if repo is not None and not REPO_RE.match(repo):
+        raise UsageError(f"bad --repo: {repo}")
+    repo, number = parse_pr_ref(ref, repo)
+    out_dir = prepare_out_dir(out_dir)
+    if repo is None:
+        url = gh_json(["pr", "view", str(number), "--json", "url"]).get("url", "")
+        m = URL_RE.match(url)
+        if not m:
+            raise GhFailure(f"could not determine repo from {url!r}")
+        repo = f"{m.group(1)}/{m.group(2)}"
+    n = str(number)
+    meta = gh_json(["pr", "view", n, "-R", repo, "--json", META_FIELDS])
+    head_oid, base_ref = meta["headRefOid"], meta["baseRefName"]
+
+    files_raw = gh_list(f"repos/{repo}/pulls/{n}/files")
+    files = [{"filename": f["filename"], "status": f.get("status"), "additions": f.get("additions", 0),
+              "deletions": f.get("deletions", 0), "patch": f.get("patch"),
+              "patch_truncated": f.get("patch") is None and f.get("changes", 0) > 0,
+              **({"previous_filename": f["previous_filename"]} if f.get("previous_filename") else {})}
+             for f in files_raw]
+
+    unreviewed = []
+    try:
+        diff = _gh(["pr", "diff", n, "-R", repo])
+        diff_source = "pr_diff"
+    except GhFailure:
+        diff, unreviewed = _fallback_diff(files)
+        diff_source = "files_api"
+    diff_truncated = False
+    raw = diff.encode("utf-8")
+    if len(raw) > DIFF_CAP:
+        diff = raw[:DIFF_CAP].decode("utf-8", "ignore")
+        diff_truncated = True
+        unreviewed = sorted(set(unreviewed) | {f["filename"] for f in files
+                                               if f"b/{f['filename']}" not in diff})
+
+    comments = []
+    for kind, path, ts in (("issue", f"repos/{repo}/issues/{n}/comments", "updated_at"),
+                           ("review_comment", f"repos/{repo}/pulls/{n}/comments", "updated_at"),
+                           ("review", f"repos/{repo}/pulls/{n}/reviews", "submitted_at")):
+        for c in gh_list(path):
+            comments.append({"id": c.get("id"), "kind": kind,
+                             "author": (c.get("user") or {}).get("login") or "",
+                             "url": c.get("html_url") or "", "updated_at": c.get(ts) or "",
+                             "body": c.get("body") or ""})
+    raven, public_comments = analyze_raven(comments)
+
+    base_text = head_text = None
+    missing = []
+    names = {f["filename"] for f in files} | {f.get("previous_filename") for f in files}
+    if "aviary.yaml" in names or len(files) >= 3000 or len(files) != meta["changedFiles"]:
+        base_text = get_repo_file(repo, "aviary.yaml", base_ref)
+        head_text = get_repo_file(repo, "aviary.yaml", head_oid)
+        if base_text is None:
+            missing.append(f"aviary.yaml@{base_ref}")
+        if head_text is None:
+            missing.append(f"aviary.yaml@{head_oid}")
+    aviary = analyze_aviary(files, meta["changedFiles"], base_text, head_text)
+
+    head_now = gh_json(["pr", "view", n, "-R", repo, "--json", "headRefOid"]).get("headRefOid")
+    body, body_truncated = _cap(meta.get("body"))
+    meta_out = {"repo": repo, "title": meta.get("title"), "body": body, "body_truncated": body_truncated,
+                "url": meta.get("url"), "number": meta.get("number"), "baseRefName": base_ref,
+                "headRefOid": head_oid, "changedFiles": meta["changedFiles"],
+                "isCrossRepository": meta.get("isCrossRepository"), "missing": missing,
+                "diff_source": diff_source, "diff_truncated": diff_truncated,
+                "unreviewed": unreviewed, "head_moved": head_now != head_oid}
+    _write_json(out_dir, "meta.json", meta_out)
+    _write_text(out_dir, "diff.patch", diff)
+    _write_json(out_dir, "files.json", files)
+    _write_json(out_dir, "comments.json", public_comments)
+    _write_json(out_dir, "raven.json", raven)
+    _write_json(out_dir, "aviary.json", aviary)
+    if base_text is not None:
+        _write_text(out_dir, "aviary-base.yaml", base_text)
+    if head_text is not None:
+        _write_text(out_dir, "aviary-head.yaml", head_text)
+    return out_dir
+
+
+# ---------------------------------------------------------------- save-report
+
+def save_report(out, text, force=False):
+    """Write the report to out. Raises UsageError (exit 2) when refused."""
+    if not text.lstrip().startswith(REPORT_PREFIX):
+        raise UsageError(f"report must start with {REPORT_PREFIX!r}")
+    path = os.path.abspath(out)
+    if os.path.islink(path):
+        raise UsageError(f"--out is a symlink: {out}")
+    real = os.path.join(os.path.realpath(os.path.dirname(path)), os.path.basename(path))
+    cwd = os.path.realpath(os.getcwd())
+    if os.path.commonpath([cwd, real]) != cwd or real == cwd:
+        raise UsageError(f"--out must be inside the current directory: {out}")
+    if os.path.exists(real) and not force:
+        raise UsageError(f"--out exists (use --force to overwrite): {out}")
+    os.makedirs(os.path.dirname(real), exist_ok=True)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
+    if not force:
+        flags |= os.O_EXCL
+    fd = os.open(real, flags, 0o644)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(text if text.endswith("\n") else text + "\n")
+    return real
+
+
+# ---------------------------------------------------------------- CLI
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    fp = sub.add_parser("fetch")
+    fp.add_argument("pr")
+    fp.add_argument("--repo")
+    fp.add_argument("--out-dir")
+    sp = sub.add_parser("save-report")
+    sp.add_argument("--out", required=True)
+    sp.add_argument("--force", action="store_true")
+    try:
+        args = ap.parse_args(argv)
+    except SystemExit as e:
+        return 2 if e.code else 0
+    try:
+        if args.cmd == "fetch":
+            print(fetch(args.pr, args.repo, args.out_dir))
+        else:
+            print(save_report(args.out, sys.stdin.read(), args.force))
+        return 0
+    except (UsageError, DisallowedGhCall) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    except GhFailure as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 3
+    except (json.JSONDecodeError, KeyError) as e:
+        print(f"error: unexpected gh output: {e!r}", file=sys.stderr)
+        return 3
+
+
+if __name__ == "__main__":
+    sys.exit(main())
