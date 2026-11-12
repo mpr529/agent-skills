@@ -48,6 +48,7 @@ The user uploads the screenshots by going down the folder sorted by name and dra
 - `real` means everything on screen came from real services. `mocked` means at least one response was mocked.
 - Lowercase with hyphens, no spaces.
 - Example sequence: `pr1234-01-modal-shows-real.png`, `pr1234-02a-tab-open-real.png`, `pr1234-02b-tab-closed-real.png`, `pr1234-03-delete-forbidden-tooltip-mocked.png`.
+- Viewport and colour-scheme variants (`optional-checks.md`) are more lettered shots of the same scenario, with the variant in the slug: `pr1234-04a-banner-desktop-real.png`, `pr1234-04b-banner-narrow-real.png`.
 - If you reorder the comment, rename the files so the order still matches.
 
 ## Screenshot content
@@ -55,3 +56,7 @@ The user uploads the screenshots by going down the folder sorted by name and dra
 - Capture enough of the page to show where the state is (the banner, the dialog over the page), not only a tight crop of one element.
 - Show tooltips, focus rings, and inline errors while they're visible.
 - Never include real user data that shouldn't be in a PR (other customers' names, tokens, emails beyond the test user's). Crop or pick a different record.
+
+## Cloud mode
+
+The skill posts the comment itself, so no one drags screenshots in. Each `[upload <file>]` line becomes `[<file>](<artifact link>)`, or `` `<file>` `` when there's no artifact host. The naming and ordering rules above still apply. See `cloud-mode.md`.

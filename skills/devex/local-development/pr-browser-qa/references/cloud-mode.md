@@ -1,0 +1,104 @@
+# Cloud mode
+
+Use this when step 0 picks cloud: a Cursor Cloud Agent, Claude Code on the web, or `mode=cloud`. Nobody is watching, so the run signs in on its own, tests in a headless browser, and **posts the QA comment on the PR itself**. Steps 1–5 are the same as in local mode, with these differences:
+- Don't stop to have the plan approved. State any assumptions in the comment instead.
+- Don't ask questions mid-run. Where local mode would ask, take the default given here.
+
+## 1. "QA in progress" comment
+
+Once the plan is written, post a short comment so people know QA is running:
+
+```markdown
+**Browser QA (AI):** testing #<N> at `<short sha>` in a <Cursor Cloud Agent | Claude Code cloud session>. Results will follow in a new comment.
+```
+
+To post, try these in order: a built-in pull-request tool that can comment; the GitHub MCP `add_issue_comment` (PR comments are issue comments); `gh pr comment <N> --body-file <file>`. If every one fails with a permissions error, keep going, put the final comment in chat at the end, and say why: the agent's GitHub token can't write comments.
+
+## 2. Serve the app
+
+Find out how, in this order: the repo config (`repo-config.md`); `AGENTS.md`, especially any section for cloud agents; `.cursor/environment.json`, whose `terminals` may already be serving the app (check `tmux ls`); then the repo's other docs. Prefer a local or mock backend mode if the repo has one.
+
+Start servers from the worktree in the background, and poll each `ready_url` until it responds. Then confirm the server serves the PR's code, not a stale build: fetch a changed file or bundle from the server and look for a string that exists only in the PR's version. Restart the servers after any checkout.
+
+## 3. Sign in without a human
+
+Skip this if the app has no login, e.g. it runs against a mock backend.
+
+**Find the test account.** Use the env var names in the config's `sign_in.cloud` (`username_env`, `password_env`, `login_url`). Without them, look for the account the repo's functional or end-to-end tests use: env vars read in the test helpers, or secrets passed in `.github/workflows/`. Then check that the variables are set, without printing them:
+
+```bash
+for v in QA_TEST_USER QA_TEST_PASSWORD; do [ -n "$(printenv "$v")" ] && echo "$v set" || echo "$v missing"; done
+```
+
+If any is missing, QA is blocked (section 7).
+
+**Log in with a script.** The credentials stay inside the script's process. Never echo, log or write their values. Never pass them as command-line arguments, and never put them in the plan, results, comment or chat. Write `/tmp/pr-browser-qa/login.mjs`:
+
+```js
+import { chromium } from 'playwright';   // or '@playwright/test'; resolve from the worktree's node_modules
+const { LOGIN_URL, USER_ENV, PASS_ENV, SIGNED_IN_SELECTOR } = process.env;
+const browser = await chromium.launch();
+const context = await browser.newContext();
+const page = await context.newPage();
+await page.goto(LOGIN_URL);
+await page.getByLabel(/email|user/i).fill(process.env[USER_ENV]);
+await page.getByLabel(/password/i).fill(process.env[PASS_ENV]);
+await page.getByRole('button', { name: /sign in|log in|continue/i }).click();
+await page.waitForSelector(SIGNED_IN_SELECTOR, { timeout: 60000 });
+await context.storageState({ path: '/tmp/pr-browser-qa/auth.json' });
+await browser.close();
+```
+
+- Run it with `LOGIN_URL=… USER_ENV=QA_TEST_USER PASS_ENV=QA_TEST_PASSWORD SIGNED_IN_SELECTOR=… node /tmp/pr-browser-qa/login.mjs`. The env var *names* go on the command line; the values never do.
+- Adjust the locators to the real login form, which the repo's own e2e login helper usually shows.
+- If the worktree has no Playwright, install one into `/tmp/pr-browser-qa`, not the worktree: `npm i --prefix /tmp/pr-browser-qa playwright && npx --prefix /tmp/pr-browser-qa playwright install chromium`.
+- `auth.json` holds session cookies. Treat it as a secret: keep it in `/tmp`, never copy it into the run directory, and delete it at the end.
+
+## 4. Run the tester
+
+Spawn the tester as in step 9, with `mode: cloud`, the storage-state path, the login command (to re-run if the session expires), and, in a Cursor agent, the agent id. In cloud mode the tester drives Playwright from Node scripts in `/tmp/pr-browser-qa/`, opening every context with `storageState: '/tmp/pr-browser-qa/auth.json'`. The mocking recipes in `network-mocking.md` are the same `page.route` calls.
+
+## 5. Triage
+
+- **Fails, whoever the author is:** don't run the fixer, and don't draft a review. The comment states each failure plainly, with its severity and suspected location.
+- **Stopped early with `signed-out`:** re-run the login script once, then resume the same run as `triage.md` describes. If it fails again, mark the remaining scenarios `skipped`, with the note "session couldn't be restored", and carry on.
+- **`browser-closed` or `app-unreachable`:** restart what you started, once, and resume. Otherwise skip as above.
+
+## 6. Screenshots and posting the results
+
+**Screenshots.** GitHub's API can't attach images to a comment.
+- In a Cursor Cloud Agent: copy each screenshot to `/opt/cursor/artifacts/`, and link it as `https://cursor.com/agents/<agent-id>/artifacts?path=%2Fopt%2Fcursor%2Fartifacts%2F<file>`.
+- Elsewhere: there's no image host. Name each screenshot in a code span, and end the comment with the run directory path so a reviewer with access to the session can find the files.
+
+**Comment.** Use `qa-comment-format.md` with two changes:
+- Each `[upload <file>]` line becomes `[<file>](<artifact link>)`, or `` `<file>` `` when there's no host.
+- The first line ends with a link to the agent run when there is one, e.g. `([agent run](https://cursor.com/agents/<agent-id>))`.
+
+**Re-check the head right before posting:** `gh pr view <N> --json headRefOid --jq .headRefOid`.
+- If it moved, new commits landed while you tested. Fetch the new head, fast-forward the worktree, reinstall if the lockfile changed, restart the servers, and re-run every scenario in a new run directory. Repeat until the head stops moving, at most 3 times. If it is still moving after that, post the results and say plainly which SHA was tested.
+- Never describe a SHA you didn't test.
+
+**Post** the results as a **new** comment, so people are notified, using the tools in section 1, e.g. `gh pr comment <N> --body-file "<root>/pr-<N>-qa-comment.md"`. Then get its URL (`gh api repos/<owner>/<repo>/issues/<N>/comments --jq '.[-1].html_url'`), and reply in chat with the link and the pass, fail, env and skipped counts.
+
+Never push, commit or edit the PR.
+
+## 7. Blocked
+
+If you can't serve the app or sign in after a real effort, don't report anything as passing. Post a blocked comment instead, and stop:
+
+```markdown
+**Browser QA (AI):** I couldn't <serve the app | sign in> for #<N> at `<short sha>`, so nothing was tested.
+
+### What blocked it
+<the error, in a sentence or two>
+
+### What this repo needs so cloud agents can QA it
+1. <Environment setup, e.g. a cloud-agent section in AGENTS.md or `.cursor/environment.json` with install and serve steps>
+2. <Secrets to add, by the exact env var name the repo reads, e.g. `QA_TEST_USER` and `QA_TEST_PASSWORD`: the test account the e2e helpers in `e2e/login.ts` read>
+```
+
+Name secrets by the exact variable names the repo or config already uses. Never propose a new kind of credential.
+
+## 8. Cleanup
+
+Stop the servers you started, and delete `/tmp/pr-browser-qa/auth.json`. Leave the run directory and the outputs in place.

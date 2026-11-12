@@ -1,0 +1,61 @@
+# Planning the scenarios
+
+## What to read
+
+- The PR description and its acceptance criteria.
+- The full diff: `git -C <worktree> diff origin/<base>...HEAD`.
+- The PR's tests and their mocks. They're the most reliable source for endpoints, payload shapes, status codes and copy strings.
+
+## What to list
+
+Every behaviour a user could observe:
+- **Each new or changed branch:** permission allowed and denied, feature flag on and off, loading, empty, error by status code (401, 403, 404, 409, 429, 5xx, network failure), missing or blank fields, fallbacks.
+- **Validation that must stop a request:** e.g. a blank required field shows an inline error and sends nothing.
+- **New copy:** button labels, tooltips, errors, toasts, dialogs. Quote each string exactly as the diff has it.
+- **Interactions:** open, cancel, reopen, confirm, retry, including requests that must or must not be sent.
+- **Regression checks** for existing behaviour the PR touches.
+- **The PR's own acceptance criteria**, each one.
+
+The scope is what the PR adds or changes, plus regression checks around it, not every branch of the surrounding feature.
+
+For each scenario, decide:
+- **real**: reachable with a real test user and data;
+- **mocked**: name the exact method, endpoint and response (status, and the body fields that matter) to mock. Take them from the PR's code and tests, never invent them.
+
+Leave out what only unit tests can reach, and list it under "Covered by automated tests" with the test file.
+
+## Optional checks
+
+Decide whether each applies, and record the decision in the plan. Details are in `optional-checks.md`.
+- **Accessibility pass:** on when the PR adds or changes interactive controls, dialogs, forms or focus handling, or when the repo config's `checks.a11y` is true.
+- **Viewport and colour-scheme matrix:** on for layout-heavy PRs (new layouts, responsive CSS, theming), using the config's `checks.viewports` and `checks.color_schemes` or the defaults in `optional-checks.md`. Pick the scenarios where layout matters; don't multiply every scenario.
+
+## `qa-plan.md`
+
+```markdown
+# QA plan: PR #<N> (<title>)
+
+- **Head:** <40-char sha>
+- **Worktree:** <path>
+- **App URL:** <url>; change appears at <route(s)>
+- **Test user:** <role, org or tenant type, data it needs>
+- **Signed-in check:** <how the tester tells the session is still valid, e.g. "the account menu is visible and the URL doesn't match /login">
+- **Optional checks:** a11y <on|off> (<why>); matrix <off | viewports …, schemes …> (<why>)
+
+## Scenarios
+
+| id | title | real/mocked | setup (mocks, data) | steps | expected result (exact copy) | screenshot slug |
+|---|---|---|---|---|---|---|
+| S1 | … | mocked | `POST /api/v1/…` → 409 `{…}` | … | Toast: "…" | already-shared-toast |
+
+## Covered by automated tests
+
+- <behaviour>: `<test file>`
+
+## Notes
+
+- <environment quirks; ids or fixtures the mocks must reuse>
+```
+
+- Scenario ids are `S1`, `S2`, …
+- The slug only describes the shot, e.g. `share-dialog-open`. Leave out the scenario id and any number; the tester numbers the files by their order in the comment.

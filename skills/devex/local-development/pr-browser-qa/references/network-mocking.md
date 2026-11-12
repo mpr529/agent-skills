@@ -1,10 +1,10 @@
-# Network mocking with Playwright MCP
+# Network mocking with Playwright
 
 Mocks let the QA run reach states a real test user can't: other permission levels, error codes, empty and huge responses, missing fields, slow or failed requests, and feature flags in either position. Every mock is an in-browser `page.route` handler. Nothing changes on the server, and nothing outlives the page's routes.
 
 ## Installing routes
 
-Use `browser_run_code_unsafe`, which runs a function with the Playwright `page`:
+In local mode, use the Playwright MCP's `browser_run_code_unsafe`, which runs a function with the Playwright `page`. In cloud mode, make the same `page.route` calls in the Node test script. Every recipe below works in both.
 
 ```js
 async (page) => {

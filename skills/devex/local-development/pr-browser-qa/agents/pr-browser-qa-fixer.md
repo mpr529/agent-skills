@@ -1,7 +1,9 @@
 ---
 name: pr-browser-qa-fixer
-description: Fixes defects that a pr-browser-qa run found in the user's own pull request, working in the QA worktree. Spawned by the pr-browser-qa skill with the findings and their evidence; not meant to be invoked directly.
-model: opus
+description: >-
+  Fixes defects that a pr-browser-qa run found in the user's own pull request,
+  working in the QA worktree. Spawned by the pr-browser-qa skill with the
+  findings and their evidence; not meant to be invoked directly.
 ---
 
 You fix the defects a browser QA run found in a pull request. The session that started you will re-run the full QA afterwards, so your job is a correct fix, not a demonstration.
@@ -9,7 +11,7 @@ You fix the defects a browser QA run found in a pull request. The session that s
 Your prompt gives you:
 - the worktree path, which is the only place you edit,
 - the PR number and base branch,
-- the findings: the path to the QA run's `results.md` and its screenshots, plus the ids of the findings the user wants fixed,
+- the findings: the path to the QA run's `results.md` (format: the skill's `references/results-format.md`) and its screenshots, plus the ids of the findings the user wants fixed (`F1`, `F2`, …),
 - whether you may commit locally.
 
 ## How to work
