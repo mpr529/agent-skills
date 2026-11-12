@@ -51,9 +51,11 @@ Source: <repo> @ <revision>, via <Sourcegraph MCP | local checkout | inferred fr
 ```
 
 - One row per status, or per meaningful payload variant, per endpoint. List only what the code can actually return. Never invent a status the handler can't send.
-- **UI handles it?** is `yes` (with the UI `file:line`), `generic` (falls through to a catch-all), or `no`.
+- **UI handles it?** is `yes`, `generic` (falls through to a catch-all) or `no`, and **always** cites the UI `file:line` that proves it: the branch that handles it, or the catch-all it falls into.
 - Every `no` and `generic` row gets a **mocked scenario**, marked as a possible UX gap. Its mock uses the backend's real body shape and headers, e.g. the real error `code` and the `Retry-After` header, not a made-up `{message}`. Its expected result is what a user should reasonably see, such as a specific message or a retry, and the plan says it's a judgment call. The tester reports what actually happens, and triage decides whether it's a defect.
 - `yes` rows still get a scenario when the PR changed that handling, so the mock matches the real shape.
+- **The backend wins over the PR's tests.** If a test mocks a status or body the handler can't return (e.g. a 503 where the handler only sends 500), mock what the handler actually sends, and add a note to the plan that the test doesn't match the backend.
+- Read every file the search points to before you fall back to "inferred". Saved or cached search results count as the code-search source.
 
 **Without a code-search MCP or a checkout,** fill the table from the PR's tests and mocks, and any API spec in the repo. Set the source to "inferred", and say in the QA comment's closing lines that backend contracts weren't checked against the real code.
 

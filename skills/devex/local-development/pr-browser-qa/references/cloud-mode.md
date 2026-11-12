@@ -1,5 +1,7 @@
 # Cloud mode
 
+Scratch files live in `QA_TMP="${TMPDIR:-/tmp}/pr-browser-qa/pr-<N>"` (create it; set it in every shell that uses it), never in the repo or the run directory.
+
 Use this when step 0 picks cloud: a Cursor Cloud Agent, Claude Code on the web, or `mode=cloud`. Nobody is watching, so the run signs in on its own, tests in a headless browser, and **posts the QA comment on the PR itself**. Steps 1–5 are the same as in local mode, with these differences:
 - Don't stop to have the plan approved. State any assumptions in the comment instead.
 - Don't ask questions mid-run. Where local mode would ask, take the default given here.
@@ -36,11 +38,11 @@ for v in QA_TEST_USER QA_TEST_PASSWORD; do [ -n "$(printenv "$v")" ] && echo "$v
 
 If any is missing, QA is blocked (section 8).
 
-**Log in with a script.** The credentials stay inside the script's process. Never echo, log or write their values. Never pass them as command-line arguments, and never put them in the plan, results, comment or chat. Write `/tmp/pr-browser-qa/pr-<N>/login.mjs`:
+**Log in with a script.** The credentials stay inside the script's process. Never echo, log or write their values. Never pass them as command-line arguments, and never put them in the plan, results, comment or chat. Write `$QA_TMP/login.mjs`:
 
 ```js
 import { chromium } from 'playwright';   // or '@playwright/test'; resolve from the worktree's node_modules
-const { LOGIN_URL, USER_ENV, PASS_ENV, SIGNED_IN_SELECTOR } = process.env;
+const { LOGIN_URL, USER_ENV, PASS_ENV, SIGNED_IN_SELECTOR } = process.env;  // AUTH_STATE: where to save the session
 const browser = await chromium.launch();
 const context = await browser.newContext();
 const page = await context.newPage();
@@ -49,18 +51,18 @@ await page.getByLabel(/email|user/i).fill(process.env[USER_ENV]);
 await page.getByLabel(/password/i).fill(process.env[PASS_ENV]);
 await page.getByRole('button', { name: /sign in|log in|continue/i }).click();
 await page.waitForSelector(SIGNED_IN_SELECTOR, { timeout: 60000 });
-await context.storageState({ path: '/tmp/pr-browser-qa/pr-<N>/auth.json' });
+await context.storageState({ path: process.env.AUTH_STATE });
 await browser.close();
 ```
 
-- Run it with `LOGIN_URL=… USER_ENV=QA_TEST_USER PASS_ENV=QA_TEST_PASSWORD SIGNED_IN_SELECTOR=… node /tmp/pr-browser-qa/pr-<N>/login.mjs`. The env var *names* go on the command line; the values never do.
+- Run it with `LOGIN_URL=… USER_ENV=QA_TEST_USER PASS_ENV=QA_TEST_PASSWORD SIGNED_IN_SELECTOR=… AUTH_STATE="$QA_TMP/auth.json" node "$QA_TMP/login.mjs"`. The env var *names* go on the command line; the values never do.
 - Adjust the locators to the real login form, which the repo's own e2e login helper usually shows.
-- If the worktree has no Playwright, install one into `/tmp/pr-browser-qa/pr-<N>`, not the worktree: `npm i --prefix /tmp/pr-browser-qa/pr-<N> playwright && npx --prefix /tmp/pr-browser-qa/pr-<N> playwright install chromium`.
-- `auth.json` holds session cookies. Treat it as a secret: keep it in `/tmp`, never copy it into the run directory, and delete it at the end.
+- If the worktree has no Playwright, install one into `$QA_TMP`, not the worktree: `npm i --prefix $QA_TMP playwright && npx --prefix $QA_TMP playwright install chromium`.
+- `auth.json` holds session cookies. Treat it as a secret: keep it in `$QA_TMP`, never copy it into the repo or the run directory, and delete it at the end.
 
 ## 5. Run the tester
 
-Spawn the tester as in step 9, with `mode: cloud`, the storage-state path, the login command (to re-run if the session expires), and, in a Cursor agent, the agent id. In cloud mode the tester drives Playwright from Node scripts in `/tmp/pr-browser-qa/pr-<N>/`, opening every context with `storageState: '/tmp/pr-browser-qa/pr-<N>/auth.json'`. The mocking recipes in `network-mocking.md` are the same `page.route` calls.
+Spawn the tester as in step 9, with `mode: cloud`, the storage-state path, the login command (to re-run if the session expires), and, in a Cursor agent, the agent id. In cloud mode the tester drives Playwright from Node scripts in `$QA_TMP/`, opening every context with `storageState` set to `$QA_TMP/auth.json`. The mocking recipes in `network-mocking.md` are the same `page.route` calls.
 
 ## 6. Triage
 
@@ -105,4 +107,4 @@ Name secrets by the exact variable names the repo or config already uses. Never 
 
 ## 9. Cleanup
 
-Stop the servers you started, and delete `/tmp/pr-browser-qa/pr-<N>/auth.json`. Leave the run directory and the outputs in place.
+Stop the servers you started, and delete `$QA_TMP/auth.json`. Leave the run directory and the outputs in place.

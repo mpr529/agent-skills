@@ -22,7 +22,7 @@ Your prompt gives you the mode, the run directory, the plan path, the worktree p
 1. **Orient.** Read the plan. Skim the PR's diff in the worktree (`git -C <worktree> diff <base>...HEAD`) and its tests, enough to know the exact endpoints, payload shapes, copy strings and conditions each scenario depends on. Treat the PR's own tests and mocks as the source of truth for request and response shapes.
 2. **Attach.**
    - **Local:** use `browser_tabs` to list tabs and select the signed-in app tab. Don't open a new login, and don't sign out.
-   - **Cloud:** write Node scripts in the `/tmp/pr-browser-qa/pr-<N>/` directory your prompt names, that open a context with the given `storageState`, and run them with `node`. Never print, log or save credentials or cookies.
+   - **Cloud:** write Node scripts in the `$QA_TMP/` directory your prompt names, that open a context with the given `storageState`, and run them with `node`. Never print, log or save credentials or cookies.
 
    In both modes, don't change the user's account, roles, org data, feature flags or any other server-side state. Every non-real state comes from in-browser network mocks.
 3. **Check the session before each scenario.** Use the plan's **Signed-in check**: the URL doesn't match the login pattern, and the signed-in marker is visible.

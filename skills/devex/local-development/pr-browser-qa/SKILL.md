@@ -44,7 +44,7 @@ You (the main session) handle everything that involves the user: planning, setup
 
 ## 0. Mode
 
-Pick **cloud** when any of these hold, and say which one did:
+Check these signals yourself (run the commands; don't infer the mode from how the request is worded). Pick **cloud** when any of them hold, and name the one that did, e.g. "cloud mode: `CLAUDE_CODE_REMOTE=true`":
 - a Cursor Cloud Agent id is available: `curl -sf --unix-socket "${CURSOR_AGENT_SOCKET:-/run/cursor/api.sock}" http://cursor-agent/v1/meta-data/agent/id` prints one, or the Cursor Cloud MCP's `run-info` tool returns one;
 - `CLAUDE_CODE_REMOTE` is `true` (Claude Code on the web);
 - `mode=cloud` was passed.
@@ -110,7 +110,7 @@ Show the user a compact version (scenario titles, real or mocked, the possible U
 
 ## 6. Dev servers
 
-Ask the user (AskUserQuestion) how the dev servers will run. Show the commands you'd use, from the config's `dev_servers` or the repo's docs:
+Ask the user (AskUserQuestion) how the dev servers will run. Show each server you'd start, from the config's `dev_servers` or the repo's docs: its name, exact command, working directory and ready URL.
 - **Start them for me (Recommended):** start each from the **worktree** with `run_in_background`, and wait until each is ready by polling its `ready_url` or port. Don't sleep blindly. Note the task ids so you can stop them at the end.
 - **I'll start them:** give copy-paste commands, each starting with `cd <worktree>`, and wait for the user to say they're up.
 - **They're already running:** ask which checkout they serve. If it isn't the worktree, it must be at the PR head. Warn that fixes (step 10) are made in the worktree, so servers running elsewhere won't pick them up.
@@ -131,12 +131,12 @@ Then check that the Playwright MCP is attached to *that* browser: call `browser_
 
 ## 8. Pause for sign-in
 
-Tell the user exactly what to do in that Chrome window, drawn from the plan and the config's `sign_in.hint`:
-- which kind of test user to sign in as;
-- where to navigate (the URL or route where the change appears);
+Tell the user exactly what to do in that Chrome window, drawn from the plan and the config's `sign_in` keys:
+- which kind of test user to sign in as, and how they'll know it worked (the plan's **Signed-in check**);
+- where to navigate: the full URL of the route where the change appears;
 - PR-specific prerequisites, e.g. "a user with the Org Admin role", "an org with at least two workspaces", "the `x` flag on for your test user".
 
-Ask them to leave the tab open and tell you when they're ready. End your turn and wait.
+Ask them to leave the tab open and tell you when they're ready. Say that you'll wait, then end your turn. Don't continue to step 9 until they reply.
 
 ## 9. Run the tester
 
@@ -146,7 +146,8 @@ Create `run-<K>/screenshots/`, then spawn the tester (see **Spawning an agent**)
 - the absolute paths of `network-mocking.md`, `qa-comment-format.md`, `results-format.md`, and `optional-checks.md` when the plan enables an optional check;
 - the PR number to use in screenshot names, and the environment name for the comment's first line. Don't give the tester its own naming pattern; the reference's keeps the folder sorted in comment order.
 - for K > 1: the previous run's `results.md` path, and which findings were fixed so it checks them closely. **Every scenario is still tested again.**
-- when resuming an interrupted run: the ids of the `not-run` scenarios to test (step 10).
+- when resuming an interrupted run: the ids of the `not-run` scenarios to test (step 10);
+- in cloud mode: the storage-state path and login command (`references/cloud-mode.md`). The tester then drives Playwright from Node scripts instead of the MCP.
 
 Wait for it to finish; don't poll. If it hangs, ask the user about the browser state, then spawn a fresh tester for the same run.
 
@@ -164,7 +165,10 @@ Parse `run-<K>/results.md` (format: `references/results-format.md`). Check that 
 Use the last run's results:
 1. Replace `<root>/pr-<N>-qa-screenshots/` with a copy of `run-<K>/screenshots/`. Clear the old contents first, so no stale shots are left.
 2. Copy `run-<K>/qa-comment.md` to `<root>/pr-<N>-qa-comment.md` verbatim.
-3. Check again: every placeholder names a file in the final folder, no file is unreferenced, and the folder sorted by name lists the files in placeholder order. If not, rename the files to the reference's pattern, update the placeholders to match, and tell the user about any placeholder whose screenshot is missing rather than dropping it silently.
+3. Check again: every placeholder names a file in the final folder, no file is unreferenced, and the folder sorted by name lists the files in placeholder order. If not:
+   - Rename files to the reference's pattern, matching them to placeholders by slug, and update the placeholders to match.
+   - Delete unreferenced files from the final folder, and tell the user which.
+   - For a placeholder whose screenshot doesn't exist, remove the `[upload …]` line, add "(screenshot missing)" to that scenario's sentence, and tell the user which scenario it was and offer to re-take it. Never create a stand-in file.
 4. Stop the dev servers you started in step 6 (`TaskStop` with their task ids), without asking, and confirm their ports no longer listen. Leave alone servers the user started or that were already running.
 
 Report to the user:
@@ -174,7 +178,7 @@ Report to the user:
 - whether fixes were made, pushed or left local, and any review that was posted;
 - which dev servers you stopped, with the commands to start them again (e.g. to re-take a screenshot).
 
-If there was no repo config, offer the `.claude/pr-browser-qa.yml` you'd write from what this run learned, for the user to commit. Then offer cleanup, and do it only on a yes:
+If the base branch has no repo config (check with `git show "origin/<base>:.claude/pr-browser-qa.yml"` if this session hasn't read it), offer the `.claude/pr-browser-qa.yml` you'd write from what this run learned, for the user to commit. If it has one, say nothing about it. Then offer cleanup, and do it only on a yes:
 - remove the worktree (`git worktree remove`) and the `pr-browser-qa/<N>` branch, but only if it has no unpushed commits the user wants to keep;
 - remove `<root>/.pr-browser-qa/pr-<N>/`.
 

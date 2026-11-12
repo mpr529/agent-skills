@@ -22,7 +22,7 @@ Then build the **Backend contracts** section (`backend-contracts.md`). Each resp
 
 For each scenario, decide:
 - **real**: reachable with a real test user and data;
-- **mocked**: name the exact method, endpoint and response (status, headers that matter, and the body fields that matter) to mock. Take them from the backend contracts, the PR's code and its tests. Never invent them.
+- **mocked**: name the exact method, full path and response (status, headers that matter, and the body fields that matter) to mock, in every row, e.g. `POST /api/v1/workspaces/{id}/shares` → 409. No shorthand like `POST → 409`, and no aliases defined elsewhere. A delayed or held response still names the status it ends with. Take them from the backend contracts, the PR's code and its tests. Never invent them.
 
 Leave out what only unit tests can reach, and list it under "Covered by automated tests" with the test file.
 
@@ -65,4 +65,5 @@ Decide whether each applies, and record the decision in the plan. Details are in
 ```
 
 - Scenario ids are `S1`, `S2`, …
-- The slug only describes the shot, e.g. `share-dialog-open`. Leave out the scenario id and any number; the tester numbers the files by their order in the comment.
+- The slug only describes the shot, e.g. `share-dialog-open`. It has no digits at all: no scenario id, no number, and no status code. Write `forbidden-tooltip`, not `403-tooltip`. The tester numbers the files by their order in the comment.
+- Every row has its own concrete slug, including optional-check variants. No wildcards like `matrix-*`.
