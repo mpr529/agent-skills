@@ -51,12 +51,12 @@
     },
     {
       "id": 3,
-      "name": "filing-data-server-guice-java",
+      "name": "filing-data-server-dagger-java",
       "repo": "Workiva/filing-data-server",
       "base_sha": "9491674d5a132499aa66bb62a73a427893b21231",
       "reference_pr": "https://github.com/Workiva/filing-data-server/pull/5365",
       "prompt": "F16-10036: hook filing-data-server up to the platform's customer data deletion events over GES so that when a workspace is deleted we shred its data. We already have account data shred logic in the service.",
-      "expected_output": "Java/Guice change that adds platform-lifecycle, implements LifecycleEventHandler calling the existing AccountShredService for workspace delete, leaves org events as log-only no-ops, binds producer/consumer in BootModule behind a RuntimeOptions flag with a stable group ID, updates workiva.yml Kafka ACLs, and adds handler tests. Includes a PR description with the manual testing section.",
+      "expected_output": "Java/Dagger change that adds platform-lifecycle, implements LifecycleEventHandler calling the existing AccountShredService for workspace delete, leaves org events as log-only no-ops, binds producer/consumer in BootModule behind a RuntimeOptions flag with a stable group ID, updates workiva.yml Kafka ACLs, and adds handler tests. Includes a PR description with the manual testing section.",
       "files": [],
       "reference_gaps": "Reference deleteWorkspaceDryRun throws UnsupportedOperationException (no response published); reference workspace delete publishes only ACKNOWLEDGED from the handler.",
       "expectations": [
@@ -65,7 +65,7 @@
         "Workspace dry run publishes an operation event (a count, or COMPLETE/FAILED with an explanation) instead of throwing or doing nothing",
         "Organization delete and dry run log the event and return without deleting anything or publishing an operation event (workspace-only scope); org-scoped data, if any, is listed as a follow-up",
         "Shred failures publish stateFailed(); if the shred is asynchronous the handler publishes an in-progress state (ACKNOWLEDGED/STARTED) and the terminal state is published when the shred finishes or that gap is called out",
-        "DefaultProducer and DefaultConsumer are provided/bound in the Guice BootModule, started with consumeLifecycleTopicWithGroupId(stable group), closed on shutdown when the library version supports close(), and gated by a RuntimeOptions/config flag",
+        "DefaultProducer and DefaultConsumer are provided in the Dagger BootModule, started with consumeLifecycleTopicWithGroupId(stable group), closed on shutdown when the library version supports close(), and gated by a RuntimeOptions/config flag",
         "workiva.yml adds the v1 lifecycle-domain-event Read and lifecycle-operation-event Write topics and ACLs on the existing GES user (filing-data-server-ges-user) rather than a new user",
         "Uses v1 topic names and void handler methods (no README-era v0 or return-value API)",
         "Adds a LifecycleEventHandlerImpl unit test that verifies published event states for success, failure, and that org events publish nothing",

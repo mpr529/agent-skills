@@ -212,7 +212,9 @@ class LifecycleConfiguration {
 
 If the repo splits providers into Gradle modules (for example `mod-provider/wk-ges`), add a matching module for lifecycle and include it in `settings.gradle` and the app's dependencies. Reuse the repo's existing Spring profile or condition style for gating.
 
-### Guice or plain Java
+### Guice, Dagger, or plain Java
+
+Provide the producer and handler from the service's existing DI module (Guice `@Provides` or Dagger `@Provides` in the same module that wires its other GES clients), then start the consumer where the service starts its other background workers:
 
 ```java
 @Provides @Singleton
