@@ -43,6 +43,17 @@ plugins:
       - engineering/frontend/dart-to-ts-migration/agents/dart-to-ts-migration-worker.md
       - engineering/frontend/dart-to-ts-migration/agents/dart-to-ts-plan-reviewer.md
 
+  pr-browser-qa:
+    name: PR Browser QA
+    description: Browser QA of front-end pull requests, locally in a signed-in Chrome or in a cloud agent, with network mocks, per-scenario screenshots, a QA comment, and tester and fixer agents.
+
+    skills:
+      - devex/local-development/pr-browser-qa
+
+    agents:
+      - devex/local-development/pr-browser-qa/agents/pr-browser-qa-tester.md
+      - devex/local-development/pr-browser-qa/agents/pr-browser-qa-fixer.md
+
   cloud-agents:
     name: Workiva Cloud Agent env setup
     description: Org policy for dedicated Workiva Cursor Cloud Agent Environment Setup sessions only.

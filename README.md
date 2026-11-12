@@ -18,6 +18,7 @@ This repository defines the **standard, endorsed way of working with AI agents**
 | Agent Readiness | `eng-agent-readiness` | `agentic-repo-optimizer` |
 | Architecture | `eng-architecture` | `akf-architecture-assessment`, `workiva-api-design-system` |
 | Dart to TypeScript Migration | `eng-dart-to-typescript-migration` | `dart-to-ts-migration` |
+| PR Browser QA | `eng-pr-browser-qa` | `pr-browser-qa` |
 | Workiva Cloud Agent env setup | `cloud-agent-setup` (Cursor only) | `cloud-agent-setup`, `cloud-agent-docker`, `cloud-agent-wk-local` |
 
 The `cloud-agents` plugin is the exception to the `eng-<plugin-key>` naming: ai-marketplace publishes it as `cloud-agent-setup`, for Cursor only, through an override on its side.
