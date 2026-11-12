@@ -73,7 +73,7 @@ Keep the handler thin. Put the delete and count logic in the service's domain or
 
 - Create the GES producer and the library consumer once at service startup, using the service's GES Kafka user.
 - Use a **stable consumer group ID** (such as the service name) so each event is handled by one pod, not every pod.
-- Gate startup behind the service's existing config or feature-flag mechanism (for example `ENABLE_LIFECYCLE_CONSUMER`), and skip it in local and test environments where there's no Kafka or identity-services.
+- Gate startup behind the service's existing config or feature-flag mechanism (for example `ENABLE_LIFECYCLE_CONSUMER`), and skip it in local and test environments where there's no Kafka or identity-services. Default it off in deployed environments until the Kafka ACLs and service token are confirmed, and list per-environment enablement in the PR's deploy steps.
 - Close the consumer on shutdown if the service has a shutdown hook and the library version supports it.
 
 Follow how the service already starts its other background workers or GES consumers. Don't invent a new bootstrap pattern.
@@ -106,7 +106,8 @@ Add repository-level tests for the new delete and count queries, using the same 
 Commit the change on a branch and open a PR (don't change commit authorship). The PR description must include these sections:
 
 - **Summary:** what is deleted and counted, which datastores are covered, and how the consumer is enabled.
-- **Not covered / follow-ups:** org-scoped data (organization deletion isn't implemented), data whose tenancy you couldn't determine, and anything else excluded.
+- **Not covered / follow-ups:** org-scoped data (organization deletion isn't implemented), data whose tenancy you couldn't determine, workspace data that reused deletion code deliberately skips, and anything else excluded.
+- **Changes to shared code:** if you changed existing deletion code that other paths also use (a support action, crisis API, or admin tool), say what changed and why, so reviewers can check those paths too.
 - **Deploy steps:** enabling the consumer flag per environment, confirming the Kafka ACLs and service token were provisioned, registering expected completion events with support-viewer-service if the team uses it, and adding support tooling for deletion status or dry runs if the service doesn't have it.
 - **Manual testing:** link [Data Deletion @ Workiva](https://sandbox.wdesk.com/a/QWNjb3VudB82NzE5NTMwMjcyOTQ4MjI0/doc/bae22f154ef54d3a9e2cd79f42877d72) and include the steps below, with the service's name and the tables or objects to check filled in.
 

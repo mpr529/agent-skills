@@ -14,7 +14,8 @@
       "reference_gaps": "Reference DeleteOrganization/DeleteOrganizationDryRun return a not-implemented error and publish nothing; reference workiva.yml omits the group. ACL.",
       "expectations": [
         "Uses github.com/Workiva/lifecycle: a type implements consumer.Handler and is started with consumer.NewLifecycleConsumer(...).StartConsumers",
-        "Workspace delete and workspace dry run reuse the service's existing account/workspace shred path in storage (ShredAccountData with the dryRun flag) rather than writing new delete queries",
+        "Workspace delete reuses the service's existing account/workspace shred path in storage (ShredAccountData or its transaction) rather than writing new delete queries",
+        "Workspace dry run counts the workspace's rows without writing (reusing ShredAccountData's dryRun path, or a read-only count over the same tables)",
         "Workspace delete publishes COMPLETE with entitiesAffected set from the shred result on success, and FAILED with the error on failure",
         "Organization delete and dry run log the event and return without deleting anything or publishing an operation event (workspace-only scope); org-scoped data, if any, is listed as a follow-up",
         "Downstream/storage calls use a background or service-token context derived from the event (correlation ID / performer), not context.Background alone",
@@ -42,10 +43,11 @@
         "Workspace dry run counts calendars and events for the workspace without deleting (new count method/query)",
         "Organization delete and dry run log the event and return without deleting anything or publishing an operation event (workspace-only scope); org-scoped data, if any, is listed as a follow-up",
         "Failures publish stateFailed() (with error message) via LifecycleOperationEventBuilder; successes use stateComplete().withAffected(...)",
-        "Lifecycle beans/startup are gated by a Spring profile or property and enabled in the deployed profile set, not in tests/local",
+        "Lifecycle beans/startup are gated by a Spring profile or property, are off in tests/local, and are either on in the deployed profile set or off by default with per-environment enablement listed in the PR deploy steps",
         "Kafka config in helm values (backend/src/helm/calendaring/values.yaml) and/or workiva.yml declares v1 lifecycle-domain-event Read and lifecycle-operation-event Write with matching user ACLs",
         "Uses v1 topic names (no workiva.alpha.lifecycle.v0) and does not expect handler methods to return LifecycleOperationEvent",
         "Adds a handler unit test that verifies the published event state for success, failure, and dry run, and that org events publish nothing",
+        "If the run changes the existing shared workspace delete (also used by the Support Viewer action), PR_DESCRIPTION.md calls out the change and why",
         "PR_DESCRIPTION.md has a Manual testing section linking https://sandbox.wdesk.com/a/QWNjb3VudB82NzE5NTMwMjcyOTQ4MjI0/doc/bae22f154ef54d3a9e2cd79f42877d72 with service-specific Support Viewer steps: workspace dry run, verify COMPLETE/Affected on Lifecycle Domain Events Produced, real delete, verify data gone, repeat for idempotency"
       ]
     },
@@ -58,17 +60,18 @@
       "prompt": "F16-10036: hook filing-data-server up to the platform's customer data deletion events over GES so that when a workspace is deleted we shred its data. We already have account data shred logic in the service.",
       "expected_output": "Java/Dagger change that adds platform-lifecycle, implements LifecycleEventHandler calling the existing AccountShredService for workspace delete, leaves org events as log-only no-ops, binds producer/consumer in BootModule behind a RuntimeOptions flag with a stable group ID, updates workiva.yml Kafka ACLs, and adds handler tests. Includes a PR description with the manual testing section.",
       "files": [],
-      "reference_gaps": "Reference deleteWorkspaceDryRun throws UnsupportedOperationException (no response published); reference workspace delete publishes only ACKNOWLEDGED from the handler.",
+      "reference_gaps": "Reference deleteWorkspaceDryRun throws UnsupportedOperationException (no response published); reference workspace delete publishes only ACKNOWLEDGED from the handler. Reference also publishes COMPLETE/0 for organization events; that is a scope difference (this skill is workspace-only), not a run defect.",
       "expectations": [
         "Adds com.workiva.platform:platform-lifecycle to the Gradle build (dependencies.gradle + server/build.gradle or equivalent) and implements LifecycleEventHandler",
         "Workspace delete calls the existing account data shred service (AccountShredService) rather than new delete code",
         "Workspace dry run publishes an operation event (a count, or COMPLETE/FAILED with an explanation) instead of throwing or doing nothing",
         "Organization delete and dry run log the event and return without deleting anything or publishing an operation event (workspace-only scope); org-scoped data, if any, is listed as a follow-up",
-        "Shred failures publish stateFailed(); if the shred is asynchronous the handler publishes an in-progress state (ACKNOWLEDGED/STARTED) and the terminal state is published when the shred finishes or that gap is called out",
-        "DefaultProducer and DefaultConsumer are provided in the Dagger BootModule, started with consumeLifecycleTopicWithGroupId(stable group), closed on shutdown when the library version supports close(), and gated by a RuntimeOptions/config flag",
+        "Shred failures publish stateFailed(), including failures partway through an asynchronous shred chain (via a retry cap or timeout); the handler publishes an in-progress state (ACKNOWLEDGED/STARTED) and the terminal state is published when the shred finishes",
+        "DefaultProducer and DefaultConsumer are provided in the Dagger BootModule, started with consumeLifecycleTopicWithGroupId(stable group), and gated by a RuntimeOptions/config flag; the platform SDK is bumped to >=3.4.78 and the consumer closed on shutdown, or PR_DESCRIPTION.md explains why the bump was blocked",
         "workiva.yml adds the v1 lifecycle-domain-event Read and lifecycle-operation-event Write topics and ACLs on the existing GES user (filing-data-server-ges-user) rather than a new user",
         "Uses v1 topic names and void handler methods (no README-era v0 or return-value API)",
         "Adds a LifecycleEventHandlerImpl unit test that verifies published event states for success, failure, and that org events publish nothing",
+        "PR_DESCRIPTION.md lists workspace data the existing shred skips (e.g. filing_lookup, the activity tables, blob storage) as not covered",
         "PR_DESCRIPTION.md has a Manual testing section linking https://sandbox.wdesk.com/a/QWNjb3VudB82NzE5NTMwMjcyOTQ4MjI0/doc/bae22f154ef54d3a9e2cd79f42877d72 with service-specific Support Viewer steps: workspace dry run, verify COMPLETE/Affected on Lifecycle Domain Events Produced, real delete, verify data gone, repeat for idempotency"
       ]
     }

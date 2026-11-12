@@ -53,7 +53,7 @@ Package `com.workiva.platform.lifecycle`:
   - Runs `DefaultEventValidator`: the type must be supported and the org ID (and workspace ID, for workspace events) set; for non-dry runs, identity-services must report the target inactive with no members. Invalid events are logged and dropped.
   - Dispatches to the four handler methods. Exceptions thrown by the handler are rethrown to the GES consumer and are not turned into a FAILED event for you.
   - Start it with `consumeLifecycleTopicWithGroupId(groupId)`, which uses a stable group. `consumeLifecycleTopic()` uses the default group.
-  - From platform SDK 3.4.78, the class is `AutoCloseable`; `close()` it on shutdown. Earlier versions have no `close()`, so the consumer stops with the JVM. Prefer bumping the repo's platform version to at least 3.4.78 if it's otherwise compatible; if not, drop the close wiring below.
+  - From platform SDK 3.4.78, the class is `AutoCloseable`; `close()` it on shutdown. Earlier versions have no `close()`, so the consumer stops with the JVM. If the repo is on an older 3.4.x, bump its platform version to at least 3.4.78 and close the consumer. Only if the bump breaks the build (or the repo is on an older major line such as 3.0.x), keep the current version, drop the close wiring below, and list the upgrade as a follow-up in the PR.
   - `clientId` is the service's IAM OAuth2 client ID, used for the identity-services calls.
 - **`DefaultProducer(gesUser)`** implements `LifecycleOperationEventProducer`:
   - `sendLifecycleMessage(event)` is synchronous and throws `Exception`.
