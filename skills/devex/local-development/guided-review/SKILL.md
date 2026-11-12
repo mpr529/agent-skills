@@ -14,7 +14,6 @@ description: >-
   replies on matching existing review threads (human or AI reviewer), identifiers prefixed AUTO, no sign-offs.
 metadata:
   owner: tomdeering-wf
-  backup-owner: kaitlynchilders-wk
   version: "1.0.0"
 ---
 
