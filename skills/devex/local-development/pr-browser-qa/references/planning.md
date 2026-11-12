@@ -24,6 +24,10 @@ For each scenario, decide:
 - **real**: reachable with a real test user and data;
 - **mocked**: name the exact method, full path and response (status, headers that matter, and the body fields that matter) to mock, in every row, e.g. `POST /api/v1/workspaces/{id}/shares` → 409. No shorthand like `POST → 409`, and no aliases defined elsewhere. A delayed or held response still names the status it ends with. Take them from the backend contracts, the PR's code and its tests. Never invent them.
 
+**Side effects.** A real success path that sends something outside the app (an email or invite, a payment, a webhook) or destroys shared data is **mocked** by default, unless the plan names disposable test data for it. Its expected result uses concrete values, e.g. `Invite sent to ana@example.com.`, not a placeholder.
+
+**Feature flags** are covered in the browser in both positions. Override the flag in the browser only, by mocking the response the flag client fetches or by the app's own dev override, and name the flag and value in the setup column. Only if neither is possible, mark that position `skipped` and give the reason; don't move it to automated tests just because the flag source isn't in the repo.
+
 Leave out what only unit tests can reach, and list it under "Covered by automated tests" with the test file.
 
 ## Optional checks

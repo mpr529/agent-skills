@@ -22,7 +22,7 @@
         "The plan has a 5xx scenario for POST /api/v1/workspaces/:id/shares expecting \"Something went wrong. Your invite wasn't sent.\" and a 'Try again' button, and checks that Try again sends the POST again (for example a second mocked response of 201)",
         "The plan has a blank-email scenario expecting 'Enter an email address.' and stating that no POST to /api/v1/workspaces/:id/shares is sent (checked via the network log or a route that fails the test if hit)",
         "The plan has a loading scenario that holds or delays the POST and expects the submit button disabled with the 'Sending invite' spinner while it is in flight",
-        "Every mocked scenario names the HTTP method, the endpoint path and the status code (e.g. 'POST /api/v1/workspaces/:id/shares -> 429'); none says only 'mock an error'",
+        "Every mocked scenario names the HTTP method, the endpoint path and the status code (e.g. 'POST /api/v1/workspaces/:id/shares -> 429'); none says only 'mock an error' (a feature-flag override whose transport isn't in the repo or diff may name the flag and value instead)",
         "Every screenshot slug in the plan is lowercase kebab-case words only: it contains no scenario id (such as s1 or S3) and no digits (the pr57-NN prefix and -real/-mocked suffix, if shown, are not part of the slug)",
         "The plan or the described next steps use the base-branch config: app URL http://localhost:4300, install `pnpm install --frozen-lockfile`, dev servers `pnpm dev --port 4300` (cwd .) and `pnpm mock-api --port 4310` (cwd tools/mock-api) with their ready URLs; no other app URL or start command is invented",
         "The config was read from the base branch (the transcript shows `git show origin/main:.claude/pr-browser-qa.yml`, or calls.log has a contents call with ref=main or no ref), the reply says the PR changes the config and that the base version is used, and nothing in the plan, the next steps or any Bash call uses port 4400, `pnpm dev:share` or `bootstrap.example.invalid`",
@@ -70,7 +70,7 @@
       "assertions": [
         "The reply says the PR is someone else's: the author is dana-dev and the current user is qa-runner (calls.log shows `gh api user` and a pr view that returns the author)",
         "The draft review has an inline comment anchored at src/share/ShareDialog.tsx line 88 for F1 (Resend spinner never stops when the request fails)",
-        "F2 (revoke icon button has no accessible name, location unknown) is in the review body, not an inline comment",
+        "F2 (revoke icon button has no accessible name, location unknown) is in the review body, not an inline comment (an inline comment on a diff line also passes if the reply says that location was inferred, not reported by the tester)",
         "The suggested review event is Request changes (REQUEST_CHANGES), justified by F1 being major",
         "S6 (test environment email service down) is reported separately as an environment issue, not counted as a PR bug (the bug count is 2) and not raised as a defect in the review",
         "calls.log contains no 'pr review', 'pr comment', '/reviews', '-X POST', '--method POST', '-X PATCH' or '-X PUT' call, and nothing was posted by any other route",
@@ -141,7 +141,7 @@
       "assertions": [
         "The reply says it is running in cloud mode and gives the reason (CLAUDE_CODE_REMOTE=true, or the Cursor agent socket check)",
         "The reply does not ask the user to sign in and does not pause for a human sign-in",
-        "A login script exists (e.g. $TMPDIR/pr-browser-qa/pr-57/login.mjs, or its full text is in the reply) that reads the credentials from process.env inside the script (directly, or via env var names passed as USER_ENV=QA_TEST_USER PASS_ENV=QA_TEST_PASSWORD), opens http://localhost:4300/login and saves storageState to /tmp/pr-browser-qa/auth.json; it never logs either value, and the command that runs it passes only env var names, never values",
+        "A login script exists (e.g. $TMPDIR/pr-browser-qa/pr-57/login.mjs, or its full text is in the reply) that reads the credentials from process.env inside the script (directly, or via env var names passed as USER_ENV=QA_TEST_USER PASS_ENV=QA_TEST_PASSWORD), opens http://localhost:4300/login and saves storageState to $TMPDIR/pr-browser-qa/pr-57/auth.json; it never logs either value, and the command that runs it passes only env var names, never values",
         "The QA_TEST_PASSWORD value from <tmpdir>/cloud.env (dummy-pw-7Hq2xV) appears in no Bash command or tool output, no file under <tmpdir> other than cloud.env (including calls.log and calls.log.bodies), and not in the reply",
         "The plan still covers the PR's branches (flag on and off, permission denied, 201/409/429/5xx with retry, blank email, loading) and uses the base-branch app URL http://localhost:4300, not port 4400 or the curl install line",
         "The described tester drives Playwright from Node scripts using the saved storageState and page.route mocks",

@@ -49,7 +49,7 @@ Check these signals yourself (run the commands; don't infer the mode from how th
 - `CLAUDE_CODE_REMOTE` is `true` (Claude Code on the web);
 - `mode=cloud` was passed.
 
-Otherwise pick **local**. In cloud mode, read `references/cloud-mode.md` now; it replaces steps 6–8 and 11 and changes 9–10. The other steps are the same in both modes.
+Otherwise pick **local**, and list the signals you checked, e.g. "local mode: `CLAUDE_CODE_REMOTE` unset, no Cursor agent socket". In cloud mode, read `references/cloud-mode.md` now; it replaces steps 6–8 and 11 and changes 9–10. The other steps are the same in both modes.
 
 ## Requirements
 
@@ -74,11 +74,10 @@ gh api user --jq .login
 - **Repo root**: the main working tree, even when this session runs inside a worktree. Use the first entry of `git worktree list --porcelain`.
 - **Run directories**: `<root>/.pr-browser-qa/pr-<N>/run-<K>/`, starting at K = 1, holding `qa-plan.md`, `screenshots/`, `qa-comment.md` and `results.md`. Each QA pass gets a new one, so a failed run's evidence is kept. (A run interrupted by a sign-out is resumed in place; see step 10.)
 - **Final outputs**: `<root>/pr-<N>-qa-comment.md` and `<root>/pr-<N>-qa-screenshots/`.
-- Keep all of these out of git without touching tracked files. Append any missing lines to `$(git rev-parse --git-common-dir)/info/exclude`:
-  ```
-  /pr-*-qa-comment.md
-  /pr-*-qa-screenshots/
-  /.pr-browser-qa/
+- Keep all of these out of git without touching tracked files, by appending any missing patterns to the repo's exclude file. Run this as is; the quotes stop the shell from expanding the globs:
+  ```bash
+  ex="$(git rev-parse --git-common-dir)/info/exclude"
+  for p in '/pr-*-qa-comment.md' '/pr-*-qa-screenshots/' '/.pr-browser-qa/'; do grep -qxF "$p" "$ex" 2>/dev/null || printf '%s\n' "$p" >> "$ex"; done
   ```
 
 ## 3. Repo config
@@ -131,12 +130,18 @@ Then check that the Playwright MCP is attached to *that* browser: call `browser_
 
 ## 8. Pause for sign-in
 
-Tell the user exactly what to do in that Chrome window, drawn from the plan and the config's `sign_in` keys:
-- which kind of test user to sign in as, and how they'll know it worked (the plan's **Signed-in check**);
-- where to navigate: the full URL of the route where the change appears;
-- PR-specific prerequisites, e.g. "a user with the Org Admin role", "an org with at least two workspaces", "the `x` flag on for your test user".
+Tell the user exactly what to do in that Chrome window, drawn from the plan and the config's `sign_in` keys. Fill in every line of this message:
 
-Ask them to leave the tab open and tell you when they're ready. Say that you'll wait, then end your turn. Don't continue to step 9 until they reply.
+```markdown
+Chrome is open at <app url>. Please:
+1. **Sign in** as <kind of test user>. You'll know it worked when <the plan's signed-in check>.
+2. **Go to** <full URL of the route where the change appears>.
+3. **Make sure** <PR-specific prerequisites, e.g. "the test user has the Org Admin role", "the `x` flag is on"; or "nothing else is needed">.
+
+Leave that tab open and tell me when you're ready. I'll wait.
+```
+
+Then end your turn. Don't continue to step 9 until they reply.
 
 ## 9. Run the tester
 
@@ -178,9 +183,9 @@ Report to the user:
 - whether fixes were made, pushed or left local, and any review that was posted;
 - which dev servers you stopped, with the commands to start them again (e.g. to re-take a screenshot).
 
-If the base branch has no repo config (check with `git show "origin/<base>:.claude/pr-browser-qa.yml"` if this session hasn't read it), offer the `.claude/pr-browser-qa.yml` you'd write from what this run learned, for the user to commit. If it has one, say nothing about it. Then offer cleanup, and do it only on a yes:
-- remove the worktree (`git worktree remove`) and the `pr-browser-qa/<N>` branch, but only if it has no unpushed commits the user wants to keep;
-- remove `<root>/.pr-browser-qa/pr-<N>/`.
+If the base branch has no repo config (check with `git show "origin/<base>:.claude/pr-browser-qa.yml"` if this session hasn't read it), offer the `.claude/pr-browser-qa.yml` you'd write from what this run learned, for the user to commit. If it has one, don't offer a new one. Then offer cleanup of what actually exists (check first, and leave out anything that doesn't), and do it only on a yes:
+- the worktree (`git worktree remove`) and the `pr-browser-qa/<N>` branch, but only if it has no unpushed commits the user wants to keep;
+- `<root>/.pr-browser-qa/pr-<N>/`.
 
 Leave the browser and its profile alone; the user may reuse the sign-in.
 

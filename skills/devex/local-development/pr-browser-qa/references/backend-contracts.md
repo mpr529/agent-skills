@@ -36,6 +36,8 @@ Read the handler and what sits between it and the wire:
 
 Quote nothing secret. Record shapes and the fields that matter, not whole files.
 
+Before you cite a line, open the file at that line and confirm it's the one that sends the status, or the UI branch that handles it. Line numbers drift easily when reading search snippets.
+
 ## 5. Write the contract table and the gap scenarios
 
 Add this section to `qa-plan.md`, before **Scenarios**:

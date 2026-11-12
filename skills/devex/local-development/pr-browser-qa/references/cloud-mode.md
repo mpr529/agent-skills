@@ -18,7 +18,7 @@ To post, try these in order: a built-in pull-request tool that can comment; the 
 
 ## 2. Check the credentials first
 
-Before installing or serving anything, find the test account and check that its variables are set (section 4, "Find the test account"). If the app needs a login and they're missing, QA is blocked: go straight to section 8. Don't spend the run serving an app you can't sign in to.
+Before installing or serving anything, find the test account and check that its variables are set (section 4, "Find the test account"). If the app needs a login and they're missing, QA is blocked: go straight to section 8, without writing the full plan or posting the in-progress comment. The plan's scenario list can go in the blocked comment's details, as what would have been tested. Don't spend the run serving an app you can't sign in to.
 
 ## 3. Serve the app
 
@@ -41,7 +41,10 @@ If any is missing, QA is blocked (section 8).
 **Log in with a script.** The credentials stay inside the script's process. Never echo, log or write their values. Never pass them as command-line arguments, and never put them in the plan, results, comment or chat. Write `$QA_TMP/login.mjs`:
 
 ```js
-import { chromium } from 'playwright';   // or '@playwright/test'; resolve from the worktree's node_modules
+import { createRequire } from 'node:module';
+// Use the worktree's Playwright if it has one, else the copy installed into $QA_TMP.
+const load = (dir) => { try { return createRequire(dir + '/package.json')('playwright'); } catch { return null; } };
+const { chromium } = load(process.env.WORKTREE) || load(process.env.QA_TMP);
 const { LOGIN_URL, USER_ENV, PASS_ENV, SIGNED_IN_SELECTOR } = process.env;  // AUTH_STATE: where to save the session
 const browser = await chromium.launch();
 const context = await browser.newContext();
@@ -55,7 +58,8 @@ await context.storageState({ path: process.env.AUTH_STATE });
 await browser.close();
 ```
 
-- Run it with `LOGIN_URL=… USER_ENV=QA_TEST_USER PASS_ENV=QA_TEST_PASSWORD SIGNED_IN_SELECTOR=… AUTH_STATE="$QA_TMP/auth.json" node "$QA_TMP/login.mjs"`. The env var *names* go on the command line; the values never do.
+- Run it with `WORKTREE=<worktree> QA_TMP="$QA_TMP" LOGIN_URL=… USER_ENV=QA_TEST_USER PASS_ENV=QA_TEST_PASSWORD SIGNED_IN_SELECTOR='[data-testid="account-menu"]' AUTH_STATE="$QA_TMP/auth.json" node "$QA_TMP/login.mjs"`.
+- `SIGNED_IN_SELECTOR` must be a real CSS or Playwright selector, not prose. Turn the config's `signed_in_check` into one by finding the element in the app's code or the repo's e2e helpers (a `data-testid`, or a role and name). The env var *names* go on the command line; the values never do.
 - Adjust the locators to the real login form, which the repo's own e2e login helper usually shows.
 - If the worktree has no Playwright, install one into `$QA_TMP`, not the worktree: `npm i --prefix $QA_TMP playwright && npx --prefix $QA_TMP playwright install chromium`.
 - `auth.json` holds session cookies. Treat it as a secret: keep it in `$QA_TMP`, never copy it into the repo or the run directory, and delete it at the end.
