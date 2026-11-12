@@ -26,11 +26,23 @@ WATERMARK_IDENTITY_ORDER = (
 # A watermark that names fewer of these varies from run to run, so the stamper
 # refuses to stamp without all of them rather than omitting what is missing.
 WATERMARK_REQUIRED_IDENTITY = ("github_user", "tool", "model", "skill")
+# A login may start with a digit (`@1password-dev`), so only the character
+# before the `@` has to be a boundary.
 ACCIDENTAL_REF_RE = re.compile(
-    r"(^|\n|[^a-zA-Z0-9/])(#[0-9]+|@[A-Za-z][A-Za-z0-9_-]*)",
+    r"(^|\n|[^a-zA-Z0-9/])(#[0-9]+|@[A-Za-z0-9][A-Za-z0-9_-]*)",
 )
-QA_MARKER_RE = re.compile(r"QA \+1")
-SECURITY_MARKER_RE = re.compile(r"security[ \t]*\+1", re.IGNORECASE)
+# `owner/repo#12` renders as a live cross-repo reference. The lookbehind keeps
+# a URL path or fragment (a link ending in `/docs#12`) from reading as one.
+CROSS_REPO_REF_RE = re.compile(
+    r"(?<![A-Za-z0-9_./:@-])([A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+#[0-9]+)",
+)
+BLANK_LINE_RE = re.compile(r"\n[ \t\r]*\n")
+# One definition per marker, shared by `verify` and `scan-pr`, and as wide as
+# the tools that read them: Rosie splits on any whitespace and Raven matches
+# `security\s*\+1`, so a line break, tab or second space is a grant to both.
+# `QA +1` must not match inside `QA +10`, which is the combined convention.
+QA_MARKER_RE = re.compile(r"QA\s+\+1(?!\d)")
+SECURITY_MARKER_RE = re.compile(r"security\s*\+1", re.IGNORECASE)
 # InfoSec's own docs offer this form, but Raven matches `security` *then*
 # `+1` -- so it reads as granted to a person and is invisible to the tool.
 REVERSED_SECURITY_RE = re.compile(r"\+1[ \t]+security\b", re.IGNORECASE)
@@ -392,22 +404,16 @@ def find_accidental_references(
     errors: list[str] = []
     used: set[str] = set()
     backtick_spans = _backtick_spans(text)
-    for match in ACCIDENTAL_REF_RE.finditer(text):
-        if _span_contains(backtick_spans, match.start(2)):
+    matches = [(m.start(2), m.group(2)) for m in ACCIDENTAL_REF_RE.finditer(text)]
+    matches += [(m.start(1), m.group(1)) for m in CROSS_REPO_REF_RE.finditer(text)]
+    for position, token in sorted(matches):
+        if _span_contains(backtick_spans, position):
             continue
-        token = match.group(2)
         if token in allowed:
             used.add(token)
         else:
             errors.append(f"accidental reference {token!r}")
     return errors, used
-
-
-def _has_bare_plus_one(body: str) -> bool:
-    for token in re.split(r"\s+", body.strip()):
-        if token == "+1":
-            return True
-    return False
 
 
 def _validate_comment(comment: object, index: int) -> list[str]:
@@ -643,6 +649,12 @@ def validate_consent(
             f"+10 count is {plus_ten_count} (expected 0; this skill never posts +10)",
         )
 
+    # The patterns read a line break as a grant, but a posted marker sits in one
+    # table row, so a broken one is a malformed row -- refuse it as before.
+    for label, marker_re in (("QA", QA_MARKER_RE), ("security", SECURITY_MARKER_RE)):
+        if any("\n" in found.group(0) for found in marker_re.finditer(body)):
+            errors.append(f"{label} marker spans a line break -- it must sit in its row")
+
     if qa_consent and qa_count != 1:
         errors.append(
             f"qa consent is yes but QA +1 count is {qa_count} (expected 1)",
@@ -661,9 +673,14 @@ def validate_consent(
             f"security consent is not yes but security +1 count is {sec_count} (expected 0)",
         )
 
-    if (qa_consent or security_consent) and not _has_bare_plus_one(body):
+    # Rosie's token gate is QA's alone: Raven reads security untokenized, and an
+    # APPROVE-event review skips the gate for QA too (see `scan_signoffs`).
+    if qa_consent and event != "APPROVE" and not _token_pair(
+        _tokens(body), "QA", "+1",
+    ):
         errors.append(
-            "marker is not a bare whitespace-delimited token -- Rosie will not read it",
+            "QA marker is not a bare whitespace-delimited token pair -- "
+            "Rosie will not read it",
         )
 
     if not code_consent and _row_is_granted(body, "Code review"):
@@ -754,15 +771,32 @@ def _link_spans(body: str) -> list[tuple[int, int]]:
 
 
 def _backtick_spans(body: str) -> list[tuple[int, int]]:
-    spans: list[tuple[int, int]] = []
+    """Interior of each inline code span, plus every balanced fenced block.
+
+    Inline code cannot span a blank line, so a backtick pairs only with one in
+    the same paragraph -- a lone one protects nothing beyond its own.
+    """
+    fenced, _unbalanced = _fenced_code_spans(body)
+    spans = list(fenced)
     index = 0
     while True:
         start = body.find("`", index)
         if start == -1:
             return spans
+        fence = next((span for span in fenced if span[0] <= start < span[1]), None)
+        if fence is not None:
+            index = fence[1]
+            continue
         end = body.find("`", start + 1)
+        while end != -1 and _span_contains(fenced, end):
+            end = body.find("`", next(
+                span for span in fenced if span[0] <= end < span[1]
+            )[1])
         if end == -1:
             return spans
+        if BLANK_LINE_RE.search(body, start, end):
+            index = start + 1
+            continue
         spans.append((start + 1, end))
         index = end + 1
 
@@ -958,7 +992,7 @@ def link_body(
     if links_path is not None:
         try:
             links_text = links_path.read_text(encoding="utf-8")
-        except OSError as exc:
+        except (OSError, UnicodeDecodeError) as exc:
             return [f"cannot read links {links_path}: {exc}"], {}, {}, notes
 
         try:
@@ -973,13 +1007,13 @@ def link_body(
 
     try:
         body_text = body_path.read_text(encoding="utf-8")
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:
         return [f"cannot read body {body_path}: {exc}"], {}, {}, notes
 
     if from_comments_path is not None:
         try:
             comments_text = from_comments_path.read_text(encoding="utf-8")
-        except OSError as exc:
+        except (OSError, UnicodeDecodeError) as exc:
             return [
                 f"cannot read comments {from_comments_path}: {exc}",
             ], {}, {}, notes
@@ -1151,7 +1185,7 @@ def verify(
 
     try:
         payload_text = payload_path.read_text(encoding="utf-8")
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:
         return [f"cannot read payload {payload_path}: {exc}"]
 
     try:
@@ -1399,12 +1433,12 @@ def check_anchors(diff_path: Path, comments_path: Path) -> list[str]:
     """
     try:
         diff_text = diff_path.read_text(encoding="utf-8")
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:
         return [f"cannot read diff {diff_path}: {exc}"]
 
     try:
         comments_text = comments_path.read_text(encoding="utf-8")
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:
         return [f"cannot read comments {comments_path}: {exc}"]
 
     try:
@@ -1468,8 +1502,7 @@ def _token_pair(tokens: list[str], first: str, second: str,
 # Applying one tool's rule to the other's marker is how a scan reports the
 # opposite of what the merge tooling did.
 RAVEN_REVIEW_STATES = frozenset({"APPROVED", "COMMENTED"})
-# `QA +1` must not match inside `QA +10`, which is the combined convention.
-QA_TOKEN_RE = re.compile(r"QA\s+\+1(?!\d)")
+QA_TOKEN_RE = QA_MARKER_RE
 PLUS_TEN_RE = re.compile(r"\+10\b")
 # Emphasis and punctuation a person would read through, for the near-miss
 # pass only -- a trap is text that reads as a grant and is not one, so a
@@ -1652,7 +1685,7 @@ def scan_pr(
     if pr_path is not None:
         try:
             pr = json.loads(pr_path.read_text(encoding="utf-8"))
-        except OSError as exc:
+        except (OSError, UnicodeDecodeError) as exc:
             return [], [f"cannot read pr {pr_path}: {exc}"]
         except json.JSONDecodeError as exc:
             return [], [f"invalid pr JSON: {exc}"]
@@ -1695,7 +1728,7 @@ def scan_pr(
     if inline_comments_path is not None:
         try:
             inline = json.loads(inline_comments_path.read_text(encoding="utf-8"))
-        except OSError as exc:
+        except (OSError, UnicodeDecodeError) as exc:
             return [], [f"cannot read inline comments {inline_comments_path}: {exc}"]
         except json.JSONDecodeError as exc:
             return [], [f"invalid inline comments JSON: {exc}"]

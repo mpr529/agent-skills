@@ -7,7 +7,7 @@ pass, and four of these five triggers miss most passes.
 | Read | When |
 |---|---|
 | [The delta anchor](#the-delta-anchor) | You are on a re-review -- the brief names a prior commit and a delta |
-| [`## INVOKER-INQUIRY`](#-invoker-inquiry) | The brief names an invoker inquiry routed to you |
+| [`## INVOKER-INQUIRY`](#-invoker-inquiry----invoker-inclusion-or-question-routed-to-you) | The brief names an invoker inquiry routed to you |
 | [`## EVIDENCE-ROW`](#-evidence-row----qa-only) | You are the QA aspect |
 | [`## OUTSTANDING`](#-outstanding----what-you-have-not-done-yet-when-asked-mid-run) | The orchestrator interrupts you to ask what is left |
 | [Rebuttals](#rebuttals) | The orchestrator comes back with another aspect's contrary evidence |

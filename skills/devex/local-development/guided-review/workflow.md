@@ -502,9 +502,9 @@ modes — auto mode has no human walk, but it still has a final array and one ba
 
 #### The review posting is half of step 7. Then execute the thread actions
 
-**In [auto mode](SKILL.md#explicit-auto-mode-activation), the review and its identifier `PATCH`
+**In [auto mode](SKILL.md#explicit-auto-mode-activation), the review and its identifier `PUT`
 are most of step 7; what remains is replies only.** After the `COMMENT` review posts and
-the identifier `PATCH` lands, post one REST reply per matching existing **human** thread
+the identifier `PUT` lands, post one REST reply per matching existing **human or AI-reviewer** thread
 ([`auto-mode.md`](auto-mode.md#post-and-report),
 [`posting-to-github.md`](posting-to-github.md#in-auto-mode)), then **stop**. No resolve, no
 unresolve, no `$CLAIM_ID` edit, no label — nothing from the guided sequence below runs.
@@ -583,7 +583,7 @@ The irreducible summary, so that a skipped read is at least shaped like the real
   (`TD-001`) in guided mode and `AUTO-001` in auto mode, never `F1` / `F2`.
 - **Every reference to a finding by identifier is a link**, `[TD-001](url)` -- never
   backticked, which is the form that silently drops it. Ones you are posting get linked by
-  a `PATCH` after the POST; ones that already exist link in the first call.
+  a `PUT` after the POST; ones that already exist link in the first call.
 - **A cell that owes something is bold**, and a table past eight rows folds its settled
   rows.
 

@@ -640,6 +640,50 @@ class TestVerify(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertRegex(result.stderr, r"STOP:.*bare whitespace-delimited token")
 
+    def test_decorated_qa_marker_is_not_hidden_by_bare_security_marker(self):
+        # A bare security token used to satisfy the one global token search,
+        # so a wrapped QA marker passed while Rosie read no QA marker at all.
+        qa_marker = "QA " + "+" + "1"
+        body = build_signoffs_body(
+            post_code=True, post_qa=True, post_security=True,
+            qa_consent="yes", security_consent="yes",
+        )
+        self.assertIn(f"— {qa_marker} |", body)
+        body = body.replace(f"— {qa_marker} |", f"— `{qa_marker}` |", 1)
+        result, _ = self._verify(
+            body,
+            qa_consent="yes",
+            security_consent="yes",
+            post_code="yes",
+            post_qa="yes",
+            post_security="yes",
+        )
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertRegex(result.stderr, r"STOP:.*bare whitespace-delimited token")
+
+    def test_token_gate_is_rosies_alone(self):
+        qa_marker = "QA " + "+" + "1"
+        security_marker = "security " + "+" + "1"
+        # Raven reads security untokenized, so a decorated security marker is
+        # a valid grant and must not trip Rosie's gate.
+        body = build_signoffs_body(
+            post_code=True, post_security=True, security_consent="yes",
+        ).replace(f"— {security_marker} |", f"— **{security_marker}** |", 1)
+        result, _ = self._verify(
+            body, security_consent="yes", post_code="yes", post_security="yes",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+        # On an APPROVE-event review the approval path skips the gate for QA too.
+        body = build_signoffs_body(
+            post_code=True, post_qa=True, code_consent="yes", qa_consent="yes",
+        ).replace(f"— {qa_marker} |", f"— `{qa_marker}` |", 1)
+        result, _ = self._verify(
+            body, event="APPROVE", code_consent="yes", qa_consent="yes",
+            post_code="yes", post_qa="yes",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_rejects_plus_ten(self):
         body = build_signoffs_body(post_code=True, post_qa=True, qa_consent="yes")
         body += "\nLegacy +10 note.\n"
@@ -1203,6 +1247,48 @@ class TestAutoMode(unittest.TestCase):
         self.assertRegex(
             result.stderr, r"STOP:.*body.*forbids sign-off markers",
         )
+
+    def test_verify_auto_rejects_marker_whitespace_variants(self):
+        # Rosie splits on any whitespace and Raven matches `security\s*\+1`,
+        # so a line break, tab or second space is still a grant. Built from
+        # parts so this file never carries a literal marker.
+        plus_one = "+" + "1"
+        variants = [
+            ("QA", "\n"), ("QA", "  "), ("QA", "\t"),
+            ("security", "\n"), ("security", "  "), ("security", "\t"),
+        ]
+        for word, gap in variants:
+            marker = word + gap + plus_one
+            with self.subTest(carrier="body", marker=marker):
+                body = build_auto_signoffs_body("Code review")
+                body += f"\nProse mentioning {marker} here.\n"
+                result, _ = self._verify(body, mode="auto", post_code="yes")
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertRegex(
+                    result.stderr, r"STOP:.*body.*forbids sign-off markers",
+                )
+            with self.subTest(carrier="inline", marker=marker):
+                body = build_auto_signoffs_body("Code review")
+                comments = [{
+                    "path": "a.py", "line": 1, "side": "RIGHT",
+                    "body": f"Finding text.\n\nImpact: mentions {marker}.",
+                }]
+                result, _ = self._verify(
+                    body, comments=comments, mode="auto", post_code="yes",
+                )
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertRegex(
+                    result.stderr, r"STOP:.*comments\[0\].*forbids sign-off markers",
+                )
+
+    def test_verify_auto_still_rejects_plus_ten_after_qa(self):
+        # The QA marker now carries a digit guard so it matches what scan-pr
+        # reads; the combined convention must stay refused by the +10 check.
+        body = build_auto_signoffs_body("Code review")
+        body += "\nProse mentioning " + "QA +" + "10" + " here.\n"
+        result, _ = self._verify(body, mode="auto", post_code="yes")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertRegex(result.stderr, r"STOP:.*\+10 count")
 
     def test_verify_auto_rejects_approve_event(self):
         # A payload built directly with an APPROVE event -- not routed through
@@ -3575,6 +3661,117 @@ class TestScanPr(unittest.TestCase):
         result = self._scan()
         self.assertEqual(result.returncode, 1)
         self.assertIn("needs --pr, --inline-comments, or both", result.stderr)
+
+
+class TestAccidentalReferenceGuard(unittest.TestCase):
+    """References GitHub renders live, and the code that hides them."""
+
+    def setUp(self):
+        self.module = _load_review_payload_module()
+        # Split so this file never carries a live mention.
+        self.at = "@"
+
+    def _flagged(self, text):
+        errors, _used = self.module.find_accidental_references(text)
+        return errors
+
+    def test_controls_are_flagged(self):
+        self.assertTrue(self._flagged(f"cc {self.at}octocat please look"))
+        self.assertTrue(self._flagged("see #12"))
+
+    def test_login_may_start_with_a_digit(self):
+        errors = self._flagged(f"cc {self.at}1password-dev for this")
+        self.assertEqual(errors, [f"accidental reference '{self.at}1password-dev'"])
+
+    def test_cross_repo_reference_is_flagged(self):
+        errors = self._flagged("see Workiva/agent-skills#12 for context")
+        self.assertEqual(errors, ["accidental reference 'Workiva/agent-skills#12'"])
+
+    def test_cross_repo_reference_can_be_licensed(self):
+        errors, used = self.module.find_accidental_references(
+            "see Workiva/agent-skills#12",
+            frozenset({"Workiva/agent-skills#12"}),
+        )
+        self.assertEqual((errors, used), ([], {"Workiva/agent-skills#12"}))
+
+    def test_cross_repo_shape_inside_urls_and_code_is_not_flagged(self):
+        for text in (
+            "see https://example.com/docs#12 for the page",
+            "see https://github.com/Workiva/agent-skills#12 for the page",
+            "see `Workiva/agent-skills#12` quoted",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(self._flagged(text), [])
+
+    def test_lone_backticks_in_separate_paragraphs_hide_nothing(self):
+        text = (
+            "The `foo helper is odd.\n\n"
+            f"cc {self.at}octocat please look.\n\n"
+            "Use the bar` form."
+        )
+        self.assertEqual(
+            self._flagged(text), [f"accidental reference '{self.at}octocat'"],
+        )
+
+    def test_inline_and_fenced_code_still_protect_references(self):
+        for text in (
+            f"annotation `{self.at}Column` and `#12` stay quiet",
+            f"two paragraphs\n\nwith `{self.at}Column`\n\neach quoted `#12` fine",
+            f"```\nsome code\n\ncc {self.at}octocat in a fence with a blank line\n```\n",
+            f"a stray ` in a fence:\n```\ncc {self.at}octocat\n```\n",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(self._flagged(text), [])
+
+
+class TestNonUtf8Input(unittest.TestCase):
+    """A file that is not UTF-8 stops with a `STOP:` line, not a traceback."""
+
+    def test_reads_report_stop_instead_of_traceback(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bad = root / "bad.bin"
+            bad.write_bytes(b"\xff\xfe not utf-8")
+            good = root / "good.json"
+            good.write_text("[]\n", encoding="utf-8")
+            output = root / "out.md"
+            cases = {
+                "verify": [
+                    "verify", "--payload", bad,
+                    "--code-consent", "no", "--qa-consent", "no",
+                    "--security-consent", "no", "--post-code", "no",
+                    "--post-qa", "no", "--post-security", "no",
+                ],
+                "scan-pr --pr": ["scan-pr", "--pr", bad],
+                "scan-pr --inline-comments": ["scan-pr", "--inline-comments", bad],
+                "check-anchors diff": [
+                    "check-anchors", "--diff", bad, "--comments", good,
+                ],
+                "check-anchors comments": [
+                    "check-anchors", "--diff", good, "--comments", bad,
+                ],
+                "link --body": [
+                    "link", "--body", bad, "--links", root / "links.json",
+                    "--output", output,
+                ],
+                "link --links": [
+                    "link", "--body", good, "--links", bad, "--output", output,
+                ],
+                "link --from-comments": [
+                    "link", "--body", good, "--from-comments", bad,
+                    "--review-id", "1", "--output", output,
+                ],
+            }
+            (root / "links.json").write_text("{}\n", encoding="utf-8")
+            for name, args in cases.items():
+                with self.subTest(command=name):
+                    result = subprocess.run(
+                        [sys.executable, str(SCRIPT), *map(str, args)],
+                        capture_output=True, text=True,
+                    )
+                    self.assertEqual(result.returncode, 1, result.stderr)
+                    self.assertRegex(result.stderr, r"STOP: cannot read")
+                    self.assertNotIn("Traceback", result.stderr)
 
 
 if __name__ == "__main__":

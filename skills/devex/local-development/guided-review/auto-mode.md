@@ -77,10 +77,10 @@ per defect:
 | Allowed | Forbidden |
 |---|---|
 | `POST .../pulls/<n>/reviews` with `event: COMMENT`, pinned to the sha the aspects read | Any issue comment, including the in-progress claim |
-| The identifier `PATCH` on **that** review's body after submit, per [linking](posting-to-github.md#linking-the-identifiers-after-posting) | The QA-in-progress label, a resolve, an unresolve |
+| The identifier `PUT` on **that** review's body after submit, per [linking](posting-to-github.md#linking-the-identifiers-after-posting) | The QA-in-progress label, a resolve, an unresolve |
 | REST replies on an **existing** review thread (human or AI reviewer) for a matching finding, per [posting-to-github.md](posting-to-github.md#threads-replying-resolving-unresolving) | A CI re-run, a Jira write, `APPROVE`, `REQUEST_CHANGES` |
 
-The `PATCH` is an edit of the review just posted rather than a second artifact. Duplicate
+The `PUT` is an edit of the review just posted rather than a second artifact. Duplicate
 replies use the same `in_reply_to` recipe as guided mode; they do not mint a second thread
 on the same line.
 
@@ -355,9 +355,9 @@ exists to catch.
 
 1. `assemble --mode auto`, then `verify --mode auto`, then the
    `POST .../pulls/<n>/reviews` for **new** inline comments, pinned to `POST_COMMIT`.
-2. The identifier `PATCH` on that review, per
+2. The identifier `PUT` on that review, per
    [linking](posting-to-github.md#linking-the-identifiers-after-posting).
-3. One REST reply per matching existing **human** thread, using that thread's first-comment
+3. One REST reply per matching existing **human or AI-reviewer** thread, using that thread's first-comment
    id. Replies follow [the reply shape](posting.md#a-reply-restates-none-of-this): no
    identifier, no icon unless severity changed, and still no `_Blocks:_` line. Do not
    resolve or unresolve.

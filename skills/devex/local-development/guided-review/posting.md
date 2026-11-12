@@ -244,7 +244,7 @@ is matched by Raven, and five of its rules change what posting has to do:
 | Rule | Consequence |
 |---|---|
 | Matches `security\s*\+1`, **case-insensitively, anywhere in the body** | **Never write the string except to grant.** A sentence saying the sign-off is *withheld* grants it. See below |
-| Read from issue comments **only when unedited**, and from reviews only in state `APPROVED` or `COMMENTED` | Grant it in the review body. A `REQUEST_CHANGES` body is never read, and [the in-progress comment](SKILL.md#post-the-in-progress-comment) gets edited later, so it must never carry it. The unedited rule is **comments only** -- so [the identifier PATCH](#the-ones-you-are-posting-get-linked-after-posting) is safe on a review body carrying the marker |
+| Read from issue comments **only when unedited**, and from reviews only in state `APPROVED` or `COMMENTED` | Grant it in the review body. A `REQUEST_CHANGES` body is never read, and [the in-progress comment](SKILL.md#post-the-in-progress-comment) gets edited later, so it must never carry it. The unedited rule is **comments only** -- so [the identifier PUT](#the-ones-you-are-posting-get-linked-after-posting) is safe on a review body carrying the marker |
 | Must postdate **every** commit | Commit-scoped by construction -- more strictly than an approval, which persists until dismissed |
 | Discarded if the granter authored any commit on the PR | The self-grant rule, and it is mechanical rather than conventional |
 | `gha-security` stays red until it re-runs, and **nothing you post triggers it** | [Offer the re-run](#a-granted-security-marker-does-not-unblock-the-merge-on-its-own). Otherwise a correctly granted sign-off reads as having failed, and the merge stays blocked |
@@ -452,14 +452,14 @@ the reader hovering.
 
 A review posts as one request, so the body cannot link to comments that do not exist yet.
 Write those references **bare** -- not backticked -- post, collect each new comment's
-`html_url`, then `PATCH` the body with the identifiers turned into links.
+`html_url`, then `PUT` the body with the identifiers turned into links.
 
-Bare matters because the pre-`PATCH` body is what survives if the `PATCH` fails: a bare
+Bare matters because the pre-`PUT` body is what survives if the `PUT` fails: a bare
 `TD-001` is one substitution away from a link, where a backticked one has to be found and
 unwrapped first.
 
-**The `PATCH` reaches the summary body only.** An inline comment that references another
-finding in the same review keeps it bare and stays that way -- a second round of `PATCH`es
+**The `PUT` reaches the summary body only.** An inline comment that references another
+finding in the same review keeps it bare and stays that way -- a second round of `PUT`es
 across the comments buys a link the reader is already scrolling past. References from an
 inline comment to a finding that *already* exists still link, in the first call, like
 everywhere else.

@@ -77,7 +77,7 @@ checks the payload; it does not decide whether, or when, to post it.
 [Explicit auto-mode activation](SKILL.md#explicit-auto-mode-activation) is what stands in for
 that publication yes, and it covers the informational review, its identifier edit, and replies
 on matching existing review threads (human or AI reviewer): `event: COMMENT`, every consent flag `no`, then the
-`PATCH` on that same review, then the REST replies. Pass `--mode auto` to both
+`PUT` on that same review, then the REST replies. Pass `--mode auto` to both
 subcommands so the boundary is enforced by the tool rather than by the body being written
 correctly:
 
@@ -382,7 +382,7 @@ posts as one request and the body cannot link to comments that do not exist yet.
 
 **References to findings that already exist -- an earlier round of yours, another
 reviewer's -- are links in the first call.** Their URLs are in the brief or one `gh api`
-call away, and leaving them for the `PATCH` puts them behind the one step here that is
+call away, and leaving them for the `PUT` puts them behind the one step here that is
 allowed to fail.
 
 ```bash
@@ -507,10 +507,10 @@ naming a ticket key or technical token is the expected, harmless case.
 - **`PUT` takes only `body`.** That is the whole reason this works and also its limit: the
   event, the commit, and the inline comments are fixed at POST time.
 - **Editing a review body does not destroy a marker inside it.** Raven's unedited-only
-  filter applies to *issue comments*, not review bodies -- so this PATCH is safe on a body
+  filter applies to *issue comments*, not review bodies -- so this PUT is safe on a body
   carrying `security +1`. It would **not** be safe on the in-progress comment, which is why
   that comment must never carry a marker.
-- **If the `PATCH` fails, stop and say so; do not retry blindly.** The body is already
+- **If the `PUT` fails, stop and say so; do not retry blindly.** The body is already
   posted with bare identifiers, which is legible -- greppable and speakable, just not
   clickable. That is a degraded success, not a failure to repair under pressure.
 
