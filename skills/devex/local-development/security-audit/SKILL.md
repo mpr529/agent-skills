@@ -15,7 +15,7 @@ Output is a report printed to the user, in the template in `references/report-te
 
 ## Read-only rules
 
-- You run exactly two kinds of command: `python3 <dir>/scripts/fetch_pr.py ...` and the Read tool on bundle files and the two `references/` files. `<dir>` is the directory containing this SKILL.md. Nothing else: no raw `gh`, no `git`, no Write or Edit tool, no Slack or MCP tools.
+- You run exactly two kinds of command: `python3 <dir>/scripts/fetch_pr.py ...` and the Read tool on bundle files and the two `references/` files. `<dir>` is the directory containing this SKILL.md. Nothing else: no raw `gh`, no `git`, no `ls` or other shell command (not even to list the bundle: the file names are listed in step 1, so Read them directly), no Write or Edit tool, no Slack or MCP tools.
 - `python3` is deliberately not in `allowed-tools`, so the first run may ask the user for permission. That is expected: the script only reads. It sends every `gh` call through one allowlist (GET `gh api`, `gh pr view`, `gh pr diff`) and refuses anything else.
 - Read-only is best effort: it rests on this instruction plus that allowlist, not on tool enforcement. The backstop is a read-only GitHub token, which the dispatch wrapper (QAF-3460) supplies.
 - Stop rule: if `fetch_pr.py` is denied, missing or fails, stop and tell the user. Never fall back to raw `gh`, `curl` or any other way of reading the PR. Never emit a partial report after a `gh` auth, network or 404 failure; show the error instead.
