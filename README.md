@@ -23,6 +23,8 @@ This repository defines the **standard, endorsed way of working with AI agents**
 
 The `cloud-agents` plugin is the exception to the `eng-<plugin-key>` naming: ai-marketplace publishes it as `cloud-agent-setup`, for Cursor only, through an override on its side.
 
+Questions and feedback about `guided-review`: [#rp-data-sharing](https://workiva.enterprise.slack.com/archives/CEE4UMDU3).
+
 To publish a skill through the marketplace, add its path (relative to `skills/`) to a plugin's `skills` list. Each plugin needs a `name`, a `description`, and at least one skill; two skills in one plugin cannot share a folder name.
 
 ---
