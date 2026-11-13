@@ -515,8 +515,9 @@ Tell the user to review `03-dev-plan` and re-run when ready.
    - **Underspecified interfaces:** places where "write a function to do X" leaves the contract (args, errors, return values, ownership) ambiguous enough that two engineers would implement it differently
    - **Risky assumptions:** things the plan treats as settled that could reasonably be wrong or change (external service behavior, schema guarantee, policy assumption)
    - **Test coverage gaps:** behavior the plan introduces that has no corresponding test plan entry
-   - **Drift guard (all angles):** give the critic the `## Resolution` sections of earlier rounds and tell it not to re-raise resolved points. Flag only defects that make implementation fail or misbehave. Optional hardening or nice-to-haves are tagged `[HARDEN]`: record them in the review, never count them as MED+, never verify them.
    - **Buried decisions:** a call that needs a human (a contract or interface change, user-visible behavior, a deviation from the ticket, something hard to undo) that is missing from `## Review these first`, e.g. settled inside a `[REFERENCE]` section. MED when the buried call changes a contract or user-visible behavior, otherwise LOW. Same one-line findings format.
+
+   **Drift guard (applies to every angle except Buried decisions):** give the critic the `## Resolution` sections of earlier rounds and tell it not to re-raise resolved points. Flag as HIGH/MED/LOW only defects that make implementation fail or misbehave. Optional hardening or nice-to-haves go under a separate `## Hardening` heading as `[HARDEN] {area}: {finding}`: they never count as MED+, are not verified (the orchestrator spot-checks that none hides a real defect), are exempt from the LOW resolution rule, and are shown to the human at the approval gate.
 
 3. **Adversarially verify each HIGH and MED finding** by running the **adversarial verifier** role (a fresh sub-agent per finding; model from `agent_models.adversarial_verifier`, preferably different from the plan reviewer's). Alternating models between critic and verifier eliminates shared blind spots at each stage. Pass each verifier: the specific finding, the relevant plan section, and the question "Is this a real gap or a false positive? What evidence in the plan supports or refutes it?" Only findings that survive verification go into the review stage as confirmed. LOW findings skip verification and pass through directly (not worth the cost).
 
@@ -528,6 +529,7 @@ Tell the user to review `03-dev-plan` and re-run when ready.
    **Model:** {critic model}
    **Verifiers:** {verifier model} ×{count} | none — LOWs only
    **Reviewer role:** {two sentences: what this critic focuses on and ignores}
+   **Plan lines:** {line count of the plan this round reviewed}
 
    ## Findings
    - [{SEVERITY}] {area or file}: {one-line finding}
@@ -542,7 +544,7 @@ Tell the user to review `03-dev-plan` and re-run when ready.
 
    The `## Verification` section lists every HIGH and MED finding with its verifier's result. The orchestrator checking findings itself does not count as verification; if a verifier was not run, say so in the section and treat the round as unverified (it may not be used to reach `Approved`).
 
-   Keep findings tight — one line each, no prose paragraphs. Severity is `HIGH`, `MED`, or `LOW`. `Approved` means no MED+ findings (there may still be LOW findings). `Needs revision` means one or more MED or HIGH findings. If there's nothing to flag, say "No findings — plan is implementation-ready."
+   Keep findings tight — one line each, no prose paragraphs. Severity is `HIGH`, `MED`, or `LOW` (plus the separate `[HARDEN]` list). `Approved` means no MED+ findings (there may still be LOW findings). `Needs revision` means one or more MED or HIGH findings. If there's nothing to flag, say "No findings — plan is implementation-ready."
 
 5. **If verdict is `Approved` (no MED+ findings):** resolve every LOW finding before the gate: update `03-dev-plan` through "Revising the plan" above (fetch, `pr-plan revise`, POST) and list each change in a `## Resolution` section on the review stage. A LOW may be skipped only with a one-line reason in `## Resolution` (e.g. out of scope, already covered); silently ignoring one is not allowed. Fixing LOWs does not trigger another round (they are low-risk). If the `03-plan-more-reviews-requested` marker is active (item 1), consume it by POSTing the same stage with `# More Review Rounds Requested` / `**Status:** deleted` / timestamp. Then stop the review cycle — an `Approved` round always ends it, including a human-requested extra round — and go to the README update and the human approval gate.
 
@@ -558,13 +560,13 @@ Tell the user to review `03-dev-plan` and re-run when ready.
 
    A `## Resolution` section never turns the round's verdict into `Approved`. Only a later round that returns no MED+ findings can.
 
-   **Drift check (after each revision, from round 3):** compare the plan's line count with the previous round's and note whether the MEDs fall in the same area as the round before. If the plan grew by more than 25% over two rounds, or two consecutive rounds found MED+ in the same area, stop the loop and show the human the per-round summary with a `simplify` or `continue` choice. Never stop silently or skip rounds on your own; the human decides.
+   **Drift check (after each revision, from round 3):** compare the `**Plan lines:**` values of the last three `03-plan-review-*` stages (the plan itself is overwritten each round, so the stored figure is the record) and note whether the MEDs fall under the same plan section heading as the round before. If the plan grew by more than 25% over two rounds, or two consecutive rounds found MED+ under the same heading, stop the loop even though MED+ findings are open: this is the one exception to the gate precondition below. Show the human the per-round summary and ask `simplify` (re-run `pr-plan revise` to cut the plan back to its decisions, then run the next round) or `continue` (run the next round as is). Never stop silently or skip rounds on your own; the human decides.
 
    Then go back to step 1 with R+1 — the next round critiques the *revised* plan, not the original. A round that resolves a MED+ finding always triggers another round, because the revision itself could introduce new issues. This continues until either a round produces no MED+ findings (early stop, item 5) or `plan_review_rounds` is exhausted (hard cap, unless the more-reviews marker is active, item 1).
 
 After all `plan_review_rounds` are exhausted (or a round is `Approved` with no MED+ findings — early stop): update the README stage (add a linked row for each `03-plan-review-*` stage). **Last action (plan review):** `python3 "$SKILL_DIR/refresh-cost.py" --refresh --repo {repo} --pr {pr} --ticket "{TICKET}"`.
 
-**Gate precondition (hard rule):** do not run the human approval gate unless the latest `03-plan-review-N` has verdict `Approved` (no MED+ findings, all verified) or `plan_review_rounds` is exhausted. If the latest round has MED+ findings, or its Resolution says another round is required, run the next round. The agent may not judge remaining findings "implementation-level" or "good enough" to skip rounds; only the human can, via the gate's `Approve` choice after the precondition holds.
+**Gate precondition (hard rule):** do not run the human approval gate unless the latest `03-plan-review-N` has verdict `Approved` (no MED+ findings, all verified) or `plan_review_rounds` is exhausted. If the latest round has MED+ findings, or its Resolution says another round is required, run the next round, except when the drift check above has stopped the loop for the human. The agent may not judge remaining findings "implementation-level" or "good enough" to skip rounds; only the human can, via the gate's `Approve` choice after the precondition holds.
 
 **Human approval gate:** if `plan_review_rounds` > 0 and `03-plan-approved` does not yet exist, POST a stub, add its README row, then stop. **Last action (approval gate), before stopping:** `python3 "$SKILL_DIR/refresh-cost.py" --refresh --repo {repo} --pr {pr} --ticket "{TICKET}"`. The stub block:
 

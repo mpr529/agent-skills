@@ -324,6 +324,13 @@ class SkillText(unittest.TestCase):
     def test_lifecycle_version(self):
         self.assertRegex(self.pl, r"(?m)^  version: 2\.22\.0$")
 
+    def test_drift_rules_present(self):
+        self.assertIn("**Drift guard (applies to every angle except Buried decisions):**", self.pl)
+        self.assertIn("[HARDEN]", self.pl)
+        self.assertIn("**Drift check (after each revision, from round 3):**", self.pl)
+        self.assertIn("**Plan lines:**", self.pl)
+        self.assertIn("**Reuse check.**", self.pp)
+
     def test_d_item_word_limit(self):
         self.assertIn("at most 60 words", self.pl)
         self.assertIn("never pad", self.pl)

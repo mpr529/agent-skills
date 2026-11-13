@@ -37,7 +37,7 @@ In the commands below, `$OUT` is the output directory and `$BASE` the `base=` va
 
 Answer one question before planning: **does this capability already exist in the codebase?** Grep for the function or feature names, read adjacent files, look at recent commits in the area. Record the answer, with the command or file that shows it, under `## Value gate`. If the PR would duplicate something that exists, stop and tell the user; don't write a plan.
 
-**Reuse check.** Also list the existing mechanisms next to this change (background jobs, caches, clients, helpers, test harnesses) and, under `## Value gate`, say which the plan reuses. Build a parallel one only with a one-line reason. "We have never done X" is a claim to check: grep for the mechanism, not just the feature.
+**Reuse check.** Also list the existing mechanisms next to this change (scripts, skills, helpers, test fixtures) and, under `## Value gate`, say which the plan reuses. Build a parallel one only with a one-line reason. "We have never done X" is a claim to check: grep for the mechanism, not just the feature.
 
 ## Step 2 — draft
 
