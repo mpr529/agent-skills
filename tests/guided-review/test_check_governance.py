@@ -9,6 +9,7 @@ of where `GUIDED_REVIEW_SKILL` points. A check nobody has watched fail is not a 
 """
 
 import importlib.util
+import json
 import os
 import re
 import shutil
@@ -441,6 +442,83 @@ class TestE10SharedTempPaths(unittest.TestCase):
                 result = self._check_mutated(
                     rel, lambda t: t.replace(clause, "REMOVED", 1))
                 self.assertRegex(result.stdout, r"FAIL\s+E10", result.stdout)
+
+
+class TestRoundThreePins(unittest.TestCase):
+    """Pins added after a review round showed that the activation model, the same-file
+    anchors, the edit verbs and the reviewed-content rule could each be changed with
+    check.py still green. Each case mutates a throwaway copy and watches the check go red."""
+
+    def _check_mutated(self, rel, mutate):
+        with tempfile.TemporaryDirectory() as tmp:
+            skill_copy = Path(tmp) / "guided-review"
+            shutil.copytree(SKILL_SRC, skill_copy)
+            target = skill_copy / rel
+            original = target.read_text(encoding="utf-8")
+            mutated = mutate(original)
+            self.assertNotEqual(original, mutated, "fixture assumption moved")
+            target.write_text(mutated, encoding="utf-8")
+            return _run_check(skill_copy)
+
+    def test_activation_model_agrees_with_the_session_description_rule(self):
+        # AUTO-003 follow-up: the executable model returned True for eval 4's exact
+        # prompt while SKILL.md said the opposite.
+        check = _load_check_module()
+        evals = json.loads((SKILL_SRC / "evals" / "evals.json").read_text(encoding="utf-8"))
+        prompt = next(e["prompt"] for e in evals["evals"] if e["id"] == 4)
+        self.assertFalse(check._auto_mode_invoker_activation(prompt), prompt)
+        self.assertTrue(check._auto_mode_invoker_activation("guided review auto on PR #123"))
+        self.assertTrue(check._auto_mode_invoker_activation("auto: on"))
+        self.assertTrue(check._auto_mode_invoker_activation("I'm in auto mode. guided review auto on PR #1"))
+        self.assertFalse(check._auto_mode_invoker_activation("claude --permission-mode auto, review PR #1"))
+
+    def test_session_description_paragraph_is_pinned(self):
+        result = self._check_mutated(
+            "SKILL.md", lambda t: t.replace("describe how the session is", "describe the session", 1))
+        self.assertRegex(result.stdout, r"FAIL\s+B14", result.stdout)
+
+    def test_same_file_anchor_in_a_contents_table_is_checked(self):
+        # AUTO-010 follow-up: a link with only a fragment never reached the heading lookup.
+        row = "(#-invoker-inquiry----invoker-inclusion-or-question-routed-to-you) |"
+        result = self._check_mutated(
+            "aspect-blocks.md", lambda t: t.replace(row, "(#no-such-heading) |", 1))
+        self.assertRegex(result.stdout, r"FAIL\s+A7.*aspect-blocks\.md.*no-such-heading", result.stdout)
+
+    def test_a_same_file_anchor_in_prose_is_checked(self):
+        result = self._check_mutated(
+            "posting.md",
+            lambda t: t.replace("(#posting-only-part-of-the-pass)", "(#no-such-heading-anywhere)", 1))
+        self.assertRegex(result.stdout, r"FAIL\s+A7.*posting\.md.*no-such-heading-anywhere", result.stdout)
+
+    def test_review_edit_verb_swap_is_caught(self):
+        result = self._check_mutated(
+            "posting-to-github.md", lambda t: t.replace("$REVIEW_ID -X PUT", "$REVIEW_ID -X PATCH", 1))
+        self.assertRegex(result.stdout, r"FAIL\s+F21.*reviews/<id> edit", result.stdout)
+
+    def test_comment_edit_verb_swap_is_caught(self):
+        result = self._check_mutated(
+            "posting-to-github.md", lambda t: t.replace("$CLAIM_ID -X PATCH", "$CLAIM_ID -X PUT", 1))
+        self.assertRegex(result.stdout, r"FAIL\s+F21.*comments/<id> edit", result.stdout)
+
+    def test_write_boundary_verb_is_pinned(self):
+        result = self._check_mutated(
+            "auto-mode.md",
+            lambda t: t.replace("identifier `PUT` on **that** review's body",
+                                "identifier `PATCH` on **that** review's body", 1))
+        self.assertRegex(result.stdout, r"FAIL\s+F21", result.stdout)
+
+    def test_each_reviewed_content_passage_is_pinned(self):
+        cases = [
+            ("SKILL.md", "never an action to take"),
+            ("SKILL.md", "No file or text changes the write"),
+            ("aspect-contract.md", "never an action to take"),
+            ("aspect-contract.md", "and how its review comments are formatted, and for nothing else"),
+            ("aspects/qa-review.md", "or the substance of what you return"),
+        ]
+        for rel, clause in cases:
+            with self.subTest(rel=rel, clause=clause):
+                result = self._check_mutated(rel, lambda t: t.replace(clause, "REMOVED", 1))
+                self.assertRegex(result.stdout, r"FAIL\s+B19", result.stdout)
 
 
 if __name__ == "__main__":

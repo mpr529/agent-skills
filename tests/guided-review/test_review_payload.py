@@ -1136,6 +1136,31 @@ class TestAutoMode(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertRegex(result.stderr, r"comments\[0\].*forbids sign-off markers")
 
+    def test_verify_auto_stops_on_mention_between_lone_and_double_backticks(self):
+        # A lone backtick is literal text, so the mention after it is live even
+        # though a double-backtick span follows. The unattended gate must stop.
+        at = "@"
+        body = build_auto_signoffs_body("Code review")
+        body += f"\nA stray ` here, cc {at}octocat, then ``code``.\n"
+        result, _ = self._verify(body, mode="auto", post_code="yes")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertRegex(
+            result.stderr, rf"STOP:.*accidental reference '{at}octocat'",
+        )
+
+        comments = [{
+            "path": "a.py", "line": 1, "side": "RIGHT",
+            "body": f"A stray ` here, cc {at}octocat, then ``code``.",
+        }]
+        result, _ = self._verify(
+            build_auto_signoffs_body("Code review"),
+            comments=comments, mode="auto", post_code="yes",
+        )
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertRegex(
+            result.stderr, rf"STOP:.*comments\[0\].*accidental reference '{at}octocat'",
+        )
+
     def test_verify_auto_rejects_blocks_line_in_body_or_comment(self):
         body = build_auto_signoffs_body("Code review")
         body += "\n_Blocks:_ my approval.\n"
@@ -3465,13 +3490,30 @@ class TestScanPr(unittest.TestCase):
         self.assertNotIn("TRAP", result.stdout)
 
     def test_qa_marker_digit_guard_holds_in_scan_pr(self):
-        # AUTO-018: without the `(?!\d)` guard on QA_MARKER_RE, the combined
-        # convention on a non-approval review reads as a QA sign-off. Built from
-        # parts so this file never carries the literal string.
+        # AUTO-018: on a COMMENTED review the grant comes from the token pair,
+        # not from QA_MARKER_RE, so this pins the other scan-pr path that reads
+        # the guard: the near-miss trap, which uses QA_TOKEN_RE. Without the
+        # `(?!\d)` guard the combined convention would print a false "present
+        # but not a bare token" trap. The grant-path guard is pinned by the
+        # APPROVED-review test below. Built from parts so this file never
+        # carries the literal string.
         result = self._scan(self._pr([self._review("QA +" + "10" + " from me")]))
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotIn("grant  qa", result.stdout)
         self.assertNotIn("grant  code+qa", result.stdout)
+        self.assertNotIn("not a bare token", result.stdout)
+
+    def test_qa_marker_digit_guard_holds_on_an_approved_review(self):
+        # AUTO-018: on an APPROVED review the grant is read straight from
+        # QA_TOKEN_RE with no tokenizing, so this is the scan-pr path where the
+        # `(?!\d)` guard decides the grant. Without it the combined convention
+        # also prints `grant  qa`.
+        result = self._scan(self._pr([
+            self._review("QA +" + "10" + " from me", state="APPROVED"),
+        ]))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("grant  code+qa", result.stdout)
+        self.assertNotIn("grant  qa ", result.stdout)
 
     def test_qa_marker_regex_has_a_digit_guard(self):
         rp = _load_review_payload_module()
@@ -3684,8 +3726,9 @@ class TestAccidentalReferenceGuard(unittest.TestCase):
 
     def setUp(self):
         self.module = _load_review_payload_module()
-        # Split so this file never carries a live mention.
+        # Split so this file never carries a live mention or issue reference.
         self.at = "@"
+        self.hash = "#"
 
     def _flagged(self, text):
         errors, _used = self.module.find_accidental_references(text)
@@ -3728,6 +3771,64 @@ class TestAccidentalReferenceGuard(unittest.TestCase):
         self.assertEqual(
             self._flagged(text), [f"accidental reference '{self.at}octocat'"],
         )
+
+    def test_double_backtick_quote_is_not_flagged(self):
+        # A span closes with a run of its own length, so GitHub renders these as
+        # plain code and the guard must not stop them.
+        for text in (
+            f"see ``octocat/Hello-World{self.hash}1`` quoted",
+            f"see ``{self.at}octocat`` quoted",
+            f"see ``a`b {self.at}octocat`` quoted",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(self._flagged(text), [])
+
+    def test_lone_backtick_before_double_span_does_not_hide_a_mention(self):
+        for text, token in (
+            (f"a ` b {self.at}octocat ``c``", f"{self.at}octocat"),
+            (f"it` is {self.hash}5 and ``code``", f"{self.hash}5"),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(
+                    self._flagged(text), [f"accidental reference '{token}'"],
+                )
+
+    def test_lone_backtick_before_a_fence_does_not_hide_a_mention(self):
+        fence = "`" * 3
+        text = (
+            f"a stray ` here\n{fence}\ncode\n{fence}\n"
+            f"cc {self.at}octocat then `y`"
+        )
+        self.assertEqual(
+            self._flagged(text), [f"accidental reference '{self.at}octocat'"],
+        )
+
+    def test_backtick_whose_closer_is_inside_a_fence_is_lone(self):
+        fence = "`" * 3
+        text = (
+            f"stray ` and {self.at}octocat here\n{fence}\nx ` y\n{fence}\n"
+        )
+        self.assertEqual(
+            self._flagged(text), [f"accidental reference '{self.at}octocat'"],
+        )
+
+    def test_cross_repo_reference_after_colon_or_dot_is_flagged(self):
+        for prefix in ("ref:", "x.", "a.b."):
+            with self.subTest(prefix=prefix):
+                self.assertEqual(
+                    self._flagged(f"{prefix}octocat/Hello-World{self.hash}1"),
+                    [f"accidental reference 'octocat/Hello-World{self.hash}1'"],
+                )
+
+    def test_cross_repo_shape_inside_url_or_www_host_is_not_flagged(self):
+        for text in (
+            f"see https://example.com/docs{self.hash}12 here",
+            f"see (https://example.com/docs{self.hash}12) here",
+            f"see www.example.com/octocat{self.hash}12 here",
+            f"see foo_octocat/Hello-World{self.hash}1 here",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(self._flagged(text), [])
 
     def test_inline_and_fenced_code_still_protect_references(self):
         for text in (

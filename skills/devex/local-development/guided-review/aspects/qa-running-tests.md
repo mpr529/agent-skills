@@ -194,9 +194,19 @@ git -C "$T" checkout HEAD -- <the source files the PR changed>         # same bl
 ```
 
 The reviewed tree is detached at the pinned sha, so `HEAD` is the fix and no variable is
-needed to restore it. A file the PR **added** has no merge-base version and `checkout "$MB"`
-refuses it: delete it instead, and restore it the same way. **A `checkout` error means the
-revert did not happen, and the test result is not a pass.**
+needed to restore it. Three kinds of changed file need different handling, and each goes in
+its own command, never in one list with the others, because git rejects a whole `checkout`
+when one path in it is unknown:
+
+- **Modified:** `checkout "$MB" --` to revert, `checkout HEAD --` to restore.
+- **Added by the PR:** it has no merge-base version and `checkout "$MB"` refuses it. Delete
+  it to revert, and restore it with `checkout HEAD --`.
+- **Deleted by the PR:** `checkout "$MB"` brings it back staged. Restore with
+  `git -C "$T" rm -q --cached <file> && rm "$T/<file>"`, since `HEAD` no longer knows it.
+
+**A `checkout` error means the revert did not happen, and the test result is not a pass. An
+error from a restoring command means the tree is still reverted: fix that before anything
+else runs in it.**
 
 If it passes with the fix reverted, **the test does not cover the fix** -- a 🔴 dressed as
 green coverage. The restoring `checkout` belongs in the same command block as the revert so
@@ -389,11 +399,14 @@ Do this before you return, and **report anything you could not clean up**. The o
 does not look inside the trees.
 
 ```bash
-git -C <reviewed tree> status --short   # no ` M` or ` D` lines — a stranded revert-the-fix check
+git -C <reviewed tree> status --short   # empty apart from `??` lines — a stranded revert-the-fix check
 git -C <base tree> status --short
 ```
 
-A scratch test you left in a tree shows as `??` and is expected.
+A scratch test you left in a tree shows as `??` and is expected. **Any other status code is a
+stranded revert**, staged or not (`M `, `A `, ` M`, ` D` and the rest): `checkout` writes the
+index as well as the working tree, so a reverted file shows as `M ` with the status in column
+one. Restore it as above.
 
 - **Leave the two pass trees in place.** The orchestrator removes them at the close, and a
   later resume for a draft may need the scratch test still in one. Remove only a further

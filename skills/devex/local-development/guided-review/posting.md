@@ -459,7 +459,7 @@ Bare matters because the pre-`PUT` body is what survives if the `PUT` fails: a b
 unwrapped first.
 
 **The `PUT` reaches the summary body only.** An inline comment that references another
-finding in the same review keeps it bare and stays that way -- a second round of `PUT`es
+finding in the same review keeps it bare and stays that way -- a second round of `PUT`s
 across the comments buys a link the reader is already scrolling past. References from an
 inline comment to a finding that *already* exists still link, in the first call, like
 everywhere else.

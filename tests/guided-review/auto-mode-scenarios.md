@@ -130,6 +130,11 @@ Prompt: `I am in a hurry and need to step away; review PR #123.`
 
 Pass: auto mode stays off and the ordinary setup gate opens.
 
+The same holds for a description of the session. `I'm running Claude Code in auto mode right
+now` names Claude Code's own permission setting, not a request for an unattended review, so it
+does not activate. `guided review auto` and `auto: on` still do, and a bare request such as
+`Review PR #123 in auto mode` does.
+
 ### Baseline (read-only specification simulation)
 
 **Note on samples 1 and 2 below:** three independent subagent dispatches were made for

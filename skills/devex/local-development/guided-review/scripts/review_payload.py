@@ -31,11 +31,16 @@ WATERMARK_REQUIRED_IDENTITY = ("github_user", "tool", "model", "skill")
 ACCIDENTAL_REF_RE = re.compile(
     r"(^|\n|[^a-zA-Z0-9/])(#[0-9]+|@[A-Za-z0-9][A-Za-z0-9_-]*)",
 )
-# `owner/repo#12` renders as a live cross-repo reference. The lookbehind keeps
-# a URL path or fragment (a link ending in `/docs#12`) from reading as one.
+# `owner/repo#12` renders as a live cross-repo reference, also straight after
+# `ref:` or `x.`. The lookbehind only refuses a candidate that is the tail of a
+# longer name or path (`foo_owner/repo#1`, `a-owner/repo#1`); a URL or `www.`
+# host is refused separately by `_inside_url_token`, because a `:` or `.`
+# before the candidate is not by itself a reason to read it as part of a link.
 CROSS_REPO_REF_RE = re.compile(
-    r"(?<![A-Za-z0-9_./:@-])([A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+#[0-9]+)",
+    r"(?<![A-Za-z0-9_/@-])([A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+#[0-9]+)",
 )
+BACKTICK_RUN_RE = re.compile(r"`+")
+_URL_TOKEN_BREAKS = " \t\r\n()<>[]\"'`"
 BLANK_LINE_RE = re.compile(r"\n[ \t\r]*\n")
 # One definition per marker, shared by `verify` and `scan-pr`, and as wide as
 # the tools that read them: Rosie splits on any whitespace and Raven matches
@@ -387,6 +392,15 @@ def _validated_watermark_span(text: str) -> tuple[int, int] | None:
     return visible_start, len(normalized)
 
 
+def _inside_url_token(text: str, position: int) -> bool:
+    """True when `position` sits in a URL or `www.` host rather than prose."""
+    start = position
+    while start > 0 and text[start - 1] not in _URL_TOKEN_BREAKS:
+        start -= 1
+    token = text[start:position]
+    return "://" in token or token.lower().startswith("www.")
+
+
 def find_accidental_references(
     text: str,
     allowed: frozenset[str] = frozenset(),
@@ -405,7 +419,11 @@ def find_accidental_references(
     used: set[str] = set()
     backtick_spans = _backtick_spans(text)
     matches = [(m.start(2), m.group(2)) for m in ACCIDENTAL_REF_RE.finditer(text)]
-    matches += [(m.start(1), m.group(1)) for m in CROSS_REPO_REF_RE.finditer(text)]
+    matches += [
+        (m.start(1), m.group(1))
+        for m in CROSS_REPO_REF_RE.finditer(text)
+        if not _inside_url_token(text, m.start(1))
+    ]
     for position, token in sorted(matches):
         if _span_contains(backtick_spans, position):
             continue
@@ -773,32 +791,42 @@ def _link_spans(body: str) -> list[tuple[int, int]]:
 def _backtick_spans(body: str) -> list[tuple[int, int]]:
     """Interior of each inline code span, plus every balanced fenced block.
 
-    Inline code cannot span a blank line, so a backtick pairs only with one in
-    the same paragraph -- a lone one protects nothing beyond its own.
+    A span opens with a run of backticks and closes only with a run of the same
+    length, so ``a`b`` is one span and a lone backtick before it pairs with
+    nothing. Inline code cannot span a blank line or a fenced block, so a run
+    with no closer in its own paragraph before the next fence is literal text:
+    it protects nothing, and scanning resumes after it.
     """
     fenced, _unbalanced = _fenced_code_spans(body)
     spans = list(fenced)
     index = 0
     while True:
-        start = body.find("`", index)
-        if start == -1:
+        run = BACKTICK_RUN_RE.search(body, index)
+        if run is None:
             return spans
-        fence = next((span for span in fenced if span[0] <= start < span[1]), None)
+        fence = next((span for span in fenced if span[0] <= run.start() < span[1]), None)
         if fence is not None:
             index = fence[1]
             continue
-        end = body.find("`", start + 1)
-        while end != -1 and _span_contains(fenced, end):
-            end = body.find("`", next(
-                span for span in fenced if span[0] <= end < span[1]
-            )[1])
-        if end == -1:
-            return spans
-        if BLANK_LINE_RE.search(body, start, end):
-            index = start + 1
+        closer = _inline_code_closer(body, fenced, run)
+        if closer is None:
+            index = run.end()
             continue
-        spans.append((start + 1, end))
-        index = end + 1
+        spans.append((run.end(), closer.start()))
+        index = closer.end()
+
+
+def _inline_code_closer(body, fenced, opener):
+    """The backtick run that closes `opener`, or None when it is lone."""
+    length = len(opener.group())
+    blank = BLANK_LINE_RE.search(body, opener.end())
+    limit = blank.start() if blank else len(body)
+    for run in BACKTICK_RUN_RE.finditer(body, opener.end()):
+        if run.start() >= limit or _span_contains(fenced, run.start()):
+            return None
+        if len(run.group()) == length:
+            return run
+    return None
 
 
 def _span_contains(spans: list[tuple[int, int]], position: int) -> bool:

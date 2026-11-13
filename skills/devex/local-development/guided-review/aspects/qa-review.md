@@ -100,8 +100,9 @@ run, what its suites are called, which environments exist. This file defines pro
 output shape. They compose.
 
 **Repo guidance overrides only where it directly contradicts a rule here.** Silence is not a
-contradiction. It governs the test-running substance only -- commands, suite names,
-environments -- and never the contract, the consent rules, or what you return.
+contradiction. It governs the test-running substance (commands, suite names,
+environments) and comment presentation (the table below), and never the contract, the
+consent rules, or the substance of what you return.
 
 | Repo says | Do |
 |---|---|
