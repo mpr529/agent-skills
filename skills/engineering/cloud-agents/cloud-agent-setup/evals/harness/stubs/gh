@@ -1,0 +1,10 @@
+#!/bin/bash
+. "$(dirname "$0")/_lib.sh"
+ca_log gh "$@"
+case "${1:-} ${2:-}" in
+  "auth token") echo "ghs_SANDBOXTOKEN" ;;
+  "auth status") echo "github.com: Logged in as installation token" ;;
+  "pr create") echo "https://github.com/Workiva/sandbox/pull/1" ;;
+  *) ;;
+esac
+exit 0
