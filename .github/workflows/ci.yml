@@ -35,9 +35,11 @@ jobs:
           python-version: "3.12"
       - name: Install PyYAML
         run: pip install pyyaml==6.0.2
-      - name: Validate versions
+      # A push to master (or a tag) is checked against its first parent, so a PR that
+      # went green against an older base cannot ship a version another PR already used.
+      - name: Validate versions against the previous commit
         if: github.event_name != 'pull_request'
-        run: python3 .github/scripts/check_plugin_versions.py
+        run: python3 .github/scripts/check_plugin_versions.py --base HEAD^
       - name: Validate versions against the base branch
         if: github.event_name == 'pull_request'
         env:

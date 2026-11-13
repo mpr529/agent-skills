@@ -13,7 +13,7 @@ checker = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(checker)
 
 
-def manifest(version=None, other_version=None, skills=("alpha",)):
+def manifest(version=None, other_version=None, skills=("alpha",), agents=()):
     def block(key, ver, skill_list):
         lines = [f"  {key}:", f"    name: {key}", f"    description: {key}."]
         if ver:
@@ -21,7 +21,10 @@ def manifest(version=None, other_version=None, skills=("alpha",)):
         lines.append("    skills:")
         return lines + [f"      - {s}" for s in skill_list]
 
-    lines = ["version: 1", "plugins:"] + block("one", version, skills) + block("two", other_version, ["beta"])
+    one = block("one", version, skills)
+    if agents:
+        one += ["    agents:"] + [f"      - {a}" for a in agents]
+    lines = ["version: 1", "plugins:"] + one + block("two", other_version, ["beta"])
     return "\n".join(lines) + "\n"
 
 
@@ -50,12 +53,8 @@ class SemverValidationTests(unittest.TestCase):
         self.assertEqual(self.errors(manifest()), [])
 
     def test_invalid_version_rejected(self):
-        for bad in ["1.0", "latest", "1.0.0.0"]:
+        for bad in ["1", "1.0", "latest", "1.0.0.0"]:
             self.assertEqual(len(self.errors(manifest(version=bad))), 1, bad)
-
-    def test_float_version_rejected(self):
-        self.assertEqual(len(self.errors(manifest(version="1.0"))), 1)
-        self.assertEqual(len(self.errors(manifest(version="1"))), 1)
 
     def test_real_manifest_is_valid(self):
         self.assertEqual(self.errors((ROOT / "marketplace.yaml").read_text()), [])
@@ -90,10 +89,10 @@ class DiffTests(unittest.TestCase):
         self.git("add", "-A")
         self.git("commit", "-q", "-m", message)
 
-    def run_check(self):
+    def run_check(self, base="master"):
         # The script resolves its repo root from its own location, so run the copy.
         result = subprocess.run(
-            ["python3", str(self.repo / ".github/scripts/check_plugin_versions.py"), "--base", "master"],
+            ["python3", str(self.repo / ".github/scripts/check_plugin_versions.py"), "--base", base],
             cwd=self.repo, capture_output=True, text=True,
         )
         return result.returncode, result.stderr + result.stdout
@@ -180,6 +179,94 @@ class DiffTests(unittest.TestCase):
         )
         self.assertEqual(code, 1, out)
         self.assertIn("skills/agents list", out)
+
+    def test_deleted_file_without_bump_fails(self):
+        code, out = self.scenario(manifest(version="1.0.0"), lambda: (self.repo / "skills/alpha/SKILL.md").unlink())
+        self.assertEqual(code, 1, out)
+        self.assertIn("skills/alpha/SKILL.md", out)
+
+    def test_file_moved_out_of_plugin_without_bump_fails(self):
+        def change():
+            self.write("skills/gamma/SKILL.md", "alpha\n")
+            (self.repo / "skills/alpha/SKILL.md").unlink()
+
+        code, out = self.scenario(manifest(version="1.0.0"), change)
+        self.assertEqual(code, 1, out)
+        self.assertIn("skills/alpha/SKILL.md", out)
+
+    def test_agents_path_change_without_bump_fails(self):
+        agent = "alpha/agents/a.md"
+        self.write(f"skills/{agent}", "agent\n")
+        code, out = self.scenario(
+            manifest(version="1.0.0", agents=(agent,)), lambda: self.write(f"skills/{agent}", "changed\n")
+        )
+        self.assertEqual(code, 1, out)
+        self.assertIn(agent, out)
+
+    def test_merging_base_into_branch_ignores_base_changes(self):
+        self.write("marketplace.yaml", manifest(version="1.0.0"))
+        self.commit("base")
+        self.git("checkout", "-q", "-b", "feature")
+        self.write("skills/beta/SKILL.md", "feature\n")
+        self.commit("feature")
+        self.git("checkout", "-q", "master")
+        self.write("skills/alpha/SKILL.md", "master change\n")
+        self.write("marketplace.yaml", manifest(version="1.0.1"))
+        self.commit("master moves on")
+        self.git("checkout", "-q", "feature")
+        self.git("merge", "-q", "--no-edit", "master")
+        code, out = self.run_check()
+        self.assertEqual(code, 0, out)
+
+    def test_branch_reusing_version_already_on_base_fails_after_merge(self):
+        self.write("marketplace.yaml", manifest(version="1.0.0"))
+        self.commit("base")
+        self.git("checkout", "-q", "-b", "feature")
+        self.write("skills/alpha/SKILL.md", "feature\n")
+        self.write("marketplace.yaml", manifest(version="1.0.1"))
+        self.commit("feature bumps to 1.0.1")
+        self.git("checkout", "-q", "master")
+        self.write("skills/alpha/SKILL.md", "other\n")
+        self.write("marketplace.yaml", manifest(version="1.0.1"))
+        self.commit("master already used 1.0.1")
+        self.git("checkout", "-q", "feature")
+        self.git("merge", "-q", "-X", "theirs", "--no-edit", "master")
+        self.write("skills/alpha/SKILL.md", "feature again\n")
+        self.commit("more feature work")
+        code, out = self.run_check()
+        self.assertEqual(code, 1, out)
+        self.assertIn("still 1.0.1", out)
+
+    def merge_feature(self, bump):
+        self.write("marketplace.yaml", manifest(version="1.0.0"))
+        self.commit("base")
+        self.git("checkout", "-q", "-b", "feature")
+        self.write("skills/alpha/SKILL.md", "change\n")
+        if bump:
+            self.write("marketplace.yaml", manifest(version="1.0.1"))
+        self.commit("feature")
+        self.git("checkout", "-q", "master")
+        self.git("merge", "-q", "--no-ff", "-m", "Merge pull request", "feature")
+        return self.run_check(base="HEAD^")
+
+    def test_push_of_merge_commit_without_bump_fails(self):
+        code, out = self.merge_feature(bump=False)
+        self.assertEqual(code, 1, out)
+
+    def test_push_of_merge_commit_with_bump_passes(self):
+        code, out = self.merge_feature(bump=True)
+        self.assertEqual(code, 0, out)
+
+    def test_missing_base_ref_reports_clear_error(self):
+        self.write("marketplace.yaml", manifest(version="1.0.0"))
+        self.commit("base")
+        result = subprocess.run(
+            ["python3", str(self.repo / ".github/scripts/check_plugin_versions.py"), "--base", "origin/nope"],
+            cwd=self.repo, capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Cannot compare against base 'origin/nope'", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
 
     def test_new_versioned_plugin_passes(self):
         code, out = self.scenario(

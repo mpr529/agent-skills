@@ -124,12 +124,23 @@ def main():
     errors = check_semver(head)
 
     if args.base:
-        merge_base = git("merge-base", args.base, "HEAD").strip()
+        try:
+            merge_base = git("merge-base", args.base, "HEAD").strip()
+        except subprocess.CalledProcessError:
+            print(
+                f"Cannot compare against base {args.base!r}: it is missing or shares no history "
+                "with HEAD. Fetch the base ref with full history (for example checkout "
+                "fetch-depth: 0).",
+                file=sys.stderr,
+            )
+            return 1
         try:
             base = load_plugins(git("show", f"{merge_base}:{MANIFEST}"))
         except subprocess.CalledProcessError:
             base = {}
-        changed = git("diff", "--name-only", merge_base, "HEAD").splitlines()
+        # --no-renames lists a moved file as a delete plus an add, so moving a file out
+        # of a plugin's paths still counts as a change to that plugin.
+        changed = git("diff", "--name-only", "--no-renames", merge_base, "HEAD").splitlines()
         errors += check_against_base(head, base, changed)
 
     if errors:
