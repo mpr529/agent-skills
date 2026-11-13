@@ -24,6 +24,9 @@ CHECK = HERE / "check.py"
 SKILL_SRC = HERE.parents[1] / "skills" / "devex" / "local-development" / "guided-review"
 SCENARIOS_SRC = HERE / "auto-mode-scenarios.md"
 
+# One check.py run is seconds (about a minute with F14); a hang should fail, not stall CI.
+CHECK_TIMEOUT = 300
+
 VALID_EVENTS_NEEDLE = 'VALID_EVENTS = frozenset({"COMMENT", "APPROVE", "REQUEST_CHANGES"})'
 
 
@@ -48,7 +51,8 @@ def _run_check(skill_dir, *, scenarios_path=None, verbose=True, run_f14=False):
     argv = [sys.executable, str(CHECK)]
     if verbose:
         argv.append("-v")
-    return subprocess.run(argv, capture_output=True, text=True, cwd=str(HERE), env=env)
+    return subprocess.run(argv, capture_output=True, text=True, cwd=str(HERE), env=env,
+                          timeout=CHECK_TIMEOUT)
 
 
 SUMMARY_LINE = re.compile(r"(?m)^\d+ passed, \d+ failed")
@@ -122,7 +126,7 @@ class TestGuidedReviewSkillOverrideReachesF14(unittest.TestCase):
             real_result = subprocess.run(
                 [sys.executable, "-m", "unittest",
                  str(HERE / "test_review_payload.py")],
-                capture_output=True, text=True, cwd=str(HERE),
+                capture_output=True, text=True, cwd=str(HERE), timeout=CHECK_TIMEOUT,
             )
             self.assertEqual(real_result.returncode, 0, real_result.stderr)
 

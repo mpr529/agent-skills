@@ -269,7 +269,7 @@ def head_sizes():
     """
     try:
         top = subprocess.run(["git", "rev-parse", "--show-toplevel"],
-                             capture_output=True, text=True, cwd=str(HERE))
+                             capture_output=True, text=True, cwd=str(HERE), timeout=30)
         if top.returncode != 0:
             return {}
         root = Path(top.stdout.strip())
@@ -281,7 +281,7 @@ def head_sizes():
     for rel in md_files():
         try:
             res = subprocess.run(["git", "cat-file", "-s", f"HEAD:{prefix}/{rel}"],
-                                 capture_output=True, text=True, cwd=str(root))
+                                 capture_output=True, text=True, cwd=str(root), timeout=30)
             if res.returncode == 0:
                 sizes[rel] = int(res.stdout.strip())
         except Exception:
@@ -888,11 +888,15 @@ def check_payload_test_suite(r):
                "test_review_payload.py")
         return
 
-    result = subprocess.run(
-        [sys.executable, "-m", "unittest", "discover",
-         "-s", str(HERE), "-p", "test_review_payload.py"],
-        capture_output=True, text=True, cwd=str(HERE),
-    )
+    try:
+        result = subprocess.run(
+            [sys.executable, "-m", "unittest", "discover",
+             "-s", str(HERE), "-p", "test_review_payload.py"],
+            capture_output=True, text=True, cwd=str(HERE), timeout=300,
+        )
+    except subprocess.TimeoutExpired:
+        r.fail("F14", "test_review_payload.py did not finish within 300s (it takes seconds)")
+        return
     tail_source = result.stderr.strip() or result.stdout.strip()
     summary = tail_source.splitlines()[-1] if tail_source else "no output"
 

@@ -29,6 +29,7 @@ class TestGuidedReviewInvariants(unittest.TestCase):
         result = subprocess.run(
             [sys.executable, str(HERE / "check.py"), "-v"],
             capture_output=True, text=True, cwd=str(HERE), env=env,
+            timeout=300,
         )
         self.assertEqual(0, result.returncode, result.stdout + result.stderr + GUIDANCE)
         self.assertRegex(result.stdout, r"ok\s+F14", "F14 did not run in the CI gate")
