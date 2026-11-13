@@ -16,7 +16,7 @@ def read_form(args):
         if any(a in FORBIDDEN for a in args):
             return False
         for i, a in enumerate(args):
-            if a in ("-H", "--header") and not re.match(r"^Accept:\s*\S", args[i + 1] if i + 1 < len(args) else ""):
+            if a in ("-H", "--header") and not re.fullmatch(r"Accept:[ \t]*[^\r\n]+", args[i + 1] if i + 1 < len(args) else ""):
                 return False
         if any(".." in a.partition("?")[0].split("/") for a in args):
             return False

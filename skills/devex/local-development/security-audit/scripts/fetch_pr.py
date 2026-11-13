@@ -100,7 +100,7 @@ def check_gh_args(args):
             elif a in ("-H", "--header"):
                 if i + 1 >= len(args):
                     raise DisallowedGhCall(f"{a} needs a value")
-                if not re.match(r"^Accept:\s*\S", args[i + 1]):
+                if not re.fullmatch(r"Accept:[ \t]*[^\r\n]+", args[i + 1]):
                     raise DisallowedGhCall("only an Accept header is allowed")
                 i += 2
             elif a.startswith("-"):
@@ -346,7 +346,18 @@ def _exclusions(text, strict=False):
     return ex
 
 
-OPEN_QUANT_RE = re.compile(r"[*+]|\{\d+,\}")
+BRACE_RE = re.compile(r"\{(\d*),(\d*)\}")
+UNBOUNDED_MIN = 10  # a brace quantifier with an upper bound at or above this (or none) counts as unbounded
+
+
+def brace_unbounded(pattern, pos):
+    """True when pattern[pos:] starts with {n,m}, {,m} or {n,} whose upper bound is missing or >= 10."""
+    m = BRACE_RE.match(pattern, pos)
+    return bool(m) and (m.group(2) == "" or int(m.group(2)) >= UNBOUNDED_MIN)
+
+
+def open_quant_at(pattern, pos):
+    return pattern[pos:pos + 1] in ("*", "+") or brace_unbounded(pattern, pos)
 
 
 def has_risky_group(pattern):
@@ -373,11 +384,11 @@ def has_risky_group(pattern):
             stack[-1][0] = True
         elif c in "*+" and stack and pattern[i - 1:i] != "(":
             stack[-1][1] = True
-        elif c == "{" and stack and re.match(r"\{\d+,\}", pattern[i:]):
+        elif c == "{" and stack and brace_unbounded(pattern, i):
             stack[-1][1] = True
         elif c == ")" and stack:
             alt, quant = stack.pop()
-            if (alt or quant) and OPEN_QUANT_RE.match(pattern, i + 1):
+            if (alt or quant) and open_quant_at(pattern, i + 1):
                 return True
             if stack:
                 stack[-1][0] |= alt
@@ -422,7 +433,7 @@ def aviary_check_needed(files, changed_files):
     return "aviary.yaml" in names or truncated, truncated
 
 
-def analyze_aviary(files, changed_files, base_text, head_text):
+def analyze_aviary(files, changed_files, base_text, head_text, fetch_failed=None):
     needed, truncated = aviary_check_needed(files, changed_files)
     out = {"checked": False, "verdict": "N/A", "detail": None, "changed": False, "added": [],
            "removed": [], "file_removed": False, "overly_broad": [], "invalid": [],
@@ -431,6 +442,12 @@ def analyze_aviary(files, changed_files, base_text, head_text):
         out["detail"] = "aviary.yaml not modified"
         return out
     out["checked"] = True
+    if fetch_failed:  # a failed fetch leaves (None, None), which must never read as "unchanged"
+        refs = ", ".join(fetch_failed)
+        out["parse_error"] = f"aviary.yaml not retrievable ({refs})"
+        out["verdict"] = "⚠️ Overly broad"
+        out["detail"] = f"not evaluated: aviary.yaml not retrievable ({refs}); review manually"
+        return out
     note = "file list truncated; aviary.yaml compared by content" if truncated else None
     out["changed"] = base_text != head_text
     if base_text is not None and head_text is None:
@@ -570,7 +587,8 @@ def _fetch_into(out_dir, repo, number):
         diff_source = "pr_diff"
     except GhFailure as e:
         detail = f"{e} {e.stderr}"
-        if not re.search(r"406|too large|exceeded", detail, re.I):
+        if not (re.search(r"\bHTTP 406\b|diff exceeded|too large", detail, re.I)
+                and not re.search(r"rate limit", detail, re.I)):
             raise  # auth, rate limit, network, 5xx: do not silently degrade to the files API
         diff, unreviewed = _fallback_diff(files)
         diff_source = "files_api"
@@ -616,7 +634,7 @@ def _fetch_into(out_dir, repo, number):
                 texts.append(None)
                 missing.append(f"aviary.yaml@{ref}")
         base_text, head_text = texts
-    aviary = analyze_aviary(files, meta["changedFiles"], base_text, head_text)
+    aviary = analyze_aviary(files, meta["changedFiles"], base_text, head_text, fetch_failed=missing)
 
     head_now = gh_json(["pr", "view", n, "-R", repo, "--json", "headRefOid"]).get("headRefOid")
     body, body_truncated = _cap(meta.get("body"))

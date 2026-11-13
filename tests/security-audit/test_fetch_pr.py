@@ -1056,5 +1056,57 @@ class Review5(unittest.TestCase):
         self.assertTrue(cc.read_form(["api", "--method", "GET", "-H", "Accept: application/vnd.github.raw", "repos/o/r/x"]))
 
 
+class Review6(unittest.TestCase):
+    def _failing(self, bad_refs):
+        class F(FakeGh):
+            def __call__(self, args):
+                if any("contents/aviary.yaml" in a for a in args) and any(f"ref={r}" in args[-1] for r in bad_refs):
+                    raise fp.GhFailure("gh failed: HTTP 500", "HTTP 500")
+                return super().__call__(args)
+        return F(files=[pfile("aviary.yaml", status="modified")],
+                 contents={f"{BASE}:aviary.yaml": "exclude: []\n", f"{SHA}:aviary.yaml": "exclude: []\n"})
+
+    def test_aviary_fetch_failure_is_never_na(self):
+        for refs in ((BASE, SHA), (SHA,), (BASE,)):
+            with self.subTest(refs=refs):
+                a = fetch_bundle(self._failing(refs))["aviary.json"]
+                self.assertEqual(a["verdict"], "⚠️ Overly broad")
+                self.assertIn("aviary.yaml not retrievable", a["parse_error"])
+                self.assertIn("review manually", a["detail"])
+
+    def test_bounded_brace_exponential_patterns_are_invalid(self):
+        import time
+        for pat in ("(.|.){1,40}X", "(a+){1,40}b", "(a|ab){1,30}c", "(a|b){,20}", "(a|b){2,}"):
+            with self.subTest(pat=pat):
+                t = time.time()
+                self.assertEqual(fp.is_broad(pat), (True, True))
+                self.assertLess(time.time() - t, 1)
+        self.assertFalse(fp.is_broad(r"(src/){1,3}.*\.ts")[1])  # valid (broad by match, not invalid)
+
+    def test_header_with_newline_is_rejected(self):
+        base = ["api", "--method", "GET", "repos/o/r/pulls/1"]
+        fp.check_gh_args(base + ["-H", "Accept: application/vnd.github.v3.diff"])
+        with self.assertRaises(fp.DisallowedGhCall):
+            fp.check_gh_args(base + ["-H", "Accept: x\nX-HTTP-Method-Override: DELETE"])
+
+    def test_rate_limit_not_a_diff_fallback(self):
+        def failing(msg):
+            class F(FakeGh):
+                def __call__(self, args):
+                    if args[:2] == ["pr", "diff"]:
+                        raise fp.GhFailure(msg, msg)
+                    return super().__call__(args)
+            return F(files=[pfile("a")])
+        with self.assertRaises(fp.GhFailure):
+            fetch_bundle(failing("HTTP 403 API rate limit exceeded"))
+        m = fetch_bundle(failing("HTTP 406 diff exceeded the maximum number of lines"))["meta.json"]
+        self.assertEqual(m["diff_source"], "files_api")
+        out = io.StringIO()
+        with mock.patch.object(fp, "fetch", side_effect=fp.GhFailure("API rate limit exceeded", "")), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(fp.main(["fetch", "1"]), 3)
+
+
+
 if __name__ == "__main__":
     unittest.main()
