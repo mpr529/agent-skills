@@ -257,6 +257,30 @@ class DiffTests(unittest.TestCase):
         code, out = self.merge_feature(bump=True)
         self.assertEqual(code, 0, out)
 
+    def test_unparseable_base_manifest_errors_instead_of_passing(self):
+        code, out = self.scenario(
+            "plugins: [unclosed\n", lambda: self.write("marketplace.yaml", manifest(version="1.0.0"))
+        )
+        self.assertEqual(code, 1, out)
+        self.assertIn("Cannot read marketplace.yaml at merge-base", out)
+
+    def test_base_without_manifest_passes(self):
+        self.write("README.md", "x\n")
+        self.commit("base")
+        self.git("checkout", "-q", "-b", "feature")
+        self.write("marketplace.yaml", manifest(version="1.0.0"))
+        self.commit("add manifest")
+        code, out = self.run_check()
+        self.assertEqual(code, 0, out)
+
+    def test_removed_versioned_plugin_is_allowed_with_notice(self):
+        code, out = self.scenario(
+            manifest(version="1.0.0", other_version="2.0.0"),
+            lambda: self.write("marketplace.yaml", manifest(version="1.0.0").replace("two", "renamed")),
+        )
+        self.assertEqual(code, 0, out)
+        self.assertIn("Notice: plugin 'two' (version 2.0.0) is gone", out)
+
     def test_missing_base_ref_reports_clear_error(self):
         self.write("marketplace.yaml", manifest(version="1.0.0"))
         self.commit("base")

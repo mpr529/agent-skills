@@ -134,14 +134,27 @@ def main():
                 file=sys.stderr,
             )
             return 1
+        base_has_manifest = subprocess.run(
+            ["git", "cat-file", "-e", f"{merge_base}:{MANIFEST}"], cwd=ROOT, capture_output=True
+        ).returncode == 0
         try:
-            base = load_plugins(git("show", f"{merge_base}:{MANIFEST}"))
-        except subprocess.CalledProcessError:
-            base = {}
+            base = load_plugins(git("show", f"{merge_base}:{MANIFEST}")) if base_has_manifest else {}
+        except (subprocess.CalledProcessError, yaml.YAMLError) as exc:
+            print(f"Cannot read {MANIFEST} at merge-base {merge_base[:12]}: {exc}", file=sys.stderr)
+            return 1
         # --no-renames lists a moved file as a delete plus an add, so moving a file out
         # of a plugin's paths still counts as a change to that plugin.
         changed = git("diff", "--name-only", "--no-renames", merge_base, "HEAD").splitlines()
         errors += check_against_base(head, base, changed)
+
+    if args.base:
+        for key in sorted(set(base) - set(head)):
+            if "version" in base[key]:
+                print(
+                    f"Notice: plugin {key!r} (version {base[key]['version']}) is gone from {MANIFEST}. "
+                    "Removal is allowed; a renamed key is indistinguishable from a removal plus a new plugin.",
+                    file=sys.stderr,
+                )
 
     if errors:
         print("Plugin version check failed:", file=sys.stderr)
