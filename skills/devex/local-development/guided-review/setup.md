@@ -205,8 +205,18 @@ match this is a self-review, which changes two things mechanically: the event mu
 [posting.md](posting.md#who-can-grant-which-sign-off). It does not change what the aspects
 look for.
 
-**Check whether the invoker has reviewed this PR before.** The same call tells you. If they
-have, this is a re-review: go to
+**Check whether the invoker has reviewed this PR before.** The same fetch tells you -- but
+*a guided-review of theirs*, not just any review: a reply typed in the GitHub UI, a
+hand-written approval and an unsubmitted `PENDING` draft are all "a review by them" and none
+is a prior pass. A pass leaves the `guided-review` watermark or the leading Sign-offs table.
+
+```bash
+jq --arg me "$ME" '[.reviews[] | select(.author.login==$me and .state != "PENDING"
+    and ((.body // "") | test("\"skill\": ?\"guided-review\"|\\| *Aspect *\\| *Status *\\|")))]
+  | last | {submittedAt, sha: .commit.oid}' $REVIEW_DIR/pr.json
+```
+
+`null` means none -- a first pass. Otherwise this is a re-review: go to
 [`re-review.md`](re-review.md#classify-the-change-before-dispatching-anything) **now**,
 before reading the ticket or the diff. It is an early exit, and everything after this
 point is wasted work when it fires.

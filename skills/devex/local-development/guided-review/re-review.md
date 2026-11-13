@@ -13,30 +13,63 @@ rather than a guess:
 ```bash
 ME=$(gh api user --jq .login)
 
-# the commit your last review was made against (--jq runs per page; slurp first)
+# the commit your last guided-review was made against (--jq runs per page; slurp first)
 gh api repos/{owner}/{repo}/pulls/<n>/reviews --paginate \
-  | jq -s --arg me "$ME" 'add | [.[] | select(.user.login==$me)] | last | {submitted_at, commit_id}'
+  | jq -s --arg me "$ME" 'add | [.[] | select(.user.login==$me and .state != "PENDING"
+      and ((.body // "") | test("\"skill\": ?\"guided-review\"|\\| *Aspect *\\| *Status *\\|")))]
+    | last | {id, submitted_at, commit_id}'
 
 # the current head is already `$REVIEWED`, from setup's single fetch
 echo "$REVIEWED"
 ```
 
+**The three conditions in that `select` are the point.** "Any review by me" also matches a
+reply typed in the GitHub UI, a hand-written approval, and a `PENDING` draft that was never
+submitted -- each has a `commit_id`, none is the pass you are measuring from, and the delta, the
+ratchets and the prior-table recovery would all start from the wrong commit. **A guided-review
+leaves one of two marks**: the `guided-review` watermark, or the leading Sign-offs table. A
+review with neither is not a prior pass. All-`null` output means there was none; the only case
+it misses is a body from before both marks existed, and an invoker who says they did run one
+earlier gets it by naming the review.
+
 **The `jq -s` slurp is required, not stylistic** -- `--jq` runs per page, so a paginated
 result silently gives you the last review *on the last page* rather than the last review
 overall.
 
-**If the two differ, ask whether the difference is real, server-side:**
+**If the two differ, ask whether the difference is real, against the base the PR is on
+now.** Fetch both ends -- the old sha is named explicitly because after a force-push no branch
+points at it -- and let `range-diff` pair the commits:
 
 ```bash
-gh api repos/{owner}/{repo}/compare/<last_reviewed_sha>...<head_sha> \
-  --jq '{commits: (.commits|length), files: (.files|length)}'
+git fetch origin "pull/<n>/head" "$BASE" <last_reviewed_sha>
+git range-diff "$BASE..<last_reviewed_sha>" "$BASE..$REVIEWED"
+
+# the files the delta could have touched: every file in a commit marked !, < or >
+git range-diff "$BASE..<last_reviewed_sha>" "$BASE..$REVIEWED" \
+  | awk '$3 != "=" {print $2; print $5}' | grep -E '^[0-9a-f]+$' \
+  | while read -r c; do git show --name-only --format= "$c"; done | sort -u
 ```
 
-**This is the fallback that matters after a force-push**, because it runs on GitHub's side
-and works even when the old commit is no longer in your clone -- which is exactly when
-`git range-diff` fails with `fatal: bad revision`. It also answers the delta question
-directly: `.files[].filename` is the list the evidence ratchet needs to decide which rows the
-delta could have touched.
+**Do not use a three-dot compare for this, and do not read an empty one as "unchanged".**
+`old...new` diffs from the *merge-base*, so after a rebase onto a moved base it reports the
+whole PR **plus every upstream commit** -- never zero, even for a rebase that changed nothing --
+and a force-push that *drops* a commit reports **zero files** although the content changed. Both
+reproduced in a scratch repo, where `range-diff` against `$BASE` got each right (`=`/`=`, and
+`=`/`<`). **Only the pairing says unchanged: every pair `=`.** Anchoring both ranges at the
+current `$BASE` is what keeps upstream commits out, and `$REVIEWED` is the PR head -- `HEAD`
+is wherever the invoker's checkout happens to be.
+
+**If the fetch fails** (the old commit was garbage-collected, or there is no clone), the
+server-side compare is the fallback, and it is exact in one case only:
+
+```bash
+gh api repos/{owner}/{repo}/compare/<last_reviewed_sha>...$REVIEWED \
+  --jq '{status, commits: (.commits|length), files: [.files[].filename]}'
+```
+
+`status` of `ahead` means the new head is the old one plus commits, so the list is the delta.
+Anything else -- `diverged`, `behind` -- means history was rewritten, the list is not a delta in
+either direction, and with no pairing available the delta is **the whole PR**, not empty.
 
 **If no prior review of yours exists, this is not a re-review.** Say so and run a first pass.
 
@@ -118,14 +151,14 @@ problem:
 
 | Axis | How | If it moved |
 |---|---|---|
-| **Code** | `commit_id` vs `headRefOid`, then `compare` | Scope to the delta, not the whole PR again. Zero files in the compare means a rebase or force-push with no content change -- treat it as unchanged |
+| **Code** | `commit_id` vs `headRefOid`, then the `range-diff` above | Scope to the delta, not the whole PR again. Every pair `=` means a rebase or force-push with no content change -- treat it as unchanged. **An empty three-dot compare is not that signal**: it is also what a force-push that drops commits looks like |
 | **Conversation** | comments and replies newer than your `submitted_at` | Triage the threads. **A question addressed to you is the most actionable thing on the page**, and leading with it is the whole value of the invocation |
 | **CI** | current failures vs. what you saw | **New failures are new information even with no new commits** -- a rerun exposing a flake, or a dependency breaking underneath |
 | **Intent** | PR title, description, or base branch edited | Re-check the change against the stated intent; the author may have fixed a description you flagged. **A changed base is also the case the evidence ratchet handles worst** -- carried rows were verified against a different base, so carry nothing |
 
 > [!IMPORTANT]
 > **"Nothing moved" and "the push moved nothing" are different, and they get opposite
-> answers.** Both look identical in the Code axis -- zero files in the compare -- and
+> answers.** Both look identical in the Code axis -- an empty delta -- and
 > conflating them is how this section and
 > [the cheap artifact](#the-cheap-artifact) come to contradict each other.
 >
@@ -166,11 +199,15 @@ the one where no aspect runs at all:
 
 ```bash
 # what changed since the commit you last reviewed at, rebase-tolerant
-git range-diff <base>...<reviewed-at-sha> <base>...HEAD
+# (both ends fetched, as above; both ranges anchored at the current $BASE)
+git range-diff "$BASE..<reviewed-at-sha>" "$BASE..$REVIEWED"
 ```
 
-`<reviewed-at-sha>` is the `commit_id` recovered above. If `range-diff` fails because the old
-commit is gone from your clone, use the server-side `compare` instead.
+`<reviewed-at-sha>` is the `commit_id` recovered above. The two-dot ranges are deliberate: the
+three-dot form is a symmetric difference, so it pulls in every commit that landed on the base
+since, and `HEAD` is the invoker's checkout rather than the PR. If `range-diff` fails because
+the old commit cannot be fetched, take [the fallback above](#first-find-the-commit-you-last-reviewed-at)
+-- and without a pairing, the delta is the whole PR rather than nothing.
 
 `range-diff` pairs the commits and marks them `=` identical, `!` changed, `<` gone,
 `>` new -- so it answers the question directly, and unlike a plain diff it is not
@@ -313,8 +350,11 @@ exercises -- and it hands that knowledge over as `exercises:` on every row, so *
 proposal is a set intersection rather than a second reading of the code:**
 
 ```bash
-# the delta's files, from the compare call above
-gh api repos/{owner}/{repo}/compare/<last_reviewed_sha>...<head_sha> --jq '.files[].filename'
+# the delta's files, from the range-diff pipeline above (the compare fallback only
+# gives this list when its status is `ahead`)
+git range-diff "$BASE..<last_reviewed_sha>" "$BASE..$REVIEWED" \
+  | awk '$3 != "=" {print $2; print $5}' | grep -E '^[0-9a-f]+$' \
+  | while read -r c; do git show --name-only --format= "$c"; done | sort -u
 ```
 
 A row whose `exercises` paths do not intersect that list may be carried; one that intersects
@@ -380,11 +420,14 @@ lets the pass post *"3 carried from `d4e5f6`"* about cases last exercised three 
 `carried > 1` disclosure reporting 1 and staying quiet. Re-running instead costs minutes and
 claims nothing untrue.
 
-**Where to find the prior table at all:** it is on the PR, in the last review's evidence fold.
+**Where to find the prior table at all:** it is on the PR, in the last review's evidence fold -- the same
+review [recovered above](#first-find-the-commit-you-last-reviewed-at), with the same filter.
 
 ```bash
 gh api repos/{owner}/{repo}/pulls/<n>/reviews --paginate \
-  | jq -s --arg me "$ME" 'add | [.[] | select(.user.login==$me)] | last | .body'
+  | jq -s --arg me "$ME" 'add | [.[] | select(.user.login==$me and .state != "PENDING"
+      and ((.body // "") | test("\"skill\": ?\"guided-review\"|\\| *Aspect *\\| *Status *\\|")))]
+    | last | .body'
 ```
 
 **And the sha those results are about is that review's `commit_id`**, from
