@@ -9,7 +9,7 @@ metadata:
 
 # Skill: security-audit
 
-`security-audit <PR>|<URL> [repo=owner/name] [out=<file>] [force]`. The PR argument is required: a number or a `https://github.com/<o>/<r>/pull/<N>` URL. `repo` defaults to the current checkout's repo. Works in Claude Code and Cursor (`allowed-tools` is Claude Code syntax; Cursor ignores it). Requires `gh` 2.48.0 or newer (authenticated, read access to the repo; older versions lack `gh api --slurp`, and the script then fails with "upgrade gh") and `python3`.
+`security-audit <PR>|<URL> [repo=owner/name] [out=<file>] [force]`. The PR argument is required: a number or a `https://github.com/<o>/<r>/pull/<N>` URL. `repo` defaults to the current checkout's repo. Works in Claude Code and Cursor (`allowed-tools` is Claude Code syntax; Cursor ignores it). Requires `gh` 2.48.0 or newer (authenticated, read access to the repo; older versions lack `gh api --slurp`, and the script then fails with "upgrade gh") and `python3`. PyYAML (the python3 `yaml` module) is needed to evaluate `aviary.yaml` changes; without it the Aviary line reads `⚠️` "not evaluated: pyyaml not installed".
 
 Output is a report printed to the user, in the template in `references/report-template.md`. Nothing is posted anywhere: no GitHub comment, review, label or approval, no Slack. Delivery to a canvas belongs to the dispatch wrapper (QAF-3460).
 
@@ -81,11 +81,11 @@ Only the repo-root `aviary.yaml` is checked; one elsewhere is out of scope and t
 |---|---|
 | `checked: false`, or `checked: true` with `changed: false` and no `parse_error` (aviary.yaml unchanged) | `N/A` (detail "aviary.yaml unchanged" when checked) |
 | `file_removed: true` | `⚠️ aviary.yaml removed — review manually` |
-| `parse_error` set (invalid YAML, a non-mapping top level, or or any top-level key other than `version`/`exclude`; a file with only `version` has no exclusions) | `⚠️ Overly broad`, detail "not evaluated: <error>; review manually" |
+| `parse_error` set (invalid YAML, a non-mapping top level, or any top-level key other than `version`/`exclude`; a file with only `version` has no exclusions; the strict top-level-key rule applies only when `aviary.yaml` changed, an unchanged file is `N/A`) | `⚠️ Overly broad`, detail "not evaluated: <error>; review manually" |
 | `overly_broad` or `invalid` non-empty | `⚠️ Overly broad`; name each pattern (an invalid regex counts as broad) |
 | otherwise | `✅ Appropriately scoped` |
 
-List `removed` exclusions under Detailed findings; they are never flagged as broad. If `files_truncated` is true, add the detail line "file list truncated; aviary.yaml compared by content". Only the base file at the PR's base SHA is compared with the head file. The broad test judges what a pattern matches, not its wording: a pattern that matches any representative production path (`src/app.ts`, `lib/x.ts`, `services/auth/login.py`, `main.go`, `build/output.js` and similar) is `⚠️` review, however test-like its text looks. Patterns over 200 characters, with nested quantifiers, or that fail to compile are not evaluated and are listed in `invalid` (`⚠️`). Check that exclusions cover only test files and vendored dependencies.
+List `removed` exclusions under Detailed findings; they are never flagged as broad. If `files_truncated` is true, add the detail line "file list truncated; aviary.yaml compared by content". Only the base file at the PR's merge base (`baseSha` in meta.json) is compared with the head file. The broad test judges what a pattern matches, not its wording: a pattern that matches any representative production path (`src/app.ts`, `lib/x.ts`, `services/auth/login.py`, `main.go`, `build/output.js` and similar) is `⚠️` review, however test-like its text looks. Patterns over 200 characters, with nested quantifiers, or that fail to compile are not evaluated and are listed in `invalid` (`⚠️`). Check that exclusions cover only test files and vendored dependencies.
 
 ### 5. Report
 

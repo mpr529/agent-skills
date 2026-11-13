@@ -20,7 +20,10 @@ def read_form(args):
                 return False
         if any(".." in a.partition("?")[0].split("/") for a in args):
             return False
-        if args.count("--method") != 1 or args[args.index("--method") + 1] != "GET":
+        if args.count("--method") != 1:
+            return False
+        i = args.index("--method")
+        if i + 1 >= len(args) or args[i + 1] != "GET":
             return False
         if ("--paginate" in args) != ("--slurp" in args):
             return False

@@ -2,7 +2,8 @@
 """Fake gh for security-audit evals. Reads $GH_FIXTURE (JSON); appends each call to $CALLS_LOG.
 Fixture keys: meta (pr view fields), pr_diff, files, issue_comments, review_comments, reviews,
 contents ({"<ref>:<path>": text}), head_after (optional headRefOid returned by a second pr view),
-base_sha (optional, default 40 x "b"; served as base.sha by the pulls/N call).
+base_sha (optional, default 40 x "b"; served as base.sha by the pulls/N call),
+merge_base (optional; served by the compare endpoint, which is a 404 when absent).
 Only read forms are served; anything else exits 1 with "unsupported call"."""
 import json, os, re, shlex, sys
 args = sys.argv[1:]
@@ -37,6 +38,12 @@ elif args[:1] == ["api"]:
             r"pulls/\d+/comments": "review_comments", r"pulls/\d+/reviews": "reviews"}
     if re.fullmatch(r"repos/acme/widgets/pulls/\d+", path):
         print(json.dumps({"base": {"sha": fx.get("base_sha", "b" * 40)}}))
+        sys.exit(0)
+    m = re.fullmatch(r"repos/acme/widgets/compare/([0-9a-f]{40})\.\.\.([0-9a-f]{40})", path)
+    if m:
+        if "merge_base" not in fx:
+            fail("gh: Not Found (HTTP 404)")  # callers fall back to base.sha
+        print(json.dumps({"merge_base_commit": {"sha": fx["merge_base"]}}))
         sys.exit(0)
     key = next((k for pat, k in keys.items() if re.fullmatch(r"repos/acme/widgets/" + pat, path)), None)
     if key:

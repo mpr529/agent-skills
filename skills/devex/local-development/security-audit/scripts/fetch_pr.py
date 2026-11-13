@@ -49,9 +49,9 @@ WRAP_AT = 1500  # the Read tool truncates lines over ~2000 chars
 WRAP_MARK = "\u23ce "  # prefixes each continuation chunk of a hard-wrapped line
 KIND_RANK = {"issue": 0, "review": 1, "review_comment": 2}
 # Each segment must start alphanumeric, which also rejects "." and ".." segments.
-REPO_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*$")
+REPO_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*")
 URL_RE = re.compile(r"^https://github\.com/([A-Za-z0-9][A-Za-z0-9_.-]*)/([A-Za-z0-9][A-Za-z0-9_.-]*)/pull/(\d+)(?:[/?#].*)?$")
-SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+SHA_RE = re.compile(r"[0-9a-f]{40}\Z")
 CTRL_RE = re.compile(r"[\x00-\x1f\x7f]")
 PATTERN_CAP = 200
 DENIED_REPORT_NAMES = ("agents.md", "claude.md", "skill.md")
@@ -122,18 +122,18 @@ def check_gh_args(args):
         return
     if args[:2] == ["pr", "view"]:
         rest = args[2:]
-        if not rest or not rest[0].isdigit():
+        if not rest or not re.fullmatch(r"[0-9]+", rest[0]):
             raise DisallowedGhCall("gh pr view needs a PR number")
         rest = rest[1:]
         if rest[:1] == ["-R"]:
-            if len(rest) < 2 or not REPO_RE.match(rest[1]):
+            if len(rest) < 2 or not REPO_RE.fullmatch(rest[1]):
                 raise DisallowedGhCall("bad -R value")
             rest = rest[2:]
         if len(rest) != 2 or rest[0] != "--json" or not re.fullmatch(r"[A-Za-z,]+", rest[1]):
             raise DisallowedGhCall("gh pr view accepts only --json <fields>")
         return
     if args[:2] == ["pr", "diff"]:
-        if len(args) != 5 or not args[2].isdigit() or args[3] != "-R" or not REPO_RE.match(args[4]):
+        if len(args) != 5 or not re.fullmatch(r"[0-9]+", args[2]) or args[3] != "-R" or not REPO_RE.fullmatch(args[4]):
             raise DisallowedGhCall("gh pr diff needs: <N> -R owner/repo")
         return
     raise DisallowedGhCall(f"gh subcommand not allowed: {' '.join(args[:2])}")
@@ -550,8 +550,22 @@ def prepare_out_dir(out_dir):
     return out_dir, True
 
 
+BUNDLE_FILES = ("meta.json", "diff.patch", "files.json", "comments.json", "raven.json", "aviary.json",
+                "aviary-base.yaml", "aviary-head.yaml")
+
+
+def merge_base_sha(repo, base_sha, head_oid):
+    """The PR's real merge base (base.sha can be the base-branch tip); base_sha if compare gives none."""
+    try:
+        data = gh_json(["api", "--method", "GET", f"repos/{repo}/compare/{base_sha}...{head_oid}?per_page=1"])
+        sha = ((data.get("merge_base_commit") or {}).get("sha") or "") if isinstance(data, dict) else ""
+    except (GhFailure, ValueError):
+        return base_sha
+    return sha if SHA_RE.match(sha) else base_sha
+
+
 def fetch(ref, repo=None, out_dir=None):
-    if repo is not None and not REPO_RE.match(repo):
+    if repo is not None and not REPO_RE.fullmatch(repo):
         raise UsageError(f"bad --repo: {repo}")
     repo, number = parse_pr_ref(ref, repo)
     out_dir, created = prepare_out_dir(out_dir)
@@ -560,6 +574,12 @@ def fetch(ref, repo=None, out_dir=None):
     except BaseException:
         if created:  # never leave a half-made bundle behind; only remove a dir we made
             shutil.rmtree(out_dir, ignore_errors=True)
+        else:  # a caller-supplied empty dir stays, but not the bundle files we wrote into it
+            for name in BUNDLE_FILES:
+                try:
+                    os.remove(os.path.join(out_dir, name))
+                except OSError:
+                    pass
         raise
 
 
@@ -626,6 +646,7 @@ def _fetch_into(out_dir, repo, number):
         base_sha = (gh_json(["api", "--method", "GET", f"repos/{repo}/pulls/{n}"]).get("base") or {}).get("sha", "")
         if not SHA_RE.match(base_sha or ""):
             raise GhFailure(f"could not determine base sha for PR {n}")
+        base_sha = merge_base_sha(repo, base_sha, head_oid)
         texts = []
         for ref in (base_sha, head_oid):
             try:

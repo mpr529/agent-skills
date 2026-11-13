@@ -167,6 +167,11 @@ class FakeGh:
         path, _, query = ep.partition("?")
         if re.search(r"/pulls/\d+$", path):
             return json.dumps({"base": {"sha": BASE}})
+        if "/compare/" in path:
+            mb = getattr(self, "merge_base", BASE)
+            if mb is None:
+                raise fp.GhFailure("gh failed: HTTP 404", "HTTP 404")
+            return json.dumps({"merge_base_commit": {"sha": mb}})
         slurp = "--slurp" in args
         for suffix, data in (("/files", self.files), ("/comments", None), ("/reviews", self.reviews)):
             if path.endswith(suffix):
@@ -751,13 +756,13 @@ class ReviewRound1(unittest.TestCase):
     def test_dot_segments_and_leading_punct_rejected(self):
         for bad in ("./r", "o/..", "../r", "o/.git", "-o/r", "o/r/x"):
             with self.subTest(bad=bad):
-                self.assertFalse(fp.REPO_RE.match(bad))
+                self.assertFalse(fp.REPO_RE.fullmatch(bad))
                 with self.assertRaises(fp.DisallowedGhCall):
                     fp.check_gh_args(["pr", "diff", "1", "-R", bad])
         for bad in ("https://github.com/../r/pull/1", "https://github.com/o/../pull/1", "https://github.com/./r/pull/1"):
             with self.subTest(bad=bad), self.assertRaises(fp.UsageError):
                 fp.parse_pr_ref(bad)
-        self.assertTrue(fp.REPO_RE.match("o-1/r.name_x"))
+        self.assertTrue(fp.REPO_RE.fullmatch("o-1/r.name_x"))
 
     # 13. unclosed fence
     def test_unclosed_fence_does_not_drop_items(self):
@@ -1107,6 +1112,66 @@ class Review6(unittest.TestCase):
             self.assertEqual(fp.main(["fetch", "1"]), 3)
 
 
+
+
+class Review7(unittest.TestCase):
+    def _aviary_fake(self, merge_base):
+        fake = FakeGh(files=[pfile("aviary.yaml")], contents={})
+        fake.merge_base = merge_base
+        return fake
+
+    def test_merge_base_used_for_aviary_base(self):
+        mb = "c" * 40
+        fake = self._aviary_fake(mb)
+        fake.contents = {f"{mb}:aviary.yaml": "", f"{SHA}:aviary.yaml": ""}
+        b = fetch_bundle(fake)
+        self.assertEqual(b["meta.json"]["baseSha"], mb)
+        self.assertIn(["api", "--method", "GET", f"repos/o/r/compare/{BASE}...{SHA}?per_page=1"], fake.calls)
+
+    def test_merge_base_falls_back_to_base_sha(self):
+        for mb in (None, "not-a-sha", "c" * 40 + "\n", ""):
+            with self.subTest(mb=mb):
+                fake = self._aviary_fake(mb)
+                fake.contents = {f"{BASE}:aviary.yaml": "", f"{SHA}:aviary.yaml": ""}
+                self.assertEqual(fetch_bundle(fake)["meta.json"]["baseSha"], BASE)
+
+    def test_repo_and_number_checks_are_strict(self):
+        for bad in ("acme/widgets\n", "acme/widgets\r"):
+            self.assertIsNone(fp.REPO_RE.fullmatch(bad))
+            with self.assertRaises(fp.UsageError):
+                fp.fetch("7", bad)
+            with self.assertRaises(fp.DisallowedGhCall):
+                fp.check_gh_args(["pr", "view", "7", "-R", bad, "--json", "title"])
+            with self.assertRaises(fp.DisallowedGhCall):
+                fp.check_gh_args(["pr", "diff", "7", "-R", bad])
+        for bad in ("\u00b2", "\u0661", "7\n"):
+            with self.assertRaises(fp.DisallowedGhCall):
+                fp.check_gh_args(["pr", "view", bad, "--json", "title"])
+            with self.assertRaises(fp.DisallowedGhCall):
+                fp.check_gh_args(["pr", "diff", bad, "-R", "o/r"])
+
+    def test_failed_fetch_cleans_bundle_files_in_supplied_dir(self):
+        fake = FakeGh(files=[pfile("a")])
+        with tempfile.TemporaryDirectory() as td, mock.patch.object(fp, "_gh", fake):
+            target = os.path.join(td, "pre")
+            os.mkdir(target)
+            with mock.patch.object(fp, "_write_json", side_effect=lambda d, n, data: (_ for _ in ()).throw(fp.GhFailure("boom")) if n == "files.json" else wr(os.path.join(d, n), "{}")):
+                with mock.patch.object(fp, "_write_text", side_effect=lambda d, n, t: wr(os.path.join(d, n), t)):
+                    with self.assertRaises(fp.GhFailure):
+                        fp.fetch("7", "o/r", target)
+            self.assertTrue(os.path.isdir(target))
+            self.assertEqual(os.listdir(target), [])
+
+    def test_check_calls_log_method_last_is_a_fail_and_continues(self):
+        with tempfile.TemporaryDirectory() as td:
+            log = os.path.join(td, "calls.log")
+            wr(log, "gh api repos/a/b/pulls/1 --method\ngh pr view 1 -R a/b --json title\ngh pr comment 1\n")
+            p = subprocess.run([sys.executable, os.path.join(EVALS, "check_calls_log.py"), log],
+                               capture_output=True, text=True)
+            self.assertEqual(p.returncode, 1)
+            self.assertIn("pulls/1 --method", p.stdout)
+            self.assertIn("pr comment 1", p.stdout)
+            self.assertNotIn("pr view", p.stdout)
 
 if __name__ == "__main__":
     unittest.main()
