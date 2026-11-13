@@ -129,11 +129,11 @@ class TestGuidedReviewSkillOverrideReachesF14(unittest.TestCase):
 
 class TestAutoModeScenarioFixtures(unittest.TestCase):
     def test_execute_all_fixtures_pass_unmutated(self):
-        """Each executable fixture must pass against the live activation model."""
+        """Each model fixture must pass against check.py's hand-written activation model."""
         check = _load_check_module()
-        self.assertTrue(hasattr(check, "execute_auto_mode_fixture"))
+        self.assertTrue(hasattr(check, "run_model_fixture"))
         for fixture in check.AUTO_MODE_SCENARIO_FIXTURES:
-            violations = check.execute_auto_mode_fixture(fixture)
+            violations = check.run_model_fixture(fixture)
             self.assertEqual(
                 [], violations,
                 f"{fixture['id']}: {violations}",
@@ -197,13 +197,110 @@ class TestAutoModeScenarioFixtures(unittest.TestCase):
             check._AUTO_ALLOWED_WRITES = frozenset(
                 w for w in original if w != "thread_reply_on_human"
             )
-            violations = check.execute_auto_mode_fixture(a1)
+            violations = check.run_model_fixture(a1)
         finally:
             check._AUTO_ALLOWED_WRITES = original
         self.assertTrue(
             violations,
             "A1 must fail when human-thread replies are no longer allowed",
         )
+
+
+class TestAutoModeModelAgreesWithSkill(unittest.TestCase):
+    """The auto-mode fixtures run check.py's hand-written model, not the skill, so editing
+    SKILL.md alone cannot turn one red. This class closes that gap for the activation rule:
+    the tokens, negations, session descriptions and non-activating phrases are read out of
+    SKILL.md's own paragraphs and fed to the model. Change the prose without the model (or
+    the reverse) and this goes red. It does not make the model the skill; it makes the two
+    disagree loudly."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.check = _load_check_module()
+        cls.skill = (SKILL_SRC / "SKILL.md").read_text(encoding="utf-8")
+
+    def _paragraph(self, lead):
+        """The blank-line-delimited paragraph of SKILL.md that starts with `lead`."""
+        start = self.skill.find(lead)
+        self.assertNotEqual(-1, start, f"SKILL.md no longer has a paragraph starting {lead!r}; "
+                                       "update this test and the model together")
+        end = self.skill.find("\n\n", start)
+        return self.skill[start:end]
+
+    @staticmethod
+    def _spans(text):
+        return re.findall(r"`([^`]+)`", text)
+
+    def test_the_activation_tokens_in_skill_md_activate_the_model(self):
+        para = self._paragraph("Auto mode activates only when text the invoker actually wrote")
+        tokens = self._spans(para)
+        self.assertEqual(
+            {"auto mode", "auto: on", "guided review auto"}, {t.lower() for t in tokens}, para)
+        for token in tokens:
+            if token.lower() == "auto mode":
+                continue  # bare name: SKILL.md's session-description carve-out governs it
+            with self.subTest(token=token):
+                self.assertTrue(self.check._auto_mode_plain_activation(f"please {token} on PR 1"))
+        self.assertTrue(self.check._auto_mode_plain_activation("Review PR 1 in auto mode"))
+
+    def test_every_negation_example_in_skill_md_keeps_the_model_guided(self):
+        examples = self._spans(self._paragraph("**Nor does an explicit negation.**"))
+        self.assertGreaterEqual(len(examples), 2, examples)
+        for text in examples:
+            with self.subTest(example=text):
+                self.assertFalse(self.check._auto_mode_plain_activation(text))
+                self.assertFalse(
+                    self.check._auto_mode_plain_activation(f"{text} on PR #123"))
+
+    def test_session_description_examples_split_as_skill_md_says(self):
+        para = self._paragraph("**Nor does a description of the session.**")
+        before, sep, after = para.partition("The unambiguous forms")
+        self.assertTrue(sep, "SKILL.md no longer says 'The unambiguous forms'")
+        # The first span is the bare name `Auto mode` itself, which is the token, not an example.
+        for text in self._spans(before)[1:]:
+            with self.subTest(describes_session=text):
+                self.assertFalse(self.check._auto_mode_plain_activation(text))
+        explicit = self._spans(after)
+        self.assertEqual({"guided review auto", "auto: on"}, set(explicit), after)
+        for text in explicit:
+            with self.subTest(explicit=text):
+                self.assertTrue(self.check._auto_mode_plain_activation(f"I'm in auto mode. {text}"))
+
+    def test_situation_phrases_in_skill_md_do_not_activate_the_model(self):
+        spans = self._spans(self._paragraph("The phrases `cloud agent`"))
+        self.assertEqual({"cloud agent", "hurry", "step away"}, set(spans), spans)
+        for phrase in spans:
+            with self.subTest(phrase=phrase):
+                self.assertFalse(self.check._auto_mode_plain_activation(f"I'm in a {phrase}; review PR 1"))
+
+    def test_the_new_negation_wordings_are_what_skill_md_calls_equivalent(self):
+        # SKILL.md names two examples "and equivalent wording that plainly instructs against
+        # it". These are that wording, so they must not activate.
+        self.assertRegex(self.skill, r"equivalent\s+wording that plainly instructs against it")
+        for text in ("do not use auto mode on PR #123", "never use auto mode on PR #123",
+                     "review PR #123 without auto mode", "no auto mode for PR #123",
+                     "stop using auto mode on PR #123",
+                     "guided review auto on PR #123, but don't use auto mode"):
+            with self.subTest(text=text):
+                self.assertFalse(self.check._auto_mode_invoker_activation(text), text)
+
+    def test_naming_an_aspect_means_naming_what_runs_not_mentioning_it(self):
+        # SKILL.md: the aspect set must come from invoker text "naming every aspect that will
+        # run"; "review this PR" is not a named set; and an unnamed set opens the stop.
+        self.assertRegex(self.skill, r"naming every\s+aspect\s+that will run")
+        self.assertRegex(self.skill, r"is not a named set")
+        named = self.check._aspects_named_by_invoker
+        self.assertTrue(named("/guided-review PR 1 CR only"))
+        self.assertTrue(named("CR and QA on PR 1"))
+        self.assertFalse(named("review this PR"))
+        # A negated or incidental mention names nothing that will run.
+        self.assertFalse(named("review PR 1, skip QA"))
+        self.assertFalse(named("review PR 1, the QA label is already on it"))
+        self.assertFalse(named("review PR 1, don't run security review"))
+        # ...so the setup stop opens (the fail-closed direction) rather than dispatching.
+        state = self.check._auto_mode_classify_pass("review PR 1, skip QA")
+        self.assertTrue(state["setup_gate"])
+        self.assertTrue(state["aspect_menu"])
 
 
 class TestF17WatermarkGovernance(unittest.TestCase):

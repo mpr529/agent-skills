@@ -395,7 +395,19 @@ session is configured and does not activate the overlay; `guided review auto` an
 still do. *Why:* a review round showed `check.py`'s executable activation model returning
 `True` for that exact prompt while `SKILL.md` said the opposite, so CI modelled the rule the
 body forbids. `SKILL.md`'s frontmatter, its body, and `_auto_mode_plain_activation` must say
-the same thing.
+the same thing. **The auto-mode fixtures are fixtures of that model, not of the skill:**
+`check.py` runs a hand-written Python restatement of the activation and gate rules
+(`_auto_mode_classify_pass`), so editing `SKILL.md` cannot change a fixture result by
+itself. What ties the two together is `TestAutoModeModelAgreesWithSkill` in
+`test_check_governance.py`, which reads the tokens, negation examples, session-description
+examples and situation phrases out of `SKILL.md`'s own paragraphs and requires the model to
+classify them as that prose says. A green fixture therefore means "the model passed", and a
+green model means "the model agrees with the examples `SKILL.md` currently lists", never
+that an agent reading `SKILL.md` behaves that way (see "Not yet covered"). The model's
+negation set (`do not`/`never`/`don't ... auto mode`, `no`/`without auto mode`,
+`auto mode off`, `stop using auto mode`) and its naming rule (a negated or artifact-only
+mention such as `skip QA` or `the QA label` names nothing that will run, so the setup stop
+opens) both err in the guided direction.
 The overlay replaces every human gate only when active.
 *MUST · Principle: P24, P4 · Method: M7, M10 · Check: auto*
 

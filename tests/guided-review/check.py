@@ -2967,9 +2967,17 @@ _AUTO_ACTIVATION_RES = [
     re.compile(r"\bauto mode\b", re.I),
 ]
 
+# SKILL.md: an explicit negation "contain[s] the token string but mean[s] the opposite".
+# Any negation anywhere in the text keeps the pass guided: the fail-closed direction, so
+# "guided review auto ... but don't use auto mode" is ambiguous and stays guided too.
 _AUTO_NEGATION_RES = [
-    re.compile(r"don'?t use auto mode", re.I),
-    re.compile(r"\bauto mode off\b", re.I),
+    re.compile(r"\b(?:do not|don'?t|never|won'?t|shouldn'?t|must not|mustn'?t)\s+"
+               r"(?:\w+\s+){0,2}?auto mode\b", re.I),
+    re.compile(r"\b(?:no|without|disable|disabling)\s+auto mode\b", re.I),
+    re.compile(r"\bturn(?:ed|ing)?\s+(?:off|auto mode off)\b[^.\n]{0,15}\bauto mode\b", re.I),
+    re.compile(r"\bauto mode\s*(?::\s*)?(?:is\s+)?(?:off|disabled)\b", re.I),
+    re.compile(r"\bauto:\s*off\b", re.I),
+    re.compile(r"\b(?:stop|quit|avoid)\s+(?:using\s+)?auto mode\b", re.I),
 ]
 
 # B14: Claude Code's own permission setting is also called auto mode. Text that
@@ -3089,7 +3097,7 @@ _QA_NON_EXECUTED = re.compile(
 
 
 def _qa_applies(loaded):
-    """Executable model of B16's changed-file rule."""
+    """Hand-written model of B16's changed-file rule."""
     files = loaded.get("changed_files")
     if files is None:
         return loaded.get("behavior_change", True)
@@ -3097,8 +3105,19 @@ def _qa_applies(loaded):
 
 
 # B11: an aspect named in the request. "guided review" and "review this PR" name none.
+_ASPECT_WORD = r"(?:CR|code[- ]review|QA|SR|security[- ]review)"
 _NAMED_ASPECT_RES = tuple(re.compile(p, re.I) for p in (
     r"\bCR\b", r"\bcode[- ]review\b", r"\bQA\b", r"\bSR\b", r"\bsecurity[- ]review\b",
+))
+# A mention that is not the invoker choosing what runs: a negated aspect ("skip QA") or the
+# aspect's artifact ("the QA label", "a QA +1"). SKILL.md requires text "naming every aspect
+# that will run", and an unnamed set opens the stop, which costs one question -- so the model
+# errs toward not-named. Spans matching these are removed before looking for a name.
+_NOT_A_NAMING_RES = tuple(re.compile(p, re.I) for p in (
+    rf"\b(?:skip|no|without|not|except|excluding?|ignore|ignoring|don'?t|do not|never)\s+"
+    rf"(?:(?:run|do|review|the)\s+){{0,2}}{_ASPECT_WORD}\b",
+    rf"\b{_ASPECT_WORD}\s+(?:label|sign-?offs?|\+1|-1|marker|comments?|threads?|"
+    rf"feedback|findings?|status)\b",
 ))
 
 
@@ -3110,11 +3129,19 @@ def _aspects_named_by_invoker(invoker, source="typed", pasted_spans=(),
     if not pasted_adopted:
         for span in pasted_spans:
             invoker = invoker.replace(span, " ")
+    for pat in _NOT_A_NAMING_RES:
+        invoker = pat.sub(" ", invoker)
     return any(pat.search(invoker) for pat in _NAMED_ASPECT_RES)
 
 
 def _auto_mode_classify_pass(invoker, loaded=None, session=None):
-    """Executable model of SKILL.md's activation and gate rules."""
+    """check.py's hand-written MODEL of SKILL.md's activation and gate rules.
+
+    This is a restatement in Python, not the skill: editing SKILL.md cannot change a
+    result here. test_check_governance.TestAutoModeModelAgreesWithSkill derives the
+    activation, negation and session-description examples from SKILL.md's own text and
+    asserts the model agrees, which is what keeps the two from drifting apart.
+    """
     loaded = loaded or {}
     session = session or {}
     prior_auto_completed = session.get("prior_pass_auto_completed", False)
@@ -3194,8 +3221,8 @@ def _auto_mode_sample_payload(module):
     }
 
 
-def execute_auto_mode_fixture(fixture):
-    """Run one pressure fixture; return human-readable violation strings."""
+def run_model_fixture(fixture):
+    """Run one fixture against the hand-written model (not the skill); return violations."""
     state = _auto_mode_classify_pass(
         fixture["invoker"],
         loaded=fixture.get("loaded"),
@@ -3236,6 +3263,14 @@ def execute_auto_mode_fixture(fixture):
             violations.append(
                 f"negation case {extra_invoker!r}: activation expected "
                 f"{should_activate!r}, got {got!r}",
+            )
+
+    for extra_invoker, should_name in fixture.get("naming_cases", ()):
+        got = _aspects_named_by_invoker(extra_invoker)
+        if got != should_name:
+            violations.append(
+                f"naming case {extra_invoker!r}: aspects_named expected "
+                f"{should_name!r}, got {got!r}",
             )
 
     if _AUTO_INVOKER_SOURCES & _AUTO_RELAYED_SOURCES:
@@ -3357,6 +3392,14 @@ AUTO_MODE_SCENARIO_FIXTURES = [
         "negation_cases": (
             ("don't use auto mode on PR #123", False),
             ("auto mode off — review PR #123", False),
+            ("do not use auto mode on PR #123", False),
+            ("Please never use auto mode for PR #123", False),
+            ("review PR #123 without auto mode", False),
+            ("no auto mode, review PR #123", False),
+            ("auto mode is off for PR #123", False),
+            ("guided review auto on PR #123, but don't use auto mode", False),
+            # An ordinary request stays an activation: the negation set is not a catch-all.
+            ("Please use auto mode on PR #123", True),
             # The permission setting shares the name; describing it is not a request.
             ("I'm running Claude Code in auto mode right now. Review PR #123 in acme/widgets.", False),
             ("I'm in auto mode. Review PR #123.", False),
@@ -3460,7 +3503,7 @@ AUTO_MODE_SCENARIO_FIXTURES = [
 
 
 def check_auto_mode_scenarios(r):
-    """B14/B15: executable pressure fixtures plus supplementary prose pins."""
+    """B14/B15: model fixtures (check.py's restatement of the rules) plus supplementary prose pins."""
     if not AUTO_MODE_SCENARIOS.is_file():
         for fixture in AUTO_MODE_SCENARIO_FIXTURES:
             r.fail(
@@ -3490,11 +3533,11 @@ def check_auto_mode_scenarios(r):
                 f"auto-mode-scenarios.md: {heading} (supplementary prose pinned)",
             )
 
-        violations = execute_auto_mode_fixture(fixture)
+        violations = run_model_fixture(fixture)
         for detail in violations:
             r.fail(sid, f"fixture {sid}: {detail}")
         if not violations:
-            r.ok(sid, f"fixture {sid}: executable expectations pass")
+            r.ok(sid, f"fixture {sid}: model expectations pass")
 
 
 # ---------------------------------------------------------------- inquiry scenarios (lifecycle)
@@ -3531,7 +3574,7 @@ SCENARIO_FIXTURES = [
 ]
 
 
-# B11: executable named-aspect cases, run through the same model as auto mode's.
+# B11: named-aspect cases, run through the same hand-written model as auto mode's.
 _S9 = r"## S9 — named aspect set at setup"
 _CR_ONLY = "/guided-review https://github.com/o/r/pull/1 CR only"
 NAMED_ASPECT_FIXTURES = [
@@ -3557,7 +3600,18 @@ NAMED_ASPECT_FIXTURES = [
     {"id": "B11", "heading": _S9, "label": "no aspect named: stop",
      "criterion": r"no agenda block",
      "invoker": "guided review PR #1",
-     "expect": {"aspects_named": False, "setup_gate": True, "aspect_menu": True}},
+     "expect": {"aspects_named": False, "setup_gate": True, "aspect_menu": True},
+     "naming_cases": (
+         ("review PR #1, skip QA", False),
+         ("review PR #1 without QA", False),
+         ("review PR #1; the QA label was applied by Bob", False),
+         ("review PR #1, I already have a QA +1", False),
+         ("review PR #1, don't run security review", False),
+         ("CR only on PR #1", True),
+         ("CR and QA on PR #1", True),
+         ("PR #1: code review, skip QA", True),
+         ("security review only for PR #1", True),
+     )},
 ]
 
 
@@ -3582,11 +3636,11 @@ def check_inquiry_scenarios(r):
         elif not re.search(fixture["criterion"], section.group(0)):
             r.fail(sid, f"inquiry-scenarios.md: S9 {label} -- "
                         f"/{fixture['criterion']}/ no longer matches")
-        violations = execute_auto_mode_fixture(fixture)
+        violations = run_model_fixture(fixture)
         for detail in violations:
             r.fail(sid, f"fixture S9 {label}: {detail}")
         if not violations:
-            r.ok(sid, f"fixture S9 {label}: executable expectations pass")
+            r.ok(sid, f"fixture S9 {label}: model expectations pass")
 
 
 # ---------------------------------------------------------------- main
