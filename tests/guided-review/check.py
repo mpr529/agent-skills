@@ -972,8 +972,12 @@ def _identity_arguments(script_text: str) -> dict[str, bool]:
     return flags
 
 
+# Bounded to the function's own body (stops at the next top-level def), like its sibling
+# below. The earlier (?:.|\n)*? form could match a validate_watermark call in a later
+# function, so validate_payload could stop calling it with this check still green.
 VALIDATE_PAYLOAD_CALLS_WATERMARK = re.compile(
-    r"def validate_payload\((?:.|\n)*?\n(?:    .*\n)*?.*validate_watermark",
+    r"def validate_payload\((?:(?!\ndef ).)*?validate_watermark",
+    re.S,
 )
 LINK_BODY_CALLS_WATERMARK = re.compile(
     r"def link_body\((?:(?!\ndef ).)*?validate_watermark",

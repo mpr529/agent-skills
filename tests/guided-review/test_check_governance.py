@@ -51,6 +51,38 @@ def _run_check(skill_dir, *, scenarios_path=None, verbose=True, run_f14=False):
     return subprocess.run(argv, capture_output=True, text=True, cwd=str(HERE), env=env)
 
 
+SUMMARY_LINE = re.compile(r"(?m)^\d+ passed, \d+ failed")
+
+
+def assert_check_ran(tc, result):
+    """check.py ran to completion: no Python traceback and it printed its summary line.
+
+    Without this, a crashed check.py has no FAIL line, so a test that asserts "no FAIL on
+    X" passes on a crash, and one that asserts "FAIL on X" can be satisfied by an unrelated
+    failure. Every governance assertion goes through one of the helpers below.
+    """
+    tc.assertNotIn("Traceback (most recent call last)", result.stderr, result.stderr)
+    tc.assertRegex(result.stdout, SUMMARY_LINE, result.stdout + result.stderr)
+
+
+def assert_check_fails(tc, result, inv, detail=None):
+    """check.py exited 1 with a FAIL line for `inv`; with `detail` (a regex), that very
+    line also matches it, so a shared invariant ID cannot be satisfied by a different pin."""
+    assert_check_ran(tc, result)
+    tc.assertEqual(1, result.returncode, result.stdout + result.stderr)
+    pattern = rf"(?m)^\s*FAIL\s+{re.escape(inv)}\b" + (rf"[^\n]*(?:{detail})" if detail else "")
+    tc.assertRegex(result.stdout, pattern, result.stdout)
+
+
+def assert_check_passes(tc, result, inv=None):
+    """check.py exited 0, and (with `inv`) printed an ok line for it and no FAIL for it."""
+    assert_check_ran(tc, result)
+    tc.assertEqual(0, result.returncode, result.stdout + result.stderr)
+    if inv:
+        tc.assertRegex(result.stdout, rf"(?m)^\s*ok\s+{re.escape(inv)}\b", result.stdout)
+        tc.assertNotRegex(result.stdout, rf"(?m)^\s*FAIL\s+{re.escape(inv)}\b")
+
+
 class TestGuidedReviewSkillOverrideReachesF14(unittest.TestCase):
     def test_unmutated_copy_passes_f14(self):
         """The override itself must not manufacture a failure -- copying the skill
@@ -61,8 +93,7 @@ class TestGuidedReviewSkillOverrideReachesF14(unittest.TestCase):
             shutil.copytree(SKILL_SRC, skill_copy)
 
             result = _run_check(skill_copy, run_f14=True)
-            self.assertRegex(result.stdout, r"ok\s+F14", result.stdout)
-            self.assertNotRegex(result.stdout, r"FAIL\s+F14")
+            assert_check_passes(self, result, "F14")
 
     def test_mutated_copy_fails_f14(self):
         """Breaking the *copy's* review_payload.py -- never the real repo's -- must fail
@@ -85,7 +116,7 @@ class TestGuidedReviewSkillOverrideReachesF14(unittest.TestCase):
             script_copy.write_text(mutated, encoding="utf-8")
 
             result = _run_check(skill_copy, run_f14=True)
-            self.assertRegex(result.stdout, r"FAIL\s+F14", result.stdout)
+            assert_check_fails(self, result, "F14", r"test_review_payload\.py failed")
 
             # The real repo's own script and suite are untouched by the mutation.
             real_result = subprocess.run(
@@ -123,11 +154,8 @@ class TestAutoModeScenarioFixtures(unittest.TestCase):
             scenarios_copy.write_text(mutated, encoding="utf-8")
 
             result = _run_check(SKILL_SRC, scenarios_path=scenarios_copy)
-            self.assertRegex(
-                result.stdout,
-                r"FAIL\s+A5.*auto-mode-scenarios\.md",
-                result.stdout,
-            )
+            assert_check_fails(
+                self, result, "A5", r"auto-mode-scenarios\.md.*expired when that pass ended")
 
     def test_a4_loaded_pr_content_token_does_not_activate(self):
         """PR-body/diff tokens must be visible to the model and must not activate auto."""
@@ -185,8 +213,7 @@ class TestF17WatermarkGovernance(unittest.TestCase):
             shutil.copytree(SKILL_SRC, skill_copy)
 
             result = _run_check(skill_copy)
-            self.assertRegex(result.stdout, r"ok\s+F17", result.stdout)
-            self.assertNotRegex(result.stdout, r"FAIL\s+F17")
+            assert_check_passes(self, result, "F17")
 
     def test_mutated_copy_missing_assemble_watermark_args_fails_f17(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -208,7 +235,7 @@ class TestF17WatermarkGovernance(unittest.TestCase):
             posting_copy.write_text(mutated, encoding="utf-8")
 
             result = _run_check(skill_copy)
-            self.assertRegex(result.stdout, r"FAIL\s+F17", result.stdout)
+            assert_check_fails(self, result, "F17", r"every PAYLOAD_TOOL assemble call must pass")
 
     def test_mutated_copy_using_gh_pr_comment_field_flag_fails_f17(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -225,7 +252,7 @@ class TestF17WatermarkGovernance(unittest.TestCase):
             posting_copy.write_text(mutated, encoding="utf-8")
 
             result = _run_check(skill_copy)
-            self.assertRegex(result.stdout, r"FAIL\s+F17", result.stdout)
+            assert_check_fails(self, result, "F17", r"gh pr comment does not support -f")
 
     def test_mutated_copy_posting_plain_claim_file_fails_f17(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -242,7 +269,7 @@ class TestF17WatermarkGovernance(unittest.TestCase):
             posting_copy.write_text(mutated, encoding="utf-8")
 
             result = _run_check(skill_copy)
-            self.assertRegex(result.stdout, r"FAIL\s+F17", result.stdout)
+            assert_check_fails(self, result, "F17", r"does not consume stamped output")
 
     def test_mutated_copy_posting_raw_thread_reply_fails_f17(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -261,7 +288,7 @@ class TestF17WatermarkGovernance(unittest.TestCase):
             posting_copy.write_text(mutated, encoding="utf-8")
 
             result = _run_check(skill_copy)
-            self.assertRegex(result.stdout, r"FAIL\s+F17", result.stdout)
+            assert_check_fails(self, result, "F17", r"does not consume stamped output")
 
     def test_mutated_copy_link_without_watermark_validation_fails_f17(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -280,7 +307,7 @@ class TestF17WatermarkGovernance(unittest.TestCase):
             script_copy.write_text(mutated, encoding="utf-8")
 
             result = _run_check(skill_copy)
-            self.assertRegex(result.stdout, r"FAIL\s+F17", result.stdout)
+            assert_check_fails(self, result, "F17", r"link_body does not call validate_watermark")
 
     def test_mutated_copy_with_effort_flag_fails_f17(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -298,7 +325,28 @@ class TestF17WatermarkGovernance(unittest.TestCase):
             script_copy.write_text(mutated, encoding="utf-8")
 
             result = _run_check(skill_copy)
-            self.assertRegex(result.stdout, r"FAIL\s+F17.*--effort", result.stdout)
+            assert_check_fails(self, result, "F17", r"--effort must not exist")
+
+    def test_mutated_copy_validate_payload_without_watermark_validation_fails_f17(self):
+        # validate_watermark is still called elsewhere in the file (link_body, verify-reply),
+        # so a pin that is not bounded to validate_payload's own body stays green here.
+        with tempfile.TemporaryDirectory() as tmp:
+            skill_copy = Path(tmp) / "guided-review"
+            shutil.copytree(SKILL_SRC, skill_copy)
+            script_copy = skill_copy / "scripts" / "review_payload.py"
+            original = script_copy.read_text(encoding="utf-8")
+            mutated = original.replace(
+                "for message in validate_watermark(body))", "for message in [])", 1,
+            ).replace(
+                "for message in validate_watermark(comment_body)", "for message in []", 1,
+            )
+            self.assertNotEqual(original, mutated)
+            self.assertIn("validate_watermark(", mutated, "fixture must leave other callers")
+            script_copy.write_text(mutated, encoding="utf-8")
+
+            result = _run_check(skill_copy)
+            assert_check_fails(
+                self, result, "F17", r"validate_payload does not call validate_watermark")
 
 
 class TestF4OnePostingMoment(unittest.TestCase):
@@ -327,8 +375,7 @@ class TestF4OnePostingMoment(unittest.TestCase):
             skill_copy = Path(tmp) / "guided-review"
             shutil.copytree(SKILL_SRC, skill_copy)
             result = _run_check(skill_copy)
-            self.assertRegex(result.stdout, r"ok\s+F4", result.stdout)
-            self.assertNotRegex(result.stdout, r"FAIL\s+F4")
+            assert_check_passes(self, result, "F4")
 
     def test_backticked_outstanding_section_heading_fails_f4(self):
         result = self._check_mutated(
@@ -336,7 +383,7 @@ class TestF4OnePostingMoment(unittest.TestCase):
             self._insert_before(
                 "## Rebuttals",
                 "## `## OUTSTANDING` -- what you have not done yet\n\nReturn what is left.\n\n"))
-        self.assertRegex(result.stdout, r"FAIL\s+F4", result.stdout)
+        assert_check_fails(self, result, "F4", r"aspect-blocks\.md: early-post machinery is back")
 
     def test_interrupted_for_outstanding_heading_in_qa_review_fails_f4(self):
         result = self._check_mutated(
@@ -344,7 +391,7 @@ class TestF4OnePostingMoment(unittest.TestCase):
             self._insert_before(
                 "## What to return",
                 "## If you are interrupted for an `## OUTSTANDING` block\n\nReturn what is left.\n\n"))
-        self.assertRegex(result.stdout, r"FAIL\s+F4", result.stdout)
+        assert_check_fails(self, result, "F4", r"aspects/qa-review\.md: early-post machinery is back")
 
     def test_outstanding_row_in_contract_table_fails_f4(self):
         result = self._check_mutated(
@@ -352,7 +399,7 @@ class TestF4OnePostingMoment(unittest.TestCase):
             self._insert_before(
                 "| `## INQUIRY-OUTCOME IQ-n`",
                 "| `## OUTSTANDING` | Mid-run -- orchestrator interrupted you to ask progress |\n"))
-        self.assertRegex(result.stdout, r"FAIL\s+F4", result.stdout)
+        assert_check_fails(self, result, "F4", r"aspect-contract\.md: early-post machinery is back")
 
     def test_capitalised_outstanding_work_fold_in_body_order_fails_f4(self):
         result = self._check_mutated(
@@ -360,7 +407,7 @@ class TestF4OnePostingMoment(unittest.TestCase):
             self._insert_before(
                 "8. Considered-and-dismissed block",
                 "8. **Outstanding-work fold** -- on an early post only; what is still coming\n"))
-        self.assertRegex(result.stdout, r"FAIL\s+F4", result.stdout)
+        assert_check_fails(self, result, "F4", r"posting\.md: early-post machinery is back")
 
     def test_gate_1_early_post_offer_fails_f4(self):
         result = self._check_mutated(
@@ -369,7 +416,7 @@ class TestF4OnePostingMoment(unittest.TestCase):
                 "#### On a re-review, Gate 1 is a matrix diff",
                 "- **Whether to post the fast aspect early**, if QA will run long: "
                 "want code review posted as soon as it is walked?\n\n"))
-        self.assertRegex(result.stdout, r"FAIL\s+F4", result.stdout)
+        assert_check_fails(self, result, "F4", r"gates\.md: early-post machinery is back")
 
     def test_early_post_file_fails_f4(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -377,7 +424,7 @@ class TestF4OnePostingMoment(unittest.TestCase):
             shutil.copytree(SKILL_SRC, skill_copy)
             (skill_copy / "early-post.md").write_text("# Posting part of a pass early\n", encoding="utf-8")
             result = _run_check(skill_copy)
-        self.assertRegex(result.stdout, r"FAIL\s+F4", result.stdout)
+        assert_check_fails(self, result, "F4", r"early-post\.md is back")
 
 
 class TestE10SharedTempPaths(unittest.TestCase):
@@ -400,48 +447,58 @@ class TestE10SharedTempPaths(unittest.TestCase):
             skill_copy = Path(tmp) / "guided-review"
             shutil.copytree(SKILL_SRC, skill_copy)
             result = _run_check(skill_copy)
-            self.assertRegex(result.stdout, r"ok\s+E10", result.stdout)
-            self.assertNotRegex(result.stdout, r"FAIL\s+E10")
+            assert_check_passes(self, result, "E10")
 
     def test_fixed_tmp_path_fails_e10(self):
         result = self._check_mutated(
             "setup.md", lambda t: t + "\n```bash\ngh pr diff 1 > /tmp/pr.diff\n```\n")
-        self.assertRegex(result.stdout, r"FAIL\s+E10", result.stdout)
+        assert_check_fails(self, result, "E10", r"fixed /tmp path is shared.*setup\.md:\d+")
 
     def test_fixed_tmpdir_paths_fail_e10(self):
         for spelling in ("${TMPDIR:-/tmp}/pr.diff", "$TMPDIR/pr.diff", "${TMPDIR}/pr.diff"):
             with self.subTest(spelling=spelling):
                 result = self._check_mutated(
                     "setup.md", lambda t: t + f"\n```bash\ngh pr diff 1 > {spelling}\n```\n")
-                self.assertRegex(result.stdout, r"FAIL\s+E10", result.stdout)
+                assert_check_fails(self, result, "E10", r"fixed /tmp path is shared.*setup\.md:\d+")
 
     def test_allow_listed_example_does_not_excuse_the_rest_of_its_line(self):
         result = self._check_mutated(
             "aspects/qa-running-tests.md",
             lambda t: t + "\ncp /tmp/pr.diff /tmp/guided-review-9162.Ab3dEf9Q/trees/x\n")
-        self.assertRegex(result.stdout, r"FAIL\s+E10", result.stdout)
+        assert_check_fails(self, result, "E10", r"fixed /tmp path is shared.*qa-running-tests\.md:\d+")
 
     def test_sanctioned_spellings_pass_e10(self):
         result = self._check_mutated(
             "setup.md",
             lambda t: t + '\nREVIEW_DIR=$(mktemp -d "${TMPDIR:-/tmp}/guided-review-<n>.XXXXXXXX")\n'
                           'ls "${TMPDIR:-/tmp}"/guided-review-*\n')
-        self.assertNotRegex(result.stdout, r"FAIL\s+E10", result.stdout)
+        # Return code and the ok line, not just "no FAIL line": a crashed check.py prints
+        # no FAIL line either.
+        assert_check_passes(self, result, "E10")
 
     def test_each_cleanup_clause_is_pinned(self):
+        # (file, clause to remove, fragment of the failure message that pin prints)
         clauses = [
-            ("workflow.md", "only after the trees are gone"),
-            ("auto-mode.md", "and then `$REVIEW_DIR`"),
-            ("auto-mode.md", "re-review exits that post nothing"),
-            ("setup.md", "any pass that ends without posting"),
-            ("re-review.md", "Remove the pass directory first"),
-            ("re-review.md", "Still remove the pass directory"),
+            ("workflow.md", "only after the trees are gone",
+             "the directory goes after the trees"),
+            ("auto-mode.md", "and then `$REVIEW_DIR`",
+             "no-post stops remove the directory too"),
+            ("auto-mode.md", "re-review exits that post nothing",
+             "names the re-review no-post exits"),
+            ("setup.md", "any pass that ends without posting",
+             "removes the directory on any no-post end"),
+            ("re-review.md", "Remove the pass directory first",
+             "no-new-commits exit removes the directory"),
+            ("re-review.md", "Still remove the pass directory",
+             "clean-merge exit removes the directory"),
         ]
-        for rel, clause in clauses:
+        for rel, clause, message in clauses:
             with self.subTest(rel=rel, clause=clause):
                 result = self._check_mutated(
                     rel, lambda t: t.replace(clause, "REMOVED", 1))
-                self.assertRegex(result.stdout, r"FAIL\s+E10", result.stdout)
+                assert_check_fails(
+                    self, result, "E10",
+                    re.escape(rel) + ": .*" + re.escape(message) + ".*no longer matches")
 
 
 class TestRoundThreePins(unittest.TestCase):
@@ -475,50 +532,57 @@ class TestRoundThreePins(unittest.TestCase):
     def test_session_description_paragraph_is_pinned(self):
         result = self._check_mutated(
             "SKILL.md", lambda t: t.replace("describe how the session is", "describe the session", 1))
-        self.assertRegex(result.stdout, r"FAIL\s+B14", result.stdout)
+        assert_check_fails(self, result, "B14", r"SKILL\.md says a description of the session")
 
     def test_same_file_anchor_in_a_contents_table_is_checked(self):
         # AUTO-010 follow-up: a link with only a fragment never reached the heading lookup.
         row = "(#-invoker-inquiry----invoker-inclusion-or-question-routed-to-you) |"
         result = self._check_mutated(
             "aspect-blocks.md", lambda t: t.replace(row, "(#no-such-heading) |", 1))
-        self.assertRegex(result.stdout, r"FAIL\s+A7.*aspect-blocks\.md.*no-such-heading", result.stdout)
+        assert_check_fails(self, result, "A7", r"aspect-blocks\.md:\d+ -> aspect-blocks\.md#no-such-heading \(no such heading\)")
 
     def test_a_same_file_anchor_in_prose_is_checked(self):
         result = self._check_mutated(
             "posting.md",
             lambda t: t.replace("(#posting-only-part-of-the-pass)", "(#no-such-heading-anywhere)", 1))
-        self.assertRegex(result.stdout, r"FAIL\s+A7.*posting\.md.*no-such-heading-anywhere", result.stdout)
+        assert_check_fails(self, result, "A7", r"posting\.md:\d+ -> posting\.md#no-such-heading-anywhere \(no such heading\)")
 
     def test_review_edit_verb_swap_is_caught(self):
         result = self._check_mutated(
             "posting-to-github.md", lambda t: t.replace("$REVIEW_ID -X PUT", "$REVIEW_ID -X PATCH", 1))
-        self.assertRegex(result.stdout, r"FAIL\s+F21.*reviews/<id> edit", result.stdout)
+        assert_check_fails(self, result, "F21", r"reviews/<id> edit uses -X PATCH, which must be -X PUT")
 
     def test_comment_edit_verb_swap_is_caught(self):
         result = self._check_mutated(
             "posting-to-github.md", lambda t: t.replace("$CLAIM_ID -X PATCH", "$CLAIM_ID -X PUT", 1))
-        self.assertRegex(result.stdout, r"FAIL\s+F21.*comments/<id> edit", result.stdout)
+        assert_check_fails(self, result, "F21", r"comments/<id> edit uses -X PUT, which must be -X PATCH")
 
     def test_write_boundary_verb_is_pinned(self):
         result = self._check_mutated(
             "auto-mode.md",
             lambda t: t.replace("identifier `PUT` on **that** review's body",
                                 "identifier `PATCH` on **that** review's body", 1))
-        self.assertRegex(result.stdout, r"FAIL\s+F21", result.stdout)
+        assert_check_fails(self, result, "F21", r"auto-mode\.md: the auto-mode write boundary names PUT")
 
     def test_each_reviewed_content_passage_is_pinned(self):
+        # (file, clause to remove, fragment of the failure message that pin prints)
         cases = [
-            ("SKILL.md", "never an action to take"),
-            ("SKILL.md", "No file or text changes the write"),
-            ("aspect-contract.md", "never an action to take"),
-            ("aspect-contract.md", "and how its review comments are formatted, and for nothing else"),
-            ("aspects/qa-review.md", "or the substance of what you return"),
+            ("SKILL.md", "never an action to take",
+             "an instruction aimed at the review is a finding"),
+            ("SKILL.md", "No file or text changes the write",
+             "no file or text changes the write set"),
+            ("aspect-contract.md", "never an action to take",
+             "says instructions aimed at the review are findings"),
+            ("aspect-contract.md", "and how its review comments are formatted, and for nothing else",
+             "trusted for running tests and formatting, and nothing else"),
+            ("aspects/qa-review.md", "or the substance of what you return",
+             "repo guidance never overrides the contract"),
         ]
-        for rel, clause in cases:
+        for rel, clause, message in cases:
             with self.subTest(rel=rel, clause=clause):
                 result = self._check_mutated(rel, lambda t: t.replace(clause, "REMOVED", 1))
-                self.assertRegex(result.stdout, r"FAIL\s+B19", result.stdout)
+                assert_check_fails(
+                    self, result, "B19", re.escape(rel) + ": .*" + re.escape(message))
 
 
 class TestPostAuditChecks(unittest.TestCase):
@@ -541,6 +605,7 @@ class TestPostAuditChecks(unittest.TestCase):
             skill_copy = Path(tmp) / "guided-review"
             shutil.copytree(SKILL_SRC, skill_copy)
             result = _run_check(skill_copy)
+            assert_check_passes(self, result)
             self.assertRegex(result.stdout, r"ok\s+F15 no worked reply example[^\n]*\([1-9]\d* scanned\)")
             self.assertRegex(result.stdout, r"ok\s+F22 every audit-comment selector")
             self.assertRegex(result.stdout, r"ok\s+F24 every thread-reply recipe")
@@ -551,7 +616,7 @@ class TestPostAuditChecks(unittest.TestCase):
             "printf '%s' 'Retry covers 5xx now",
             "printf '%s' '🔴 Retry covers 5xx now",
         )
-        self.assertRegex(result.stdout, r"FAIL\s+F15", result.stdout)
+        assert_check_fails(self, result, "F15", r"worked reply example opens with a severity icon")
 
     def test_f15_fails_when_the_reply_recipe_no_longer_matches(self):
         # A double-quoted body is what the first version of this check missed: it
@@ -562,7 +627,7 @@ class TestPostAuditChecks(unittest.TestCase):
             "printf '%s' 'Retry covers 5xx now, but the 429 path is still unhandled.'",
             "printf '%s' \"Retry covers 5xx now, but the 429 path is still unhandled.\"",
         )
-        self.assertRegex(result.stdout, r"FAIL\s+F15 no worked reply example was scanned", result.stdout)
+        assert_check_fails(self, result, "F15", r"no worked reply example was scanned")
 
     def test_f24_fails_when_the_reply_recipe_skips_verify_reply(self):
         result = self._mutated(
@@ -570,7 +635,7 @@ class TestPostAuditChecks(unittest.TestCase):
             "python3 \"$PAYLOAD_TOOL\" verify-reply \\\n  --body $REVIEW_DIR/post-body.watermarked.md   # add --mode auto in auto mode\n",
             "",
         )
-        self.assertRegex(result.stdout, r"FAIL\s+F24", result.stdout)
+        assert_check_fails(self, result, "F24", r"never runs verify-reply")
 
     def test_f22_fails_when_a_recipe_selects_the_audit_comment_by_heading_alone(self):
         result = self._mutated(
@@ -578,7 +643,7 @@ class TestPostAuditChecks(unittest.TestCase):
             'select(.user.login == "btr-github-actions[bot]" and (.body | startswith("## Security Audit Results")))',
             'select(.body | startswith("## Security Audit Results"))',
         )
-        self.assertRegex(result.stdout, r"FAIL\s+F22", result.stdout)
+        assert_check_fails(self, result, "F22", r"aspects/security-review\.md: a recipe selects the audit comment by heading alone")
 
     def test_f22_fails_when_the_setup_selector_loses_the_author_filter(self):
         result = self._mutated(
@@ -586,7 +651,7 @@ class TestPostAuditChecks(unittest.TestCase):
             'select(.author.login == "btr-github-actions"\n    and (.body | startswith("## Security Audit Results")))',
             'select(.body | startswith("## Security Audit Results"))',
         )
-        self.assertRegex(result.stdout, r"FAIL\s+F22", result.stdout)
+        assert_check_fails(self, result, "F22", r"security-selection\.md: a recipe selects the audit comment by heading alone")
 
 
 if __name__ == "__main__":
