@@ -12,7 +12,8 @@
     ],
     "scripts": {
         "validate:skills": "find . -name 'SKILL.md' -not -path '*/node_modules/*' -exec dirname {} \\; | xargs -I{} pnpm exec skills-ref validate {}",
-        "test:pack": "node .github/scripts/verify-pack-contents.mjs"
+        "test:pack": "node .github/scripts/verify-pack-contents.mjs",
+        "check:plugin-versions": "python3 .github/scripts/check_plugin_versions.py --base origin/master"
     },
     "devDependencies": {
         "skills-ref": "0.1.5"
