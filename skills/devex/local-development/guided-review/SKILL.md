@@ -537,8 +537,9 @@ reasoning. [The brief](#the-brief) carries both.
 #### On a re-review, classify the change before dispatching anything
 
 Ask what *kind* of change the push was before asking what is in it -- a clean `bender-wk`
-master merge dismissed nothing and owes no re-review at all, and a rebase with an identical
-diff needs no aspect to run. **Rules in [`re-review.md`](re-review.md).**
+master merge dismissed nothing and owes no re-review at all (on a `Security Review Required`
+PR it still lapses the security marker), and a rebase with an identical diff needs no aspect
+to run. **Rules in [`re-review.md`](re-review.md).**
 
 
 #### The brief

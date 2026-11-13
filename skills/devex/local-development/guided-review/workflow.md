@@ -279,8 +279,10 @@ before Gate 2 rather than discovering it at submit.
 #### The ratchet
 
 On a re-review, findings about unchanged code are **🔴 only**, and a finding located
-outside the delta must carry a `delta-anchor` naming the delta line that causes it --
-checked mechanically, dropped if absent. **Rules in [`re-review.md`](re-review.md).**
+outside the delta that claims the delta caused it must carry a `delta-anchor` naming the
+delta line -- checked mechanically. One that fails the check is **reclassified, not dropped**:
+a 🔴 stays on the slate marked *pre-existing*, anything lower goes to the suppressed count.
+**Rules in [`re-review.md`](re-review.md#the-ratchet).**
 
 
 #### Prune, harder than the aspects did

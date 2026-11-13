@@ -179,7 +179,8 @@ problem:
 >
 > - **Row two is not free.** `gha-security` is red again and `Merge Requirements Unmet` is
 >   back, so a cheap artifact claiming every sign-off still holds leaves the author blocked
->   while the pass reports success.
+>   while the pass reports success. Take [the labelled-PR branch](#classify-the-change-before-dispatching-anything)
+>   instead: the marker is the one thing that lapsed, and it is the one thing to say and to re-grant.
 > - **Row one still exits**, because with no new commits the marker was never invalidated.
 >
 > This check comes before the exit, not after it. Reaching the exit first is how the warning
@@ -215,7 +216,7 @@ confused by a rebase.
 
 | Change kind | What to do |
 |---|---|
-| **A clean master merge by `bender-wk`** | **Nothing at all -- there is no re-review to do.** The internal tooling leaves sign-offs valid across its own clean merges, so nothing was dismissed. **Still remove the pass directory** (`rm -rf "$REVIEW_DIR"`). See below |
+| **A clean master merge by `bender-wk`**, on a PR **without** the `Security Review Required` label | **Nothing at all -- there is no re-review to do.** The internal tooling leaves sign-offs valid across its own clean merges, so nothing was dismissed. **Still remove the pass directory** (`rm -rf "$REVIEW_DIR"`). **With the label, do not exit** -- see the labelled-PR branch below |
 | **No code change** -- rebase only, or a commit-message edit, and every pairing is `=` | **Re-run nothing.** Every sign-off still holds; the push dismissed them mechanically, not substantively. Go straight to [the cheap artifact](#the-cheap-artifact) |
 | **Delta touches only code you did not review** -- another reviewer's findings | Re-run nothing, unless the delta could have broken something you did review. [Cheap artifact](#the-cheap-artifact) |
 | **Delta touches code you reviewed** | Re-run the aspects the push dismissed, scoped to the delta by [the ratchet](#the-ratchet) |
@@ -233,15 +234,29 @@ confused by a rebase.
 > still holds leaves the author blocked while the pass reports success. The other two
 > sign-offs are unaffected -- this is a claim about the security marker only, because it is
 > the one read by a tool rather than by a person.
+>
+> **So on a labelled PR a `bender-wk` merge is not an exit, even a clean one.** Do not stop
+> silently and do not post a blanket re-approval. Say to the invoker, plainly and first: *the
+> security marker no longer counts -- the merge postdates it -- while the code and QA
+> sign-offs still hold.* Then, by who owns the marker:
+>
+> - **The invoker granted it, and can on this PR** (not the author): the way back is a
+>   security-only round -- dispatch the security aspect scoped to the merge, carrying its
+>   `## COVERAGE` rows at their own commits -- which posts a fresh marker through Gate 2's own
+>   yes. No other aspect re-runs and no other sign-off is restated.
+> - **Anyone else's marker, or the invoker's own PR**: report that it is dead and who can
+>   re-grant it, then stop. Nothing posts; the pass directory is still removed.
 
 > [!IMPORTANT]
-> **`bender-wk`'s clean master merges are the one push that dismisses nothing.** The
+> **`bender-wk`'s clean master merges are the one push that dismisses nothing -- of the code and QA sign-offs.** The
 > premise this whole skill is built on -- every push dismisses every sign-off -- has
 > that exception, and it is the most common push on a long-lived PR. So check the
 > author of the pushed commits *before* concluding a re-review is owed:
 >
 > - **If the only new commits are clean master merges by `bender-wk`, there is no
->   work.** Say so and stop. Do not post a re-approval, because nothing was
+>   work** -- unless the PR carries the `Security Review Required` label, where the marker
+>   did lapse and [the labelled-PR branch above](#classify-the-change-before-dispatching-anything)
+>   applies. Otherwise say so and stop. Do not post a re-approval, because nothing was
 >   dismissed -- an unprompted "re-approval" for a sign-off that never lapsed is noise
 >   on the PR and, worse, implies the previous one had expired.
 > - **A `bender-wk` merge that was not clean is a normal delta.** Conflict resolution
@@ -274,10 +289,21 @@ On a re-review, **scope first, severity second**:
 The ratchet suppresses exactly one class: **findings the previous pass could have
 made and did not.** That class is drift by definition.
 
-**Enforce the third row mechanically.** A finding located outside the delta must
-carry a `delta-anchor`, and you check two things: that it is populated, and that the
-line it names is actually in the delta. A finding that fails either check is dropped,
-however good it is. *"This area is riskier now"* is not an anchor.
+**Enforce the third row mechanically -- and only the third.** A finding that says the delta
+caused something in unchanged code must carry a `delta-anchor`, and you check two things:
+that it is populated, and that the line it names is actually in the delta. *"This area is
+riskier now"* is not an anchor. **Failing the check changes the finding's row; it does not
+delete the finding**, because the fourth row says a 🔴 on code that was already there is
+still wanted, and a mechanical drop would silently discard exactly the blocker the last pass
+missed:
+
+| Fails the anchor check, and is... | Treatment |
+|---|---|
+| **🔴** | Not a regression, so it is the fourth row: **kept**, marked *pre-existing -- not caused by this push*, and shown on the slate with that marker so the invoker can see the last pass missed it. Never anchored to a delta line it does not have |
+| **Below 🔴** (or a `## RATCHETED` line) | Counted in the suppressed count below, folded, with its follow-up opt-in |
+
+A 🔴 the aspect returned in `## RATCHETED`, or with no anchor at all, takes the first row
+rather than disappearing with the sub-🔴 ones.
 
 Preserve [the code review aspect's carve-out](aspects/code-review.md#1-read-the-change-then-read-around-it):
 a fix can break a caller that did not change, and that is a real finding -- it just has to
