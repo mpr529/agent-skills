@@ -702,7 +702,12 @@ inquiry worker is dispatched with `isolation: "worktree"`. Whenever any QA worke
 dispatched -- the QA aspect, or a scoped QA inquiry on a pass that did not select QA --
 **the orchestrator creates the two trees QA runs in** -- `reviewed` and `base`, detached,
 outside the repository -- at dispatch. It owns them until the pass closes and removes them
-itself, in both modes and on every exit, including auto mode's no-post exits. **Every aspect names its tree by absolute path in each command** and never relies
+itself, in both modes and on every exit, including auto mode's no-post exits. **The close and
+every abort run one checklist, in `setup.md` (the one file every exit reads):** every
+worktree command names its repository with `git -C "$REPO"` (a shell that lost its working
+directory would otherwise run it elsewhere), removal is followed by `worktree prune` and a
+check that nothing under the pass directory is still registered, and the directory is removed
+only through a guard that refuses an empty or non-pass `$REVIEW_DIR`. **Every aspect names its tree by absolute path in each command** and never relies
 on the shell's working directory, which a resume can reset. A resume that fails -- an
 error, an empty return, or a report that the shell refused -- gets **one fresh dispatch**
 carrying the brief, the aspect's own `## PLAN` and the approved table, or for a draft the
@@ -737,7 +742,8 @@ that read as an honest limitation
 path.** Setup makes one `mktemp -d` directory (`$REVIEW_DIR`), and the PR fetch, the diff, the
 draft review and claim bodies, the assembled payload and the QA trees all sit inside it. No
 file under the skill names a fixed `/tmp/<file>`. The directory is removed at the close, after
-the trees, and on every no-post exit. Its name never derives from the PR number or head sha
+the trees, and on every no-post exit, **by the same guarded command everywhere** -- a lost or
+empty `$REVIEW_DIR` removes nothing. Its name never derives from the PR number or head sha
 alone, and a lost path is replaced, never guessed from a directory listing. *Why:* guided
 reviews run concurrently, sometimes on the same repo and PR, and every recipe wrote
 `/tmp/pr.json`, `/tmp/pr.diff`, `/tmp/review-body.md` and `/tmp/review.json`. Two sessions

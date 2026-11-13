@@ -397,9 +397,11 @@ Three rules:
   makes the question a formality.
 - **Nothing dispatches before this is settled.** The aspect set is part of setup, and
   setup is a gate.
-- **On an abort, stop the aspects.** If the invoker calls it off after dispatch, `TaskStop`
-  every running aspect and say what the pass cost. An ungated aspect is already burning
-  tokens by design, so an abort that leaves it running is a bill for nothing.
+- **On an abort, run [the checklist](setup.md#ending-the-pass-one-checklist-for-the-close-and-every-abort).**
+  If the invoker calls it off after dispatch, that starts with `TaskStop` on every running
+  aspect and a line on what the pass cost. An ungated aspect is already burning tokens by
+  design, so an abort that leaves it running is a bill for nothing -- and the same list takes
+  down the in-flight comment, the label, the trees and the directory.
 
 Two cases need no question at all:
 
@@ -729,15 +731,19 @@ isolated. So nothing the pass needs may depend on that lifetime
   absolute paths in that worker's brief:
 
 ```bash
-git fetch origin "pull/<n>/head"                       # once, so $REVIEWED is local
+REPO=$(git rev-parse --show-toplevel)                  # the repository the trees belong to; write the path down, as with $REVIEW_DIR
+git -C "$REPO" fetch origin "pull/<n>/head"            # once, so $REVIEWED is local
 PASS_TREES="$REVIEW_DIR/trees"                         # inside this session's own directory, from setup
-git worktree add --detach "$PASS_TREES/reviewed" "$REVIEWED"
-git worktree add --detach "$PASS_TREES/base" "$(git merge-base "$BASE" "$REVIEWED")"
+git -C "$REPO" worktree add --detach "$PASS_TREES/reviewed" "$REVIEWED"
+git -C "$REPO" worktree add --detach "$PASS_TREES/base" "$(git -C "$REPO" merge-base "$BASE" "$REVIEWED")"
 ```
 
 **They are yours, not QA's.** They outlive every resume, and you remove them at
-[the close](workflow.md#closing-message) or on an abort -- `git worktree remove --force` on
-each. They sit outside the repository, so they never show in the invoker's `git status`.
+[the close](workflow.md#closing-message) or on an abort, by
+[the one checklist](setup.md#ending-the-pass-one-checklist-for-the-close-and-every-abort) --
+every worktree command there names `$REPO`, because a shell that has lost its working
+directory would otherwise run it against whatever repository it landed in. They sit outside
+the repository, so they never show in the invoker's `git status`.
 
 Tell the human in one line: the pass is read-only against the PR branch and their checkout is
 untouched -- naming `$PASS_TREES` when a QA worker runs. It is the first thing they would otherwise

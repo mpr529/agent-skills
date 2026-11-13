@@ -2232,8 +2232,8 @@ PHRASES = [
      r"Dispatch no aspect with `isolation: \"worktree\"`\. QA gets trees you own instead",
      "SKILL.md dispatches without harness worktrees"),
     ("E9", "SKILL.md",
-     r"git worktree add --detach \"\$PASS_TREES/reviewed\" \"\$REVIEWED\"",
-     "the orchestrator creates QA's reviewed tree"),
+     r"git -C \"\$REPO\" worktree add --detach \"\$PASS_TREES/reviewed\" \"\$REVIEWED\"",
+     "the orchestrator creates QA's reviewed tree, naming its repository"),
     ("E9", "SKILL.md", r"They are yours, not QA's",
      "the orchestrator owns the trees"),
     ("E9", "workflow.md", r"Then remove the pass trees",
@@ -2269,6 +2269,19 @@ PHRASES = [
      "QA names its tree absolutely, aspect-side"),
     ("E9", "aspects/qa-running-tests.md", r"Leave the two pass trees in place",
      "QA does not remove the orchestrator's trees"),
+    # The one cleanup checklist: trees by repository, pruned and verified; directory guarded.
+    ("E9", "setup.md", r"#+ Ending the pass: one checklist for the close and every abort",
+     "the close and every abort share one checklist, in a file every exit reads"),
+    ("E9", "setup.md",
+     r"git -C \"\$REPO\" worktree remove --force[\s\S]{0,200}git -C \"\$REPO\" worktree prune"
+     r"[\s\S]{0,200}git -C \"\$REPO\" worktree list",
+     "the checklist removes the trees by repository, prunes, and verifies"),
+    ("E9", "workflow.md", r"git -C \"\$REPO\" worktree remove --force",
+     "the guided close removes the trees by repository"),
+    ("E10", "setup.md", r"case \"\$REVIEW_DIR\" in\s+/\?\*/guided-review-\*\)",
+     "the directory is removed only when REVIEW_DIR is a pass directory, never when empty"),
+    ("E10", "workflow.md", r"through the checklist's guard",
+     "the guided close removes the directory through the guard"),
 ]
 
 # M5: an example is a stronger instruction than a rule, and the reply example in

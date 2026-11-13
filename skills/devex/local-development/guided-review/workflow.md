@@ -658,13 +658,16 @@ in its document rather than in the walk. It is measurable only on a later round,
 can see what the author actually did -- **rules in
 [`re-review.md`](re-review.md#the-bar-an-aspect-has-to-clear).**
 
-**Then remove the pass trees** whenever any QA worker ran, the aspect or a scoped inquiry -- `git worktree remove --force` on
-`$PASS_TREES/reviewed` and `$PASS_TREES/base`
-([why they are yours](SKILL.md#2-dispatch-the-plan-phase)). Nothing needs them once the post
-and the thread actions are done, and nothing else removes them.
+**Then remove the pass trees** whenever any QA worker ran, the aspect or a scoped inquiry -- `git -C "$REPO" worktree remove --force` on
+`$PASS_TREES/reviewed` and `$PASS_TREES/base`, then `prune` and check neither is still listed
+([why they are yours](SKILL.md#2-dispatch-the-plan-phase); the commands are in
+[the checklist](setup.md#ending-the-pass-one-checklist-for-the-close-and-every-abort), which
+every abort runs too). Nothing needs them once the post and the thread actions are done, and
+nothing else removes them.
 
 **Then remove the pass directory** -- `rm -rf "$REVIEW_DIR"`, the one
-[setup made](setup.md#1a-what-is-under-review), only after the trees are gone (they live inside
+[setup made](setup.md#1a-what-is-under-review), **through the checklist's guard** so an empty
+`$REVIEW_DIR` removes nothing, and only after the trees are gone (they live inside
 it). It holds the PR fetch, the diff and every draft body, and no other session shares it, so
 removing it cannot touch another review. Never remove anything you did not `mktemp` yourself.
 

@@ -43,7 +43,55 @@ echo "$REVIEW_DIR"
   running session's files.
 - It is removed at [the close](workflow.md#closing-message), after the pass trees, and by
   **any pass that ends without posting** -- an abort, or a re-review exit that never reads
-  `workflow.md` -- trees first if any were made.
+  `workflow.md` -- trees first if any were made. [The checklist below](#ending-the-pass-one-checklist-for-the-close-and-every-abort)
+  is the one place that says how.
+
+### Ending the pass: one checklist for the close and every abort
+
+**Every end of the pass runs this list, in this order**: the close after posting, a stop at
+the setup gate, an invoker's abort, a failed `verify`, a no-post stop in
+[auto mode](auto-mode.md), and a re-review exit that never reads `workflow.md`. These duties
+used to be spread across four files, and the one nobody saw go missing was the one nothing
+fails on: a worktree left registered under `$REVIEW_DIR/trees`, which the next pass on the
+same head then trips over.
+
+1. **Stop what is running.** `TaskStop` every aspect still in flight, and say what the pass
+   cost.
+2. **Take back what was posted ahead of the review.** The in-flight comment: retract or
+   delete it when no review posted, edit it into a pointer when one did
+   ([the rule](SKILL.md#post-the-in-progress-comment)). The QA-in-progress label, if this pass
+   added it: [take it off](#the-qa-in-progress-label). At the close, step 7 has already done
+   both; on an abort, do them here.
+3. **Remove the trees, if a QA worker ran** -- every command names the repository, because
+   a shell that lost its working directory would otherwise run it against whatever repository
+   it landed in, and **prune and verify**, because `remove` failing on one path is quiet:
+
+   ```bash
+   REVIEW_DIR=<the path printed above>; REPO=<the repo the trees were added to>
+   PASS_TREES="$REVIEW_DIR/trees"
+   for t in reviewed base; do git -C "$REPO" worktree remove --force "$PASS_TREES/$t"; done
+   git -C "$REPO" worktree prune
+   git -C "$REPO" worktree list | grep -F "$(basename "$REVIEW_DIR")" \
+     && echo "STILL REGISTERED: do not remove the directory yet; say so in the closing message"
+   ```
+
+   A `remove` that errors because the tree is already gone is fine; the `prune` and the `list`
+   are what count. Anything still listed is reported, never ignored. **Match on the directory's
+   name, not its full path**: git prints the resolved path, and on macOS `/var` is
+   `/private/var`, so a full-path match reports a clean list over a registered worktree.
+4. **Remove the directory, guarded** -- only after the trees are gone, because they live inside
+   it. Wherever these files say `rm -rf "$REVIEW_DIR"` this is the command, so that a lost or
+   empty `$REVIEW_DIR` removes nothing instead of whatever a half-built path points at:
+
+   ```bash
+   REVIEW_DIR=<the path printed above>
+   case "$REVIEW_DIR" in
+     /?*/guided-review-*) [ -d "$REVIEW_DIR" ] && rm -rf "$REVIEW_DIR" && echo "removed $REVIEW_DIR" ;;
+     *) echo "STOP: REVIEW_DIR='$REVIEW_DIR' is not a pass directory; removing nothing" >&2 ;;
+   esac
+   ```
+5. **Say what happened**, in the closing message or the abort's last line: what was stopped,
+   taken back and removed -- and anything left behind, with its path.
 
 Then the fetch:
 
