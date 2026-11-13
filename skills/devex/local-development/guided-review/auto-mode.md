@@ -177,7 +177,7 @@ Two rules on applying those edits, restated from Gate 1 because this overlay nev
 A `no result` check is classified exactly as guided mode classifies it, and then left alone:
 re-running it is a GitHub write. The row stays `not run` with the classification as its reason.
 
-**One posting moment.** Early-posting code review while QA runs is off -- it is an extra write.
+**One posting moment.** Every aspect that finished posts in the one review; nothing posts early.
 
 ## Unattended QA and questions
 

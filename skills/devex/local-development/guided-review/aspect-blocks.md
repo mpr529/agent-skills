@@ -2,14 +2,13 @@
 
 Read **only when your trigger fires.** Everything here is conditional, which is why it is not
 in [`aspect-contract.md`](aspect-contract.md) -- that file is handed to every aspect on every
-pass, and four of these five triggers miss most passes.
+pass, and three of these four triggers miss most passes.
 
 | Read | When |
 |---|---|
 | [The delta anchor](#the-delta-anchor) | You are on a re-review -- the brief names a prior commit and a delta |
 | [`## INVOKER-INQUIRY`](#-invoker-inquiry----invoker-inclusion-or-question-routed-to-you) | The brief names an invoker inquiry routed to you |
 | [`## EVIDENCE-ROW`](#-evidence-row----qa-only) | You are the QA aspect |
-| [`## OUTSTANDING`](#-outstanding----what-you-have-not-done-yet-when-asked-mid-run) | The orchestrator interrupts you to ask what is left |
 | [Rebuttals](#rebuttals) | The orchestrator comes back with another aspect's contrary evidence |
 
 ## The delta anchor
@@ -87,45 +86,6 @@ For an invoker-added security row at Gate 1, append `(invoker inquiry IQ-1)` to
 the Threat cell. **Selected-aspect SR inquiry inclusions use the same marker** —
 see [`## INVOKER-INQUIRY`](#-invoker-inquiry----invoker-inclusion-or-question-routed-to-you).
 Do not add a table column solely for provenance.
-
-
-## `## OUTSTANDING` -- what you have not done yet, when asked mid-run
-
-The orchestrator asks for this when the human wants to post a *finished* aspect's
-findings while you are still working. The author then sees what is still coming instead
-of a review that looks complete but is not.
-
-**You are being interrupted, so answer briefly and go back to work.** Do not
-re-derive anything, do not re-plan, and do not treat this as a request to hurry.
-
-```
-## OUTSTANDING
-- aspect: qa-review
-- as-of: 6 of 21 cases settled, 4 running, 2 blocked on the acceptance re-run
-- eta: ~45 min
-- rows:
-  | Case | Status |
-  |---|---|
-  | Each adapter assignment is one-to-one | **not run** — pending |
-  | Polling-off stall terminates at the run batch DLQ | running |
-  | Acceptance suite, full | **not run** — pending re-run, attempt 2 |
-- note: none
-```
-
-Three rules, and the first is the one that makes this postable at all:
-
-- **Report status, never results.** A case you have not settled is `not run — pending`,
-  and it stays that way even if you expect it to pass. A table of what you *intend* to
-  find is a page of hypotheses; a table of what is genuinely outstanding is useful.
-- **Only list what was already agreed.** This is the approved plan minus what is
-  settled -- not a new plan, and not scope you have thought of since. If the scope
-  genuinely needs to change, that is a `## QUESTION`, not a line in this table.
-- **Say what you are blocked on**, if anything. "Pending the acceptance re-run,
-  attempt 2" tells the author something they can act on; "in progress" does not.
-
-Omitting this is allowed. If you have nothing meaningful outstanding, or answering
-would cost more than it is worth, say so in one line and the orchestrator falls back to
-the approved plan.
 
 
 ## Rebuttals

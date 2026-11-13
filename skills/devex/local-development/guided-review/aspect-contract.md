@@ -181,7 +181,6 @@ never echo or return it.
 | `## QUESTION` | Mid-run — genuinely blocked; orchestrator resumes you with the answer |
 | `## RATCHETED` | Re-review only — suppressed sub-🔴 findings |
 | `## EVIDENCE-ROW` | QA execute — one per matrix row; **or one row** when a selected-aspect inquiry **inclusion** (route QA, `kind: inclusion`) — see [inquiry worker bounds](aspect-blocks.md#inquiry-worker-bounds-selected-aspect-one-shot-and-scoped) |
-| `## OUTSTANDING` | Mid-run — orchestrator interrupted you to ask progress |
 | `## INQUIRY-OUTCOME IQ-n` | Execute — **only when the brief named that inquiry for you** |
 
 Nothing else.
@@ -381,8 +380,6 @@ whole pass costs the human's attention twice.
   — your terminal return when that inquiry input was provided.
 - **[`## EVIDENCE-ROW`](aspect-blocks.md#-evidence-row----qa-only)** — one per case in the
   matrix, **QA only.** Read it if you are the QA aspect; ignore it otherwise.
-- **[`## OUTSTANDING`](aspect-blocks.md#-outstanding----what-you-have-not-done-yet-when-asked-mid-run)**
-  — what you have not done yet, returned only when the orchestrator interrupts you to ask.
 
 ### `## COVERAGE` -- what you examined and found nothing wrong in
 

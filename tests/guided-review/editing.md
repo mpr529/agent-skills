@@ -79,7 +79,7 @@ ever ran them — so re-review quietly stopped resolving threads and reported su
 - **When you add a rule, name what fails loudly if it does not fire.** If the answer is
   "nothing", you have written a suggestion.
 
-**Invariants:** D9, F3, F7, G9, G10, C4, F11, F13, F14, B13, B15, D11, F18, E9, E10.
+**Invariants:** D9, F3, F4, F7, G9, G10, C4, F11, F13, F14, B13, B15, D11, F18, E9, E10.
 
 ## M5. A rule competes with the text around it
 
@@ -123,7 +123,7 @@ said an uncurated finding posts with a marker — one section apart, both true o
 observation, and the marker won because it had a worked example (`8820`, B9). Two answers to
 one question is a rule that fires at random.
 
-**Invariants:** B2, D2, D3, D11, E5, F4, B9, F9, B12, B14, B17, C5, E9.
+**Invariants:** B2, D2, D3, D11, E5, B9, F9, B12, B14, B17, C5, E9.
 
 ## M8. A capability limit and a judgment are different, and collapsing them deletes a guard
 
@@ -171,7 +171,7 @@ text printed before it. So the subject is printed first, the question is the las
 the turn, and the question's own text restates the identifying line rather than pointing
 back at "above". Re-print it before every return to the decision.
 
-**Invariants:** F3, B10, B11, B12, B13, B14, B17, B18.
+**Invariants:** F3, F4, B10, B11, B12, B13, B14, B17, B18.
 
 ## M11. Change the check and the invariant together, never the check alone
 

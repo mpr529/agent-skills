@@ -771,7 +771,7 @@ exists at all.
 appearing as two comments because two aspects raised it · a count line that implies
 completeness while an aspect is still unwalked.
 
-*Source: `SKILL.md` overview, near-verbatim. Early-post is a deliberate, gated exception.*
+*Source: `SKILL.md` overview, near-verbatim.*
 
 ### P3. Two aspects disagreeing is information neither produces alone
 

@@ -1140,6 +1140,24 @@ def check_watermark(r):
         if re.search(r"coverage-map\.(?:watermarked\.)?md", read(rel)):
             r.fail("F3", f"{rel}: a coverage-map recipe is back -- Gate 1 posts nothing")
             clean = False
+    # F4: a pass has one posting moment. The early-post machinery stays deleted.
+    if (SKILL / "early-post.md").is_file():
+        r.fail("F4", "early-post.md is back -- a pass has one posting moment")
+        clean = False
+    # Unanchored on purpose: the sections this replaced were headed with a backticked
+    # `## OUTSTANDING` (or "If you are interrupted for an `## OUTSTANDING` block") and
+    # the contract listed it in a table row, none of which start a line with it.
+    early_post_shapes = re.compile(
+        r"early-post\.md"
+        r"|##\s*OUTSTANDING\b"
+        r"|outstanding[- ]work fold"
+        r"|post(?:ing)? the fast aspect early",
+        re.I,
+    )
+    for rel in md_files():
+        if early_post_shapes.search(read(rel)):
+            r.fail("F4", f"{rel}: early-post machinery is back -- a pass has one posting moment")
+            clean = False
     gates_rel = "gates.md"
     if not (SKILL / gates_rel).is_file():
         r.fail("F17", f"{gates_rel} is missing")
@@ -1459,10 +1477,8 @@ PHRASES = [
      "Gate 1 posts nothing and offers no matrix post: the matrix reaches the PR in the final review"),
     ("F8", "SKILL.md", r"one comment through two states, not two comments",
      "the in-progress comment has two states, stated where the one-comment rule is"),
-    ("F4", "gates.md", r"Whether to post the fast aspect early",
-     "the early-post offer is raised at Gate 1, where the wait is knowable"),
-    ("F4", "early-post.md", r"Decide it once code review's\s+findings are in hand",
-     "and decided once the findings are in hand, where the cost is assessable"),
+    ("F4", "gates.md", r"\*\*Nor is one aspect's review offered ahead of another's\.\*\*",
+     "Gate 1 offers no early post of one aspect: a pass has one posting moment"),
     ("F5", "aspects/qa-review.md", r"`no result` job is not a failing suite",
      "a dead job is not a failure"),
     ("F6", "posting.md", r"Never post a subset of an aspect",
@@ -1498,7 +1514,7 @@ PHRASES = [
     ("F20", "setup.md", r"Someone else's label is never\s+removed",
      "and someone else's label is never touched"),
     ("F20", "setup.md", r"Not while any QA row is still outstanding",
-     "and an early post of another aspect leaves the label on while QA runs"),
+     "and a review that holds QA out leaves the label on while QA runs"),
     ("F20", "gates.md", r"releasing a QA-in-progress label the pass added",
      "and the no-post cleanup at Gate 2 includes the release"),
     ("F20", "SKILL.md", r"Never auto-release someone else's",

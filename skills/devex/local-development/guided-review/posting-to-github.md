@@ -599,7 +599,7 @@ gh api repos/{owner}/{repo}/issues/<n>/comments --paginate \
   --jq '.[] | select(.user.login == "<me>") | {id, first: .body[0:60]}'
 
 # state 2 — pointer at the posted review (step 7)
-printf '%s' 'Review posted below.' > $REVIEW_DIR/post-body.md
+printf '%s' 'Review posted.' > $REVIEW_DIR/post-body.md
 python3 "$PAYLOAD_TOOL" watermark \
   --body $REVIEW_DIR/post-body.md \
   --output $REVIEW_DIR/post-body.watermarked.md \

@@ -822,18 +822,6 @@ or reverting the guarded line in the reviewed tree. A change to CI alone is a ch
 gets checked: the cases are which jobs now run, on which paths, and whether they gate the
 merge, read from the workflow files at `$REVIEWED` against base.
 
-## If you are interrupted for an `## OUTSTANDING` block
-
-The orchestrator may ask mid-execution what you have left -- because the human chose to post
-code review's findings early rather than make the author wait on you. Your answer becomes a
-collapsed fold on that review.
-
-Return the approved matrix minus the settled rows, with everything unsettled reading
-`not run — pending`. Name what you are blocked on, and give a rough ETA.
-
-**Then go back to what you were doing.** This is not a request to hurry, to narrow the
-matrix, or to report provisional results. **A row you expect to pass is still `not run`.**
-
 ## What to return
 
 Per [the contract](../aspect-contract.md): `## FINDING` blocks, `## EVIDENCE-ROW` blocks, one

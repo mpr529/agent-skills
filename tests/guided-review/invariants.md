@@ -652,7 +652,7 @@ trigger.** Execute returns `## FINDING` and `## COVERAGE` as needed; plan phase
 returns `## PLAN`; mid-run blockage returns `## QUESTION`; re-review may return
 `## RATCHETED`; QA adds `## EVIDENCE-ROW` (including **one row** for a
 selected-aspect inquiry **inclusion** — see inquiry worker bounds in
-`aspect-blocks.md`); interruption adds `## OUTSTANDING`; an inquiry input yields
+`aspect-blocks.md`); an inquiry input yields
 `## INQUIRY-OUTCOME` only — **`## INVOKER-INQUIRY` is orchestrator input and
 must never be echoed as output.** No preamble, no closing
 summary, no free prose outside those blocks.
@@ -742,12 +742,20 @@ still have changed (`5289c45`). Removed 2026-11-09; `check.py` fails if a `cover
 returns to any skill file. The one-in-flight-comment rule it leaned on is [F8](#f-posting).
 *MUST · Principle: P18, P5 · Method: M4, M10 · Check: auto*
 
-**F4. The offer to post one aspect early is raised at Gate 1 and decided once that aspect's
-findings are in hand.** *Why:* the wait is only knowable from the approved matrix's own cost
-estimate, and the cost of an early post — forfeited reconciliation — is only assessable
-per finding once they exist. Raised later, the offer is never made; decided earlier, it is made
-blind.
-*MUST · Principle: P4, P18 · Method: M7 · Check: auto*
+**F4. A pass has one posting moment: no aspect's review is offered or posted ahead of
+another's.** No "post code review now while QA runs" offer at Gate 1 or anywhere else, no
+`early-post.md`, no outstanding-work fold, and no `## OUTSTANDING` block an aspect could be
+interrupted to return. An aspect held out of a review because its findings were not all walked joins
+a later posting moment, and the footer says `(in progress)` for it; an aspect that
+failed is footered `not run`, never `(in progress)`. *Why:* the offer was a
+question the invoker was asked at every Gate 1 whose answer was always the recommended
+"one review covering both" -- it cost a decision slot each time, and taking it forfeited
+reconciliation (a finding QA would have merged with posts twice) and split the author's
+attention across two reviews of one pass. Removed 2026-11-10; `check.py` fails if
+`early-post.md`, an `## OUTSTANDING` heading or table row (backticked or not), an
+outstanding-work fold (any capitalisation), or a "post the fast aspect early" offer returns.
+`test_check_governance.py` pins each shape.
+*MUST · Principle: P2, P18 · Method: M4, M10 · Check: auto*
 
 **F5. A `no result` job is not a failing suite and not "known flaky"** — the row is `not
 run`, and the report says what else in the same job never ran. *Why:* a dedup removed the
@@ -1026,8 +1034,8 @@ page, not whether to run the aspect again.
 **F20. The QA-in-progress label the pass added is removed by step 7 without asking, and
 the closing message says what happened to it.** Removal runs after the review posts, or
 when the invoker chose not to post, and only for a label the pass added or the invoker
-applied; someone else's label is never removed, auto mode never touched one, and an
-early post of one aspect leaves the label on while QA is still to post. *Why:*
+applied; someone else's label is never removed, auto mode never touched one, and a
+review that holds QA out leaves the label on while QA is still to post. *Why:*
 the removal was an end-of-pass question that no step ever executed and that held the
 pass open for a decision the invoker did not have — the pass added the label for its own
 claim, and the posted QA review already records who QA'd. A label left standing after the

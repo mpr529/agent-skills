@@ -410,8 +410,9 @@ gh pr edit <n> --remove-label 'Working on QA+1'   # the exact string the add use
   claim.
 - **Not on a self-review**, because none was added. **Not under auto mode**, which never
   wrote one.
-- **Not while any QA row is still outstanding to be posted.** An [early post](early-post.md)
-  of the fast aspect leaves QA in flight, so the label stays until QA's own posting moment.
+- **Not while any QA row is still outstanding to be posted.** A review that
+  [holds QA out](posting.md#posting-only-part-of-the-pass) leaves QA in flight, so the label
+  stays until QA's own posting moment.
 - **A failed removal is reported, not retried around.** Say it in the closing message so
   the invoker can take it off by hand.
 

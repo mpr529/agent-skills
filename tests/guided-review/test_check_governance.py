@@ -300,6 +300,85 @@ class TestF17WatermarkGovernance(unittest.TestCase):
             self.assertRegex(result.stdout, r"FAIL\s+F17.*--effort", result.stdout)
 
 
+class TestF4OnePostingMoment(unittest.TestCase):
+    """F4: the early-post machinery stays deleted. Each case re-adds one shape the removal
+    deleted, in the form it had, to a throwaway copy and watches F4 go red."""
+
+    def _check_mutated(self, rel, mutate):
+        with tempfile.TemporaryDirectory() as tmp:
+            skill_copy = Path(tmp) / "guided-review"
+            shutil.copytree(SKILL_SRC, skill_copy)
+            target = skill_copy / rel
+            original = target.read_text(encoding="utf-8")
+            mutated = mutate(original)
+            self.assertNotEqual(original, mutated, "fixture assumption moved")
+            target.write_text(mutated, encoding="utf-8")
+            return _run_check(skill_copy)
+
+    def _insert_before(self, marker, text):
+        def mutate(body):
+            self.assertIn(marker, body, "fixture assumption moved")
+            return body.replace(marker, text + marker, 1)
+        return mutate
+
+    def test_unmutated_copy_passes_f4(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            skill_copy = Path(tmp) / "guided-review"
+            shutil.copytree(SKILL_SRC, skill_copy)
+            result = _run_check(skill_copy)
+            self.assertRegex(result.stdout, r"ok\s+F4", result.stdout)
+            self.assertNotRegex(result.stdout, r"FAIL\s+F4")
+
+    def test_backticked_outstanding_section_heading_fails_f4(self):
+        result = self._check_mutated(
+            "aspect-blocks.md",
+            self._insert_before(
+                "## Rebuttals",
+                "## `## OUTSTANDING` -- what you have not done yet\n\nReturn what is left.\n\n"))
+        self.assertRegex(result.stdout, r"FAIL\s+F4", result.stdout)
+
+    def test_interrupted_for_outstanding_heading_in_qa_review_fails_f4(self):
+        result = self._check_mutated(
+            "aspects/qa-review.md",
+            self._insert_before(
+                "## What to return",
+                "## If you are interrupted for an `## OUTSTANDING` block\n\nReturn what is left.\n\n"))
+        self.assertRegex(result.stdout, r"FAIL\s+F4", result.stdout)
+
+    def test_outstanding_row_in_contract_table_fails_f4(self):
+        result = self._check_mutated(
+            "aspect-contract.md",
+            self._insert_before(
+                "| `## INQUIRY-OUTCOME IQ-n`",
+                "| `## OUTSTANDING` | Mid-run -- orchestrator interrupted you to ask progress |\n"))
+        self.assertRegex(result.stdout, r"FAIL\s+F4", result.stdout)
+
+    def test_capitalised_outstanding_work_fold_in_body_order_fails_f4(self):
+        result = self._check_mutated(
+            "posting.md",
+            self._insert_before(
+                "8. Considered-and-dismissed block",
+                "8. **Outstanding-work fold** -- on an early post only; what is still coming\n"))
+        self.assertRegex(result.stdout, r"FAIL\s+F4", result.stdout)
+
+    def test_gate_1_early_post_offer_fails_f4(self):
+        result = self._check_mutated(
+            "gates.md",
+            self._insert_before(
+                "#### On a re-review, Gate 1 is a matrix diff",
+                "- **Whether to post the fast aspect early**, if QA will run long: "
+                "want code review posted as soon as it is walked?\n\n"))
+        self.assertRegex(result.stdout, r"FAIL\s+F4", result.stdout)
+
+    def test_early_post_file_fails_f4(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            skill_copy = Path(tmp) / "guided-review"
+            shutil.copytree(SKILL_SRC, skill_copy)
+            (skill_copy / "early-post.md").write_text("# Posting part of a pass early\n", encoding="utf-8")
+            result = _run_check(skill_copy)
+        self.assertRegex(result.stdout, r"FAIL\s+F4", result.stdout)
+
+
 class TestE10SharedTempPaths(unittest.TestCase):
     """E10: a working file never sits at a path another session can also write. Each case
     mutates a throwaway copy of the skill and watches the check go red."""

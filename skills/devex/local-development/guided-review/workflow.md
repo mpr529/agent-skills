@@ -417,12 +417,10 @@ Three things this removes outright:
   decision was for.
 
 > [!IMPORTANT]
-> **"Every aspect that finished" is the operative clause, not "every aspect."** A pass
-> can still produce more than one review over time -- code review now, QA in forty
-> minutes, per
-> [when one aspect takes much longer](early-post.md#when-one-aspect-will-take-much-longer-than-the-other).
-> What is combined is everything ready *at one posting moment*. Two reviews an hour apart
-> is fine; two reviews in the same breath is the thing being removed.
+> **"Every aspect that finished" is the operative clause, not "every aspect."** An aspect
+> held out of the review -- its findings were not all walked -- joins a later posting
+> moment rather than this one. What is combined is everything ready *at one posting moment*; the
+> pass never posts one aspect early to avoid waiting on another.
 >
 > A merged finding can only exist once both its aspects have returned, so it can never
 > land in a single-aspect post -- reconciliation is what creates it.
@@ -572,7 +570,7 @@ The irreducible summary, so that a skipped read is at least shaped like the real
   occurrence of each string.
 - **Body order, and it is exhaustive:** the unfolded Sign-offs table · a verdict line per
   aspect (no marker strings) · QA's evidence table · count line · thread actions ·
-  non-inline findings fold · coverage fold · outstanding-work fold · dismissed block ·
+  non-inline findings fold · coverage fold · dismissed block ·
   footer. **No free-floating prose** -- if it does not map to one of those, cut it, post
   it as a finding, or fold it.
 - **About fourteen visible lines**, folds counted as one line each; the Sign-offs table

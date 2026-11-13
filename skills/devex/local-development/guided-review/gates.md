@@ -42,7 +42,7 @@ If QA's plan disputes a classification, take QA's reading -- it read the jobs mo
 
 #### 3a. Present one merged plan
 
-One plan, not one per aspect. Four things to settle:
+One plan, not one per aspect. Three things to settle:
 
 - **Cross-aspect redundancy, cut before it is paid for.** Two aspects planning to
   exercise the same path is the cheapest possible thing to fix, and this is the only
@@ -54,11 +54,6 @@ One plan, not one per aspect. Four things to settle:
   table renders as settled when it is not, apply
   [the bolding rules](posting.md#the-evidence-table): that is the failure direction that
   misleads.
-- **Whether to post the fast aspect early**, if the matrix's own cost estimate says QA
-  will run long. Name the number -- *"QA is about 70 minutes; want code review posted as
-  soon as it's walked rather than holding it that long?"* This is the only moment the
-  wait is knowable in advance. See
-  [when one aspect will take much longer](early-post.md#when-one-aspect-will-take-much-longer-than-the-other).
 
 #### On a re-review, Gate 1 is a matrix diff
 
@@ -156,6 +151,10 @@ PR once, as the coverage the single combined review carries at
 step 7 edits it into a pointer. An early matrix is a public claim about what *will* be
 exercised, made before the review that settles it, and it costs a second notification and a
 second live description of one pass.
+
+**Nor is one aspect's review offered ahead of another's.** A pass has one posting moment, so
+a long QA run holds code review's findings until the single combined review rather than
+prompting an early post. The wait is already on the table at the setup stop's time budget.
 
 **Between the gates: [step 4](workflow.md#4-execute) and
 [step 5](workflow.md#5-reconcile), back in [`workflow.md`](workflow.md)** -- execute,

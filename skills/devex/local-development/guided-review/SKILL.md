@@ -40,13 +40,12 @@ What this skill owns, and what it delegates:
 | [`security-selection.md`](security-selection.md) | the Raven trigger, the five questions, who may grant the marker, when to suggest the aspect. **Read at setup on every pass** -- the five questions are what decide applicability, so it cannot be gated on applicability |
 | [`reconcile.md`](reconcile.md) | how two findings relate. Read at step 5 when two or more aspects returned findings |
 | [`ci-reds.md`](ci-reds.md) | classifying a red check, re-runs, tracking a flake. Read at setup when a check is red; the re-run offer itself is Gate 1's |
-| [`early-post.md`](early-post.md) | posting one aspect ahead of another, and the outstanding-work fold. Read at Gate 1 when the matrix says one aspect will run long |
 | [`intensifiers.md`](intensifiers.md) | optional intensifier: cross-aspect **adversarial audit** after reconcile (before Gate 2). **Not an aspect.** Read at setup when offering; read again for end-of-pass audit |
 | [`auto-mode.md`](auto-mode.md) | the unattended overlay: the write boundary, orchestrator-curated plans, audit as the only curation, the locked all-`no` consent ledger. **Read on [explicit auto-mode activation](#explicit-auto-mode-activation)**, and only then |
 | [`posting-to-github.md`](posting-to-github.md) | the review payload, pinning, anchors, permalinks, the identifier PUT, thread mutations. **Read at step 7** -- except [anchoring](posting-to-github.md#anchoring-comments-to-lines), which step 5 needs |
 | [`scripts/review_payload.py`](scripts/review_payload.py) | `scan-pr` at setup, `check-anchors` at step 5, then `assemble`, `verify` and `link` at step 7 -- pure standard library, no `gh`, shell, or other external executable calls; it reads and writes the files you give it. **Never read by you and never handed to an aspect** |
 | [`aspect-contract.md`](aspect-contract.md) | what an aspect returns, the draft tiers, and the no-`suggestion`-block rule. **Handed to every aspect; not read by you** -- you need only its [Fields table](aspect-contract.md#fields) at step 4 |
-| [`aspect-blocks.md`](aspect-blocks.md) | the delta anchor, `## EVIDENCE-ROW`, `## OUTSTANDING`, rebuttals. Handed alongside it, read per trigger -- QA always, the rest rarely |
+| [`aspect-blocks.md`](aspect-blocks.md) | the delta anchor, `## EVIDENCE-ROW`, rebuttals. Handed alongside it, read per trigger -- QA always, the rest rarely |
 | `aspects/*.md` | what each aspect looks for, what evidence counts, how it drafts. **All three are native and self-contained**; `qa-review.md` has one sibling, `qa-running-tests.md`, read only above rung 0 |
 
 **Only this file and [`setup.md`](setup.md) load on every invocation.** The others are read
@@ -212,10 +211,8 @@ Plus however many mid-run exchanges QA needs, which is not zero -- see
 
 > [!NOTE]
 > **The phase table is a dependency order, not a schedule.** An aspect with nothing
-> to approve at Gate 1 starts executing while the gate is still open. That is one of two
-> levers against the pass feeling like one long sitting -- the other is
-> [posting the fast aspect early](early-post.md#when-one-aspect-will-take-much-longer-than-the-other) --
-> so use it.
+> to approve at Gate 1 starts executing while the gate is still open. That is the lever
+> against the pass feeling like one long sitting, so use it.
 
 ### Gate preservation: conversation is non-destructive
 
@@ -681,8 +678,8 @@ the brief, `aspect-contract.md`, `aspect-blocks.md`, and its own `aspects/<name>
 
 **Say that `aspect-blocks.md` is read per trigger, not up front.** QA needs its
 `## EVIDENCE-ROW` section every time; the delta anchor fires only on a re-review, and
-`## OUTSTANDING` and rebuttals only when you ask for them. An aspect that reads it cover to
-cover on a first pass has paid for three sections it will never use. **When the brief names
+rebuttals only when you ask for them. An aspect that reads it cover to
+cover on a first pass has paid for sections it will never use. **When the brief names
 an inquiry for that aspect, say to read only the [`## INVOKER-INQUIRY`](aspect-blocks.md#-invoker-inquiry----invoker-inclusion-or-question-routed-to-you)
 section** -- not the whole file.
 

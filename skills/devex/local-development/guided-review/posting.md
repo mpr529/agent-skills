@@ -793,7 +793,7 @@ item that could sit in either goes in coverage, which is shorter and less pointe
 
 #### Invoker inquiries in coverage, evidence, and the footer
 
-A terminal inquiry outcome records in existing artifacts — never in a fifth content fold
+A terminal inquiry outcome records in existing artifacts — never in a fourth content fold
 or a timeline comment.
 
 ```
@@ -825,7 +825,7 @@ one inquiry ran:
 ```
 
 A scoped inquiry does not mean the aspect ran. Keep `**Aspects:**` unchanged and
-authoritative for full aspects. This is a footer line, not a fifth content fold and
+authoritative for full aspects. This is a footer line, not a fourth content fold and
 not a timeline comment.
 
 #### Reading someone else's block
@@ -937,15 +937,11 @@ Definitive, top to bottom:
    explanation that needs a paragraph
 6. Non-inline findings fold -- live, wants action
 7. Coverage fold -- what was examined
-8. **Outstanding-work fold** -- on an early post only; what is still coming
-9. Considered-and-dismissed block -- weighed and dropped
-10. Horizontal rule, then the footer fold
+8. Considered-and-dismissed block -- weighed and dropped
+9. Horizontal rule, then the footer fold
 
-Items 6 through 9 run most-actionable to least, which is the ordering rule that
-generalizes if more folds appear. Outstanding work sits between coverage and
-dismissals because it pairs with coverage -- what was examined, then what is still to
-be -- and because it is worth more to the author than a dismissal and less than a live
-finding.
+Items 6 through 8 run most-actionable to least, which is the ordering rule that
+generalizes if more folds appear.
 
 > [!IMPORTANT]
 > **That list is exhaustive. There is no slot for a free-floating paragraph.**
@@ -970,11 +966,10 @@ finding.
 > verdict per posted aspect, a count line, a summary line, and four fold summaries is a
 > review someone reads in twenty seconds and expands where they care.
 
-**Four content folds is the ceiling** -- items 6 through 9 -- and only an early post on a
-QA-heavy change reaches it. The footer fold and the evidence table's settled-rows fold sit
-outside that count, because neither competes for the author's attention: one is
-provenance, the other is an audit trail. If a fifth content fold ever competes for space,
-cut the one furthest down.
+**Three content folds is the ceiling** -- items 6 through 8. The footer fold and the
+evidence table's settled-rows fold sit outside that count, because neither competes for the
+author's attention: one is provenance, the other is an audit trail. If a fourth content
+fold ever competes for space, cut the one furthest down.
 
 ### The footer
 
@@ -1012,7 +1007,7 @@ each needs to be distinguishable:
 |---|---|
 | Ran, posted | `QA` |
 | Not applicable | `QA (skipped — docs only)` |
-| Selected, still running | `QA (in progress)` |
+| Selected, held out of this review -- more is coming | `QA (in progress)` |
 | Selected, failed | `QA (not run — subagent failed)` |
 | Selected, resume failed, fresh dispatch ran | `<aspect> (execute re-dispatched — resume failed)`, or `<aspect> (drafts from a fresh worker — resume failed)` -- any aspect, e.g. `security review (execute re-dispatched — resume failed)` |
 | Covered, but not by this pass | `security review (not in this pass — signed off separately)` |
@@ -1023,7 +1018,7 @@ That last state is security's alone, and it is the one the author most needs. Th
 happened and found what it found; the merge is still blocked until someone trained signs
 off. `security review` on its own would tell them the opposite.
 
-`(in progress)` is what makes [an early post](early-post.md#when-one-aspect-will-take-much-longer-than-the-other)
+`(in progress)` is what makes a review that [holds an aspect out](#posting-only-part-of-the-pass)
 honest. Without it the author cannot tell a partial pass from a finished one.
 
 #### The `Context:` line carries what the review did not have, as well as what it did
@@ -1081,20 +1076,8 @@ Three rules on top:
 - **Say what is being held and why**, in one line, before posting anything. *"Posting
   code review; holding QA -- four rows unwalked."* An aspect that silently vanishes reads
   as one that failed, which is a worse claim than an honest hold.
-- **A held aspect shows as `(in progress)` in the `Aspects:` footer**, exactly as a
-  still-running one does -- because from the author's side those are the same fact: more
-  is coming.
+- **A held aspect shows as `(in progress)` in the `Aspects:` footer** -- because from the
+  author's side more is coming.
 - **A held aspect is not a draft to resume blind.** The delta may move. Re-entering it
   next session re-reads the review state first, like any re-review -- and its findings
   join the *next* review rather than being retrofitted into this one.
-
-#### When one aspect will take much longer than the other
-
-QA can take an hour or more; code review is usually back long before that. **Offer to post
-code review as soon as its findings are walked rather than making the author wait on QA** --
-and the cost is forfeited reconciliation, so it is weighed per finding against the approved
-matrix.
-
-**Rules in [`early-post.md`](early-post.md)**, including the outstanding-work fold. Read it at
-Gate 1 when the matrix's own cost estimate says one aspect will run long -- which is where the
-offer is made and the only moment the wait is knowable.
