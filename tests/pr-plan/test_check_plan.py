@@ -329,6 +329,8 @@ class SkillText(unittest.TestCase):
         self.assertIn("[HARDEN]", self.pl)
         self.assertIn("**Drift check (after each revision, from round 3):**", self.pl)
         self.assertIn("**Plan lines:**", self.pl)
+        self.assertIn("## Hardening", self.pl)
+        self.assertIn("Drift stop:", self.pl)
         self.assertIn("**Reuse check.**", self.pp)
 
     def test_d_item_word_limit(self):

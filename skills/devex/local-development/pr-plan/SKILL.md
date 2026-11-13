@@ -78,7 +78,7 @@ Ticket: {KEY} | Repo: {owner/repo} (PR #{N}) | {one line on how long the top blo
 {One paragraph, ≤ 5 sentences, for someone who hasn't read the ticket: the problem and its evidence, what this PR changes, the main trade-off.}
 
 ## Value gate
-{Step 1's answer and the evidence.}
+{Step 1's answer and the evidence. Then: existing mechanisms considered, which this plan reuses, and a one-line reason for any parallel one.}
 
 ## [CHECK] Approach
 ## [CHECK] Files to change
