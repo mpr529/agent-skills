@@ -53,6 +53,7 @@ plugins:
   cloud-agents:
     name: Workiva Cloud Agent env setup
     description: Org policy for dedicated Workiva Cursor Cloud Agent Environment Setup sessions only.
+    version: 1.0.8
 
     skills:
       - engineering/cloud-agents/cloud-agent-setup

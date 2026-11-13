@@ -20,6 +20,30 @@ jobs:
     name: Package Agent Skills
     uses: ./.github/workflows/package.yaml
   
+  plugin-versions:
+    name: Check plugin versions
+    runs-on: small-al2023
+    steps:
+      - uses: Workiva/gha-setup-credentials/python@v3.0.6
+        with:
+          package-manager: pip
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install PyYAML
+        run: pip install pyyaml==6.0.2
+      - name: Validate versions
+        if: github.event_name != 'pull_request'
+        run: python3 .github/scripts/check_plugin_versions.py
+      - name: Validate versions against the base branch
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: python3 .github/scripts/check_plugin_versions.py --base "origin/$BASE_REF"
+
   tests:
     runs-on: small-al2023
     steps:
