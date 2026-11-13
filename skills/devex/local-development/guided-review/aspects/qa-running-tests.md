@@ -190,8 +190,13 @@ T=/tmp/guided-review-9162.Ab3dEf9Q/trees/reviewed   # the reviewed tree, absolut
 MB=$(git -C /tmp/guided-review-9162.Ab3dEf9Q/trees/base rev-parse HEAD)   # the merge base
 git -C "$T" checkout "$MB" -- <the source files the PR changed>        # keep the test, drop the fix
 go -C "$T" test ./connections/ -run '^TestMergeRangesEmpty$'           # must FAIL
-git -C "$T" checkout "$REVIEWED" -- <the source files the PR changed>  # same block, so it cannot outlive the check
+git -C "$T" checkout HEAD -- <the source files the PR changed>         # same block, so it cannot outlive the check
 ```
+
+The reviewed tree is detached at the pinned sha, so `HEAD` is the fix and no variable is
+needed to restore it. A file the PR **added** has no merge-base version and `checkout "$MB"`
+refuses it: delete it instead, and restore it the same way. **A `checkout` error means the
+revert did not happen, and the test result is not a pass.**
 
 If it passes with the fix reverted, **the test does not cover the fix** -- a 🔴 dressed as
 green coverage. The restoring `checkout` belongs in the same command block as the revert so
@@ -384,14 +389,16 @@ Do this before you return, and **report anything you could not clean up**. The o
 does not look inside the trees.
 
 ```bash
-git -C <reviewed tree> stash list   # should be empty — a stranded revert-the-fix check
-git -C <base tree> stash list
+git -C <reviewed tree> status --short   # no ` M` or ` D` lines — a stranded revert-the-fix check
+git -C <base tree> status --short
 ```
+
+A scratch test you left in a tree shows as `??` and is expected.
 
 - **Leave the two pass trees in place.** The orchestrator removes them at the close, and a
   later resume for a draft may need the scratch test still in one. Remove only a further
   tree you added yourself, with `git worktree remove --force`.
-- **`git stash pop` anything you stashed**, or say it is still stashed.
+- **Restore any file you reverted** with `checkout`, or say it is still reverted.
 - **Bring down containers and processes *you* started.**
 - **Say you are done with wk-local rather than stopping it.** The invoker launched it, so it is
   theirs to bring down -- and they may want it up for something else.

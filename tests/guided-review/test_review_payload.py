@@ -3464,6 +3464,22 @@ class TestScanPr(unittest.TestCase):
         self.assertIn("grant  code+qa", result.stdout)
         self.assertNotIn("TRAP", result.stdout)
 
+    def test_qa_marker_digit_guard_holds_in_scan_pr(self):
+        # AUTO-018: without the `(?!\d)` guard on QA_MARKER_RE, the combined
+        # convention on a non-approval review reads as a QA sign-off. Built from
+        # parts so this file never carries the literal string.
+        result = self._scan(self._pr([self._review("QA +" + "10" + " from me")]))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("grant  qa", result.stdout)
+        self.assertNotIn("grant  code+qa", result.stdout)
+
+    def test_qa_marker_regex_has_a_digit_guard(self):
+        rp = _load_review_payload_module()
+        self.assertIsNotNone(rp.QA_MARKER_RE.search("QA +" + "1"))
+        self.assertIsNotNone(rp.QA_MARKER_RE.search("QA\n+" + "1"))
+        self.assertIsNone(rp.QA_MARKER_RE.search("QA +" + "10"))
+        self.assertIsNone(rp.QA_MARKER_RE.search("QA +" + "12"))
+
     def test_reversed_security_marker_is_a_trap_not_a_grant(self):
         result = self._scan(self._pr([self._review("+1 security, fine by me")]))
         self.assertNotIn("grant  security", result.stdout)
