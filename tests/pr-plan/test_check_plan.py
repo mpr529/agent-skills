@@ -322,7 +322,7 @@ class SkillText(unittest.TestCase):
         cls.pp = read(os.path.join(SKILL, "SKILL.md"))
 
     def test_lifecycle_version(self):
-        self.assertRegex(self.pl, r"(?m)^  version: 2\.21\.0$")
+        self.assertRegex(self.pl, r"(?m)^  version: 2\.22\.0$")
 
     def test_d_item_word_limit(self):
         self.assertIn("at most 60 words", self.pl)
@@ -359,7 +359,7 @@ class SkillText(unittest.TestCase):
     def test_pr_plan_frontmatter(self):
         self.assertRegex(self.pp, r"(?m)^name: pr-plan$")
         self.assertRegex(self.pp, r"(?m)^  owner: jeffrudnick-wk$")
-        self.assertRegex(self.pp, r'(?m)^  version: "1\.0\.0"$')
+        self.assertRegex(self.pp, r'(?m)^  version: "1\.1\.0"$')
 
     def test_pr_plan_never_posts(self):
         self.assertIn("never POSTs", self.pp)
