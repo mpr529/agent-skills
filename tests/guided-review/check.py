@@ -2350,8 +2350,12 @@ PHRASES = [
 # The first form of this regex matched only a single-quoted `-f body=` argument, and the
 # only reply recipe writes its body with `printf '%s' '...' > file` -- so it examined
 # nothing and printed ok. `check_reply_examples` now fails when it scans nothing.
+# The `printf` form counts only when it writes the reply body file, so an unrelated
+# `printf` near a reply recipe is not scanned as one.
 REPLY_BODY = re.compile(
-    r"(?:-f body=|--body |printf '%s' )'([^']*)'[\s\S]{0,800}?in_reply_to")
+    r"(?:(?:-f body=|--body )'(?P<inline>[^']*)'"
+    r"|printf '%s' '(?P<file>[^']*)' > \S*post-body\.md)"
+    r"[\s\S]{0,800}?in_reply_to")
 LEADS_WITH_ICON = re.compile(r"^\s*[\U0001F534\U0001F7E0\U0001F7E1\U0001F7E2\U0001F535]")
 LEADS_WITH_ID = re.compile(r"^\s*(?:\*\*)?[A-Z]{2,}-\d+")
 
@@ -2363,7 +2367,7 @@ def check_reply_examples(r):
     for rel in md_files():
         for match in REPLY_BODY.finditer(read(rel)):
             scanned += 1
-            body = match.group(1)
+            body = match.group("inline") if match.group("inline") is not None else match.group("file")
             for pattern, what in ((LEADS_WITH_ICON, "a severity icon"),
                                   (LEADS_WITH_ID, "a finding identifier")):
                 if pattern.match(body):
@@ -2414,7 +2418,9 @@ def check_audit_comment_author(r):
         for match in re.finditer(r'startswith\("## Security Audit Results"\)', text):
             seen += 1
             before = text[max(0, match.start() - 160):match.start()]
-            if "btr-github-actions" not in before:
+            # The login must be compared, not merely mentioned: prose just before a
+            # heading-only selector would otherwise satisfy this.
+            if not re.search(r'login\s*==\s*"btr-github-actions(?:\[bot\])?"', before):
                 bad = True
                 r.fail("F22", f"{rel}: a recipe selects the audit comment by heading alone, "
                               "so any commenter can forge it",
