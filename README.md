@@ -17,12 +17,20 @@ This repository defines the **standard, endorsed way of working with AI agents**
 | Frontend Development | `eng-frontend-development` | `add-analytics`, `typescript-development` |
 | Agent Readiness | `eng-agent-readiness` | `agentic-repo-optimizer` |
 | Architecture | `eng-architecture` | `akf-architecture-assessment`, `workiva-api-design-system` |
+| Engineering Standards | `eng-standards` | `customer-data-deletion` |
+| Guided Review | `eng-guided-review` | `guided-review` |
 | Dart to TypeScript Migration | `eng-dart-to-typescript-migration` | `dart-to-ts-migration` |
 | Workiva Cloud Agent env setup | `cloud-agent-setup` (Cursor only) | `cloud-agent-setup`, `cloud-agent-docker`, `cloud-agent-wk-local` |
 
 The `cloud-agents` plugin is the exception to the `eng-<plugin-key>` naming: ai-marketplace publishes it as `cloud-agent-setup`, for Cursor only, through an override on its side.
 
+Questions and feedback about `guided-review`: [#rp-data-sharing](https://workiva.enterprise.slack.com/archives/CEE4UMDU3).
+
 To publish a skill through the marketplace, add its path (relative to `skills/`) to a plugin's `skills` list. Each plugin needs a `name`, a `description`, and at least one skill; two skills in one plugin cannot share a folder name.
+
+### Plugin versions
+
+A plugin block may set an optional `version:` (semver, for example `1.0.8`). Plugins without one are unaffected. Once a plugin has a `version:`, **bump it in the same PR whenever that plugin's content changes**: any file under its `skills`/`agents` paths (except `evals/`), or the lists themselves. Use a patch bump for fixes, minor for new capability, major for breaking changes. CI runs [`check_plugin_versions.py`](./.github/scripts/check_plugin_versions.py), and you can run the same check locally with `make check-plugin-versions` (needs Python with PyYAML and a fetched `origin/master`; override the base with `BASE=<ref>`). It diffs against the base branch and fails when a version is invalid semver, goes down, or stays the same while its plugin's files change. A version bump alone, with no file changes, passes. The `@workiva/agent-skills` package version is separate and is bumped on release.
 
 ---
 
