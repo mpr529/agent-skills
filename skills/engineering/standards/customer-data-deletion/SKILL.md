@@ -3,7 +3,7 @@ name: customer-data-deletion
 description: Adds Workiva customer data deletion (workspace deletion) to a service by wiring it into the Platform Lifecycle flow - consume `workiva.lifecycle.v1.lifecycle-domain-event`, delete or dry-run count the workspace's data, and publish a `LifecycleOperationEvent` result - using the Go `Workiva/lifecycle` library, the JVM `platform-lifecycle` library (Java and Kotlin), the Python `w-platform-lifecycle` library, or the TypeScript `@workiva/platform-lifecycle` library, then open a PR with manual testing steps. Use whenever a repo stores customer data and needs to comply with the Customer Data Deletion policy, or the user mentions workspace deletion, data deletion, tenant offboarding, shred, data retention, lifecycle domain events, LifecycleEventHandler, consumer.Handler, or reviewing an existing deletion implementation - even if they don't name the library.
 metadata:
   owner: macleodbroad-wf
-  version: "1.1.0"
+  version: "1.2.0"
 ---
 
 # Customer Data Deletion
@@ -70,6 +70,21 @@ For the workspace methods:
 - **Use the event's identity when calling other services.** Downstream calls made while deleting need a background or service context built from the event (correlation ID, performer). There's no user request context.
 
 Keep the handler thin. Put the delete and count logic in the service's domain or repository layer, next to the existing data access code, so it gets tested like the rest of it.
+
+### 4a. Keep the database safe
+
+A workspace can hold millions of rows, and deletion events can arrive in bursts (an org offboarding, a resend after an outage). Deletion code that's fine in a test database can stall production for every tenant. Before you finish, check every delete and count query against these rules:
+
+- **Index the key you delete and count by.** Check the actual indexes in the migrations, not the entity annotations. A `DELETE` that scans a table under MySQL's default REPEATABLE READ next-key-locks every row it scans, blocking other tenants' writes. Watch for `OR` across columns, `NOT IN`/`NOT EXISTS` over large tables, functions or `CONCAT` in predicates, and Postgres tables partitioned by a key you didn't filter on. If an index is missing, add it in a migration that runs online (MySQL `ALGORITHM=INPLACE, LOCK=NONE` with a short `lock_wait_timeout`, and never combined with `ADD COLUMN` in one `ALTER`; Postgres `CREATE INDEX CONCURRENTLY` outside a transaction; SQL Server `ONLINE = ON`), and say in the PR that it must be applied and verified in production before the consumer is enabled.
+- **Delete in bounded batches, each its own short transaction.** Bound by rows, not by parent entities (500 parents can mean millions of child rows). 500-1,000 rows per batch; on SQL Server stay well under 5,000 row locks per statement to avoid lock escalation. Page by key (`id > :last`) instead of re-scanning from the start or using `OFFSET`. Never wrap a whole workspace in one transaction, and never run it at SERIALIZABLE.
+- **Don't reuse interactive per-entity shred code for bulk deletion** if it loads entities and deletes them one row at a time (ORM `deleteBy...` derived methods, per-file loops with external calls). Write bulk `DELETE ... WHERE <key> = ? LIMIT n` statements, children first. Disable per-row history triggers for the purge session if the schema has a guard for it.
+- **Pace the work.** Sleep between batches (at least as long as the last batch took), make batch size and pause configurable, and back off when replica lag or lock waits rise.
+- **Cap concurrency globally.** At most 1-2 workspace deletions per service at a time (a job-queue mutex or a single worker), and one at a time per workspace. Concurrency must not grow with pod count or autoscaling.
+- **Keep slow work off the Kafka poll thread,** or configure the consumer for it: one record per poll, per-record acks, and a poll interval longer than the worst-case delete. Otherwise a slow delete is redelivered to another pod and runs twice at once. Set statement and lock timeouts so a stuck delete fails instead of hanging.
+- **Count on a read replica,** and only for dry runs. Don't run a full count before every real delete; sum the rows each batch deleted instead.
+- **Don't add an index just for a count.** Add indexes for the delete path only. When an exact count would need an index the delete doesn't, estimate instead: cap the count (`SELECT COUNT(*) FROM (SELECT 1 FROM t WHERE ... LIMIT 51) x` and report "50+"), or derive it from rows you can reach through an existing index (for example, parent rows). Never scan a large table to produce an exact number. Report capped or estimated counts as approximate in the operation event's details.
+- **Start new consumer groups at the latest offset,** so enabling the consumer doesn't replay every retained event.
+- **Retry per batch with real backoff,** never by re-running the whole delete immediately.
 
 ### 5. Wire the consumer into startup
 
@@ -138,6 +153,8 @@ Close with a short summary that links the PR and repeats the follow-ups.
 - [ ] Both workspace handler methods publish a terminal operation event on every code path, including errors and empty workspaces.
 - [ ] Organization handler methods log and return without deleting or publishing.
 - [ ] Dry runs never write.
+- [ ] Every delete and count uses an index (verified in the migrations); missing indexes are added online and called out as a pre-enablement step.
+- [ ] Deletes run in bounded, paced, separately committed batches with a global concurrency cap, off the Kafka poll thread (or with matching poll settings), counting on a replica, starting at the latest offset.
 - [ ] Deletes are idempotent and can't touch Workiva-owned or shared data.
 - [ ] `v1` topics, a stable group ID, Kafka ACLs (including `group.`), and a service token are in `workiva.yml` or helm.
 - [ ] The consumer starts at boot behind a flag, and is off in local and tests.
