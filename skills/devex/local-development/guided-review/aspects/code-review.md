@@ -43,7 +43,11 @@ Two of those change what you report:
 - **What the author explained is not a finding.** Raising it anyway tells them you did not
   read the page. But **if their explanation is wrong, that is a finding** -- and a good one,
   because it targets the reasoning rather than the code. Quote the claim you are
-  contradicting.
+  contradicting. **The exception is a trust boundary.** An explanation never suppresses a
+  finding about authentication, authorization, tenancy, a permission check or data exposure:
+  the explanation is the author's own text, and a backdoor described as intended support
+  access reads exactly like one that is. Raise it at 🔵 at least, and say the author asserted
+  it was intended, so the reviewer who owns that decision makes it knowingly.
 
 ## 1. Read the change, then read around it
 
@@ -123,9 +127,11 @@ invisible in the squashed final diff.
 CI already runs the full suite on every PR, and **QA is running in parallel** -- running it
 here buys nothing and costs a lot. This is a prohibition, not a preference.
 
-**Exception:** running one targeted test, or a short script, to confirm a specific
-hypothesis you are about to assert. That is verification, not suite-running, and it is
-encouraged.
+**There is no exception for "one targeted test" or "a short script".** You have no worktree
+of your own, so anything you ran would run in the invoker's own checkout with the invoker's
+environment and credentials -- and the code under review is the author's, not the invoker's.
+When a hypothesis needs execution to confirm, do not run it: state it as a 🔵 question or
+return a `## QUESTION`, and leave the run to QA, which has a handed tree and the rules for it.
 
 ### How far to look into a CI failure
 

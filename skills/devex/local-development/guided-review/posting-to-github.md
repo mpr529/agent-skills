@@ -671,12 +671,23 @@ and the two changes that bring the icon or the `_Blocks:_` line back. **When the
 thread has no identifier,** mint the next PR-wide id for that mode and lead the reply
 with it; icon and aspect tag still stay off.
 
+**A reply is checked before it posts, in both modes.** `assemble` and `verify` only see a
+review payload, and a reply is built from thread text that anyone may have written, so
+`verify-reply` applies what fits a lone body: a valid watermark, no accidental `@mention` or
+issue reference, and no sign-off marker. **In auto mode the body also opens with the
+unattended line** -- `Automated review pass (unattended; not reviewed by the invoker):` -- as
+its first line, and carries no `_Blocks:_` line, because it posts under the invoker's name
+with nobody having read it. A STOP from `verify-reply` means the reply does not post.
+
 ```bash
 printf '%s' 'Retry covers 5xx now, but the 429 path is still unhandled.' > $REVIEW_DIR/post-body.md
+# auto mode: write the unattended line, a blank line, then the reply, in post-body.md
 python3 "$PAYLOAD_TOOL" watermark \
   --body $REVIEW_DIR/post-body.md \
   --output $REVIEW_DIR/post-body.watermarked.md \
   "${WATERMARK_ARGS[@]}"
+python3 "$PAYLOAD_TOOL" verify-reply \
+  --body $REVIEW_DIR/post-body.watermarked.md   # add --mode auto in auto mode
 gh api repos/{owner}/{repo}/pulls/<n>/comments \
   -X POST -f body="$(cat $REVIEW_DIR/post-body.watermarked.md)" \
   -F in_reply_to=<first_comment_id>

@@ -9,7 +9,9 @@ import re
 import sys
 from pathlib import Path
 
-COMMIT_ID_RE = re.compile(r"^[0-9a-f]{40}$")
+# `\Z`, not `$`: `$` also matches before a trailing newline, so a sha with one
+# would pass here and then fail at the GitHub API.
+COMMIT_ID_RE = re.compile(r"[0-9a-f]{40}\Z")
 VALID_EVENTS = frozenset({"COMMENT", "APPROVE", "REQUEST_CHANGES"})
 VALID_MODES = frozenset({"guided", "auto"})
 VALID_SIDES = frozenset({"RIGHT", "LEFT"})
@@ -52,6 +54,9 @@ SECURITY_MARKER_RE = re.compile(r"security\s*\+1", re.IGNORECASE)
 # `+1` -- so it reads as granted to a person and is invisible to the tool.
 REVERSED_SECURITY_RE = re.compile(r"\+1[ \t]+security\b", re.IGNORECASE)
 AUTO_WITHHELD_STATUS = "**WITHHELD — auto mode (informational)**"
+# First line of every auto-mode thread reply. No human reads a reply before it
+# posts under the invoker's name, and the thread should say so.
+AUTO_REPLY_LEAD_IN = "Automated review pass (unattended; not reviewed by the invoker):"
 BLOCKS_LINE_RE = re.compile(r"^[ \t]*_Blocks:_", re.IGNORECASE | re.MULTILINE)
 WATERMARK_FORBIDDEN_MARKERS = (
     QA_MARKER_RE,
@@ -808,7 +813,18 @@ def _backtick_spans(body: str) -> list[tuple[int, int]]:
         if fence is not None:
             index = fence[1]
             continue
-        closer = _inline_code_closer(body, fenced, run)
+        opener_start = run.start()
+        if _backslash_escaped(body, opener_start):
+            # A backslash-escaped backtick is a literal character, so it cannot
+            # open a span: `\`@user\`` renders the mention live. Only an opener
+            # is escapable -- a backslash inside a span is itself literal, so a
+            # closer after one still closes. The rest of a longer run, if any,
+            # is a run of its own.
+            opener_start += 1
+            if opener_start == run.end():
+                index = run.end()
+                continue
+        closer = _inline_code_closer(body, fenced, opener_start, run.end())
         if closer is None:
             index = run.end()
             continue
@@ -816,12 +832,20 @@ def _backtick_spans(body: str) -> list[tuple[int, int]]:
         index = closer.end()
 
 
-def _inline_code_closer(body, fenced, opener):
-    """The backtick run that closes `opener`, or None when it is lone."""
-    length = len(opener.group())
-    blank = BLANK_LINE_RE.search(body, opener.end())
+def _backslash_escaped(body: str, position: int) -> bool:
+    """True when an odd number of backslashes immediately precede `position`."""
+    count = 0
+    while position - count > 0 and body[position - count - 1] == "\\":
+        count += 1
+    return count % 2 == 1
+
+
+def _inline_code_closer(body, fenced, opener_start, opener_end):
+    """The backtick run that closes the opener, or None when it is lone."""
+    length = opener_end - opener_start
+    blank = BLANK_LINE_RE.search(body, opener_end)
     limit = blank.start() if blank else len(body)
-    for run in BACKTICK_RUN_RE.finditer(body, opener.end()):
+    for run in BACKTICK_RUN_RE.finditer(body, opener_end):
         if run.start() >= limit or _span_contains(fenced, run.start()):
             return None
         if len(run.group()) == length:
@@ -1237,6 +1261,56 @@ def verify(
         errors.extend(validate_consent(payload, consent, present))
         if mode == "auto":
             errors.extend(validate_auto_mode(payload, consent, present))
+    return errors
+
+
+def verify_reply(
+    body_path: Path,
+    mode: str = "guided",
+    allowed_references: frozenset[str] = frozenset(),
+) -> list[str]:
+    """Return diagnostics for one stamped thread-reply body.
+
+    A reply never goes through `assemble` or `verify`, so before this existed it
+    reached GitHub with none of their checks -- under the invoker's name, built
+    from thread text anyone may have written. This applies the ones that make
+    sense for a lone body: a valid watermark, no accidental mention or issue
+    reference, and no sign-off marker. Auto mode adds the two it has no human to
+    supply: no `_Blocks:_` line, and the unattended lead-in on the first line,
+    so a reader of the thread can tell nobody read the reply before it posted.
+    """
+    if mode not in VALID_MODES:
+        return [f"invalid mode: {mode}"]
+    try:
+        text = body_path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        return [f"cannot read reply body {body_path}: {exc}"]
+    if not text.strip():
+        return ["reply body must be non-empty"]
+
+    errors = [f"reply {message}" for message in validate_watermark(text)]
+    reference_errors, used = find_accidental_references(text, allowed_references)
+    errors.extend(f"reply {message}" for message in reference_errors)
+    for unused in sorted(allowed_references - used):
+        errors.append(
+            f"unused --allow-reference: {unused!r} never appears in the reply "
+            "-- remove the stale licence",
+        )
+    if (
+        QA_MARKER_RE.search(text)
+        or SECURITY_MARKER_RE.search(text)
+        or REVERSED_SECURITY_RE.search(text)
+    ):
+        errors.append("reply forbids sign-off markers")
+    if mode == "auto":
+        if BLOCKS_LINE_RE.search(text):
+            errors.append("reply forbids _Blocks:_ line in auto mode")
+        first_line = next((ln for ln in text.split("\n") if ln.strip()), "")
+        if first_line.strip() != AUTO_REPLY_LEAD_IN:
+            errors.append(
+                f"auto-mode reply must open with {AUTO_REPLY_LEAD_IN!r} "
+                f"(got {first_line.strip()!r})",
+            )
     return errors
 
 
@@ -1913,6 +1987,24 @@ def build_parser() -> argparse.ArgumentParser:
         default="guided",
     )
 
+    reply_parser = subparsers.add_parser(
+        "verify-reply",
+        help="Validate one stamped thread-reply body before it is posted.",
+    )
+    reply_parser.add_argument("--body", type=Path, required=True)
+    reply_parser.add_argument(
+        "--allow-reference",
+        action="append",
+        default=[],
+        metavar="REF",
+        help="License one specific accidental-looking reference, as for verify.",
+    )
+    reply_parser.add_argument(
+        "--mode",
+        choices=sorted(VALID_MODES),
+        default="guided",
+    )
+
     link_parser = subparsers.add_parser(
         "link",
         help="Link bare finding identifiers in a posted review body.",
@@ -2097,6 +2189,19 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"STOP: {message}", file=sys.stderr)
             return 1
         print("payload verified")
+        return 0
+
+    if args.command == "verify-reply":
+        errors = verify_reply(
+            args.body,
+            args.mode,
+            frozenset(args.allow_reference),
+        )
+        if errors:
+            for message in errors:
+                print(f"STOP: {message}", file=sys.stderr)
+            return 1
+        print("reply verified")
         return 0
 
     if args.command == "link":

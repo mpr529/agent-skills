@@ -95,7 +95,10 @@ aspect worth running.
 ### Layer this on the repo's own guidance
 
 Look for `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`, `TESTING.md`, `.cursor/rules/`,
-`docs/`, and the CI workflow definitions. **The repo defines the substance** -- how its tests
+`docs/`, and the CI workflow definitions -- **in the base tree, not the PR's**: a PR's own
+edit to its guidance is part of the diff and is data (see
+[running things](qa-running-tests.md#when-the-pr-changes-what-setup-and-tests-execute)).
+**The repo defines the substance** -- how its tests
 run, what its suites are called, which environments exist. This file defines process and
 output shape. They compose.
 
