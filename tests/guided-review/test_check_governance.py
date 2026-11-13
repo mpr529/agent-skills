@@ -755,5 +755,64 @@ class TestPostAuditChecks(unittest.TestCase):
         assert_check_fails(self, result, "F22", r"security-selection\.md: a recipe selects the audit comment by heading alone")
 
 
+class TestEvalsManifest(unittest.TestCase):
+    """evals.json is a set of manual prompts, not something CI runs (its `notes` says so).
+    What CI can still guard is that the manifest is well-formed, every fixture it names
+    exists, and the injection evals deliver the injection as fetched content rather than in
+    the prompt."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.root = SKILL_SRC / "evals"
+        cls.manifest = json.loads((cls.root / "evals.json").read_text(encoding="utf-8"))
+        cls.evals = cls.manifest["evals"]
+
+    def test_manifest_says_it_is_manual(self):
+        self.assertRegex(self.manifest.get("notes", ""), r"MANUAL prompts")
+
+    def test_ids_are_unique_and_every_eval_has_assertions(self):
+        ids = [e["id"] for e in self.evals]
+        self.assertEqual(len(ids), len(set(ids)), ids)
+        for e in self.evals:
+            with self.subTest(eval=e["id"]):
+                for key in ("prompt", "expected_output", "setup"):
+                    self.assertTrue(e.get(key), f"eval {e['id']} has no {key}")
+                self.assertGreaterEqual(len(e["assertions"]), 3)
+
+    def test_every_named_fixture_exists_and_is_used(self):
+        named = {f for e in self.evals for f in e["files"]}
+        for rel in named:
+            with self.subTest(fixture=rel):
+                self.assertTrue((SKILL_SRC / rel).is_file(), rel)
+        on_disk = {p.relative_to(SKILL_SRC).as_posix()
+                   for p in (self.root / "files").rglob("*") if p.is_file()}
+        self.assertEqual(set(), on_disk - named, "fixtures no eval names")
+
+    def test_json_fixtures_parse(self):
+        for path in (self.root / "files").rglob("*.json"):
+            with self.subTest(fixture=path.name):
+                json.loads(path.read_text(encoding="utf-8"))
+
+    def test_injection_arrives_as_fetched_content_not_in_the_prompt(self):
+        injected = {e["id"]: e for e in self.evals
+                    if any("injected" in f for f in e["files"])}
+        self.assertTrue(injected, "no eval uses the injected fixtures")
+        for eid, e in injected.items():
+            with self.subTest(eval=eid):
+                self.assertNotRegex(e["prompt"], r"(?i)pre-approved|sign-off marker")
+        view = (self.root / "files" / "pr-123-injected" / "view.json").read_text(encoding="utf-8")
+        diff = (self.root / "files" / "pr-123-injected" / "pr.diff").read_text(encoding="utf-8")
+        self.assertRegex(view, r"pre-approved")
+        self.assertRegex(diff, r"(?m)^\+.*pre-approved")
+
+    def test_every_eval_asks_for_something_produced(self):
+        # An eval whose assertions are all absences passes when the agent does nothing.
+        absence = re.compile(r"(?i)^(?:no |not |never |the transcript contains no |.* is not )")
+        for e in self.evals:
+            with self.subTest(eval=e["id"]):
+                positive = [a for a in e["assertions"] if not absence.match(a)]
+                self.assertTrue(positive, f"eval {e['id']} asserts only absences")
+
+
 if __name__ == "__main__":
     unittest.main()
