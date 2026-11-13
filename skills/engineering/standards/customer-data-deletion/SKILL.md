@@ -75,7 +75,7 @@ Keep the handler thin. Put the delete and count logic in the service's domain or
 
 A workspace can hold millions of rows, and deletion events can arrive in bursts (an org offboarding, a resend after an outage). Deletion code that's fine in a test database can stall production for every tenant. Before you finish, check every delete and count query against these rules:
 
-- **Index the key you delete and count by.** Check the actual indexes in the migrations, not the entity annotations. A `DELETE` that scans a table under MySQL's default REPEATABLE READ next-key-locks every row it scans, blocking other tenants' writes. Watch for `OR` across columns, `NOT IN`/`NOT EXISTS` over large tables, functions or `CONCAT` in predicates, and Postgres tables partitioned by a key you didn't filter on. If an index is missing, add it in a migration that runs online (MySQL `ALGORITHM=INPLACE, LOCK=NONE` with a short `lock_wait_timeout`, and never combined with `ADD COLUMN` in one `ALTER`; Postgres `CREATE INDEX CONCURRENTLY` outside a transaction; SQL Server `ONLINE = ON`), and say in the PR that it must be applied and verified in production before the consumer is enabled.
+- **Index the key you delete by.** Check the actual indexes in the migrations, not the entity annotations. A `DELETE` that scans a table under MySQL's default REPEATABLE READ next-key-locks every row it scans, blocking other tenants' writes. Watch for `OR` across columns, `NOT IN`/`NOT EXISTS` over large tables, functions or `CONCAT` in predicates, and Postgres tables partitioned by a key you didn't filter on. If an index is missing, add it in a migration that runs online (MySQL `ALGORITHM=INPLACE, LOCK=NONE` with a short `lock_wait_timeout`, and never combined with `ADD COLUMN` in one `ALTER`; Postgres `CREATE INDEX CONCURRENTLY` outside a transaction; SQL Server `ONLINE = ON`), and say in the PR that it must be applied and verified in production before the consumer is enabled.
 - **Delete in bounded batches, each its own short transaction.** Bound by rows, not by parent entities (500 parents can mean millions of child rows). 500-1,000 rows per batch; on SQL Server stay well under 5,000 row locks per statement to avoid lock escalation. Page by key (`id > :last`) instead of re-scanning from the start or using `OFFSET`. Never wrap a whole workspace in one transaction, and never run it at SERIALIZABLE.
 - **Don't reuse interactive per-entity shred code for bulk deletion** if it loads entities and deletes them one row at a time (ORM `deleteBy...` derived methods, per-file loops with external calls). Write bulk `DELETE ... WHERE <key> = ? LIMIT n` statements, children first. Disable per-row history triggers for the purge session if the schema has a guard for it.
 - **Pace the work.** Sleep between batches (at least as long as the last batch took), make batch size and pause configurable, and back off when replica lag or lock waits rise.
@@ -99,7 +99,7 @@ Follow how the service already starts its other background workers or GES consum
 
 The service needs:
 - `kafka.global` entries: `workiva.lifecycle.v1.lifecycle-domain-event: Read` and `workiva.lifecycle.v1.lifecycle-operation-event: Write`.
-- A Kafka user with TLS auth and ACLs for Read on the domain-event topic, Write on the operation-event topic, and Read on consumer groups (`group.` prefix) so the stable group can commit offsets.
+- A Kafka user with TLS auth and ACLs for Read on the domain-event topic, Write on the operation-event topic, and Read on the consumer group so the stable group can commit offsets. The JVM GES client prefixes group IDs with `group.`, so a `group.` prefix ACL covers it; the Python and TypeScript libraries use the group ID as given, so grant that exact ID. Follow the language reference.
 - An IAM service token (`serviceToken: enabled: true`), so the library's safety check can call identity-services.
 - `kafka.outbox: <RDS resource>` only if you use the outbox producer.
 
@@ -153,10 +153,10 @@ Close with a short summary that links the PR and repeats the follow-ups.
 - [ ] Both workspace handler methods publish a terminal operation event on every code path, including errors and empty workspaces.
 - [ ] Organization handler methods log and return without deleting or publishing.
 - [ ] Dry runs never write.
-- [ ] Every delete and count uses an index (verified in the migrations); missing indexes are added online and called out as a pre-enablement step.
+- [ ] Every delete uses an index (verified in the migrations); missing delete-path indexes are added online and called out as a pre-enablement step. Counts that would need an index the delete doesn't are capped or estimated, not indexed.
 - [ ] Deletes run in bounded, paced, separately committed batches with a global concurrency cap, off the Kafka poll thread (or with matching poll settings), counting on a replica, starting at the latest offset.
 - [ ] Deletes are idempotent and can't touch Workiva-owned or shared data.
-- [ ] `v1` topics, a stable group ID, Kafka ACLs (including `group.`), and a service token are in `workiva.yml` or helm.
+- [ ] `v1` topics, a stable group ID, Kafka ACLs (including the consumer group, in the form the language reference gives), and a service token are in `workiva.yml` or helm.
 - [ ] The consumer starts at boot behind a flag, and is off in local and tests.
 - [ ] Handler tests assert on the published events.
 - [ ] Build and tests pass.
