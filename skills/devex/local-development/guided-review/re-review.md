@@ -13,30 +13,63 @@ rather than a guess:
 ```bash
 ME=$(gh api user --jq .login)
 
-# the commit your last review was made against (--jq runs per page; slurp first)
+# the commit your last guided-review was made against (--jq runs per page; slurp first)
 gh api repos/{owner}/{repo}/pulls/<n>/reviews --paginate \
-  | jq -s --arg me "$ME" 'add | [.[] | select(.user.login==$me)] | last | {submitted_at, commit_id}'
+  | jq -s --arg me "$ME" 'add | [.[] | select(.user.login==$me and .state != "PENDING"
+      and ((.body // "") | test("\"skill\": ?\"guided-review\"|\\| *Aspect *\\| *Status *\\|")))]
+    | last | {id, submitted_at, commit_id}'
 
 # the current head is already `$REVIEWED`, from setup's single fetch
 echo "$REVIEWED"
 ```
 
+**The three conditions in that `select` are the point.** "Any review by me" also matches a
+reply typed in the GitHub UI, a hand-written approval, and a `PENDING` draft that was never
+submitted -- each has a `commit_id`, none is the pass you are measuring from, and the delta, the
+ratchets and the prior-table recovery would all start from the wrong commit. **A guided-review
+leaves one of two marks**: the `guided-review` watermark, or the leading Sign-offs table. A
+review with neither is not a prior pass. All-`null` output means there was none; the only case
+it misses is a body from before both marks existed, and an invoker who says they did run one
+earlier gets it by naming the review.
+
 **The `jq -s` slurp is required, not stylistic** -- `--jq` runs per page, so a paginated
 result silently gives you the last review *on the last page* rather than the last review
 overall.
 
-**If the two differ, ask whether the difference is real, server-side:**
+**If the two differ, ask whether the difference is real, against the base the PR is on
+now.** Fetch both ends -- the old sha is named explicitly because after a force-push no branch
+points at it -- and let `range-diff` pair the commits:
 
 ```bash
-gh api repos/{owner}/{repo}/compare/<last_reviewed_sha>...<head_sha> \
-  --jq '{commits: (.commits|length), files: (.files|length)}'
+git fetch origin "pull/<n>/head" "$BASE" <last_reviewed_sha>
+git range-diff "$BASE..<last_reviewed_sha>" "$BASE..$REVIEWED"
+
+# the files the delta could have touched: every file in a commit marked !, < or >
+git range-diff "$BASE..<last_reviewed_sha>" "$BASE..$REVIEWED" \
+  | awk '$3 != "=" {print $2; print $5}' | grep -E '^[0-9a-f]+$' \
+  | while read -r c; do git show --name-only --format= "$c"; done | sort -u
 ```
 
-**This is the fallback that matters after a force-push**, because it runs on GitHub's side
-and works even when the old commit is no longer in your clone -- which is exactly when
-`git range-diff` fails with `fatal: bad revision`. It also answers the delta question
-directly: `.files[].filename` is the list the evidence ratchet needs to decide which rows the
-delta could have touched.
+**Do not use a three-dot compare for this, and do not read an empty one as "unchanged".**
+`old...new` diffs from the *merge-base*, so after a rebase onto a moved base it reports the
+whole PR **plus every upstream commit** -- never zero, even for a rebase that changed nothing --
+and a force-push that *drops* a commit reports **zero files** although the content changed. Both
+reproduced in a scratch repo, where `range-diff` against `$BASE` got each right (`=`/`=`, and
+`=`/`<`). **Only the pairing says unchanged: every pair `=`.** Anchoring both ranges at the
+current `$BASE` is what keeps upstream commits out, and `$REVIEWED` is the PR head -- `HEAD`
+is wherever the invoker's checkout happens to be.
+
+**If the fetch fails** (the old commit was garbage-collected, or there is no clone), the
+server-side compare is the fallback, and it is exact in one case only:
+
+```bash
+gh api repos/{owner}/{repo}/compare/<last_reviewed_sha>...$REVIEWED \
+  --jq '{status, commits: (.commits|length), files: [.files[].filename]}'
+```
+
+`status` of `ahead` means the new head is the old one plus commits, so the list is the delta.
+Anything else -- `diverged`, `behind` -- means history was rewritten, the list is not a delta in
+either direction, and with no pairing available the delta is **the whole PR**, not empty.
 
 **If no prior review of yours exists, this is not a re-review.** Say so and run a first pass.
 
@@ -118,14 +151,14 @@ problem:
 
 | Axis | How | If it moved |
 |---|---|---|
-| **Code** | `commit_id` vs `headRefOid`, then `compare` | Scope to the delta, not the whole PR again. Zero files in the compare means a rebase or force-push with no content change -- treat it as unchanged |
+| **Code** | `commit_id` vs `headRefOid`, then the `range-diff` above | Scope to the delta, not the whole PR again. Every pair `=` means a rebase or force-push with no content change -- treat it as unchanged. **An empty three-dot compare is not that signal**: it is also what a force-push that drops commits looks like |
 | **Conversation** | comments and replies newer than your `submitted_at` | Triage the threads. **A question addressed to you is the most actionable thing on the page**, and leading with it is the whole value of the invocation |
 | **CI** | current failures vs. what you saw | **New failures are new information even with no new commits** -- a rerun exposing a flake, or a dependency breaking underneath |
 | **Intent** | PR title, description, or base branch edited | Re-check the change against the stated intent; the author may have fixed a description you flagged. **A changed base is also the case the evidence ratchet handles worst** -- carried rows were verified against a different base, so carry nothing |
 
 > [!IMPORTANT]
 > **"Nothing moved" and "the push moved nothing" are different, and they get opposite
-> answers.** Both look identical in the Code axis -- zero files in the compare -- and
+> answers.** Both look identical in the Code axis -- an empty delta -- and
 > conflating them is how this section and
 > [the cheap artifact](#the-cheap-artifact) come to contradict each other.
 >
@@ -146,7 +179,8 @@ problem:
 >
 > - **Row two is not free.** `gha-security` is red again and `Merge Requirements Unmet` is
 >   back, so a cheap artifact claiming every sign-off still holds leaves the author blocked
->   while the pass reports success.
+>   while the pass reports success. Take [the labelled-PR branch](#classify-the-change-before-dispatching-anything)
+>   instead: the marker is the one thing that lapsed, and it is the one thing to say and to re-grant.
 > - **Row one still exits**, because with no new commits the marker was never invalidated.
 >
 > This check comes before the exit, not after it. Reaching the exit first is how the warning
@@ -166,11 +200,15 @@ the one where no aspect runs at all:
 
 ```bash
 # what changed since the commit you last reviewed at, rebase-tolerant
-git range-diff <base>...<reviewed-at-sha> <base>...HEAD
+# (both ends fetched, as above; both ranges anchored at the current $BASE)
+git range-diff "$BASE..<reviewed-at-sha>" "$BASE..$REVIEWED"
 ```
 
-`<reviewed-at-sha>` is the `commit_id` recovered above. If `range-diff` fails because the old
-commit is gone from your clone, use the server-side `compare` instead.
+`<reviewed-at-sha>` is the `commit_id` recovered above. The two-dot ranges are deliberate: the
+three-dot form is a symmetric difference, so it pulls in every commit that landed on the base
+since, and `HEAD` is the invoker's checkout rather than the PR. If `range-diff` fails because
+the old commit cannot be fetched, take [the fallback above](#first-find-the-commit-you-last-reviewed-at)
+-- and without a pairing, the delta is the whole PR rather than nothing.
 
 `range-diff` pairs the commits and marks them `=` identical, `!` changed, `<` gone,
 `>` new -- so it answers the question directly, and unlike a plain diff it is not
@@ -178,7 +216,7 @@ confused by a rebase.
 
 | Change kind | What to do |
 |---|---|
-| **A clean master merge by `bender-wk`** | **Nothing at all -- there is no re-review to do.** The internal tooling leaves sign-offs valid across its own clean merges, so nothing was dismissed. **Still remove the pass directory** (`rm -rf "$REVIEW_DIR"`). See below |
+| **A clean master merge by `bender-wk`**, on a PR **without** the `Security Review Required` label | **Nothing at all -- there is no re-review to do.** The internal tooling leaves sign-offs valid across its own clean merges, so nothing was dismissed. **Still remove the pass directory** (`rm -rf "$REVIEW_DIR"`). **With the label, do not exit** -- see the labelled-PR branch below |
 | **No code change** -- rebase only, or a commit-message edit, and every pairing is `=` | **Re-run nothing.** Every sign-off still holds; the push dismissed them mechanically, not substantively. Go straight to [the cheap artifact](#the-cheap-artifact) |
 | **Delta touches only code you did not review** -- another reviewer's findings | Re-run nothing, unless the delta could have broken something you did review. [Cheap artifact](#the-cheap-artifact) |
 | **Delta touches code you reviewed** | Re-run the aspects the push dismissed, scoped to the delta by [the ratchet](#the-ratchet) |
@@ -196,15 +234,29 @@ confused by a rebase.
 > still holds leaves the author blocked while the pass reports success. The other two
 > sign-offs are unaffected -- this is a claim about the security marker only, because it is
 > the one read by a tool rather than by a person.
+>
+> **So on a labelled PR a `bender-wk` merge is not an exit, even a clean one.** Do not stop
+> silently and do not post a blanket re-approval. Say to the invoker, plainly and first: *the
+> security marker no longer counts -- the merge postdates it -- while the code and QA
+> sign-offs still hold.* Then, by who owns the marker:
+>
+> - **The invoker granted it, and can on this PR** (not the author): the way back is a
+>   security-only round -- dispatch the security aspect scoped to the merge, carrying its
+>   `## COVERAGE` rows at their own commits -- which posts a fresh marker through Gate 2's own
+>   yes. No other aspect re-runs and no other sign-off is restated.
+> - **Anyone else's marker, or the invoker's own PR**: report that it is dead and who can
+>   re-grant it, then stop. Nothing posts; the pass directory is still removed.
 
 > [!IMPORTANT]
-> **`bender-wk`'s clean master merges are the one push that dismisses nothing.** The
+> **`bender-wk`'s clean master merges are the one push that dismisses nothing -- of the code and QA sign-offs.** The
 > premise this whole skill is built on -- every push dismisses every sign-off -- has
 > that exception, and it is the most common push on a long-lived PR. So check the
 > author of the pushed commits *before* concluding a re-review is owed:
 >
 > - **If the only new commits are clean master merges by `bender-wk`, there is no
->   work.** Say so and stop. Do not post a re-approval, because nothing was
+>   work** -- unless the PR carries the `Security Review Required` label, where the marker
+>   did lapse and [the labelled-PR branch above](#classify-the-change-before-dispatching-anything)
+>   applies. Otherwise say so and stop. Do not post a re-approval, because nothing was
 >   dismissed -- an unprompted "re-approval" for a sign-off that never lapsed is noise
 >   on the PR and, worse, implies the previous one had expired.
 > - **A `bender-wk` merge that was not clean is a normal delta.** Conflict resolution
@@ -237,10 +289,21 @@ On a re-review, **scope first, severity second**:
 The ratchet suppresses exactly one class: **findings the previous pass could have
 made and did not.** That class is drift by definition.
 
-**Enforce the third row mechanically.** A finding located outside the delta must
-carry a `delta-anchor`, and you check two things: that it is populated, and that the
-line it names is actually in the delta. A finding that fails either check is dropped,
-however good it is. *"This area is riskier now"* is not an anchor.
+**Enforce the third row mechanically -- and only the third.** A finding that says the delta
+caused something in unchanged code must carry a `delta-anchor`, and you check two things:
+that it is populated, and that the line it names is actually in the delta. *"This area is
+riskier now"* is not an anchor. **Failing the check changes the finding's row; it does not
+delete the finding**, because the fourth row says a 🔴 on code that was already there is
+still wanted, and a mechanical drop would silently discard exactly the blocker the last pass
+missed:
+
+| Fails the anchor check, and is... | Treatment |
+|---|---|
+| **🔴** | Not a regression, so it is the fourth row: **kept**, marked *pre-existing -- not caused by this push*, and shown on the slate with that marker so the invoker can see the last pass missed it. Never anchored to a delta line it does not have |
+| **Below 🔴** (or a `## RATCHETED` line) | Counted in the suppressed count below, folded, with its follow-up opt-in |
+
+A 🔴 the aspect returned in `## RATCHETED`, or with no anchor at all, takes the first row
+rather than disappearing with the sub-🔴 ones.
 
 Preserve [the code review aspect's carve-out](aspects/code-review.md#1-read-the-change-then-read-around-it):
 a fix can break a caller that did not change, and that is a real finding -- it just has to
@@ -313,8 +376,11 @@ exercises -- and it hands that knowledge over as `exercises:` on every row, so *
 proposal is a set intersection rather than a second reading of the code:**
 
 ```bash
-# the delta's files, from the compare call above
-gh api repos/{owner}/{repo}/compare/<last_reviewed_sha>...<head_sha> --jq '.files[].filename'
+# the delta's files, from the range-diff pipeline above (the compare fallback only
+# gives this list when its status is `ahead`)
+git range-diff "$BASE..<last_reviewed_sha>" "$BASE..$REVIEWED" \
+  | awk '$3 != "=" {print $2; print $5}' | grep -E '^[0-9a-f]+$' \
+  | while read -r c; do git show --name-only --format= "$c"; done | sort -u
 ```
 
 A row whose `exercises` paths do not intersect that list may be carried; one that intersects
@@ -380,11 +446,14 @@ lets the pass post *"3 carried from `d4e5f6`"* about cases last exercised three 
 `carried > 1` disclosure reporting 1 and staying quiet. Re-running instead costs minutes and
 claims nothing untrue.
 
-**Where to find the prior table at all:** it is on the PR, in the last review's evidence fold.
+**Where to find the prior table at all:** it is on the PR, in the last review's evidence fold -- the same
+review [recovered above](#first-find-the-commit-you-last-reviewed-at), with the same filter.
 
 ```bash
 gh api repos/{owner}/{repo}/pulls/<n>/reviews --paginate \
-  | jq -s --arg me "$ME" 'add | [.[] | select(.user.login==$me)] | last | .body'
+  | jq -s --arg me "$ME" 'add | [.[] | select(.user.login==$me and .state != "PENDING"
+      and ((.body // "") | test("\"skill\": ?\"guided-review\"|\\| *Aspect *\\| *Status *\\|")))]
+    | last | .body'
 ```
 
 **And the sha those results are about is that review's `commit_id`**, from
