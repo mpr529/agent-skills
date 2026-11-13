@@ -1,9 +1,9 @@
 ---
 name: customer-data-deletion
-description: Adds Workiva customer data deletion (workspace deletion) to a service by wiring it into the Platform Lifecycle flow - consume `workiva.lifecycle.v1.lifecycle-domain-event`, delete or dry-run count the workspace's data, and publish a `LifecycleOperationEvent` result - using the Go `Workiva/lifecycle` library or the JVM `platform-lifecycle` library (Java and Kotlin), then open a PR with manual testing steps. Use whenever a repo stores customer data and needs to comply with the Customer Data Deletion policy, or the user mentions workspace deletion, data deletion, tenant offboarding, shred, data retention, lifecycle domain events, LifecycleEventHandler, consumer.Handler, or reviewing an existing deletion implementation - even if they don't name the library.
+description: Adds Workiva customer data deletion (workspace deletion) to a service by wiring it into the Platform Lifecycle flow - consume `workiva.lifecycle.v1.lifecycle-domain-event`, delete or dry-run count the workspace's data, and publish a `LifecycleOperationEvent` result - using the Go `Workiva/lifecycle` library, the JVM `platform-lifecycle` library (Java and Kotlin), the Python `w-platform-lifecycle` library, or the TypeScript `@workiva/platform-lifecycle` library, then open a PR with manual testing steps. Use whenever a repo stores customer data and needs to comply with the Customer Data Deletion policy, or the user mentions workspace deletion, data deletion, tenant offboarding, shred, data retention, lifecycle domain events, LifecycleEventHandler, consumer.Handler, or reviewing an existing deletion implementation - even if they don't name the library.
 metadata:
   owner: macleodbroad-wf
-  version: "1.0.0"
+  version: "1.1.0"
 ---
 
 # Customer Data Deletion
@@ -37,10 +37,12 @@ If some data's tenancy can't be determined from the code, say so in your summary
 |---|---|---|
 | Go | `github.com/Workiva/lifecycle` (`lifecycle/consumer`, `lifecycle/producer`, `lifecycle/events`) | [references/go.md](references/go.md) |
 | Java or Kotlin | `com.workiva.platform:platform-lifecycle` | [references/jvm.md](references/jvm.md) |
+| Python | `w-platform-lifecycle` (`workiva_platform_lifecycle`) | [references/python.md](references/python.md) |
+| TypeScript (Node.js) | `@workiva/platform-lifecycle` | [references/typescript.md](references/typescript.md) |
 
 Read the matching reference now. It has the exact interfaces, wiring, and `workiva.yml` snippets.
 
-Use the library, including from Kotlin and Spring services. Don't hand-roll a `@KafkaListener` or a raw GES consumer. The library runs the identity-services safety check (the workspace must be inactive with no members) before any non-dry-run handler is called. A hand-rolled consumer silently drops that safety check, and its event topics and contexts drift from the standard.
+Use the library, including from Kotlin and Spring services. Don't hand-roll a `@KafkaListener`, a raw GES consumer, or a `kafkajs`/`confluent-kafka` consumer. The library runs the identity-services safety check (the workspace must be inactive with no members) before any non-dry-run handler is called. A hand-rolled consumer silently drops that safety check, and its event topics and contexts drift from the standard.
 
 The library READMEs are out of date in ways that break builds. Trust the library source over them:
 - Use topic names `workiva.lifecycle.v1.*`, not `workiva.alpha.lifecycle.v0.*`.
