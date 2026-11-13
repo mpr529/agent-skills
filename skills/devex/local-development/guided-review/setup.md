@@ -68,11 +68,16 @@ same head then trips over.
 
    ```bash
    REVIEW_DIR=<the path printed above>; REPO=<the repo the trees were added to>
+   # `git -C ""` does not fail -- it runs in whatever repository the shell is in, which is the
+   # case `-C` exists to prevent. Stop before touching a worktree if REPO is empty.
+   : "${REPO:?REPO is not set; do not run any worktree command}"
    PASS_TREES="$REVIEW_DIR/trees"
    for t in reviewed base; do git -C "$REPO" worktree remove --force "$PASS_TREES/$t"; done
    git -C "$REPO" worktree prune
-   git -C "$REPO" worktree list | grep -F "$(basename "$REVIEW_DIR")" \
-     && echo "STILL REGISTERED: do not remove the directory yet; say so in the closing message"
+   # an `if`, so a clean list exits 0 (a bare `grep` exits 1 when nothing matches)
+   if git -C "$REPO" worktree list | grep -q -F "$(basename "$REVIEW_DIR")"; then
+     echo "STILL REGISTERED: do not remove the directory yet; say so in the closing message"
+   fi
    ```
 
    A `remove` that errors because the tree is already gone is fine; the `prune` and the `list`
@@ -284,7 +289,7 @@ jq --arg me "$ME" '[.reviews[] | select(.author.login==$me and .state != "PENDIN
   | last | {submittedAt, sha: .commit.oid}' $REVIEW_DIR/pr.json
 ```
 
-`null` means none -- a first pass. Otherwise this is a re-review: go to
+An object whose values are all `null` means none -- a first pass. Otherwise this is a re-review: go to
 [`re-review.md`](re-review.md#classify-the-change-before-dispatching-anything) **now**,
 before reading the ticket or the diff. It is an early exit, and everything after this
 point is wasted work when it fires.

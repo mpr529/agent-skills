@@ -601,7 +601,13 @@ unread file (`ff9fab1`).
 **D2. "No new commits at all" and "the push moved nothing" are different and get opposite
 answers**, in one table. The first exits without posting; the second posts the cheap
 artifact, because the push mechanically dismissed every sign-off. *Why:* the two were
-answered oppositely one section apart (`5289c45`).
+answered oppositely one section apart (`5289c45`). **"The push moved nothing" needs two
+things, not one**: every `range-diff` pair `=`, **and** an unchanged net patch
+(`git patch-id --stable` over `$BASE...<last>` against `$BASE...$REVIEWED`). `range-diff` does not
+pair merge commits, so a `bender-wk` merge that resolved a conflict its own way, or an author's
+merge with its own edits, prints every pair `=` over changed code and the cheap artifact would
+re-approve it unread (found in review of #241). A clean rebase and a clean merge read the same
+on both counts.
 *MUST · Principle: P6, P1 · Method: M7 · Check: auto*
 
 **D3. The `Security Review Required` label check comes before the exit, not after it.**

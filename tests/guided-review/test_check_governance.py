@@ -662,5 +662,43 @@ class TestPostAuditPinsEachFailWhenTheirSentenceIsRemoved(unittest.TestCase):
                     )
 
 
+class TestReReviewReviewPinsEachFailWhenTheirSentenceIsRemoved(unittest.TestCase):
+    """Each pin added in answer to the second review of the re-review PR goes red when
+    exactly the text it matches is removed, and says which pin it was."""
+
+    MEANINGS = (
+        "the rm -rf sits inside the guarded branch",
+        "the base tree is added, and its merge-base computed",
+        "the verify matches on the directory's name",
+        "the checklist stops before any worktree command when REPO is empty",
+        "the delta check compares the net patch",
+        "unchanged needs every pair",
+        "on a labelled PR a rebase still posts row two",
+    )
+
+    def test_every_pin_goes_red_when_its_own_text_is_removed(self):
+        check = _load_check_module()
+        pins = [p for p in check.PHRASES
+                if isinstance(p[1], str) and p[3].startswith(self.MEANINGS)]
+        self.assertEqual(len(pins), len(self.MEANINGS), [p[3] for p in pins])
+        for cid, rel, pattern, meaning in pins:
+            with self.subTest(pin=f"{cid} {rel}: {meaning}"):
+                with tempfile.TemporaryDirectory() as tmp:
+                    skill_copy = Path(tmp) / "guided-review"
+                    shutil.copytree(SKILL_SRC, skill_copy)
+                    target = skill_copy / rel
+                    text = target.read_text(encoding="utf-8")
+                    match = re.search(pattern, text, re.S)
+                    self.assertIsNotNone(match, "pin does not match the unmutated skill")
+                    target.write_text(text[:match.start()] + text[match.end():],
+                                      encoding="utf-8")
+                    result = _run_check(skill_copy)
+                    self.assertRegex(
+                        result.stdout,
+                        rf"FAIL\s+{cid} {re.escape(rel)}: {re.escape(meaning)} -- ",
+                        result.stdout[-800:],
+                    )
+
+
 if __name__ == "__main__":
     unittest.main()
