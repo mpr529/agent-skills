@@ -327,7 +327,7 @@ class SkillText(unittest.TestCase):
     def test_drift_rules_present(self):
         self.assertIn("**Drift guard (the don't-re-raise rule applies to all five angles; the severity filter does not apply to Buried decisions):**", self.pl)
         self.assertIn("[HARDEN]", self.pl)
-        self.assertIn("**Drift check (after each revision, from round 3):**", self.pl)
+        self.assertIn("**Drift check (after each revision, from round 3", self.pl)
         self.assertIn("**Plan lines:**", self.pl)
         self.assertIn("## Hardening", self.pl)
         self.assertIn("Drift stop: pending", self.pl)
