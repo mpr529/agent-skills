@@ -178,6 +178,28 @@ class DiffTests(unittest.TestCase):
         )
         self.assertEqual(code, 0, out)
 
+    def test_claude_md_change_does_not_require_bump(self):
+        code, out = self.scenario(
+            manifest(version="1.0.0"), lambda: self.write("skills/alpha/CLAUDE.md", "changed\n")
+        )
+        self.assertEqual(code, 0, out)
+
+    def test_nested_agents_md_change_does_not_require_bump(self):
+        code, out = self.scenario(
+            manifest(version="1.0.0"), lambda: self.write("skills/alpha/references/AGENTS.md", "changed\n")
+        )
+        self.assertEqual(code, 0, out)
+
+    def test_agents_md_with_skill_change_without_bump_fails(self):
+        def change():
+            self.write("skills/alpha/AGENTS.md", "changed\n")
+            self.write("skills/alpha/SKILL.md", "changed\n")
+
+        code, out = self.scenario(manifest(version="1.0.0"), change)
+        self.assertEqual(code, 1, out)
+        self.assertIn("skills/alpha/SKILL.md", out)
+        self.assertNotIn("skills/alpha/AGENTS.md", out)
+
     def test_skill_list_change_without_bump_fails(self):
         code, out = self.scenario(
             manifest(version="1.0.0"),
