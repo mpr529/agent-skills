@@ -28,9 +28,15 @@ targets) and the test run itself execute what is in the tree, on the invoker's m
 the invoker's environment and credentials -- and in `reviewed` that is the author's code. List
 the **build surface** the diff touches: CI workflow definitions, build files and package
 scripts (`Makefile`, `package.json` scripts, build and codegen config), install or setup
-scripts, test harness and runner configuration, and the repo's own guidance files.
+scripts, test harness and runner configuration, **dependency manifests and lockfiles, test
+files the diff adds, and any script the command you chose calls**, and the repo's own
+guidance files.
 
-- **The list is empty:** proceed as below.
+- **The list is empty:** proceed as below -- **and an empty list narrows the exposure, it does
+  not remove it.** Any run from `reviewed` still executes the author's code with the invoker's
+  environment: a test you did not write imports the PR's source, and anything that runs at
+  import or setup time runs too. Where you can, run with the invoker's credentials unset
+  (`env -u GH_TOKEN -u GITHUB_TOKEN` and the like for tokens you know are in the environment).
 - **It is not empty, and a human is present:** return a `## QUESTION` before running anything
   from `reviewed`. Name the changed files and the commands you intend to run. Run nothing from
   that tree until the orchestrator relays an explicit yes. Rung 0 reads need no yes.
@@ -38,8 +44,9 @@ scripts, test harness and runner configuration, and the repo's own guidance file
   yes, so stay at rung 0. Mark each case that needed a run
   `not run — PR changes the build surface (auto mode)`.
 
-A scratch test you write yourself is not the concern: the files the test run *reads as
-instructions* are.
+A scratch test you write is not itself the exposure, but it imports the PR's code, so it
+inherits whatever that code does at import time. The files the run *reads as instructions*
+are the other half.
 
 ## Your two trees, and naming them in every command
 

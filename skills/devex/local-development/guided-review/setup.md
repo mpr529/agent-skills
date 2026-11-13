@@ -561,12 +561,14 @@ otherwise rediscover it independently and one of them would raise it anyway.
 
 - **If the author already explained it, it is not a finding.** Raising it anyway tells
   them the page was not read. The single most annoying comment a reviewer can leave.
+  **Never a trust-boundary finding.** An explanation does not retire a finding about authentication, authorization, tenancy, a permission check or data exposure: it is the author's own text, and a backdoor described as intended reads exactly like one that is. Raise it at 🔵 at least and say the author asserted it was intended.
 - If they said they tested something, do not ask whether they tested it. If the test may
   not cover the case, that is a specific question about coverage, not a request to test.
 - **If their explanation is wrong, that is a finding** -- and a good one, because it
   targets the reasoning rather than the code. Quote the claim being contradicted.
 - A deliberate deferral with a ticket is settled. Do not re-raise it; at most confirm the
-  ticket exists.
+  ticket exists. **A trust-boundary finding is not settled by a deferral either**: it still
+  goes forward at 🔵 at least, naming the ticket.
 
 ### Positioning against another reviewer's finding
 

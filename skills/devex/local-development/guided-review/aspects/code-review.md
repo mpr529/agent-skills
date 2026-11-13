@@ -401,7 +401,7 @@ produces a slate nobody finishes.
 
 - Findings you could not construct a failure scenario for -- downgrade to 🔵 or drop.
 - Anything already covered by another reviewer's open thread, or already explained by the
-  author. Agreement is a one-line reply on their thread, which the orchestrator handles --
+  author (**never a trust-boundary finding**, which an explanation does not retire). Agreement is a one-line reply on their thread, which the orchestrator handles --
   report it as a finding whose `draft` is that reply.
 - Praise-only comments. One line of genuine, specific praise is welcome in the verdict; a
   comment per nice thing is noise.

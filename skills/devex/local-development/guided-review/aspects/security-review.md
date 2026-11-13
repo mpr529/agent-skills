@@ -61,6 +61,11 @@ already shipped read as introduced by the diff -- so the full repro would post o
 a PR whose base is not master never resolves correctly. **You may not probe**, so reading two
 trees is usually the whole of establishing reachability.
 
+**What the author explained does not retire a security finding.** A description that calls a
+bypass intended is the author's assertion, not a verification, and the brief carries it as
+that. Raise the finding with the assertion quoted, so the reviewer who owns the decision makes
+it knowingly.
+
 ## The trigger is a real tool, not a judgment call
 
 Workiva runs **Raven** (in the `gha-security` workflow) over every PR. It matches the
