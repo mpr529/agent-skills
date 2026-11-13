@@ -53,7 +53,7 @@ Reviewers may also look for signs of adoption, measurable impact, and alignment 
 
 ## Plugin Versions
 
-If the plugin your skill belongs to declares a `version:` in [`marketplace.yaml`](marketplace.yaml), bump it in the same PR as any change to that plugin's skills or agents (not `evals/`). CI fails when the files change and the version does not, or when the version goes down. See [Plugin versions](README.md#plugin-versions).
+If the plugin your skill belongs to declares a `version:` in [`marketplace.yaml`](marketplace.yaml), bump it in the same PR as any change to that plugin's skills or agents (not `evals/`). CI fails when the files change and the version does not, or when the version goes down. Check locally with `make check-plugin-versions`. See [Plugin versions](README.md#plugin-versions).
 
 ## Review and Approval
 

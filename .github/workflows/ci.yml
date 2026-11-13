@@ -39,12 +39,12 @@ jobs:
       # went green against an older base cannot ship a version another PR already used.
       - name: Validate versions against the previous commit
         if: github.event_name != 'pull_request'
-        run: python3 .github/scripts/check_plugin_versions.py --base HEAD^
+        run: make check-plugin-versions BASE=HEAD^
       - name: Validate versions against the base branch
         if: github.event_name == 'pull_request'
         env:
           BASE_REF: ${{ github.base_ref }}
-        run: python3 .github/scripts/check_plugin_versions.py --base "origin/$BASE_REF"
+        run: make check-plugin-versions BASE="origin/$BASE_REF"
 
   tests:
     runs-on: small-al2023
