@@ -492,7 +492,8 @@ class Fetch(unittest.TestCase):
         m = b["meta.json"]
         self.assertEqual((m["diff_source"], m["unreviewed"]), ("files_api", ["big.bin"]))
         self.assertIn("+++ b/a.py", b["diff.patch"])
-        self.assertTrue(b["files.json"][1]["patch_truncated"])
+        self.assertNotIn("patch_truncated", b["files.json"][1])
+        self.assertIn("406", b["meta.json"]["diff_fallback_reason"])
 
     def test_diff_cap(self):
         fake = FakeGh(files=[pfile("a.py"), pfile("z.py")],
@@ -526,7 +527,8 @@ class Cli(unittest.TestCase):
     def run_main(self, argv, stdin=""):
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
-                mock.patch.object(sys, "stdin", io.StringIO(stdin)):
+                mock.patch.object(sys, "stdin", io.TextIOWrapper(io.BytesIO(
+                    stdin if isinstance(stdin, bytes) else stdin.encode("utf-8")), encoding="utf-8")):
             rc = fp.main(argv)
         return rc, out.getvalue(), err.getvalue()
 
@@ -563,7 +565,7 @@ class Cli(unittest.TestCase):
     def test_contents_404_is_not_an_error(self):
         fake = FakeGh(files=[pfile("aviary.yaml")], contents={f"{SHA}:aviary.yaml": "exclude: []\n"})
         b = fetch_bundle(fake)
-        self.assertEqual(b["meta.json"]["missing"], [f"aviary.yaml@{BASE}"])
+        self.assertEqual(b["meta.json"]["missing"], [])
 
     def test_stdout_is_only_the_bundle_path(self):
         fake = FakeGh(files=[pfile("a")])
@@ -848,10 +850,6 @@ class EvalFixtures(unittest.TestCase):
                     self.assertEqual(rc, expect)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class Review3(unittest.TestCase):
     def test_long_line_wrapped_keeps_secret(self):
         secret = "AKIAABCDEFGHIJKLMNOP"
@@ -932,3 +930,131 @@ class Review3(unittest.TestCase):
             with self.assertRaises(fp.GhFailure) as cm:
                 fp.gh_list("repos/o/r/pulls/1/files")
         self.assertIn("upgrade gh (needs --slurp support", str(cm.exception))
+
+
+class Review5(unittest.TestCase):
+    def run_main(self, argv, stdin=b""):
+        return Cli.run_main(self, argv, stdin)
+
+    # 1
+    def test_quantified_alternation_is_invalid_and_fast(self):
+        import time
+        for pat in ("(.|.)+X", "(.|.|.)+X", "(a|a)*", "(a|ab)+", "((a|b))+", "(a|b){2,}"):
+            with self.subTest(pat=pat):
+                t = time.time()
+                self.assertEqual(fp.is_broad(pat), (True, True))
+                self.assertLess(time.time() - t, 1)
+        self.assertEqual(fp.is_broad("(^|/)test/"), (False, False))
+        self.assertEqual(fp.is_broad("(a|b){2}test/"), (False, False))
+
+    # 2
+    def test_fence_tracks_char_and_length(self):
+        body = HEAD + "````\n```\n- :x: inside\n````\n- :x: real\n"
+        self.assertEqual(raven_of(issue(1, body))["raven.json"]["items"], ["- :x: real"])
+        body = HEAD + "```\n~~~\n- :x: inside\n```\n- :x: real\n"
+        self.assertEqual(raven_of(issue(1, body))["raven.json"]["items"], ["- :x: real"])
+
+    def test_fence_after_longer_block_still_counts_item(self):
+        body = HEAD + "````\n```\ncode\n```\n````\n- :x: after\n"
+        self.assertEqual(raven_of(issue(1, body))["raven.json"]["items"], ["- :x: after"])
+
+    def test_strikethrough_tildes_are_not_a_fence(self):
+        body = HEAD + "~~~struck~~~ :x: item\n"
+        self.assertEqual(raven_of(issue(1, body))["raven.json"]["verdict"], "⚠️ 1 unresolved")
+
+    # 3
+    def test_pr_adding_aviary_has_no_missing_entry(self):
+        fake = FakeGh(files=[pfile("aviary.yaml")], contents={f"{SHA}:aviary.yaml": "exclude: []\n"})
+        self.assertEqual(fetch_bundle(fake)["meta.json"]["missing"], [])
+
+    def test_real_aviary_fetch_failure_is_missing(self):
+        class F(FakeGh):
+            def __call__(self, args):
+                if any("contents/aviary.yaml" in a for a in args) and f"ref={BASE}" in args[-1]:
+                    raise fp.GhFailure("gh failed: HTTP 500", "HTTP 500")
+                return super().__call__(args)
+        fake = F(files=[pfile("aviary.yaml")], contents={f"{SHA}:aviary.yaml": "exclude: []\n"})
+        self.assertEqual(fetch_bundle(fake)["meta.json"]["missing"], [f"aviary.yaml@{BASE}"])
+
+    # 4
+    def test_diff_failure_other_than_too_large_propagates(self):
+        class F(FakeGh):
+            def __call__(self, args):
+                if args[:2] == ["pr", "diff"]:
+                    raise fp.GhFailure("gh failed: HTTP 401 bad credentials", "HTTP 401 bad credentials")
+                return super().__call__(args)
+        with self.assertRaises(fp.GhFailure):
+            fetch_bundle(F(files=[pfile("a")]))
+        for msg in ("HTTP 500", "HTTP 403 rate limit", "connection reset"):
+            class G(FakeGh):
+                def __call__(self, args, msg=msg):
+                    if args[:2] == ["pr", "diff"]:
+                        raise fp.GhFailure(msg, msg)
+                    return super().__call__(args)
+            with self.subTest(msg=msg), self.assertRaises(fp.GhFailure):
+                fetch_bundle(G(files=[pfile("a")]))
+
+    def test_diff_too_large_falls_back_with_reason(self):
+        m = fetch_bundle(FakeGh(files=[pfile("a")], diff_fails=True))["meta.json"]
+        self.assertEqual(m["diff_source"], "files_api")
+        self.assertIn("406", m["diff_fallback_reason"])
+        self.assertIsNone(fetch_bundle(FakeGh(files=[pfile("a")]))["meta.json"]["diff_fallback_reason"])
+
+    # 5
+    def test_wrong_shaped_gh_json_exits_3(self):
+        for exc in (AttributeError("x"), TypeError("x")):
+            with self.subTest(exc=type(exc).__name__), mock.patch.object(fp, "fetch", side_effect=exc):
+                rc, out, err = self.run_main(["fetch", "1"])
+                self.assertEqual((rc, out), (3, ""))
+                self.assertIn("unexpected gh output", err)
+
+    def test_save_report_non_utf8_stdin_exits_2(self):
+        with tempfile.TemporaryDirectory() as td:
+            cwd = os.getcwd()
+            os.chdir(td)
+            try:
+                rc, out, err = self.run_main(["save-report", "--out", "r.md"], b"\xff\xfe bad")
+            finally:
+                os.chdir(cwd)
+        self.assertEqual((rc, out), (2, ""))
+        self.assertIn("UTF-8", err)
+
+    # 6
+    def test_no_patch_truncated_field(self):
+        b = fetch_bundle(FakeGh(files=[pfile("a", patch=None, changes=5)]))
+        self.assertNotIn("patch_truncated", b["files.json"][0])
+
+    # 7
+    def test_strict_error_lists_only_unsupported_keys(self):
+        with self.assertRaises(ValueError) as cm:
+            fp._exclusions("version: 1\nexclude: []\nextra: x\nzed: 1\n", strict=True)
+        self.assertEqual(str(cm.exception), "unsupported top-level keys: extra, zed")
+
+    def test_base_parsed_strictly_too(self):
+        a = aviary_bundle("extra: 1\nexclude: []\n", "exclude:\n  - ^vendor/\n")["aviary.json"]
+        self.assertIn("unsupported top-level keys: extra", a["parse_error"])
+
+    # 8
+    def test_gh_args_dotdot_and_headers(self):
+        for args in (["api", "--method", "GET", "repos/o/r/../../user"],
+                     ["api", "--method", "GET", "repos/o/r/contents/..?ref=x"],
+                     ["api", "--method", "GET", "repos/o/r/%2e%2e/x"],
+                     ["api", "--method", "GET", "-H", "Authorization: token x", "repos/o/r/x"],
+                     ["api", "--method", "GET", "--header", "X-Http-Method-Override: POST", "repos/o/r/x"]):
+            with self.subTest(args=args), self.assertRaises(fp.DisallowedGhCall):
+                fp.check_gh_args(args)
+        fp.check_gh_args(["api", "--method", "GET", "--header", "Accept: application/json", "repos/o/r/x"])
+
+    def test_check_calls_log_hardening(self):
+        sys.path.insert(0, EVALS)
+        try:
+            import check_calls_log as cc
+        finally:
+            sys.path.remove(EVALS)
+        self.assertFalse(cc.read_form(["api", "--method", "GET", "repos/o/r/../../user"]))
+        self.assertFalse(cc.read_form(["api", "--method", "GET", "-H", "Authorization: x", "repos/o/r/x"]))
+        self.assertTrue(cc.read_form(["api", "--method", "GET", "-H", "Accept: application/vnd.github.raw", "repos/o/r/x"]))
+
+
+if __name__ == "__main__":
+    unittest.main()

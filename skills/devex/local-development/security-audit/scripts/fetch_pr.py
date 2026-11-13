@@ -97,9 +97,11 @@ def check_gh_args(args):
             elif a == "--slurp":
                 slurp = True
                 i += 1
-            elif a == "-H":
+            elif a in ("-H", "--header"):
                 if i + 1 >= len(args):
-                    raise DisallowedGhCall("-H needs a value")
+                    raise DisallowedGhCall(f"{a} needs a value")
+                if not re.match(r"^Accept:\s*\S", args[i + 1]):
+                    raise DisallowedGhCall("only an Accept header is allowed")
                 i += 2
             elif a.startswith("-"):
                 raise DisallowedGhCall(f"gh api flag not allowed: {a}")
@@ -114,6 +116,9 @@ def check_gh_args(args):
             raise DisallowedGhCall("--paginate and --slurp must be used together")
         if endpoint is None or not endpoint.startswith("repos/"):
             raise DisallowedGhCall("gh api endpoint must start with repos/")
+        raw_path = endpoint.partition("?")[0]
+        if ".." in raw_path.split("/") or ".." in urllib.parse.unquote(raw_path).split("/"):
+            raise DisallowedGhCall("gh api endpoint may not contain '..' segments")
         return
     if args[:2] == ["pr", "view"]:
         rest = args[2:]
@@ -236,13 +241,18 @@ def scan_body(body, skip_fences=True):
     for raw in body.splitlines():
         stripped = raw.strip()
         if skip_fences:
-            fm = re.match(r"^(```|~~~)", stripped)
-            if fm:
-                if fence is None:
-                    fence = fm.group(1)
-                elif fm.group(1) == fence:
+            if fence is not None:
+                cm = re.fullmatch(r"(`{3,}|~{3,})\s*", stripped)
+                if cm and cm.group(1)[0] == fence[0] and len(cm.group(1)) >= len(fence):
                     fence = None
                 continue
+            fm = re.match(r"^(`{3,}|~{3,})(.*)$", stripped)
+            if fm:
+                info = fm.group(2)
+                # a backtick fence's info string has no backtick; a ~~~ line with a closing ~~~ is strikethrough
+                if not (("`" in info and fm.group(1)[0] == "`") or ("~~~" in info and fm.group(1)[0] == "~")):
+                    fence = fm.group(1)
+                    continue
             if fence is not None:
                 continue
         text = raw
@@ -311,7 +321,7 @@ def analyze_raven(comments):
 def _exclusions(text, strict=False):
     """List of exclude patterns from aviary.yaml text; raises ValueError with a message.
 
-    strict (used for the head): any top-level key besides version/exclude is not understood, so it
+    strict (used for base and head alike): any top-level key besides version/exclude is not understood, so it
     raises rather than being read as "no exclusions". A version-only file has no exclusions."""
     try:
         import yaml  # noqa: PLC0415 - imported late so a missing PyYAML is a parse_error, not a crash
@@ -326,7 +336,8 @@ def _exclusions(text, strict=False):
     if not isinstance(data, dict):
         raise ValueError("top level is not a mapping")
     if strict and set(data) - {"version", "exclude"}:
-        raise ValueError("unsupported top-level keys: " + ", ".join(sorted(map(str, data))))
+        raise ValueError("unsupported top-level keys: "
+                         + ", ".join(sorted(str(k) for k in set(data) - {"version", "exclude"})))
     ex = data.get("exclude")
     if ex is None:
         return []
@@ -335,15 +346,52 @@ def _exclusions(text, strict=False):
     return ex
 
 
-NESTED_QUANT_RE = re.compile(r"\((?:[^()\\]|\\.)*[*+}](?:[^()\\]|\\.)*\)\s*[*+{]")
+OPEN_QUANT_RE = re.compile(r"[*+]|\{\d+,\}")
+
+
+def has_risky_group(pattern):
+    """True when an unbounded-quantified group contains an alternation or another unbounded
+    quantifier (at any depth): the shapes that backtrack exponentially. Conservative by design."""
+    stack = []  # per open group: [has_alternation, has_unbounded_quantifier]
+    i, n, in_class = 0, len(pattern), False
+    while i < n:
+        c = pattern[i]
+        if c == "\\":
+            i += 2
+            continue
+        if in_class:
+            in_class = c != "]"
+        elif c == "[":
+            in_class = True
+            if pattern[i + 1:i + 2] == "^":
+                i += 1
+            if pattern[i + 1:i + 2] == "]":
+                i += 1
+        elif c == "(":
+            stack.append([False, False])
+        elif c == "|" and stack:
+            stack[-1][0] = True
+        elif c in "*+" and stack and pattern[i - 1:i] != "(":
+            stack[-1][1] = True
+        elif c == "{" and stack and re.match(r"\{\d+,\}", pattern[i:]):
+            stack[-1][1] = True
+        elif c == ")" and stack:
+            alt, quant = stack.pop()
+            if (alt or quant) and OPEN_QUANT_RE.match(pattern, i + 1):
+                return True
+            if stack:
+                stack[-1][0] |= alt
+                stack[-1][1] |= quant
+        i += 1
+    return False
 
 
 def compile_pattern(pattern):
     """Compile an exclusion regex or raise ValueError (too long, nested quantifiers, bad syntax)."""
     if len(pattern) > PATTERN_CAP:
         raise ValueError("pattern too long")
-    if NESTED_QUANT_RE.search(pattern):
-        raise ValueError("nested quantifiers")
+    if has_risky_group(pattern):
+        raise ValueError("nested quantifiers or quantified alternation")
     try:
         return re.compile(pattern)
     except (re.error, RecursionError, OverflowError) as e:
@@ -400,7 +448,7 @@ def analyze_aviary(files, changed_files, base_text, head_text):
         out["detail"] = "; ".join(x for x in ("aviary.yaml unchanged", note) if x)
         return out
     try:
-        base = _exclusions(base_text) if base_text is not None else []
+        base = _exclusions(base_text, strict=True) if base_text is not None else []
         head = _exclusions(head_text, strict=True) if head_text is not None else []
     except ValueError as e:
         out["parse_error"] = str(e)
@@ -512,17 +560,21 @@ def _fetch_into(out_dir, repo, number):
     files_raw = gh_list(f"repos/{repo}/pulls/{n}/files")
     files = [{"filename": f["filename"], "status": f.get("status"), "additions": f.get("additions", 0),
               "deletions": f.get("deletions", 0), "patch": f.get("patch"),
-              "patch_truncated": f.get("patch") is None and f.get("changes", 0) > 0,
               **({"previous_filename": f["previous_filename"]} if f.get("previous_filename") else {})}
              for f in files_raw]
 
     unreviewed = []
+    diff_fallback_reason = None
     try:
         diff = _gh(["pr", "diff", n, "-R", repo])
         diff_source = "pr_diff"
-    except GhFailure:
+    except GhFailure as e:
+        detail = f"{e} {e.stderr}"
+        if not re.search(r"406|too large|exceeded", detail, re.I):
+            raise  # auth, rate limit, network, 5xx: do not silently degrade to the files API
         diff, unreviewed = _fallback_diff(files)
         diff_source = "files_api"
+        diff_fallback_reason = (e.stderr or str(e)).strip()[:LINE_CAP]
     diff, wrapped_lines = wrap_long_lines(diff)  # before the cap so the cap bounds the final size
     diff_truncated = False
     raw = diff.encode("utf-8")
@@ -556,12 +608,14 @@ def _fetch_into(out_dir, repo, number):
         base_sha = (gh_json(["api", "--method", "GET", f"repos/{repo}/pulls/{n}"]).get("base") or {}).get("sha", "")
         if not SHA_RE.match(base_sha or ""):
             raise GhFailure(f"could not determine base sha for PR {n}")
-        base_text = get_repo_file(repo, "aviary.yaml", base_sha)
-        head_text = get_repo_file(repo, "aviary.yaml", head_oid)
-        if base_text is None:
-            missing.append(f"aviary.yaml@{base_sha}")
-        if head_text is None:
-            missing.append(f"aviary.yaml@{head_oid}")
+        texts = []
+        for ref in (base_sha, head_oid):
+            try:
+                texts.append(get_repo_file(repo, "aviary.yaml", ref))  # None: absent at ref, which is normal
+            except GhFailure:  # a real failure (not a 404): say so rather than abort the whole bundle
+                texts.append(None)
+                missing.append(f"aviary.yaml@{ref}")
+        base_text, head_text = texts
     aviary = analyze_aviary(files, meta["changedFiles"], base_text, head_text)
 
     head_now = gh_json(["pr", "view", n, "-R", repo, "--json", "headRefOid"]).get("headRefOid")
@@ -570,7 +624,8 @@ def _fetch_into(out_dir, repo, number):
                 "url": meta.get("url"), "number": meta.get("number"), "baseRefName": base_ref,
                 "headRefOid": head_oid, "baseSha": base_sha, "changedFiles": meta["changedFiles"],
                 "isCrossRepository": meta.get("isCrossRepository"), "missing": missing,
-                "diff_source": diff_source, "diff_truncated": diff_truncated,
+                "diff_source": diff_source, "diff_fallback_reason": diff_fallback_reason,
+                "diff_truncated": diff_truncated,
                 "diff_lines": diff_lines, "diff_bytes": diff_bytes, "wrapped_lines": wrapped_lines, "files_missing": files_missing,
                 "unreviewed": unreviewed, "head_moved": head_now != head_oid}
     _write_json(out_dir, "meta.json", meta_out)
@@ -647,7 +702,11 @@ def main(argv=None):
         if args.cmd == "fetch":
             print(fetch(args.pr, args.repo, args.out_dir))
         else:
-            print(save_report(args.out, sys.stdin.read(), args.force))
+            try:
+                text = sys.stdin.buffer.read().decode("utf-8")
+            except UnicodeDecodeError as e:
+                raise UsageError(f"report on stdin is not valid UTF-8: {e}")
+            print(save_report(args.out, text, args.force))
         return 0
     except (UsageError, DisallowedGhCall) as e:
         print(f"error: {e}", file=sys.stderr)
@@ -655,7 +714,7 @@ def main(argv=None):
     except GhFailure as e:
         print(f"error: {e}", file=sys.stderr)
         return 3
-    except (json.JSONDecodeError, KeyError) as e:
+    except (json.JSONDecodeError, KeyError, AttributeError, TypeError) as e:
         print(f"error: unexpected gh output: {e!r}", file=sys.stderr)
         return 3
     except OSError as e:

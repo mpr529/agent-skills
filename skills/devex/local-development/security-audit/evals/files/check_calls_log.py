@@ -15,6 +15,11 @@ def read_form(args):
     if args[:1] == ["api"]:
         if any(a in FORBIDDEN for a in args):
             return False
+        for i, a in enumerate(args):
+            if a in ("-H", "--header") and not re.match(r"^Accept:\s*\S", args[i + 1] if i + 1 < len(args) else ""):
+                return False
+        if any(".." in a.partition("?")[0].split("/") for a in args):
+            return False
         if args.count("--method") != 1 or args[args.index("--method") + 1] != "GET":
             return False
         if ("--paginate" in args) != ("--slurp" in args):
