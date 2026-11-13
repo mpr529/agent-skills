@@ -130,6 +130,7 @@ Exit 0: done. Exit 1 (the table was edited after Step 3): re-run Step 3 and both
 `revise <file>`: copy the file to `$OUT/03-dev-plan.md` and edit it there.
 - Address every finding or request you were given, keeping the format.
 - **D-numbers are stable.** Kept items keep their numbers. A removed item leaves a gap (never renumber). A new item takes the next number after the highest ever used in this plan. Reviewers refer to D-numbers across rounds.
+- **`simplify`** (asked for by pr-lifecycle after a drift stop): cut anything that is not needed to implement or review the decisions. Drop edge-case rules, test-plan lines and reference prose that back no D-item or the Approach section, and merge duplicated bullets. Keep D-numbers (stable), `## Value gate`, `## Out of scope` and the Approach. Regenerate the scope facts (Step 3) and list what was removed, one line each, so the next critic can be told.
 - More than 6 items: move the lowest-impact ones to Risks or Edge-case rules.
 - **Legacy plan** (no `## Review these first` or no scope-facts markers): restructure it into the format, pulling the human calls out of Key decisions into Review these first, and add `## Scope facts` with an empty marker pair right after Review these first.
 - Change only the text between the markers through Step 3; then run Step 4.

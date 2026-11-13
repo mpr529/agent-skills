@@ -325,12 +325,13 @@ class SkillText(unittest.TestCase):
         self.assertRegex(self.pl, r"(?m)^  version: 2\.22\.0$")
 
     def test_drift_rules_present(self):
-        self.assertIn("**Drift guard (applies to every angle except Buried decisions):**", self.pl)
+        self.assertIn("**Drift guard (the don't-re-raise rule applies to all five angles; the severity filter does not apply to Buried decisions):**", self.pl)
         self.assertIn("[HARDEN]", self.pl)
         self.assertIn("**Drift check (after each revision, from round 3):**", self.pl)
         self.assertIn("**Plan lines:**", self.pl)
         self.assertIn("## Hardening", self.pl)
-        self.assertIn("Drift stop:", self.pl)
+        self.assertIn("Drift stop: pending", self.pl)
+        self.assertIn("**`simplify`**", self.pp)
         self.assertIn("**Reuse check.**", self.pp)
 
     def test_d_item_word_limit(self):
