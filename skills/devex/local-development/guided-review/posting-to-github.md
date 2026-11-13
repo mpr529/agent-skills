@@ -693,8 +693,13 @@ python3 "$PAYLOAD_TOOL" watermark \
   --body $REVIEW_DIR/post-body.md \
   --output $REVIEW_DIR/post-body.watermarked.md \
   "${WATERMARK_ARGS[@]}"
+# guided mode:
 python3 "$PAYLOAD_TOOL" verify-reply \
-  --body $REVIEW_DIR/post-body.watermarked.md   # add --mode auto in auto mode
+  --body $REVIEW_DIR/post-body.watermarked.md
+# auto mode -- the flag is yours to pass; the default is guided, which skips the lead-in
+# and _Blocks:_ checks:
+python3 "$PAYLOAD_TOOL" verify-reply --mode auto \
+  --body $REVIEW_DIR/post-body.watermarked.md
 gh api repos/{owner}/{repo}/pulls/<n>/comments \
   -X POST -f body="$(cat $REVIEW_DIR/post-body.watermarked.md)" \
   -F in_reply_to=<first_comment_id>

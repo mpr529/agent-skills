@@ -800,7 +800,8 @@ Re-read the drafted set as the author will, and cut:
   `## COVERAGE`.
 - **Rows dressed up as findings.** "I tested X and it passed" is a table row, never a
   comment.
-- Anything already explained by the author or covered by another reviewer's open thread.
+- Anything already explained by the author or covered by another reviewer's open thread
+  (**never a trust-boundary finding**, which an explanation does not retire).
 - Praise-only comments. Two comments that are really one point in two places.
 - Comments on generated files, vendored code, or lockfiles.
 - **Anything you reached by reading the code rather than exercising it**, when code review is

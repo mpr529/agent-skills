@@ -733,10 +733,20 @@ class TestPostAuditChecks(unittest.TestCase):
     def test_f24_fails_when_the_reply_recipe_skips_verify_reply(self):
         result = self._mutated(
             "posting-to-github.md",
-            "python3 \"$PAYLOAD_TOOL\" verify-reply \\\n  --body $REVIEW_DIR/post-body.watermarked.md   # add --mode auto in auto mode\n",
+            "# guided mode:\npython3 \"$PAYLOAD_TOOL\" verify-reply \\\n  --body $REVIEW_DIR/post-body.watermarked.md\n"
+            "# auto mode -- the flag is yours to pass; the default is guided, which skips the lead-in\n"
+            "# and _Blocks:_ checks:\npython3 \"$PAYLOAD_TOOL\" verify-reply --mode auto \\\n  --body $REVIEW_DIR/post-body.watermarked.md\n",
             "",
         )
         assert_check_fails(self, result, "F24", r"never runs verify-reply")
+
+    def test_f24_fails_when_the_recipe_shows_no_auto_mode_command(self):
+        result = self._mutated(
+            "posting-to-github.md",
+            "verify-reply --mode auto \\\n",
+            "verify-reply \\\n",
+        )
+        self.assertRegex(result.stdout, r"FAIL\s+F24 posting-to-github.md: the reply recipe never shows", result.stdout)
 
     def test_f22_fails_when_a_recipe_selects_the_audit_comment_by_heading_alone(self):
         result = self._mutated(
@@ -844,6 +854,37 @@ class TestE12ClaimGuard(unittest.TestCase):
             target.write_text(original.replace(guard, "", 1), encoding="utf-8")
             result = _run_check(skill_copy)
             self.assertRegex(result.stdout, r"FAIL\s+E12", result.stdout)
+
+
+class TestPostAuditPinsEachFailWhenTheirSentenceIsRemoved(unittest.TestCase):
+    """A pin nobody has watched fail is not a check. For every phrase pin added by the
+    post-merge audit work, delete exactly the text it matches and require that pin, and
+    that pin's own message, to go red."""
+
+    IDS = {"B20", "B21", "E11", "E12", "F22", "F23", "F24"}
+
+    def test_every_pin_goes_red_when_its_own_text_is_removed(self):
+        check = _load_check_module()
+        pins = [p for p in check.PHRASES
+                if p[0] in self.IDS and isinstance(p[1], str)]
+        self.assertGreaterEqual(len(pins), 20, "expected the audit pins to be present")
+        for cid, rel, pattern, meaning in pins:
+            with self.subTest(pin=f"{cid} {rel}: {meaning}"):
+                with tempfile.TemporaryDirectory() as tmp:
+                    skill_copy = Path(tmp) / "guided-review"
+                    shutil.copytree(SKILL_SRC, skill_copy)
+                    target = skill_copy / rel
+                    text = target.read_text(encoding="utf-8")
+                    match = re.search(pattern, text, re.S)
+                    self.assertIsNotNone(match, "pin does not match the unmutated skill")
+                    target.write_text(text[:match.start()] + text[match.end():],
+                                      encoding="utf-8")
+                    result = _run_check(skill_copy)
+                    self.assertRegex(
+                        result.stdout,
+                        rf"FAIL\s+{cid} {re.escape(rel)}: {re.escape(meaning)} -- ",
+                        result.stdout[-800:],
+                    )
 
 
 if __name__ == "__main__":
