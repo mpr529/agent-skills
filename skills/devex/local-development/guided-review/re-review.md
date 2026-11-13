@@ -50,14 +50,29 @@ git range-diff "$BASE..<last_reviewed_sha>" "$BASE..$REVIEWED"
 git range-diff "$BASE..<last_reviewed_sha>" "$BASE..$REVIEWED" \
   | awk '$1 ~ /^([0-9]+|-):$/ && $3 != "=" {print $2; print $5}' | grep -E '^[0-9a-f]+$' \
   | while read -r c; do git show --name-only --format= "$c"; done | sort -u
+
+# `range-diff` skips merge commits, so a merge that resolved a conflict its own way leaves
+# every pair `=`. Compare the two net PR patches as well; patch-ids ignore line numbers and
+# index lines, so a clean rebase or clean merge still reads the same.
+old=$(git diff "$BASE...<last_reviewed_sha>" | git patch-id --stable | cut -d' ' -f1)
+new=$(git diff "$BASE...$REVIEWED"           | git patch-id --stable | cut -d' ' -f1)
+[ "$old" = "$new" ] && echo "net patch unchanged" || echo "NET PATCH CHANGED"
 ```
+
+**Every pair `=` is not enough on its own.** A `bender-wk` merge with a conflict it resolved,
+or an author's merge with its own edits, is a merge commit, which `range-diff` does not pair --
+so it prints `=` for the PR's own commits while the code under them changed. Reproduced in a
+scratch repo: an evil merge printed every pair `=` and a different net patch-id; a clean rebase
+and a clean merge printed `=` and the same patch-id. **When the pairs are all `=` and the net
+patch changed, the delta is real**: treat every file in `git diff --name-only "$BASE...$REVIEWED"`
+as touched, and do not post the cheap artifact over it.
 
 **Do not use a three-dot compare for this, and do not read an empty one as "unchanged".**
 `old...new` diffs from the *merge-base*, so after a rebase onto a moved base it reports the
 whole PR **plus every upstream commit** -- never zero, even for a rebase that changed nothing --
 and a force-push that *drops* a commit reports **zero files** although the content changed. Both
 reproduced in a scratch repo, where `range-diff` against `$BASE` got each right (`=`/`=`, and
-`=`/`<`). **Only the pairing says unchanged: every pair `=`.** Anchoring both ranges at the
+`=`/`<`). **Only the pairing says unchanged: every pair `=` and the net patch unchanged.** Anchoring both ranges at the
 current `$BASE` is what keeps upstream commits out, and `$REVIEWED` is the PR head -- `HEAD`
 is wherever the invoker's checkout happens to be.
 
@@ -153,7 +168,7 @@ problem:
 
 | Axis | How | If it moved |
 |---|---|---|
-| **Code** | `commit_id` vs `headRefOid`, then the `range-diff` above | Scope to the delta, not the whole PR again. Every pair `=` means a rebase or force-push with no content change -- treat it as unchanged. **An empty three-dot compare is not that signal**: it is also what a force-push that drops commits looks like |
+| **Code** | `commit_id` vs `headRefOid`, then the `range-diff` above | Scope to the delta, not the whole PR again. Every pair `=` **and an unchanged net patch** means a rebase or force-push with no content change -- treat it as unchanged. Every pair `=` with a changed net patch is a merge that edited something. **An empty three-dot compare is not that signal**: it is also what a force-push that drops commits looks like |
 | **Conversation** | comments and replies newer than your `submitted_at` | Triage the threads. **A question addressed to you is the most actionable thing on the page**, and leading with it is the whole value of the invocation |
 | **CI** | current failures vs. what you saw | **New failures are new information even with no new commits** -- a rerun exposing a flake, or a dependency breaking underneath |
 | **Intent** | PR title, description, or base branch edited | Re-check the change against the stated intent; the author may have fixed a description you flagged. **A changed base is also the case the evidence ratchet handles worst** -- carried rows were verified against a different base, so carry nothing |
@@ -181,8 +196,10 @@ problem:
 >
 > - **Row two is not free.** `gha-security` is red again and `Merge Requirements Unmet` is
 >   back, so a cheap artifact claiming every sign-off still holds leaves the author blocked
->   while the pass reports success. Take [the labelled-PR branch](#classify-the-change-before-dispatching-anything)
->   instead: the marker is the one thing that lapsed, and it is the one thing to say and to re-grant.
+>   while the pass reports success. **Do row two as written -- the push dismissed the code and
+>   QA sign-offs too, so their re-approval is owed -- and also take**
+>   [the labelled-PR branch](#classify-the-change-before-dispatching-anything) **for the
+>   marker**, the one sign-off a tool reads and the one the artifact cannot re-grant.
 > - **Row one still exits**, because with no new commits the marker was never invalidated.
 >
 > This check comes before the exit, not after it. Reaching the exit first is how the warning
@@ -236,6 +253,10 @@ confused by a rebase.
 > still holds leaves the author blocked while the pass reports success. The other two
 > sign-offs are unaffected -- this is a claim about the security marker only, because it is
 > the one read by a tool rather than by a person.
+>
+> **That branch is written for the clean `bender-wk` merge, where code and QA still hold.**
+> After a rebase or an identical-diff force-push they do not: do row two's cheap artifact
+> first, then the marker steps below *in addition*.
 >
 > **So on a labelled PR a `bender-wk` merge is not an exit, even a clean one.** Do not stop
 > silently and do not post a blanket re-approval. Say to the invoker, plainly and first: *the

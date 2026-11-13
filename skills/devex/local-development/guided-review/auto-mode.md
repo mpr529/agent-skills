@@ -66,8 +66,11 @@ Three conditions end the pass without posting anything:
 **Each of these still removes the pass trees** when a QA worker ran, and then `$REVIEW_DIR`, as
 the posting path does below. Stopping means posting nothing, not leaving two registered
 worktrees behind. **So do the re-review exits that post nothing** (no new commits at all, a clean
-`bender-wk` merge; see [`re-review.md`](re-review.md)): they are not failures, but they end before `workflow.md` is read, so
-`$REVIEW_DIR` goes with them.
+`bender-wk` merge on a PR without the `Security Review Required` label; see
+[`re-review.md`](re-review.md)): they are not failures, but they end before `workflow.md` is read, so
+`$REVIEW_DIR` goes with them. **On a labelled PR** the merge lapsed the security marker: auto mode
+grants nothing, so it reports that the marker no longer counts and who can re-grant it, posts
+nothing, and still removes the directory.
 
 ## Write boundary
 
@@ -361,9 +364,10 @@ exists to catch.
    id. Replies follow [the reply shape](posting.md#a-reply-restates-none-of-this): no
    identifier, no icon unless severity changed, and still no `_Blocks:_` line. Do not
    resolve or unresolve.
-4. Remove the pass trees if a QA worker ran -- `git worktree remove --force` on
-   `$PASS_TREES/reviewed` and `$PASS_TREES/base`, as at
-   [the guided close](workflow.md#closing-message). Left behind, they survive into the next
+4. Remove the pass trees if a QA worker ran -- `git -C "$REPO" worktree remove --force` on
+   `$PASS_TREES/reviewed` and `$PASS_TREES/base`, then `prune` and verify, as
+   [the one checklist](setup.md#ending-the-pass-one-checklist-for-the-close-and-every-abort)
+   and [the guided close](workflow.md#closing-message) do. Left behind, they survive into the next
    pass on the same head, whose `git worktree add` then fails or reuses stale scratch tests.
    Then `rm -rf "$REVIEW_DIR"`, as at the guided close.
 5. Stop. There is no claim comment to edit forward. The count line names how many findings

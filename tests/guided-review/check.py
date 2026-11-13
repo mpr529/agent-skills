@@ -2282,6 +2282,24 @@ PHRASES = [
      "the directory is removed only when REVIEW_DIR is a pass directory, never when empty"),
     ("E10", "workflow.md", r"through the checklist's guard",
      "the guided close removes the directory through the guard"),
+    # The guard pins above prove the `case` header exists; these prove what sits inside it.
+    ("E10", "setup.md",
+     r'/\?\*/guided-review-\*\) \[ -d "\$REVIEW_DIR" \] && rm -rf "\$REVIEW_DIR"',
+     "the rm -rf sits inside the guarded branch, behind the -d test"),
+    ("E9", "SKILL.md",
+     r'git -C \"\$REPO\" worktree add --detach \"\$PASS_TREES/base\" '
+     r'\"\$\(git -C \"\$REPO\" merge-base \"\$BASE\" \"\$REVIEWED\"\)\"',
+     "the base tree is added, and its merge-base computed, naming the repository"),
+    ("E9", "setup.md", r'grep -q -F \"\$\(basename \"\$REVIEW_DIR\"\)\"',
+     "the verify matches on the directory's name, not its path (macOS /private/var)"),
+    ("E9", "setup.md", r': \"\$\{REPO:\?',
+     "the checklist stops before any worktree command when REPO is empty"),
+    ("D2", "re-review.md", r"NET PATCH CHANGED",
+     "the delta check compares the net patch, which sees a merge commit's own edits"),
+    ("D2", "re-review.md", r"every pair `=` and the net patch unchanged",
+     "unchanged needs every pair `=` and an unchanged net patch"),
+    ("D3", "re-review.md", r"do row two's cheap artifact\s+> first, then the marker steps",
+     "on a labelled PR a rebase still posts row two, and the marker steps are additional"),
 ]
 
 # M5: an example is a stronger instruction than a rule, and the reply example in

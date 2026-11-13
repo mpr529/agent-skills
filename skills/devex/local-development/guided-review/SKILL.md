@@ -64,7 +64,8 @@ one branch that reads `workflow.md` and never `gates.md`.
 
 **[`workflow.md`](workflow.md) is the largest of them, and the split is along the one branch
 that decides whether any of it is needed.** A pass that concludes there is nothing to post --
-a clean `bender-wk` master merge, no new commits at all, a session that wrote the code it was
+a clean `bender-wk` master merge on a PR without the `Security Review Required` label, no new
+commits at all, a session that wrote the code it was
 asked to review -- reaches its answer during setup and stops. Those are ordinary outcomes,
 not rare ones, and loading the whole workflow to decide not to run it was the cost this split
 removes.
@@ -833,8 +834,9 @@ is payload shape — never skip it because the line was already approved at the 
 Three rules on top:
 
 - **Skip it when nothing was dispatched.** A pass that concluded there is no
-  re-review to do -- a `bender-wk` clean merge, or a delta that misses everything you
-  reviewed -- posts nothing. Announcing a review you are not running is worse than
+  re-review to do -- a `bender-wk` clean merge on a PR without the label, or a delta that
+  misses everything you reviewed -- posts nothing. (On a labelled PR the lapsed security marker
+  is a security-only round, which does post.) Announcing a review you are not running is worse than
   silence.
 - **Never leave it dangling.** When the review posts, **edit the comment into a
   pointer** at them rather than leaving a stale "reviewing now". And when the pass
