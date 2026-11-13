@@ -100,6 +100,13 @@ gh pr view <n> --json number,title,body,author,baseRefName,baseRefOid,headRefNam
   > $REVIEW_DIR/pr.json
 ```
 
+**`baseRefOid` needs `gh` 2.63.0 or newer** (added November 2024). An older `gh` fails the whole
+fetch with `Unknown JSON field` and never writes `pr.json`, so every later step would run
+with an empty `$BASE`. On one, drop `baseRefOid` from the field list and take the base from the
+API instead -- `BASE=$(gh api repos/{owner}/{repo}/pulls/<n> --jq .base.sha)`, the same commit
+(`baseRefOid` and `.base.sha` matched on five PRs, merged and stacked ones included), at the
+cost of the second call the one-fetch rule avoids.
+
 **Do not read `$REVIEW_DIR/pr.json` whole.** It carries every changed file and every review body;
 the `jq` reads below are the point of writing it to a file rather than to the transcript.
 
@@ -161,6 +168,7 @@ REVIEWED=$(jq -r .headRefOid $REVIEW_DIR/pr.json)
 # the diff's other end. The base *branch* keeps moving -- so take the sha the PR
 # is actually against, once, from the same fetch as the head.
 BASE=$(jq -r .baseRefOid $REVIEW_DIR/pr.json)
+[[ "$BASE" =~ ^[0-9a-f]{40}$ ]] || echo "STOP: BASE is '$BASE', not a sha -- see the gh version note below" >&2
 
 # Shell variables do not survive between commands, so write them down once.
 printf 'REVIEWED=%s\nBASE=%s\n' "$REVIEWED" "$BASE" > "$REVIEW_DIR/state.env"
