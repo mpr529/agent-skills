@@ -89,12 +89,22 @@ same head then trips over.
    empty `$REVIEW_DIR` removes nothing instead of whatever a half-built path points at:
 
    ```bash
-   REVIEW_DIR=<the path printed above>
-   case "$REVIEW_DIR" in
-     /?*/guided-review-*) [ -d "$REVIEW_DIR" ] && rm -rf "$REVIEW_DIR" && echo "removed $REVIEW_DIR" ;;
-     *) echo "STOP: REVIEW_DIR='$REVIEW_DIR' is not a pass directory; removing nothing" >&2 ;;
-   esac
+   REVIEW_DIR=<the path printed above>; REPO=<the repo the trees were added to>
+   # The directory holds the trees' checkouts. Deleting it while git still lists one leaves a
+   # registered worktree pointing at nothing -- the failure this list exists to stop -- so
+   # step 3's verify is checked again here, and a tree still listed removes nothing.
+   if git -C "${REPO:?REPO is not set}" worktree list | grep -q -F "$(basename "$REVIEW_DIR")"; then
+     echo "STOP: a pass tree is still registered; removing nothing. Say so in the closing message" >&2
+   else
+     case "$REVIEW_DIR" in
+       /?*/guided-review-*) [ -d "$REVIEW_DIR" ] && rm -rf "$REVIEW_DIR" && echo "removed $REVIEW_DIR" ;;
+       *) echo "STOP: REVIEW_DIR='$REVIEW_DIR' is not a pass directory; removing nothing" >&2 ;;
+     esac
+   fi
    ```
+
+   **A tree still registered is reported and left, never deleted around**: the directory stays
+   until the invoker or a later pass can `git worktree remove` it.
 5. **Say what happened**, in the closing message or the abort's last line: what was stopped,
    taken back and removed -- and anything left behind, with its path.
 
