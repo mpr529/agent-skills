@@ -431,6 +431,12 @@ common enough to be worth not paying for up front.
 > git show "$REVIEWED:connections/merge_test.go"      # any file, at the reviewed commit
 > git grep -n 'func TestMergeRanges' "$REVIEWED" -- '*_test.go'
 > ```
+>
+> **Shell variables do not survive between calls, and an empty `$REVIEWED` fails silently:**
+> `"$REVIEWED:path"` becomes `:path`, the *index* of whatever checkout your shell is in -- the
+> wrong-tree read this warning exists to prevent, with no error. Write the sha out literally
+> from the brief, or begin the command with `REVIEWED=<sha>; : "${REVIEWED:?}"`. If
+> `git rev-parse --verify "$REVIEWED^{commit}"` fails, return a `## QUESTION`; do not read.
 
 #### Rung 0 mechanics: read the assertions, at the pinned sha
 
@@ -457,7 +463,8 @@ git show "$REVIEWED:connections/merge_test.go"
 
 # is anything skipped, and did the diff skip it?
 git grep -nE '\bt\.Skip\(|@Skip|@Ignore|it\.skip|xit\(|describe\.skip|pytest\.mark\.skip' "$REVIEWED"
-gh pr diff <n> -- '*test*' | grep -nE '^\+.*(Skip|skip|xit|Ignore)'
+git fetch origin "$BASE"   # `gh pr diff` takes no pathspec, and returns the live head
+git diff "$BASE...$REVIEWED" -- '*test*' | grep -nE '^\+.*(Skip|skip|xit|Ignore)'
 ```
 
 **That last one is worth running on every PR that touches tests:** a test disabled inside the

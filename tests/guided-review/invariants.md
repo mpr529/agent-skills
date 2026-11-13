@@ -804,6 +804,21 @@ text. This is [P21](principles.md#p21-say-what-you-verified-and-what-you-are-sup
 applied to what the author said: an assertion is not an observation.
 *MUST · Principle: P21, P4 · Method: M4 · Check: auto*
 
+**E12. A pinned sha is never read through an unset variable.** The skill says shell state may
+not survive between commands, yet `$REVIEWED` and `$BASE` were assumed to, and only
+`$REVIEW_DIR` was handled. With `$REVIEWED` empty, `"$REVIEWED:path"` becomes `:path` -- the
+index of whatever checkout the shell is in, which is the wrong-tree read
+[E5](#e-the-aspect-contract) exists to prevent, with no error -- and the claim comment posts
+publicly as "Reviewing now at  —". Setup now writes `state.env` beside `pr.json`; later
+commands source it, and any command that writes to GitHub or names a pinned sha adds
+`: "${REVIEWED:?}"`. Each aspect's pinned-read warning says the same and returns a
+`## QUESTION` when `git rev-parse --verify "$REVIEWED^{commit}"` fails. `check.py` fails if a
+claim recipe prints `$REVIEWED` unguarded. *Why:* post-merge audit of #234 (2026-11-13).
+Nothing downstream fails when the variable is empty
+([M4](editing.md#m4-silent-success-is-the-failure-mode-to-design-against)), so the guard is
+what makes the absence loud.
+*MUST · Principle: P6, P21 · Method: M4 · Check: auto*
+
 ## F. Posting
 
 **F1. Every reference to a finding is a link; a backticked identifier is an unlinked

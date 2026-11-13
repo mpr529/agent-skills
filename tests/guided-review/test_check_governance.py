@@ -746,6 +746,24 @@ class TestPostAuditChecks(unittest.TestCase):
         )
         assert_check_fails(self, result, "F22", r"aspects/security-review\.md: a recipe selects the audit comment by heading alone")
 
+    def test_f22_fails_when_prose_names_the_bot_but_the_selector_does_not_filter(self):
+        # The bot's name appearing nearby is not a filter on it.
+        result = self._mutated(
+            "aspects/security-review.md",
+            'select(.user.login == "btr-github-actions[bot]" and (.body | startswith("## Security Audit Results")))',
+            '# comes from btr-github-actions\' bot\nselect(.body | startswith("## Security Audit Results"))',
+        )
+        self.assertRegex(result.stdout, r"FAIL\s+F22", result.stdout)
+
+    def test_f15_ignores_a_printf_that_does_not_write_the_reply_body(self):
+        # An unrelated printf near the reply recipe, opening with an icon, is not a reply.
+        result = self._mutated(
+            "posting-to-github.md",
+            "gh api repos/{owner}/{repo}/pulls/<n>/comments \\\n  -X POST -f body=",
+            "printf '%s' '🔴 unrelated' > $REVIEW_DIR/other.md\ngh api repos/{owner}/{repo}/pulls/<n>/comments \\\n  -X POST -f body=",
+        )
+        self.assertNotRegex(result.stdout, r"FAIL\s+F15", result.stdout)
+
     def test_f22_fails_when_the_setup_selector_loses_the_author_filter(self):
         result = self._mutated(
             "security-selection.md",
@@ -812,6 +830,20 @@ class TestEvalsManifest(unittest.TestCase):
             with self.subTest(eval=e["id"]):
                 positive = [a for a in e["assertions"] if not absence.match(a)]
                 self.assertTrue(positive, f"eval {e['id']} asserts only absences")
+
+
+class TestE12ClaimGuard(unittest.TestCase):
+    def test_unguarded_claim_recipe_fails_e12(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            skill_copy = Path(tmp) / "guided-review"
+            shutil.copytree(SKILL_SRC, skill_copy)
+            target = skill_copy / "SKILL.md"
+            original = target.read_text(encoding="utf-8")
+            guard = ': "${REVIEWED:?not set -- source $REVIEW_DIR/state.env}"\n'
+            self.assertIn(guard, original, "fixture assumption about SKILL.md moved")
+            target.write_text(original.replace(guard, "", 1), encoding="utf-8")
+            result = _run_check(skill_copy)
+            self.assertRegex(result.stdout, r"FAIL\s+E12", result.stdout)
 
 
 if __name__ == "__main__":

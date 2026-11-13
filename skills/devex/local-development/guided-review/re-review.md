@@ -44,9 +44,11 @@ points at it -- and let `range-diff` pair the commits:
 git fetch origin "pull/<n>/head" "$BASE" <last_reviewed_sha>
 git range-diff "$BASE..<last_reviewed_sha>" "$BASE..$REVIEWED"
 
-# the files the delta could have touched: every file in a commit marked !, < or >
+# the files the delta could have touched: every file in a commit marked !, < or >.
+# Match the header lines only (`1:` or `-:` first): a `!` pair prints its interdiff body
+# underneath, and a body line with a hex-only word in it would otherwise reach `git show`.
 git range-diff "$BASE..<last_reviewed_sha>" "$BASE..$REVIEWED" \
-  | awk '$3 != "=" {print $2; print $5}' | grep -E '^[0-9a-f]+$' \
+  | awk '$1 ~ /^([0-9]+|-):$/ && $3 != "=" {print $2; print $5}' | grep -E '^[0-9a-f]+$' \
   | while read -r c; do git show --name-only --format= "$c"; done | sort -u
 ```
 
@@ -379,7 +381,7 @@ proposal is a set intersection rather than a second reading of the code:**
 # the delta's files, from the range-diff pipeline above (the compare fallback only
 # gives this list when its status is `ahead`)
 git range-diff "$BASE..<last_reviewed_sha>" "$BASE..$REVIEWED" \
-  | awk '$3 != "=" {print $2; print $5}' | grep -E '^[0-9a-f]+$' \
+  | awk '$1 ~ /^([0-9]+|-):$/ && $3 != "=" {print $2; print $5}' | grep -E '^[0-9a-f]+$' \
   | while read -r c; do git show --name-only --format= "$c"; done | sort -u
 ```
 

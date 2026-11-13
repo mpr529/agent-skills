@@ -790,6 +790,7 @@ Searching for it an hour later also works, and is one more call that can pick th
 comment:
 
 ```bash
+: "${REVIEWED:?not set -- source $REVIEW_DIR/state.env}"
 printf 'Reviewing now at %s — code review and QA. Will follow up with both.' "${REVIEWED:0:7}" > $REVIEW_DIR/post-body.md
 python3 "$PAYLOAD_TOOL" watermark \
   --body $REVIEW_DIR/post-body.md \
