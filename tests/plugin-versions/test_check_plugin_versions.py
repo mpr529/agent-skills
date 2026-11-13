@@ -172,6 +172,12 @@ class DiffTests(unittest.TestCase):
         )
         self.assertEqual(code, 0, out)
 
+    def test_maintainer_instruction_change_does_not_require_bump(self):
+        code, out = self.scenario(
+            manifest(version="1.0.0"), lambda: self.write("skills/alpha/AGENTS.md", "changed\n")
+        )
+        self.assertEqual(code, 0, out)
+
     def test_skill_list_change_without_bump_fails(self):
         code, out = self.scenario(
             manifest(version="1.0.0"),

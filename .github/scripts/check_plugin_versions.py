@@ -8,8 +8,8 @@ declares a version:
   * the version is lower than on the base, or was removed, or
   * the plugin's skill/agent files (or its skill list) changed and the version did not.
 
-A plugin with no `version:` on either side is not checked. Files under `evals/` and
-Python bytecode are not published, so changing them does not require a bump.
+A plugin with no `version:` on either side is not checked. Files under `evals/`,
+Python bytecode and `AGENTS.md`/`CLAUDE.md` are not published, so changing them does not require a bump.
 """
 import argparse
 import re
@@ -62,7 +62,12 @@ def content_paths(block):
 
 
 def is_published(path):
-    return "/evals/" not in path and "/__pycache__/" not in path and not path.endswith(".pyc")
+    return (
+        "/evals/" not in path
+        and "/__pycache__/" not in path
+        and not path.endswith(".pyc")
+        and Path(path).name not in ("AGENTS.md", "CLAUDE.md")
+    )
 
 
 def touches(path, entry):

@@ -8,7 +8,9 @@
         "README.md",
         "!skills/**/evals/**",
         "!skills/**/__pycache__/**",
-        "!skills/**/*.pyc"
+        "!skills/**/*.pyc",
+        "!skills/**/AGENTS.md",
+        "!skills/**/CLAUDE.md"
     ],
     "scripts": {
         "validate:skills": "find . -name 'SKILL.md' -not -path '*/node_modules/*' -exec dirname {} \\; | xargs -I{} pnpm exec skills-ref validate {}",

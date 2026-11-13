@@ -119,7 +119,7 @@ All contributions go through pull requests and must meet the standards in [`CONT
 
 ## Published package contents
 
-The `@workiva/agent-skills` npm package contains only `skills/`, `marketplace.yaml`, and this README, as set by the `files` field in [`package.json`](./package.json). Skill `evals/` directories and Python bytecode (`__pycache__/`, `*.pyc`) stay in the repository for local development but are not published. Skill runtime files such as `general-skill-creator/eval-viewer/` are published.
+The `@workiva/agent-skills` npm package contains only `skills/`, `marketplace.yaml`, and this README, as set by the `files` field in [`package.json`](./package.json). Skill `evals/` directories, Python bytecode (`__pycache__/`, `*.pyc`) and maintainer instruction files (`AGENTS.md`, `CLAUDE.md` inside a skill) stay in the repository for local development but are not published. Maintainer files may link to repo paths such as `tests/`; published skill files must not link outside their own skill directory. Skill runtime files such as `general-skill-creator/eval-viewer/` are published.
 
 Run `pnpm test:pack` to build the tarball and check it. The check fails if the tarball contains an excluded path or is missing a skill listed in `marketplace.yaml`. CI runs the same check on every pull request.
 
