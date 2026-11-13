@@ -517,7 +517,7 @@ Tell the user to review `03-dev-plan` and re-run when ready.
    - **Test coverage gaps:** behavior the plan introduces that has no corresponding test plan entry
    - **Buried decisions:** a call that needs a human (a contract or interface change, user-visible behavior, a deviation from the ticket, something hard to undo) that is missing from `## Review these first`, e.g. settled inside a `[REFERENCE]` section. MED when the buried call changes a contract or user-visible behavior, otherwise LOW. Same one-line findings format.
 
-   **Drift guard (applies to every angle except Buried decisions):** give the critic the one-line `## Resolution` entries of earlier rounds and tell it not to re-raise resolved points, while still checking that each revision did not break something else. Flag as HIGH/MED/LOW only what an implementer would get wrong: failures, misbehavior, ambiguous contracts, untested new behavior. Optional hardening or nice-to-haves go under a separate `## Hardening` heading as `[HARDEN] {area}: {finding}`. They never count as MED+ and are exempt from the LOW resolution rule. Run one verifier over the whole Hardening list with the question "is any of these a real defect?"; promote each one it names to MED and treat it as a normal finding. Hardening items are shown to the human at the approval gate.
+   **Drift guard (applies to every angle except Buried decisions):** give the critic the one-line `## Resolution` entries of earlier rounds and tell it not to re-raise resolved points, while still checking that each revision did not break something else. Flag as HIGH/MED/LOW only what an implementer would get wrong: failures, misbehavior, ambiguous contracts, untested new behavior. Optional hardening or nice-to-haves go under a separate `## Hardening` heading as `[HARDEN] {section heading or file}: {finding}`. They never count as MED+ and are exempt from the LOW resolution rule. Run one verifier over the whole Hardening list with the question "is any of these a real defect?"; promote each one it names to MED and treat it as a normal finding. Hardening items are shown to the human at the approval gate.
 
 3. **Adversarially verify each HIGH and MED finding** by running the **adversarial verifier** role (a fresh sub-agent per finding; model from `agent_models.adversarial_verifier`, preferably different from the plan reviewer's). Alternating models between critic and verifier eliminates shared blind spots at each stage. Pass each verifier: the specific finding, the relevant plan section, and the question "Is this a real gap or a false positive? What evidence in the plan supports or refutes it?" Only findings that survive verification go into the review stage as confirmed. LOW findings skip verification and pass through directly (not worth the cost).
 
@@ -527,7 +527,7 @@ Tell the user to review `03-dev-plan` and re-run when ready.
    # Plan Review Round {R}
 
    **Model:** {critic model}
-   **Verifiers:** {verifier model} ×{count} | none — LOWs only
+   **Verifiers:** {verifier model} ×{count, including the Hardening batch verifier} | none — LOWs only
    **Reviewer role:** {two sentences: what this critic focuses on and ignores}
    **Plan lines:** {`wc -l` of the plan this round reviewed}
 
@@ -536,7 +536,7 @@ Tell the user to review `03-dev-plan` and re-run when ready.
    - …
 
    ## Hardening
-   - [HARDEN] {area}: {finding} (omit the section if none)
+   - [HARDEN] {section heading or file}: {finding} (omit the section if none)
 
    ## Verification
    - [{SEVERITY}] {area}: {verifier result — confirmed / false positive, one line}
@@ -545,7 +545,7 @@ Tell the user to review `03-dev-plan` and re-run when ready.
    {Approved / Needs revision (MED+ findings)}
    ```
 
-   The `## Verification` section lists every HIGH and MED finding with its verifier's result. The orchestrator checking findings itself does not count as verification; if a verifier was not run, say so in the section and treat the round as unverified (it may not be used to reach `Approved`).
+   The `## Verification` section lists every HIGH and MED finding with its verifier's result, plus a `Hardening check:` line (`none promoted` or the promoted items; omit when there is no Hardening section). The orchestrator checking findings itself does not count as verification; if a verifier was not run, say so in the section and treat the round as unverified (it may not be used to reach `Approved`).
 
    Keep findings tight — one line each, no prose paragraphs. Severity is `HIGH`, `MED`, or `LOW` (plus the separate `[HARDEN]` list). `Approved` means no MED+ findings (there may still be LOW findings). `Needs revision` means one or more MED or HIGH findings. If there's nothing to flag, say "No findings — plan is implementation-ready."
 
@@ -563,7 +563,7 @@ Tell the user to review `03-dev-plan` and re-run when ready.
 
    A `## Resolution` section never turns the round's verdict into `Approved`. Only a later round that returns no MED+ findings can.
 
-   **Drift check (after each revision, from round 3):** take `wc -l` of the freshly revised plan and the `**Plan lines:**` of the review stage two rounds back, and note whether this round's MEDs and the previous round's share a plan section heading (the `area` field). Skip any comparison where a stage has no `**Plan lines:**`. Count only rounds after the latest `Drift stop:` line in a `## Resolution`. If the plan grew by more than 25% over those two rounds, or two consecutive rounds found MED+ under the same heading, stop the loop even though MED+ findings are open: this is the one exception to the gate precondition below. Show the human the per-round summary and ask `simplify` (run `pr-plan revise` to cut the plan back to its decisions) or `continue`. Record the answer as `Drift stop: simplify|continue` in that round's `## Resolution`, then run the next round either way; a simplified plan is reviewed like any revision. Never stop silently or skip rounds on your own; the human decides.
+   **Drift check (after each revision, from round 3):** take `wc -l` of the freshly revised plan and the `**Plan lines:**` of the previous round's review stage (two revisions apart), and note whether this round's MEDs and the previous round's share a plan section heading (the section-heading field of the finding). Skip any comparison where a stage has no `**Plan lines:**`. A round whose `## Resolution` holds a `Drift stop:` line is the new baseline: it counts as the starting point, so a re-stop needs two further MED+ rounds, or growth over two further revisions, after it. If the plan grew by more than 25% over those two rounds, or two consecutive rounds found MED+ under the same heading, stop the loop even though MED+ findings are open: this is the one exception to the gate precondition below. Show the human the per-round summary and ask `simplify` (run `pr-plan revise` to cut the plan back to its decisions) or `continue`. Record the answer as `Drift stop: simplify|continue` in that round's `## Resolution`, then run the next round either way; a simplified plan is reviewed like any revision. Never stop silently or skip rounds on your own; the human decides.
 
    Then (unless the drift check stopped the loop and the human has not answered yet) go back to step 1 with R+1 — the next round critiques the *revised* plan, not the original. A round that resolves a MED+ finding always triggers another round, because the revision itself could introduce new issues. This continues until either a round produces no MED+ findings (early stop, item 5) or `plan_review_rounds` is exhausted (hard cap, unless the more-reviews marker is active, item 1).
 
