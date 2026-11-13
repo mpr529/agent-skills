@@ -689,6 +689,8 @@ class TestReReviewReviewPinsEachFailWhenTheirSentenceIsRemoved(unittest.TestCase
         "the base tree is added, and its merge-base computed",
         "the verify matches on the directory's name",
         "the checklist stops before any worktree command when REPO is empty",
+        "the directory is never removed while git still lists a pass tree",
+        "the guarded rm -rf sits in the else branch",
         "the delta check compares the net patch",
         "unchanged needs every pair",
         "on a labelled PR a rebase still posts row two",
