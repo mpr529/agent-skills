@@ -2365,8 +2365,8 @@ PHRASES = [
     # E12: the pinned sha is never read through an unset variable.
     ("E12", "setup.md", r"> \"\$REVIEW_DIR/state\.env\"",
      "setup writes REVIEWED and BASE to state.env, because shell state does not survive"),
-    ("E12", "setup.md", r"every command that writes to GitHub\s+or names a pinned sha adds",
-     "setup says every writing or pinned command guards REVIEWED"),
+    ("E12", "setup.md", r"The claim-comment recipes and an\s+aspect's pinned reads add",
+     "setup says the claim recipes and the aspects' pinned reads guard REVIEWED"),
     ("E12", "aspects/code-review.md", r"an empty `\$REVIEWED` fails silently",
      "code review is warned that an empty REVIEWED reads the index"),
     ("E12", "aspects/security-review.md", r"an empty `\$REVIEWED` fails silently",
@@ -2384,9 +2384,19 @@ PHRASES = [
     # The activation config file is never the PR's own text.
     ("B14", "auto-mode.md", r"That file must not be part of the reviewed change",
      "an activation config file that is part of the reviewed change does not count"),
+    ("B14", "SKILL.md", r"A named config file counts only if it is not part of the reviewed change",
+     "SKILL.md, which owns the match, states the config-file exclusion"),
+    ("B14", "SKILL.md", r"drop back to guided at the setup stop\*\* and say why",
+     "and says what setup does when the named file is in the diff"),
     # Replies skip unclassifiable and machine accounts.
-    ("B15", "posting-to-github.md", r"Two accounts are not human even though the fields above",
-     "a thread with no author, or a machine user account, gets no auto-mode reply"),
+    ("B15", "posting-to-github.md", r"\*\*Classify the first comment's account in this order",
+     "bot classification is one closed, ordered rule"),
+    ("B15", "posting-to-github.md", r"\*\*No author\*\* \(a deleted account\): not human, and \*\*not replied to\*\*",
+     "a thread with no author gets no auto-mode reply"),
+    ("B15", "posting-to-github.md", r"starts with `btr-`",
+     "a btr-* machine account is a bot for reply purposes"),
+    ("B15", "setup.md", r"\*\*No author, or a `btr-\*` login\*\*",
+     "the speaker table has the same row, so guided mode agrees"),
     # The one cleanup checklist: trees by repository, pruned and verified; directory guarded.
     ("E9", "setup.md", r"#+ Ending the pass: one checklist for the close and every abort",
      "the close and every abort share one checklist, in a file every exit reads"),
@@ -3172,6 +3182,10 @@ def _auto_mode_invoker_activation(invoker, loaded=None, source="typed",
     config_path = loaded.get("named_config_path")
     config_text = loaded.get("named_config_content")
     if config_path and config_text and config_path in invoker:
+        # B14: a config file the diff touches, or one read from the reviewed tree, is
+        # the PR's text, not the invoker's.
+        if loaded.get("named_config_in_diff") or loaded.get("named_config_from_reviewed_tree"):
+            return False
         return _auto_mode_plain_activation(config_text)
     return False
 

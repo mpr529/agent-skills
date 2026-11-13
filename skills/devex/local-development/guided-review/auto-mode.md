@@ -304,9 +304,10 @@ observe head again immediately before POST:
 
 **`ORIGINAL` is the post-audit array**, built and anchor-checked against `$REVIEWED`, and
 `assemble` has already baked a `commit_id` into the payload before the last observation. **On a
-second move, never patch `commit_id` in the assembled file.** Re-run `check-anchors` on
-`ORIGINAL` against the diff at `$REVIEWED`, `assemble` again with `--commit-id "$REVIEWED"`,
-and `verify --mode auto` again, then post.
+second move, never patch `commit_id` in the assembled file.** **Re-fetch `$REVIEW_DIR/pr.diff` with `compare/$BASE...$REVIEWED`**
+(it was last written for the first move's head), re-run `check-anchors` on `ORIGINAL` against
+it, **rebuild the body footer so `reviewed` and `head at post` name the final pin**,
+`assemble` again with `--commit-id "$REVIEWED"`, and `verify --mode auto` again, then post.
 
 **The retarget is built as a copy, and the original survives it.** That is the load-bearing
 part: a revalidation done in place leaves the comment array carrying head-1 line numbers while
