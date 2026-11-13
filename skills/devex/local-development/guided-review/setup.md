@@ -48,7 +48,7 @@ echo "$REVIEW_DIR"
 Then the fetch:
 
 ```bash
-gh pr view <n> --json number,title,body,author,baseRefName,headRefName,headRefOid,additions,deletions,files,reviews,statusCheckRollup,labels,comments,state,mergedAt \
+gh pr view <n> --json number,title,body,author,baseRefName,baseRefOid,headRefName,headRefOid,additions,deletions,files,reviews,statusCheckRollup,labels,comments,state,mergedAt \
   > $REVIEW_DIR/pr.json
 ```
 
@@ -69,13 +69,19 @@ The fetch already returned `statusCheckRollup`, and **this is the only place in 
 reads it.** The classification goes in the brief, so no aspect needs to ask again.
 
 ```bash
-# failures only — a large repo can carry 90 checks
+# failures only — a large repo can carry 90 checks. The rollup mixes two shapes:
+# a CheckRun has `name`/`conclusion`/`detailsUrl`, a legacy commit status
+# (StatusContext) has `context`/`state`/`targetUrl`. Normalise both before matching.
 jq '.statusCheckRollup[]
-  | select((.conclusion // "PENDING") | IN("FAILURE","TIMED_OUT","CANCELLED","STARTUP_FAILURE"))
-  | {name, conclusion, detailsUrl}' $REVIEW_DIR/pr.json
+  | {name: (.name // .context),
+     conclusion: ((.conclusion | select(. != null and . != "")) // .state // "PENDING"),
+     url: (.detailsUrl // .targetUrl)}
+  | select(.conclusion | IN("FAILURE","ERROR","TIMED_OUT","CANCELLED","STARTUP_FAILURE","ACTION_REQUIRED"))' $REVIEW_DIR/pr.json
 
 # the full list, to see whether a suite that should have run did
-jq '.statusCheckRollup[] | {name, conclusion: (.conclusion // "PENDING")}' $REVIEW_DIR/pr.json
+jq '.statusCheckRollup[]
+  | {name: (.name // .context),
+     conclusion: ((.conclusion | select(. != null and . != "")) // .state // "PENDING")}' $REVIEW_DIR/pr.json
 ```
 
 > [!WARNING]
@@ -84,6 +90,11 @@ jq '.statusCheckRollup[] | {name, conclusion: (.conclusion // "PENDING")}' $REVI
 > reports a green PR as failing. One real PR measured 71 `SUCCESS`, 16 `SKIPPED`, 1 `NEUTRAL`,
 > 5 still pending, and zero actual failures. Match the failure states explicitly, as above.
 > Getting this wrong tells an author their build is broken when it is not.
+>
+> **The opposite error is just as quiet.** A failed legacy commit status has `state` and no
+> `conclusion`, so a filter that reads only `conclusion` files it as pending and the red build
+> never reaches the brief. Read both fields, and count `ERROR` (a status) and `ACTION_REQUIRED`
+> (a check waiting on a person) as red alongside `FAILURE`.
 
 `gh pr checks` also exits non-zero when checks fail or are pending, so a non-zero exit is not
 a command error.
@@ -99,17 +110,17 @@ which is a finding rather than a non-event.
 ```bash
 REVIEWED=$(jq -r .headRefOid $REVIEW_DIR/pr.json)
 
-# the diff's other end. `gh pr view --json` has no baseRefOid, and the base
-# *branch* keeps moving -- so take the sha the PR is actually against, once.
-BASE=$(gh api repos/{owner}/{repo}/pulls/<n> --jq .base.sha)
+# the diff's other end. The base *branch* keeps moving -- so take the sha the PR
+# is actually against, once, from the same fetch as the head.
+BASE=$(jq -r .baseRefOid $REVIEW_DIR/pr.json)
 ```
 
 **`$BASE` and `$REVIEWED` are what make the diff reproducible.** Every
 [anchor check](workflow.md#verify-every-inline-anchor-before-the-walk) diffs
 `$BASE...<pin>` through the compare API rather than `gh pr diff`, which takes no revision
 argument and always returns the live head -- on a PR the author pushes to mid-pass that is
-a different tree from the one the aspects read. This is the one extra call setup makes, and
-it is the reason the anchor check can call its input pinned.
+a different tree from the one the aspects read. Both ends come off the one fetch, with no
+second call to race it, and that is the reason the anchor check can call its input pinned.
 
 **The sha comes from the same fetch as everything else, and that is deliberate** -- a sha
 read by a second call can be a commit later than the object the rest of setup was derived
@@ -496,11 +507,12 @@ what guarantees the *last* review overall rather than the last one gh happened t
 answered -- which threads are the invoker's, and which are settled.
 
 ```bash
-gh api graphql -F owner='{owner}' -F repo='{repo}' -F number=<n> -f query='
-query($owner:String!, $repo:String!, $number:Int!) {
+gh api graphql --paginate -F owner='{owner}' -F repo='{repo}' -F number=<n> -f query='
+query($owner:String!, $repo:String!, $number:Int!, $endCursor:String) {
   repository(owner:$owner, name:$repo) {
     pullRequest(number:$number) {
-      reviewThreads(first:100) {
+      reviewThreads(first:100, after:$endCursor) {
+        pageInfo { hasNextPage endCursor }
         nodes {
           id
           isResolved
@@ -509,7 +521,7 @@ query($owner:String!, $repo:String!, $number:Int!) {
           line
           originalLine
           resolvedBy { login }
-          comments(first:20) { nodes { author { login __typename } viewerDidAuthor body } }
+          comments(first:20) { totalCount nodes { author { login __typename } viewerDidAuthor body } }
         }
       }
     }
@@ -522,10 +534,18 @@ query($owner:String!, $repo:String!, $number:Int!) {
             authorType: .comments.nodes[0].author.__typename,
             resolvedBy: .resolvedBy.login,
             first: .comments.nodes[0].body[0:100],
-            replies: (.comments.nodes | length)}'
+            replies: .comments.totalCount,
+            truncated: (.comments.totalCount > (.comments.nodes | length))}'
 ```
 
-Five things about it, all verified against a live PR:
+Six things about it, all verified against a live PR:
+
+- **`--paginate` with `$endCursor` and `pageInfo` is what makes it every thread.** Without
+  them the query stops at the first 100 threads and a long-lived PR silently loses the
+  rest -- including the invoker's own, which is the set the thread actions act on. The
+  `--jq` runs once per page. **`comments(first:20)` is still a cap per thread**: when
+  `truncated` is true, the replies past the twentieth were not read, so say so rather than
+  triaging that thread as if you had seen all of it.
 
 - `-F` sends a typed value (`number` must be an Int), `-f` sends a string. Mixing them up
   yields a confusing GraphQL type error.
