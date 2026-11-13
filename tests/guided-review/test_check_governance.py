@@ -589,5 +589,19 @@ class TestPostAuditChecks(unittest.TestCase):
         self.assertRegex(result.stdout, r"FAIL\s+F22", result.stdout)
 
 
+class TestE12ClaimGuard(unittest.TestCase):
+    def test_unguarded_claim_recipe_fails_e12(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            skill_copy = Path(tmp) / "guided-review"
+            shutil.copytree(SKILL_SRC, skill_copy)
+            target = skill_copy / "SKILL.md"
+            original = target.read_text(encoding="utf-8")
+            guard = ': "${REVIEWED:?not set -- source $REVIEW_DIR/state.env}"\n'
+            self.assertIn(guard, original, "fixture assumption about SKILL.md moved")
+            target.write_text(original.replace(guard, "", 1), encoding="utf-8")
+            result = _run_check(skill_copy)
+            self.assertRegex(result.stdout, r"FAIL\s+E12", result.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

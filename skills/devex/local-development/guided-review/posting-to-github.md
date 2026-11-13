@@ -48,6 +48,7 @@ For every issue-comment body and thread reply — the in-progress claim, each ed
 the result to `gh`:
 
 ```bash
+: "${REVIEWED:?not set -- source $REVIEW_DIR/state.env}"
 printf 'Reviewing now at %s — code review and QA. Will follow up with both.' "${REVIEWED:0:7}" > $REVIEW_DIR/post-body.md
 python3 "$PAYLOAD_TOOL" watermark \
   --body $REVIEW_DIR/post-body.md \
@@ -573,6 +574,7 @@ must **not** go through the reviews endpoint:
 
 ```bash
 # ✅ an issue comment — leaves a pending review request pending
+: "${REVIEWED:?not set -- source $REVIEW_DIR/state.env}"
 printf 'Reviewing now at %s — code review and QA. Will follow up with both.' "${REVIEWED:0:7}" > $REVIEW_DIR/post-body.md
 python3 "$PAYLOAD_TOOL" watermark \
   --body $REVIEW_DIR/post-body.md \
@@ -658,8 +660,12 @@ first comment: it is a **bot** when `author.__typename == "Bot"`, **or** when
 `author.login` ends in `[bot]` -- either is sufficient on its own. Among bots, **AI reviewer
 bots** (e.g. `copilot-pull-request-reviewer[bot]`, `cursor[bot]` / Bugbot) share the human
 reply-and-dedupe path; **status and coverage bots** (`github-actions[bot]`, merge-requirements,
-codecov, …) do not get replies. Everything else is **human** for this policy, including a
-reviewer whose display name merely sounds automated. Do not infer the class from tone or
+codecov, …) do not get replies. **Two accounts are not human even though the fields above
+do not say bot, and neither gets a reply:** a thread whose first comment has **no author**
+(a deleted account), and a machine account typed as an ordinary user -- the `btr-*` accounts
+Workiva's automation runs under, or any login the repository's own tooling documents as
+automation. When you cannot tell, do not reply. Everything else is **human** for this policy,
+including a reviewer whose display name merely sounds automated. Do not infer the class from tone or
 content; the two fields settle bot-ness before either is read, and the speaker table settles
 which bots are in scope.
 

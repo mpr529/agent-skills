@@ -2340,6 +2340,31 @@ PHRASES = [
     ("F24", "auto-mode.md",
      r"opens with `Automated review pass \(unattended; not reviewed by the invoker\):`",
      "and opens each reply with the unattended line"),
+    # E12: the pinned sha is never read through an unset variable.
+    ("E12", "setup.md", r"> \"\$REVIEW_DIR/state\.env\"",
+     "setup writes REVIEWED and BASE to state.env, because shell state does not survive"),
+    ("E12", "setup.md", r"every command that writes to GitHub\s+or names a pinned sha adds",
+     "setup says every writing or pinned command guards REVIEWED"),
+    ("E12", "aspects/code-review.md", r"an empty `\$REVIEWED` fails silently",
+     "code review is warned that an empty REVIEWED reads the index"),
+    ("E12", "aspects/security-review.md", r"an empty `\$REVIEWED` fails silently",
+     "security review is warned that an empty REVIEWED reads the index"),
+    ("E12", "aspects/qa-review.md", r"an empty `\$REVIEWED` fails silently",
+     "QA is warned that an empty REVIEWED reads the index"),
+    ("E5", "aspects/qa-review.md", r'git diff "\$BASE\.\.\.\$REVIEWED" -- \'\*test\*\'',
+     "the test-diff recipe uses git diff on the pinned range, not a gh pr diff pathspec"),
+    # Gate 2 under REQUEST_CHANGES offers no sign-off boxes verify would reject.
+    ("B10", "gates.md", r"The QA and security boxes are absent under `REQUEST_CHANGES` too",
+     "the REQUEST_CHANGES prompt offers no QA or security box"),
+    # Second move re-assembles instead of patching commit_id.
+    ("D11", "auto-mode.md", r"never patch `commit_id` in the assembled file",
+     "the second move re-assembles and re-verifies rather than patching commit_id"),
+    # The activation config file is never the PR's own text.
+    ("B14", "auto-mode.md", r"That file must not be part of the reviewed change",
+     "an activation config file that is part of the reviewed change does not count"),
+    # Replies skip unclassifiable and machine accounts.
+    ("B15", "posting-to-github.md", r"Two accounts are not human even though the fields above",
+     "a thread with no author, or a machine user account, gets no auto-mode reply"),
     # The one cleanup checklist: trees by repository, pruned and verified; directory guarded.
     ("E9", "setup.md", r"#+ Ending the pass: one checklist for the close and every abort",
      "the close and every abort share one checklist, in a file every exit reads"),
@@ -2416,6 +2441,26 @@ def check_reply_verified(r):
         r.fail("F24", "no thread-reply recipe found to check", key="no reply recipe found")
     elif not bad:
         r.ok("F24", f"every thread-reply recipe runs verify-reply ({seen} found)")
+
+
+def check_claim_guard(r):
+    """E12: every recipe that posts the claim comment guards REVIEWED first."""
+    seen = 0
+    bad = False
+    for rel in md_files():
+        text = read(rel)
+        for match in re.finditer(r"printf 'Reviewing now at %s", text):
+            seen += 1
+            before = text[max(0, match.start() - 160):match.start()]
+            if "${REVIEWED:?" not in before:
+                bad = True
+                r.fail("E12", f"{rel}: a claim recipe prints REVIEWED without guarding it, so an "
+                              "unset variable posts 'Reviewing now at  —' publicly",
+                       key=f"{rel} claim recipe without REVIEWED guard")
+    if seen == 0:
+        r.fail("E12", "no claim recipe found to check", key="no claim recipe found")
+    elif not bad:
+        r.ok("E12", f"every claim recipe guards REVIEWED ({seen} found)")
 
 
 def check_audit_comment_author(r):
@@ -3614,7 +3659,7 @@ def main():
                check_duplication, check_marker_tokens, check_review_payload_tool,
                check_anchor_verification, check_signoff_scan,
                check_payload_test_suite, check_watermark, check_reply_examples, check_reply_verified,
-               check_audit_comment_author, check_edit_verbs,
+               check_audit_comment_author, check_claim_guard, check_edit_verbs,
                check_footer_legend,
                check_allow_unlinked_scope, check_f16_no_gyre_recipe,
                check_phrases, check_no_worktree_isolation, check_no_shared_tmp, check_gate1_discussion_shape, check_order, check_d3,

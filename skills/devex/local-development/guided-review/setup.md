@@ -161,7 +161,19 @@ REVIEWED=$(jq -r .headRefOid $REVIEW_DIR/pr.json)
 # the diff's other end. The base *branch* keeps moving -- so take the sha the PR
 # is actually against, once, from the same fetch as the head.
 BASE=$(jq -r .baseRefOid $REVIEW_DIR/pr.json)
+
+# Shell variables do not survive between commands, so write them down once.
+printf 'REVIEWED=%s\nBASE=%s\n' "$REVIEWED" "$BASE" > "$REVIEW_DIR/state.env"
 ```
+
+**Every later command that uses `$REVIEWED` or `$BASE` begins by sourcing that file**
+(`REVIEW_DIR=<the path>; . "$REVIEW_DIR/state.env"`), and **every command that writes to GitHub
+or names a pinned sha adds `: "${REVIEWED:?}"` after it.** An unset `$REVIEWED` does not fail on
+its own: `"$REVIEWED:path"` becomes `:path`, the index of whatever checkout the shell is in,
+and the claim comment posts publicly as "Reviewing now at  —". Add `ME`, `REPO`, `CLAIM_ID`
+and `PASS_TREES` to `state.env` as they are set, the same way. The file lives in `$REVIEW_DIR`,
+so [the checklist below](#ending-the-pass-one-checklist-for-the-close-and-every-abort) removes
+it with the rest.
 
 **`$BASE` and `$REVIEWED` are what make the diff reproducible.** Every
 [anchor check](workflow.md#verify-every-inline-anchor-before-the-walk) diffs
