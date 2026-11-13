@@ -41,7 +41,9 @@ now.** Fetch both ends -- the old sha is named explicitly because after a force-
 points at it -- and let `range-diff` pair the commits:
 
 ```bash
-git fetch origin "pull/<n>/head" "$BASE" <last_reviewed_sha>
+git fetch origin "pull/<n>/head" "$BASE"
+git fetch origin <last_reviewed_sha> \
+  || echo "old sha unavailable (garbage-collected after a force-push): use the compare fallback below"
 git range-diff "$BASE..<last_reviewed_sha>" "$BASE..$REVIEWED"
 
 # the files the delta could have touched: every file in a commit marked !, < or >.
