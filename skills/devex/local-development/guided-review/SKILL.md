@@ -561,7 +561,7 @@ Every aspect gets the same brief. It must carry:
 | Ticket, acceptance criteria, documented testing steps | Or three subagents read the same ticket three times |
 | **Which of those the inputs did not carry, and what you derived in their place** | [Thin inputs](setup.md#1d-thin-inputs-are-derived-around-and-then-said-out-loud) are derived around at setup. An intent you derived from the diff is not the intent the author stated, and an aspect handed only the conclusion reviews against it as though it were a specification |
 | The existing conversation, and which threads are yours | Same |
-| **What the author already explained, and any leads in another reviewer's findings** | Both are conclusions, not facts. Every aspect would otherwise rediscover them, and one of them would raise a preempted finding anyway |
+| **What the author already explained, and any leads in another reviewer's findings** | Both are conclusions, not facts. Every aspect would otherwise rediscover them, and one of them would raise a preempted finding anyway. **An explanation never preempts a trust-boundary finding**: carry it as the author's assertion, not as settled |
 | **The commit your last review was made against, and the delta since it** | The ratchet is a scoping rule about the delta. An aspect that does not know where the delta is will silently do a full pass |
 | **Which other aspects are running** | So each can leave overlapping ground to the aspect that owns it, which is cheaper than merging it afterwards |
 | The QA label decision, when there is one | Settled once, at setup |

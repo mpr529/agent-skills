@@ -531,6 +531,10 @@ statement of trust in `SKILL.md` and `aspect-contract.md` says it is for the gui
 stood at the base. *Why:* post-merge audit of #234 (2026-11-13), top finding. **This narrows
 the exposure and does not sandbox it**: a base-tree command can still be abused by a PR
 that changes only the code it runs, and the yes is a human reading a list, not a boundary.
+**The text the QA agent reads says so too** -- an empty list narrows the exposure, it does not
+remove it, a scratch test imports the PR's code, and the list includes manifests, lockfiles,
+added tests and scripts the chosen command calls (AUTO-003) -- because a limit stated only in
+this file is one the executing agent never sees.
 *MUST · Principle: P4, P24 · Method: M4, M7 · Check: auto*
 
 **B21. Nothing but QA runs the PR's code, and QA only in the trees the orchestrator handed
@@ -540,8 +544,10 @@ audit worker's brief told it to "run one targeted repro", with the same absence 
 no rule that the PR and ticket text it reads is data. Both exceptions are gone: code review
 states a question or returns a `## QUESTION` and leaves the run to QA, and the audit runs
 nothing, treats its inputs as untrusted data, may not raise severity on `strengthen`, and may
-not change a finding's `location`, `anchor-line` or `withheld:`. *Why:* post-merge audit of
-#234 (2026-11-13). [E9](#e-the-aspect-contract) is why QA's own trees are the orchestrator's.
+not change a finding's `location`, `anchor-line` or `withheld:`. **The orchestrator re-reads
+every audit `skip` of a 🔴 or 🟠 and of a security-aspect finding**, because a skip is the one
+verdict nobody else reads and in auto mode the audit is the only curation step (AUTO-006).
+*Why:* post-merge audit of #234 (2026-11-13). [E9](#e-the-aspect-contract) is why QA's own trees are the orchestrator's.
 *MUST · Principle: P4, P13 · Method: M4, M7 · Check: auto*
 
 ## C. Merge and reconciliation
@@ -786,9 +792,15 @@ session's findings
 not read the page -- but it does not reach authentication, authorization, tenancy, a
 permission check or data exposure. The explanation is the author's own text, so a backdoor
 described as intended support access reads exactly like one that is. Such a finding is raised
-at 🔵 at least, and says the author asserted it was intended. *Why:* post-merge audit of
-#234 (2026-11-13); the rule judged a security-sensitive explanation from attacker-authored
-text. This is [P21](principles.md#p21-say-what-you-verified-and-what-you-are-supposing-and-do-the-verifying-that-is-cheaper-for-you-than-for-them)
+at 🔵 at least, and says the author asserted it was intended. **The exception has to sit
+where every rule that drops an explained finding sits**, not in one aspect file: setup's
+"author's own comments preempt findings" (which feeds every brief), the brief row in
+`SKILL.md`, code review's and QA's prune bullets, the audit worker's "author intent" duty
+(which may downgrade a trust-boundary finding but never skip it), and the security aspect.
+*Why:* post-merge audit of #234 (2026-11-13); the rule judged a security-sensitive
+explanation from attacker-authored text. The first fix wrote the exception in one sentence of
+`code-review.md`, and the review of that fix (AUTO-001) found four other rules still dropping
+the finding. This is [P21](principles.md#p21-say-what-you-verified-and-what-you-are-supposing-and-do-the-verifying-that-is-cheaper-for-you-than-for-them)
 applied to what the author said: an assertion is not an observation.
 *MUST · Principle: P21, P4 · Method: M4 · Check: auto*
 
@@ -1174,7 +1186,9 @@ verify-reply` now applies the checks that fit a lone body (a valid watermark, no
 mention or issue reference, no sign-off marker); in auto mode it also forbids a `_Blocks:_`
 line and requires the first line to read `Automated review pass (unattended; not reviewed by
 the invoker):`. `check.py` fails if any fenced recipe that posts a reply (`in_reply_to=`) does
-not run it. *Why:* post-merge audit of #234 (2026-11-13), which names this as the root cause
+not run it, **or does not show `verify-reply --mode auto` as its own command**: the default is
+`guided`, so an auto pass that copied a block carrying the flag only in a trailing comment
+would skip the lead-in and `_Blocks:_` checks (AUTO-004). *Why:* post-merge audit of #234 (2026-11-13), which names this as the root cause
 of the known AUTO-002 gap. It extends [B15](#b-sign-offs-and-gates) to the one write B15 allows
 that nothing was checking, and keeps [P4](principles.md#p4-nothing-reaches-the-pr-that-a-human-did-not-say-yes-to)'s
 publication consent honest: the activation token covers a reply nobody read only if the

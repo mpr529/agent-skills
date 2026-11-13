@@ -2307,6 +2307,28 @@ PHRASES = [
     ("E11", "aspects/code-review.md",
      r"never suppresses a\s+finding about authentication, authorization, tenancy",
      "and it names the boundaries"),
+    ("E11", "setup.md", r"\*\*Never a trust-boundary finding\.\*\* An explanation does not retire",
+     "setup's preempt-by-author rule carries the trust-boundary exception into every brief"),
+    ("E11", "setup.md", r"A trust-boundary finding is not settled by a deferral either",
+     "a deferral with a ticket does not settle a trust-boundary finding"),
+    ("E11", "aspects/code-review.md", r"\(\*\*never a trust-boundary finding\*\*, which an explanation does\s+not retire\)",
+     "code review's prune bullet does not drop an explained trust-boundary finding"),
+    ("E11", "aspects/qa-review.md", r"\(\*\*never a trust-boundary finding\*\*, which an explanation does\s+not retire\)",
+     "QA's prune bullet does not drop an explained trust-boundary finding"),
+    ("E11", "SKILL.md", r"An explanation never preempts a trust-boundary finding",
+     "the brief row carries the exception to every aspect"),
+    ("E11", "intensifiers.md", r"author intent\s+can at most downgrade a trust-boundary finding, never skip it",
+     "the audit worker may downgrade but never skip a trust-boundary finding on author intent"),
+    ("E11", "aspects/security-review.md", r"What the author explained does not retire a security finding",
+     "the security aspect says an explanation does not retire its findings"),
+    ("B21", "intensifiers.md", r"Re-read every `skip` of a 🔴 or 🟠, and every `skip` of a\s+security-aspect finding",
+     "the orchestrator re-reads the audit's skips of 🔴, 🟠 and security findings"),
+    ("B20", "aspects/qa-running-tests.md", r"an empty list narrows the exposure, it does\s+not remove it",
+     "QA is told a clean build-surface list does not make a run safe"),
+    ("B20", "aspects/qa-running-tests.md", r"dependency manifests and lockfiles, test\s+files the diff adds, and any script the command you chose calls",
+     "the build-surface list names manifests, lockfiles, added tests and called scripts"),
+    ("F24", "posting-to-github.md", r'verify-reply --mode auto \\\n\s+--body',
+     "the reply recipe shows the auto-mode command explicitly, not as a trailing comment"),
     # F22: the audit comment is the bot's, paginated; absent means unreadable; `on base`
     # comes from the pinned base sha.
     ("F22", "security-selection.md", r"Take the audit comment from the bot and from no one else",
@@ -2441,6 +2463,13 @@ def check_reply_verified(r):
                 r.fail("F24", f"{rel}: a recipe that posts a thread reply never runs "
                               "verify-reply, so the reply reaches GitHub unchecked",
                        key=f"{rel} reply recipe without verify-reply")
+            elif "verify-reply --mode auto" not in text:
+                # The default mode is guided, so an auto pass that copies the block
+                # as written would skip the lead-in and `_Blocks:_` checks.
+                bad = True
+                r.fail("F24", f"{rel}: the reply recipe never shows verify-reply --mode auto, "
+                              "so an unattended pass gets the guided checks",
+                       key=f"{rel} reply recipe without the auto-mode command")
     if seen == 0:
         r.fail("F24", "no thread-reply recipe found to check", key="no reply recipe found")
     elif not bad:

@@ -79,7 +79,10 @@ On a re-review, default to the prior `audit` knob for this PR; confirm in one li
 
 3. **Orchestrator spot-check** — for every non-skip candidate, read cited
    `path:line` (±30, ±50 for 🔴/🟠) and confirm audit evidence exists. Conflict
-   with uphold → skip (`wrong`).
+   with uphold → skip (`wrong`). **Re-read every `skip` of a 🔴 or 🟠, and every `skip` of a
+   security-aspect finding, the same way:** a skip the evidence does not support restores the
+   finding. A skip is the one verdict nobody else reads, and in auto mode the audit is the
+   only curation step.
 4. Hand the surviving slate to Gate 2. Do not re-open aspect discovery.
 
 ### Audit worker brief (compact)
@@ -96,7 +99,8 @@ severity_floor: a finding that asks for a change stays 🟢 or above. To go to �
 ```
 
 For each candidate the auditor must: read cited code (±50), search to falsify
-(guards, types, tests, matrix evidence), check PR/ticket/author intent, blame on
+(guards, types, tests, matrix evidence), check PR/ticket/author intent (**author intent
+can at most downgrade a trust-boundary finding, never skip it**), blame on
 BASE when guards were weakened. **Run nothing:** the worker has no tree of its own, so
 a repro would run in the invoker's checkout with the invoker's environment, on the
 author's code. When a claim can only be settled by running it, say so in the verdict
