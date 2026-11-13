@@ -40,7 +40,7 @@
     {
       "id": 5002,
       "user": {
-        "login": "github-actions[bot]"
+        "login": "btr-github-actions[bot]"
       },
       "html_url": "https://github.com/acme/widgets/pull/X#issuecomment-5002",
       "updated_at": "2026-11-01T12:00:00Z",

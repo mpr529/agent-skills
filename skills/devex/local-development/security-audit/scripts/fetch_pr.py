@@ -30,8 +30,8 @@ import tempfile
 import urllib.parse
 
 # Raven authors. btr-github-actions[bot] is verified (it posted the real Raven comment on PR #230).
-# github-actions[bot] is unverified and spoofable (any workflow can post as it); kept as a fallback.
-TRUSTED_RAVEN_AUTHORS = ("btr-github-actions[bot]", "github-actions[bot]")
+# github-actions[bot] is spoofable (any workflow can post as it), so it is not trusted.
+TRUSTED_RAVEN_AUTHORS = ("btr-github-actions[bot]",)
 # Representative production-looking paths. An exclusion that matches any of them is broad.
 SAMPLE_PROD_PATHS = (
     "src/main.py", "src/app.ts", "lib/app.js", "lib/x.ts", "app/server.go", "app/models/user.rb",
@@ -45,6 +45,8 @@ META_FIELDS = "title,body,url,number,baseRefName,headRefOid,changedFiles,isCross
 BODY_CAP = 64 * 1024
 DIFF_CAP = 1024 * 1024
 LINE_CAP = 300
+WRAP_AT = 1500  # the Read tool truncates lines over ~2000 chars
+WRAP_MARK = "\u23ce "  # prefixes each continuation chunk of a hard-wrapped line
 KIND_RANK = {"issue": 0, "review": 1, "review_comment": 2}
 # Each segment must start alphanumeric, which also rejects "." and ".." segments.
 REPO_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*$")
@@ -384,8 +386,15 @@ def analyze_aviary(files, changed_files, base_text, head_text):
     note = "file list truncated; aviary.yaml compared by content" if truncated else None
     out["changed"] = base_text != head_text
     if base_text is not None and head_text is None:
-        out.update(file_removed=True, verdict="⚠️ aviary.yaml removed — review manually")
-        out["detail"] = note
+        removed = any((f.get("filename") == "aviary.yaml" and f.get("status") == "removed")
+                      or f.get("previous_filename") == "aviary.yaml" for f in files)
+        if removed:
+            out.update(file_removed=True, verdict="⚠️ aviary.yaml removed — review manually")
+            out["detail"] = note
+        else:  # a failed or unresolvable head fetch is not proof of removal
+            out["parse_error"] = "head aviary.yaml not retrievable"
+            out["verdict"] = "⚠️ Overly broad"
+            out["detail"] = "not evaluated: head aviary.yaml not retrievable; review manually"
         return out
     if not out["changed"]:
         out["detail"] = "; ".join(x for x in ("aviary.yaml unchanged", note) if x)
@@ -436,6 +445,20 @@ def _fallback_diff(files):
             continue
         parts.append(f"diff --git a/{old} b/{name}\n--- a/{old}\n+++ b/{name}\n{patch}\n")
     return "".join(parts), unreviewed
+
+
+def wrap_long_lines(diff, width=WRAP_AT):
+    """Hard-wrap lines longer than width; each continuation chunk is prefixed with WRAP_MARK.
+    Returns (text, number of source lines wrapped)."""
+    out, wrapped = [], 0
+    for line in diff.split("\n"):
+        if len(line) <= width:
+            out.append(line)
+            continue
+        wrapped += 1
+        out.append(line[:width])
+        out.extend(WRAP_MARK + line[i:i + width] for i in range(width, len(line), width))
+    return "\n".join(out), wrapped
 
 
 def diff_file_names(diff):
@@ -500,6 +523,7 @@ def _fetch_into(out_dir, repo, number):
     except GhFailure:
         diff, unreviewed = _fallback_diff(files)
         diff_source = "files_api"
+    diff, wrapped_lines = wrap_long_lines(diff)  # before the cap so the cap bounds the final size
     diff_truncated = False
     raw = diff.encode("utf-8")
     if len(raw) > DIFF_CAP:
@@ -547,7 +571,7 @@ def _fetch_into(out_dir, repo, number):
                 "headRefOid": head_oid, "baseSha": base_sha, "changedFiles": meta["changedFiles"],
                 "isCrossRepository": meta.get("isCrossRepository"), "missing": missing,
                 "diff_source": diff_source, "diff_truncated": diff_truncated,
-                "diff_lines": diff_lines, "diff_bytes": diff_bytes, "files_missing": files_missing,
+                "diff_lines": diff_lines, "diff_bytes": diff_bytes, "wrapped_lines": wrapped_lines, "files_missing": files_missing,
                 "unreviewed": unreviewed, "head_moved": head_now != head_oid}
     _write_json(out_dir, "meta.json", meta_out)
     _write_text(out_dir, "diff.patch", diff)
@@ -586,7 +610,8 @@ def save_report(out, text, force=False):
         if not force:
             raise UsageError(f"--out exists (use --force to overwrite): {out}")
         try:
-            with open(real, encoding="utf-8") as f:
+            fd = os.open(real, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+            with os.fdopen(fd, encoding="utf-8") as f:
                 head = f.read(256)
         except (OSError, UnicodeDecodeError):
             head = ""

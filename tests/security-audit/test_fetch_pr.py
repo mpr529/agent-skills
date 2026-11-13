@@ -22,7 +22,7 @@ sys.path.insert(0, os.path.join(SKILL, "scripts"))
 import fetch_pr as fp  # noqa: E402
 
 SHA = "0123456789abcdef0123456789abcdef01234567"
-BOT = "github-actions[bot]"
+BOT = "btr-github-actions[bot]"
 BASE = "b" * 40
 
 
@@ -420,6 +420,12 @@ class Aviary(unittest.TestCase):
         f = pfile("config/aviary.yaml", status="renamed", previous_filename="aviary.yaml")
         a = aviary_bundle("exclude: []\n", None, files=[f])["aviary.json"]
         self.assertTrue(a["checked"] and a["file_removed"])
+
+    def test_head_unretrievable_without_removal_is_parse_error(self):
+        a = aviary_bundle("exclude: []\n", None, files=[pfile("aviary.yaml", status="modified")])["aviary.json"]
+        self.assertFalse(a["file_removed"])
+        self.assertEqual(a["parse_error"], "head aviary.yaml not retrievable")
+        self.assertIn("review manually", a["detail"])
 
     def test_missing_at_base_counts_all_added(self):
         a = aviary_bundle(None, "exclude:\n  - ^vendor/\n")["aviary.json"]
@@ -847,6 +853,43 @@ if __name__ == "__main__":
 
 
 class Review3(unittest.TestCase):
+    def test_long_line_wrapped_keeps_secret(self):
+        secret = "AKIAABCDEFGHIJKLMNOP"
+        diff = "diff --git a/a b/a\n+" + "x" * 5000 + secret + "\n+short\n"
+        b = fetch_bundle(FakeGh(files=[pfile("a")], diff=diff))
+        out, m = b["diff.patch"], b["meta.json"]
+        self.assertIn(secret, out)
+        lines = out.split("\n")[:-1]
+        self.assertTrue(all(len(l) <= 1600 for l in lines))
+        self.assertEqual(m["wrapped_lines"], 1)
+        self.assertEqual(m["diff_lines"], len(lines))
+        self.assertEqual(m["diff_bytes"], len(out.encode()))
+        self.assertTrue(lines[2].startswith("\u23ce "))
+        self.assertEqual(fetch_bundle(FakeGh(files=[pfile("a")]))["meta.json"]["wrapped_lines"], 0)
+
+    def test_github_actions_bot_not_trusted(self):
+        r = raven_of(issue(1, HEAD + "- :x: a\n", author="github-actions[bot]"))["raven.json"]
+        self.assertFalse(r["found"])
+        self.assertEqual(len(r["unverified"]), 1)
+        self.assertEqual(r["trusted_authors"], ["btr-github-actions[bot]"])
+
+    def test_force_refuses_symlink_target(self):
+        with tempfile.TemporaryDirectory() as td:
+            old = os.getcwd()
+            os.chdir(td)
+            try:
+                wr("real.md", REPORT)
+                os.symlink("real.md", "link.md")
+                with self.assertRaises(fp.UsageError):
+                    fp.save_report("link.md", REPORT + "x", force=True)
+                # the NOFOLLOW read is what protects the check itself
+                with mock.patch.object(fp.os.path, "islink", return_value=False):
+                    with self.assertRaises(fp.UsageError):
+                        fp.save_report("link.md", REPORT + "x", force=True)
+                self.assertEqual(rd("real.md"), REPORT)
+            finally:
+                os.chdir(old)
+
     def test_real_raven_comment_shape_from_btr_bot(self):
         body = ("## Security Audit Results\n\n## [Raven](https://example.com/raven)\n\n"
                 "✅ 41 global file checks pass\n\n"
