@@ -68,11 +68,16 @@ same head then trips over.
 
    ```bash
    REVIEW_DIR=<the path printed above>; REPO=<the repo the trees were added to>
+   # `git -C ""` does not fail -- it runs in whatever repository the shell is in, which is the
+   # case `-C` exists to prevent. Stop before touching a worktree if REPO is empty.
+   : "${REPO:?REPO is not set; do not run any worktree command}"
    PASS_TREES="$REVIEW_DIR/trees"
    for t in reviewed base; do git -C "$REPO" worktree remove --force "$PASS_TREES/$t"; done
    git -C "$REPO" worktree prune
-   git -C "$REPO" worktree list | grep -F "$(basename "$REVIEW_DIR")" \
-     && echo "STILL REGISTERED: do not remove the directory yet; say so in the closing message"
+   # an `if`, so a clean list exits 0 (a bare `grep` exits 1 when nothing matches)
+   if git -C "$REPO" worktree list | grep -q -F "$(basename "$REVIEW_DIR")"; then
+     echo "STILL REGISTERED: do not remove the directory yet; say so in the closing message"
+   fi
    ```
 
    A `remove` that errors because the tree is already gone is fine; the `prune` and the `list`
@@ -84,12 +89,22 @@ same head then trips over.
    empty `$REVIEW_DIR` removes nothing instead of whatever a half-built path points at:
 
    ```bash
-   REVIEW_DIR=<the path printed above>
-   case "$REVIEW_DIR" in
-     /?*/guided-review-*) [ -d "$REVIEW_DIR" ] && rm -rf "$REVIEW_DIR" && echo "removed $REVIEW_DIR" ;;
-     *) echo "STOP: REVIEW_DIR='$REVIEW_DIR' is not a pass directory; removing nothing" >&2 ;;
-   esac
+   REVIEW_DIR=<the path printed above>; REPO=<the repo the trees were added to>
+   # The directory holds the trees' checkouts. Deleting it while git still lists one leaves a
+   # registered worktree pointing at nothing -- the failure this list exists to stop -- so
+   # step 3's verify is checked again here, and a tree still listed removes nothing.
+   if git -C "${REPO:?REPO is not set}" worktree list | grep -q -F "$(basename "$REVIEW_DIR")"; then
+     echo "STOP: a pass tree is still registered; removing nothing. Say so in the closing message" >&2
+   else
+     case "$REVIEW_DIR" in
+       /?*/guided-review-*) [ -d "$REVIEW_DIR" ] && rm -rf "$REVIEW_DIR" && echo "removed $REVIEW_DIR" ;;
+       *) echo "STOP: REVIEW_DIR='$REVIEW_DIR' is not a pass directory; removing nothing" >&2 ;;
+     esac
+   fi
    ```
+
+   **A tree still registered is reported and left, never deleted around**: the directory stays
+   until the invoker or a later pass can `git worktree remove` it.
 5. **Say what happened**, in the closing message or the abort's last line: what was stopped,
    taken back and removed -- and anything left behind, with its path.
 
@@ -168,18 +183,25 @@ REVIEWED=$(jq -r .headRefOid $REVIEW_DIR/pr.json)
 # the diff's other end. The base *branch* keeps moving -- so take the sha the PR
 # is actually against, once, from the same fetch as the head.
 BASE=$(jq -r .baseRefOid $REVIEW_DIR/pr.json)
-[[ "$BASE" =~ ^[0-9a-f]{40}$ ]] || echo "STOP: BASE is '$BASE', not a sha -- see the gh version note below" >&2
-
-# Shell variables do not survive between commands, so write them down once.
-printf 'REVIEWED=%s\nBASE=%s\n' "$REVIEWED" "$BASE" > "$REVIEW_DIR/state.env"
+# Shell variables do not survive between commands, so write them down once -- but only
+# with a real BASE. A bad one writes nothing, so a later `. state.env` fails loudly instead
+# of running range-diff and merge-base against an empty base.
+if [[ "$BASE" =~ ^[0-9a-f]{40}$ ]]; then
+  printf 'REVIEWED=%s\nBASE=%s\n' "$REVIEWED" "$BASE" > "$REVIEW_DIR/state.env"
+else
+  echo "STOP: BASE is '$BASE', not a sha -- see the gh version note above. Setup ends here." >&2
+fi
 ```
 
 **Every later command that uses `$REVIEWED` or `$BASE` begins by sourcing that file**
-(`REVIEW_DIR=<the path>; . "$REVIEW_DIR/state.env"`), and **every command that writes to GitHub
-or names a pinned sha adds `: "${REVIEWED:?}"` after it.** An unset `$REVIEWED` does not fail on
-its own: `"$REVIEWED:path"` becomes `:path`, the index of whatever checkout the shell is in,
+(`REVIEW_DIR=<the path>; . "$REVIEW_DIR/state.env"`). **The claim-comment recipes and an
+aspect's pinned reads add `: "${REVIEWED:?}"` after it** (`: "${BASE:?}"` where `$BASE` is
+used) -- those are the commands where an empty value is silent, and `assemble` already rejects
+an empty `--commit-id` on its own. An unset `$REVIEWED` does not fail on
+its own: `"${REVIEWED}:path"` becomes `:path`, the index of whatever checkout the shell is in,
 and the claim comment posts publicly as "Reviewing now at  —". Add `ME`, `REPO`, `CLAIM_ID`
-and `PASS_TREES` to `state.env` as they are set, the same way. The file lives in `$REVIEW_DIR`,
+and `PASS_TREES` to `state.env` as they are set, **appending with `>>`** (`>` would replace
+the file and drop `REVIEWED` and `BASE`). The file lives in `$REVIEW_DIR`,
 so [the checklist below](#ending-the-pass-one-checklist-for-the-close-and-every-abort) removes
 it with the rest.
 
@@ -284,7 +306,7 @@ jq --arg me "$ME" '[.reviews[] | select(.author.login==$me and .state != "PENDIN
   | last | {submittedAt, sha: .commit.oid}' $REVIEW_DIR/pr.json
 ```
 
-`null` means none -- a first pass. Otherwise this is a re-review: go to
+An object whose values are all `null` means none -- a first pass. Otherwise this is a re-review: go to
 [`re-review.md`](re-review.md#classify-the-change-before-dispatching-anything) **now**,
 before reading the ticket or the diff. It is an early exit, and everything after this
 point is wasted work when it fires.
@@ -634,7 +656,7 @@ Six things about it, all verified against a live PR:
 - `viewerDidAuthor` on the first comment identifies the threads that are the invoker's to
   act on -- more reliable than string-matching `author.login`.
 - **`authorType` settles bot-ness** (`Bot` vs human) when positioning against an existing
-  thread; the [speaker table](#who-is-speaking-matters-more-than-what-was-said) settles the
+  thread, except that no author and a `btr-*` login are never human; the [speaker table](#who-is-speaking-matters-more-than-what-was-said) settles the
   class by login. AI reviewer bots (e.g. Copilot, Bugbot) share the human reply-and-dedupe
   path; status and coverage bots do not. An unlisted `foo[bot]` is out of scope — never reply.
 - `resolvedBy.login` is the difference between *"the author closed this"* and *"I closed
@@ -648,6 +670,7 @@ Six things about it, all verified against a live PR:
 | **The PR author** | Explanation, not findings. An extension of the description | Context that **preempts** findings -- see below |
 | **Another human reviewer** | Prior findings the pass must position itself against | Agree, disagree, improve, or generalize -- see below |
 | **An AI reviewer bot** (e.g. `copilot-pull-request-reviewer[bot]`, Cursor Bugbot) | Real findings, of uneven quality | Same reply-and-dedupe path as a human reviewer -- verify before agreeing (frequently confidently wrong), then reply on their thread rather than opening a parallel comment. Status and coverage bots below stay out of scope |
+| **No author, or a `btr-*` login** (a deleted account; the machine users automation runs as) | Not a person | Treat as a status bot: skip, never reply, never position against it |
 | **Status bots** (merge requirements, semver audit) | Noise for review purposes | Skip. Never comment on them. **The security audit bot is the exception** -- see [`security-selection.md`](security-selection.md) |
 | **Coverage bots** (e.g. `codecov`) | Evidence | Useful for "this new branch is untested" -- cite the report instead of asserting it |
 

@@ -48,6 +48,7 @@ For every issue-comment body and thread reply — the in-progress claim, each ed
 the result to `gh`:
 
 ```bash
+. "$REVIEW_DIR/state.env"   # first: shell state does not survive between commands
 : "${REVIEWED:?not set -- source $REVIEW_DIR/state.env}"
 printf 'Reviewing now at %s — code review and QA. Will follow up with both.' "${REVIEWED:0:7}" > $REVIEW_DIR/post-body.md
 python3 "$PAYLOAD_TOOL" watermark \
@@ -574,6 +575,7 @@ must **not** go through the reviews endpoint:
 
 ```bash
 # ✅ an issue comment — leaves a pending review request pending
+. "$REVIEW_DIR/state.env"   # first: shell state does not survive between commands
 : "${REVIEWED:?not set -- source $REVIEW_DIR/state.env}"
 printf 'Reviewing now at %s — code review and QA. Will follow up with both.' "${REVIEWED:0:7}" > $REVIEW_DIR/post-body.md
 python3 "$PAYLOAD_TOOL" watermark \
@@ -654,20 +656,22 @@ or AI reviewer bot**. Resolve and unresolve stay off: those outcomes are approve
 and auto mode has no Gate 2 to approve them at. Status and coverage bots are still never
 replied to ([setup's speaker table](setup.md#who-is-speaking-matters-more-than-what-was-said)).
 
-**AI reviewer bot vs. status bot is mechanical, not a judgment call.** Use the fields
-[the setup thread query](setup.md#reading-review-threads) already carries for the thread's
-first comment: it is a **bot** when `author.__typename == "Bot"`, **or** when
-`author.login` ends in `[bot]` -- either is sufficient on its own. Among bots, **AI reviewer
-bots** (e.g. `copilot-pull-request-reviewer[bot]`, `cursor[bot]` / Bugbot) share the human
-reply-and-dedupe path; **status and coverage bots** (`github-actions[bot]`, merge-requirements,
-codecov, …) do not get replies. **Two accounts are not human even though the fields above
-do not say bot, and neither gets a reply:** a thread whose first comment has **no author**
-(a deleted account), and a machine account typed as an ordinary user -- the `btr-*` accounts
-Workiva's automation runs under, or any login the repository's own tooling documents as
-automation. When you cannot tell, do not reply. Everything else is **human** for this policy,
-including a reviewer whose display name merely sounds automated. Do not infer the class from tone or
-content; the two fields settle bot-ness before either is read, and the speaker table settles
-which bots are in scope.
+**Classify the first comment's account in this order and stop at the first match** -- a
+closed list, with nothing left to judgment:
+
+1. **No author** (a deleted account): not human, and **not replied to**.
+2. **A bot**: `author.__typename == "Bot"`, **or** `author.login` ends in `[bot]`, **or**
+   `author.login` starts with `btr-` (the machine accounts Workiva's automation runs under;
+   the fields above report them as ordinary users). **AI reviewer bots**
+   (`copilot-pull-request-reviewer[bot]`, `cursor[bot]` / Bugbot) share the human
+   reply-and-dedupe path; **status and coverage bots** (`github-actions[bot]`, any `btr-*`
+   account, merge-requirements, codecov, …) do not get replies.
+3. **Everything else is human**, including a reviewer whose display name merely sounds automated.
+
+Do not infer the class from tone or content, and do not add logins to rule 2 on your own. This is
+the same classification [setup's speaker table](setup.md#who-is-speaking-matters-more-than-what-was-said)
+applies in guided mode, so a no-author or `btr-*` thread is never treated as a human reviewer
+there either.
 
 **Reply in an existing thread** rather than opening a parallel comment. REST, and it takes
 the numeric id of the thread's **first** comment -- not the GraphQL node ID:

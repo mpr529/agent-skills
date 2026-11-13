@@ -9,7 +9,8 @@ whether to review at all, which aspects, the brief, the two claims -- is
 here or in [`gates.md`](gates.md), which holds the two human gates and is read at step 3.
 
 **The split is along the one branch that matters for cost.** A pass that concludes there is
-nothing to post -- a clean `bender-wk` master merge, no new commits at all, a session that
+nothing to post -- a clean `bender-wk` master merge on a PR without the `Security Review
+Required` label, no new commits at all, a session that
 wrote the code it was asked to review -- ends before this file is needed, and those are
 ordinary outcomes rather than rare ones. An identical-diff rebase is not one of them: it
 posts the cheap artifact, so it reads this file. Loading the whole workflow to decide not to run it

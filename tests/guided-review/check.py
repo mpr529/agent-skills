@@ -2373,8 +2373,11 @@ PHRASES = [
     # E12: the pinned sha is never read through an unset variable.
     ("E12", "setup.md", r"> \"\$REVIEW_DIR/state\.env\"",
      "setup writes REVIEWED and BASE to state.env, because shell state does not survive"),
-    ("E12", "setup.md", r"every command that writes to GitHub\s+or names a pinned sha adds",
-     "setup says every writing or pinned command guards REVIEWED"),
+    ("E12", "setup.md", r"The claim-comment recipes and an\s+aspect's pinned reads add",
+     "setup says the claim recipes and the aspects' pinned reads guard REVIEWED"),
+    ("E12", "setup.md",
+     r'if \[\[ "\$BASE" =~ \^\[0-9a-f\]\{40\}\$ \]\]; then\s+printf \'REVIEWED=%s',
+     "state.env is written only with a real BASE, so a bad one stops setup instead of running on an empty base"),
     ("E12", "aspects/code-review.md", r"an empty `\$REVIEWED` fails silently",
      "code review is warned that an empty REVIEWED reads the index"),
     ("E12", "aspects/security-review.md", r"an empty `\$REVIEWED` fails silently",
@@ -2392,9 +2395,19 @@ PHRASES = [
     # The activation config file is never the PR's own text.
     ("B14", "auto-mode.md", r"That file must not be part of the reviewed change",
      "an activation config file that is part of the reviewed change does not count"),
+    ("B14", "SKILL.md", r"A named config file counts only if it is not part of the reviewed change",
+     "SKILL.md, which owns the match, states the config-file exclusion"),
+    ("B14", "SKILL.md", r"drop back to guided at the setup stop\*\* and say why",
+     "and says what setup does when the named file is in the diff"),
     # Replies skip unclassifiable and machine accounts.
-    ("B15", "posting-to-github.md", r"Two accounts are not human even though the fields above",
-     "a thread with no author, or a machine user account, gets no auto-mode reply"),
+    ("B15", "posting-to-github.md", r"\*\*Classify the first comment's account in this order",
+     "bot classification is one closed, ordered rule"),
+    ("B15", "posting-to-github.md", r"\*\*No author\*\* \(a deleted account\): not human, and \*\*not replied to\*\*",
+     "a thread with no author gets no auto-mode reply"),
+    ("B15", "posting-to-github.md", r"starts with `btr-`",
+     "a btr-* machine account is a bot for reply purposes"),
+    ("B15", "setup.md", r"\*\*No author, or a `btr-\*` login\*\*",
+     "the speaker table has the same row, so guided mode agrees"),
     # The one cleanup checklist: trees by repository, pruned and verified; directory guarded.
     ("E9", "setup.md", r"#+ Ending the pass: one checklist for the close and every abort",
      "the close and every abort share one checklist, in a file every exit reads"),
@@ -2408,6 +2421,30 @@ PHRASES = [
      "the directory is removed only when REVIEW_DIR is a pass directory, never when empty"),
     ("E10", "workflow.md", r"through the checklist's guard",
      "the guided close removes the directory through the guard"),
+    # The guard pins above prove the `case` header exists; these prove what sits inside it.
+    ("E10", "setup.md",
+     r'/\?\*/guided-review-\*\) \[ -d "\$REVIEW_DIR" \] && rm -rf "\$REVIEW_DIR"',
+     "the rm -rf sits inside the guarded branch, behind the -d test"),
+    ("E9", "SKILL.md",
+     r'git -C \"\$REPO\" worktree add --detach \"\$PASS_TREES/base\" '
+     r'\"\$\(git -C \"\$REPO\" merge-base \"\$BASE\" \"\$REVIEWED\"\)\"',
+     "the base tree is added, and its merge-base computed, naming the repository"),
+    ("E9", "setup.md",
+     r'grep -q -F \"\$\(basename \"\$REVIEW_DIR\"\)\"; then\s+echo \"STILL REGISTERED',
+     "the verify matches on the directory's name, not its path (macOS /private/var)"),
+    ("E9", "setup.md", r': \"\$\{REPO:\?',
+     "the checklist stops before any worktree command when REPO is empty"),
+    ("E10", "setup.md", r"a tree still listed removes nothing",
+     "the directory is never removed while git still lists a pass tree"),
+    ("E10", "setup.md",
+     r'if git -C "\$\{REPO:\?REPO is not set\}" worktree list \| grep -q -F[\s\S]{0,200}else[\s\S]{0,80}case "\$REVIEW_DIR" in',
+     "the guarded rm -rf sits in the else branch of the still-registered check"),
+    ("D2", "re-review.md", r"NET PATCH CHANGED",
+     "the delta check compares the net patch, which sees a merge commit's own edits"),
+    ("D2", "re-review.md", r"every pair `=` and the net patch unchanged",
+     "unchanged needs every pair `=` and an unchanged net patch"),
+    ("D3", "re-review.md", r"do row two's cheap artifact\s+> first, then the marker steps",
+     "on a labelled PR a rebase still posts row two, and the marker steps are additional"),
 ]
 
 # M5: an example is a stronger instruction than a rule, and the reply example in
@@ -3170,6 +3207,10 @@ def _auto_mode_invoker_activation(invoker, loaded=None, source="typed",
     config_path = loaded.get("named_config_path")
     config_text = loaded.get("named_config_content")
     if config_path and config_text and config_path in invoker:
+        # B14: a config file the diff touches, or one read from the reviewed tree, is
+        # the PR's text, not the invoker's.
+        if loaded.get("named_config_in_diff") or loaded.get("named_config_from_reviewed_tree"):
+            return False
         return _auto_mode_plain_activation(config_text)
     return False
 

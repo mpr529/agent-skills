@@ -69,8 +69,11 @@ Three conditions end the pass without posting anything:
 **Each of these still removes the pass trees** when a QA worker ran, and then `$REVIEW_DIR`, as
 the posting path does below. Stopping means posting nothing, not leaving two registered
 worktrees behind. **So do the re-review exits that post nothing** (no new commits at all, a clean
-`bender-wk` merge; see [`re-review.md`](re-review.md)): they are not failures, but they end before `workflow.md` is read, so
-`$REVIEW_DIR` goes with them.
+`bender-wk` merge on a PR without the `Security Review Required` label; see
+[`re-review.md`](re-review.md)): they are not failures, but they end before `workflow.md` is read, so
+`$REVIEW_DIR` goes with them. **On a labelled PR** the merge lapsed the security marker: auto mode
+grants nothing, so it reports that the marker no longer counts and who can re-grant it, posts
+nothing, and still removes the directory.
 
 ## Write boundary
 
@@ -301,9 +304,10 @@ observe head again immediately before POST:
 
 **`ORIGINAL` is the post-audit array**, built and anchor-checked against `$REVIEWED`, and
 `assemble` has already baked a `commit_id` into the payload before the last observation. **On a
-second move, never patch `commit_id` in the assembled file.** Re-run `check-anchors` on
-`ORIGINAL` against the diff at `$REVIEWED`, `assemble` again with `--commit-id "$REVIEWED"`,
-and `verify --mode auto` again, then post.
+second move, never patch `commit_id` in the assembled file.** **Re-fetch `$REVIEW_DIR/pr.diff` with `compare/$BASE...$REVIEWED`**
+(it was last written for the first move's head), re-run `check-anchors` on `ORIGINAL` against
+it, **rebuild the body footer so `reviewed` and `head at post` name the final pin**,
+`assemble` again with `--commit-id "$REVIEWED"`, and `verify --mode auto` again, then post.
 
 **The retarget is built as a copy, and the original survives it.** That is the load-bearing
 part: a revalidation done in place leaves the comment array carrying head-1 line numbers while
@@ -375,9 +379,10 @@ exists to catch.
    no human reads the reply, so it gets the mechanical checks a review gets and says it is
    unattended ([the recipe](posting-to-github.md#threads-replying-resolving-unresolving)). Do not
    resolve or unresolve.
-4. Remove the pass trees if a QA worker ran -- `git worktree remove --force` on
-   `$PASS_TREES/reviewed` and `$PASS_TREES/base`, as at
-   [the guided close](workflow.md#closing-message). Left behind, they survive into the next
+4. Remove the pass trees if a QA worker ran -- `git -C "$REPO" worktree remove --force` on
+   `$PASS_TREES/reviewed` and `$PASS_TREES/base`, then `prune` and verify, as
+   [the one checklist](setup.md#ending-the-pass-one-checklist-for-the-close-and-every-abort)
+   and [the guided close](workflow.md#closing-message) do. Left behind, they survive into the next
    pass on the same head, whose `git worktree add` then fails or reuses stale scratch tests.
    Then `rm -rf "$REVIEW_DIR"`, as at the guided close.
 5. Stop. There is no claim comment to edit forward. The count line names how many findings

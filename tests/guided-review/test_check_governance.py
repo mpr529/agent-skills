@@ -843,17 +843,35 @@ class TestEvalsManifest(unittest.TestCase):
 
 
 class TestE12ClaimGuard(unittest.TestCase):
-    def test_unguarded_claim_recipe_fails_e12(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            skill_copy = Path(tmp) / "guided-review"
-            shutil.copytree(SKILL_SRC, skill_copy)
-            target = skill_copy / "SKILL.md"
-            original = target.read_text(encoding="utf-8")
-            guard = ': "${REVIEWED:?not set -- source $REVIEW_DIR/state.env}"\n'
-            self.assertIn(guard, original, "fixture assumption about SKILL.md moved")
-            target.write_text(original.replace(guard, "", 1), encoding="utf-8")
-            result = _run_check(skill_copy)
-            self.assertRegex(result.stdout, r"FAIL\s+E12", result.stdout)
+    """Every claim recipe's guard is watched going red, in whichever file it sits."""
+
+    GUARD = ': "${REVIEWED:?not set -- source $REVIEW_DIR/state.env}"\n'
+
+    def _recipes(self):
+        for path in sorted(SKILL_SRC.rglob("*.md")):
+            text = path.read_text(encoding="utf-8")
+            for i in range(text.count(self.GUARD)):
+                yield path.relative_to(SKILL_SRC).as_posix(), i
+
+    def test_each_unguarded_claim_recipe_fails_e12(self):
+        recipes = list(self._recipes())
+        self.assertGreaterEqual(len(recipes), 3, "expected a claim recipe in SKILL.md "
+                                "and two in posting-to-github.md")
+        for rel, nth in recipes:
+            with self.subTest(file=rel, occurrence=nth):
+                with tempfile.TemporaryDirectory() as tmp:
+                    skill_copy = Path(tmp) / "guided-review"
+                    shutil.copytree(SKILL_SRC, skill_copy)
+                    target = skill_copy / rel
+                    text = target.read_text(encoding="utf-8")
+                    idx = -1
+                    for _ in range(nth + 1):
+                        idx = text.index(self.GUARD, idx + 1)
+                    target.write_text(text[:idx] + text[idx + len(self.GUARD):],
+                                      encoding="utf-8")
+                    result = _run_check(skill_copy)
+                    self.assertRegex(result.stdout, r"FAIL\s+E12 " + re.escape(rel), result.stdout)
+
 
 
 class TestPostAuditPinsEachFailWhenTheirSentenceIsRemoved(unittest.TestCase):
@@ -885,6 +903,71 @@ class TestPostAuditPinsEachFailWhenTheirSentenceIsRemoved(unittest.TestCase):
                         rf"FAIL\s+{cid} {re.escape(rel)}: {re.escape(meaning)} -- ",
                         result.stdout[-800:],
                     )
+
+
+class TestReReviewReviewPinsEachFailWhenTheirSentenceIsRemoved(unittest.TestCase):
+    """Each pin added in answer to the second review of the re-review PR goes red when
+    exactly the text it matches is removed, and says which pin it was."""
+
+    MEANINGS = (
+        "the rm -rf sits inside the guarded branch",
+        "the base tree is added, and its merge-base computed",
+        "the verify matches on the directory's name",
+        "the checklist stops before any worktree command when REPO is empty",
+        "the directory is never removed while git still lists a pass tree",
+        "the guarded rm -rf sits in the else branch",
+        "the delta check compares the net patch",
+        "unchanged needs every pair",
+        "on a labelled PR a rebase still posts row two",
+    )
+
+    def test_every_pin_goes_red_when_its_own_text_is_removed(self):
+        check = _load_check_module()
+        pins = [p for p in check.PHRASES
+                if isinstance(p[1], str) and p[3].startswith(self.MEANINGS)]
+        self.assertEqual(len(pins), len(self.MEANINGS), [p[3] for p in pins])
+        for cid, rel, pattern, meaning in pins:
+            with self.subTest(pin=f"{cid} {rel}: {meaning}"):
+                with tempfile.TemporaryDirectory() as tmp:
+                    skill_copy = Path(tmp) / "guided-review"
+                    shutil.copytree(SKILL_SRC, skill_copy)
+                    target = skill_copy / rel
+                    text = target.read_text(encoding="utf-8")
+                    match = re.search(pattern, text, re.S)
+                    self.assertIsNotNone(match, "pin does not match the unmutated skill")
+                    target.write_text(text[:match.start()] + text[match.end():],
+                                      encoding="utf-8")
+                    result = _run_check(skill_copy)
+                    self.assertRegex(
+                        result.stdout,
+                        rf"FAIL\s+{cid} {re.escape(rel)}: {re.escape(meaning)} -- ",
+                        result.stdout[-800:],
+                    )
+
+
+class TestNamedConfigFileExclusion(unittest.TestCase):
+    """B14: a config file the invoker named counts only when it is not the PR's own text."""
+
+    def setUp(self):
+        self.check = _load_check_module()
+        self.prompt = "review PR 5, my settings are in review.cfg"
+        self.loaded = {"named_config_path": "review.cfg", "named_config_content": "auto: on"}
+
+    def test_named_config_with_the_token_activates(self):
+        self.assertTrue(self.check._auto_mode_invoker_activation(self.prompt, self.loaded))
+
+    def test_config_the_diff_touches_does_not_activate(self):
+        loaded = {**self.loaded, "named_config_in_diff": True}
+        self.assertFalse(self.check._auto_mode_invoker_activation(self.prompt, loaded))
+
+    def test_config_read_from_the_reviewed_tree_does_not_activate(self):
+        loaded = {**self.loaded, "named_config_from_reviewed_tree": True}
+        self.assertFalse(self.check._auto_mode_invoker_activation(self.prompt, loaded))
+
+    def test_the_invokers_own_typed_token_still_activates_when_the_config_is_excluded(self):
+        loaded = {**self.loaded, "named_config_in_diff": True}
+        self.assertTrue(
+            self.check._auto_mode_invoker_activation(self.prompt + ", auto mode", loaded))
 
 
 if __name__ == "__main__":
