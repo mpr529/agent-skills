@@ -429,8 +429,14 @@ python3 "$PAYLOAD_TOOL" scan-pr --pr $REVIEW_DIR/pr.json
 
 It prints one `grant` line per sign-off found -- with the granter, the artifact, the commit
 it was given against, and whether that commit is `current` or `STALE` -- one `TRAP` line per
-near-miss, and the finding identifiers already on the page. On a re-review add
-`--inline-comments $REVIEW_DIR/pr-comments.json` so identifiers on review threads are counted too.
+near-miss, and the finding identifiers already on the page. On a re-review count the
+identifiers on review threads too -- **fetch the inline comments first, because nothing else
+creates `pr-comments.json` at this point**:
+
+```bash
+gh api repos/{owner}/{repo}/pulls/<n>/comments --paginate > $REVIEW_DIR/pr-comments.json
+python3 "$PAYLOAD_TOOL" scan-pr --pr $REVIEW_DIR/pr.json --inline-comments $REVIEW_DIR/pr-comments.json
+```
 
 **The two markers are read by two different tools, and they do not read alike** -- which is
 why the scan takes the review state and why a decorated marker is sometimes a grant:

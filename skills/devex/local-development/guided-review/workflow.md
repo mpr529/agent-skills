@@ -454,11 +454,22 @@ posted:
 | The author pushed a fix for something you found | The finding may be stale. Posting it anyway reads as not having looked |
 | Someone posted a QA review, granted a `+10`, or claimed an aspect | You may be about to duplicate a whole aspect. [The claim comment](SKILL.md#post-the-in-progress-comment) narrows this race but does not close it |
 | Another reviewer posted a considered-and-dismissed block | Read it. Their judgment on a finding you are about to raise is worth knowing, even if you raise it anyway |
-| Identifiers were used on this PR already | `scan-pr --pr $REVIEW_DIR/pr.json --inline-comments $REVIEW_DIR/pr-comments.json` reports the highest suffix per prefix across every author's inline comments, summary bodies, dismissed blocks and replies — **read its `ident  not counted` line too**, since a ticket key is identifier-shaped and an identifier written in an unrecognized form would otherwise be silently uncounted. **In guided mode,** continue above the highest number with **your initials**; a matching thread **adopts that thread's identifier** (`TD-001` → `TD-002`; if `TD-001` exists from you, Kaitlyn's next is `KC-002`). **In auto mode,** mint only the prefix **`AUTO`** and continue above the highest PR-wide suffix (`AUTO-001`, or `AUTO-002` if `TD-001` already exists); a match on an existing thread still adopts its identifier. When the matched thread has no identifier, mint the next id for that mode and lead the reply with it. Never reuse a number or mint `F1` / `F2`. The [number is PR-wide](posting.md#initials-name-the-reviewer-numbers-are-pr-wide) |
+| Identifiers were used on this PR already | `scan-pr --pr $REVIEW_DIR/pr.now.json --inline-comments $REVIEW_DIR/pr-comments.json`, **on the refetch below and not on setup's copies**, reports the highest suffix per prefix across every author's inline comments, summary bodies, dismissed blocks and replies — **read its `ident  not counted` line too**, since a ticket key is identifier-shaped and an identifier written in an unrecognized form would otherwise be silently uncounted. **In guided mode,** continue above the highest number with **your initials**; a matching thread **adopts that thread's identifier** (`TD-001` → `TD-002`; if `TD-001` exists from you, Kaitlyn's next is `KC-002`). **In auto mode,** mint only the prefix **`AUTO`** and continue above the highest PR-wide suffix (`AUTO-001`, or `AUTO-002` if `TD-001` already exists); a match on an existing thread still adopts its identifier. When the matched thread has no identifier, mint the next id for that mode and lead the reply with it. Never reuse a number or mint `F1` / `F2`. The [number is PR-wide](posting.md#initials-name-the-reviewer-numbers-are-pr-wide) |
 
 Re-run the thread query from `posting-to-github.md` and re-read the timeline. This is
 cheap -- one query against a pass that just cost an hour -- and it is the last moment
 anything can be corrected for free.
+
+**Refetch before you scan.** `$REVIEW_DIR/pr.json` is setup's copy and may be an hour old, so
+an identifier another reviewer minted since is not in it -- and `pr-comments.json` does not
+exist yet, because the only other thing that writes it runs after the post. Write the fresh
+fetch to a **new** file: `pr.json` is where `$REVIEWED` came from, and overwriting it would
+move the pin.
+
+```bash
+gh pr view <n> --json reviews,comments,headRefOid > $REVIEW_DIR/pr.now.json
+gh api repos/{owner}/{repo}/pulls/<n>/comments --paginate > $REVIEW_DIR/pr-comments.json
+```
 
 > [!IMPORTANT]
 > **Reusing an existing thread is the point, not a formality.** The most common thing

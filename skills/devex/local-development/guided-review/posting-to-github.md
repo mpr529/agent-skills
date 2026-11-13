@@ -391,7 +391,8 @@ REVIEW_ID=$(gh api repos/{owner}/{repo}/pulls/<n>/reviews -X POST \
   --input $REVIEW_DIR/review.json --jq .id)
 
 # 2. save the comment listing -- every posted comment leads with its own
-# identifier, so `link` derives the map rather than you matching excerpts up
+# identifier, so `link` derives the map rather than you matching excerpts up.
+# Fetch it again: the pre-post copy of this file lacks the comments just posted
 gh api repos/{owner}/{repo}/pulls/<n>/comments --paginate > $REVIEW_DIR/pr-comments.json
 
 # 3. link the identifiers in a copy of the posted body
