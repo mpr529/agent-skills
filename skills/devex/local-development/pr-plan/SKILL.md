@@ -4,7 +4,7 @@ description: Drafts or revises a reviewable implementation plan (the `03-dev-pla
 allowed-tools: Bash(git:*), Bash(python3:*), Bash(find:*), Bash(mktemp:*), Bash(ls:*), Bash(grep:*), Bash(cp:*)
 metadata:
   owner: jeffrudnick-wk
-  version: "1.1.0"
+  version: "1.1.1"
 ---
 
 # Skill: pr-plan
@@ -130,11 +130,11 @@ Exit 0: done. Exit 1 (the table was edited after Step 3): re-run Step 3 and both
 `revise <file>`: copy the file to `$OUT/03-dev-plan.md` and edit it there.
 - Address every finding or request you were given, keeping the format.
 - **D-numbers are stable.** Kept items keep their numbers. A removed item leaves a gap (never renumber). A new item takes the next number after the highest ever used in this plan. Reviewers refer to D-numbers across rounds.
-- **`simplify`** (asked for by pr-lifecycle after a drift stop): cut anything that is not needed to implement or review the decisions. Drop edge-case rules, test-plan lines and reference prose that back no D-item or the Approach section, and merge duplicated bullets. Keep D-numbers (stable), `## Value gate`, `## Out of scope` and the Approach. Regenerate the scope facts (Step 3) and list what was removed, one line each, so the next critic can be told.
+- **`simplify`** (asked for by pr-lifecycle after a drift stop, as the word `simplify` in the revise instructions, never as an argument; the instructions also carry the earlier `## Resolution` entries): cut anything that is not needed to implement or review the decisions. Drop edge-case rules, test-plan lines and reference prose that back no D-item or the Approach section, and merge duplicated bullets. Never remove a line that a given `## Resolution` entry cites as the fix for a MED+ finding. Keep D-numbers (stable), `## Value gate`, `## Out of scope` and the Approach. Regenerate the scope facts (Step 3) and list what was removed, one line each, as `Removed: ...` output lines (see Output), so the next critic can be told.
 - More than 6 items: move the lowest-impact ones to Risks or Edge-case rules.
 - **Legacy plan** (no `## Review these first` or no scope-facts markers): restructure it into the format, pulling the human calls out of Key decisions into Review these first, and add `## Scope facts` with an empty marker pair right after Review these first.
 - Change only the text between the markers through Step 3; then run Step 4.
 
 ## Output
 
-Print the absolute path of the plan file as the last line: `Plan file: /abs/path/03-dev-plan.md`. On a stop, print the reason instead and no path.
+Print the absolute path of the plan file as the last line: `Plan file: /abs/path/03-dev-plan.md`. After a `simplify` revise, print each removed point as a `Removed: ...` line before that last line. On a stop, print the reason instead and no path.
