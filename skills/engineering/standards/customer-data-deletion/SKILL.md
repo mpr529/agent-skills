@@ -1,0 +1,144 @@
+---
+name: customer-data-deletion
+description: Adds Workiva customer data deletion (workspace deletion) to a service by wiring it into the Platform Lifecycle flow - consume `workiva.lifecycle.v1.lifecycle-domain-event`, delete or dry-run count the workspace's data, and publish a `LifecycleOperationEvent` result - using the Go `Workiva/lifecycle` library or the JVM `platform-lifecycle` library (Java and Kotlin), then open a PR with manual testing steps. Use whenever a repo stores customer data and needs to comply with the Customer Data Deletion policy, or the user mentions workspace deletion, data deletion, tenant offboarding, shred, data retention, lifecycle domain events, LifecycleEventHandler, consumer.Handler, or reviewing an existing deletion implementation - even if they don't name the library.
+metadata:
+  owner: macleodbroad-wf
+  version: "1.0.0"
+---
+
+# Customer Data Deletion
+
+When a customer leaves Workiva, a deletion event is published for each of its workspaces. Every service that stores customer data must delete that workspace's data within 180 days and report back. The policy (see [references/policy.md](references/policy.md)) requires each service to:
+
+- **Listen to** `workiva.lifecycle.v1.lifecycle-domain-event`.
+- **Act on** it: delete the workspace's data, or count it without deleting when `dryRun` is set.
+- **Respond to** it: publish a `LifecycleOperationEvent` to `workiva.lifecycle.v1.lifecycle-operation-event` saying what happened.
+
+Platform ships a library per stack that handles the consuming, the safety check against identity-services, and the event plumbing. Your job is mostly the part only the service knows: *what data belongs to this workspace, and how do we delete or count it*.
+
+**Scope: workspace deletion only.** Organization deletion runs only after every workspace in the org has been deleted, doesn't iterate workspaces, and has no participating services yet. Don't implement it: the organization handler methods log the event and return without deleting or publishing (step 4). List any org-scoped data you find as a follow-up.
+
+## Workflow
+
+### 1. Map the data before writing code
+
+Find every datastore the service owns (tables, buckets, indexes, caches, queues, files, and data held for it by other services) and record, for each one, the key that ties a row or object to a tenant: workspace ID, organization ID, or something that resolves to one of them. Look at schema and migration files, repository/DAO layers, `workiva.yml` resources, and helm values.
+
+- **Workspace-scoped data** is what the workspace handlers delete.
+- **Org-scoped data** is out of scope. Record it for the PR's follow-ups.
+
+Prefer deletion logic the service already has (a "shred", "erase", "purge", support/admin "delete by workspace" action, or a crisis-response path) over writing new queries. Wiring an existing, tested path into the lifecycle flow is usually the right change.
+
+If some data's tenancy can't be determined from the code, say so in your summary rather than guessing. Knowing the tenancy of all stored data is itself a policy requirement.
+
+### 2. Pick the library for the stack
+
+| Stack | Library | Reference |
+|---|---|---|
+| Go | `github.com/Workiva/lifecycle` (`lifecycle/consumer`, `lifecycle/producer`, `lifecycle/events`) | [references/go.md](references/go.md) |
+| Java or Kotlin | `com.workiva.platform:platform-lifecycle` | [references/jvm.md](references/jvm.md) |
+
+Read the matching reference now. It has the exact interfaces, wiring, and `workiva.yml` snippets.
+
+Use the library, including from Kotlin and Spring services. Don't hand-roll a `@KafkaListener` or a raw GES consumer. The library runs the identity-services safety check (the workspace must be inactive with no members) before any non-dry-run handler is called. A hand-rolled consumer silently drops that safety check, and its event topics and contexts drift from the standard.
+
+The library READMEs are out of date in ways that break builds. Trust the library source over them:
+- Use topic names `workiva.lifecycle.v1.*`, not `workiva.alpha.lifecycle.v0.*`.
+- Java handler methods return `void`, not `LifecycleOperationEvent`.
+- The Go completion state is `WORKIVA_OPERATION_COMPLETE`. `WORKIVA_OPERATION_COMPLETED` doesn't exist.
+
+### 3. Add the dependency
+
+Add the library at the latest version compatible with the repo's toolchain. Newer releases can require a newer Go version or other major dependency upgrades; pick the newest one that builds without upgrading unrelated dependencies, and note the gap in the PR. For Go, check `go list -m -versions github.com/Workiva/lifecycle`. For the JVM, use the repo's existing platform SDK version property if it has one. Also confirm the repo already has (or add) the GES client and `events-idl` generated types that the library depends on.
+
+### 4. Implement the handler
+
+The library's handler interface has four methods. Implement the two workspace ones (delete and dry run) fully. Make the two organization ones log the event (org ID, correlation ID, "not implemented") and return without deleting anything or publishing an operation event.
+
+For the workspace methods:
+
+- **Always publish exactly one terminal operation event:** COMPLETE on success, FAILED on error. The consumer commits the Kafka offset whether or not the handler errors, and the event is not redelivered. A published FAILED event is the only way the lifecycle orchestrator learns something went wrong, and silence looks like a hung deletion. Publish FAILED even for validation-style failures inside the handler.
+- **Respond even when the workspace has no data:** publish COMPLETE with 0 entities affected.
+- **Make dry runs count without deleting.** Run the same selection the delete would run and report the count. No writes, no side effects on other services.
+- **Report `entitiesAffected`** with the number of rows or objects deleted (or that would be deleted). Use details for per-type counts when there's more than one kind of entity.
+- **Make deletes idempotent.** Duplicate events are expected, and the orchestrator may resend after a FAILED. Deleting already-deleted data should succeed with a count of 0, not error.
+- **Never delete Workiva-owned or shared data.** If the service keeps platform-wide data under a Workiva org or a shared/default workspace (fonts, templates, seed content), guard against deleting it explicitly and publish FAILED with a reason if asked to.
+- **Long-running deletes** (large volumes or rate-limited downstreams): enqueue a job on the service's existing async mechanism (SQS, a task table, a worker), publish an in-progress state (`QUEUED` or `STARTED`) from the handler, and publish COMPLETE or FAILED from the job when it finishes. Build that final event from the original domain event so the operation ID matches. If the job mechanism retries forever, cap the attempts or add a timeout that publishes FAILED. Spread heavy deletes over maintenance windows when they would degrade the primary service.
+- **Log receipt and outcome** with organization ID, workspace ID, event type, dry-run flag, correlation ID, and entity count. Support uses these logs to answer "did service X delete workspace Y?"
+- **Use the event's identity when calling other services.** Downstream calls made while deleting need a background or service context built from the event (correlation ID, performer). There's no user request context.
+
+Keep the handler thin. Put the delete and count logic in the service's domain or repository layer, next to the existing data access code, so it gets tested like the rest of it.
+
+### 5. Wire the consumer into startup
+
+- Create the GES producer and the library consumer once at service startup, using the service's GES Kafka user.
+- Use a **stable consumer group ID** (such as the service name) so each event is handled by one pod, not every pod.
+- Gate startup behind the service's existing config or feature-flag mechanism (for example `ENABLE_LIFECYCLE_CONSUMER`), and skip it in local and test environments where there's no Kafka or identity-services. Default it off in deployed environments until the Kafka ACLs and service token are confirmed, and list per-environment enablement in the PR's deploy steps.
+- Close the consumer on shutdown if the service has a shutdown hook and the library version supports it.
+
+Follow how the service already starts its other background workers or GES consumers. Don't invent a new bootstrap pattern.
+
+### 6. Declare infrastructure in `workiva.yml` (and helm, if the repo templates Kafka there)
+
+The service needs:
+- `kafka.global` entries: `workiva.lifecycle.v1.lifecycle-domain-event: Read` and `workiva.lifecycle.v1.lifecycle-operation-event: Write`.
+- A Kafka user with TLS auth and ACLs for Read on the domain-event topic, Write on the operation-event topic, and Read on consumer groups (`group.` prefix) so the stable group can commit offsets.
+- An IAM service token (`serviceToken: enabled: true`), so the library's safety check can call identity-services.
+- `kafka.outbox: <RDS resource>` only if you use the outbox producer.
+
+If the service already has a GES user, add the ACLs to it rather than creating a second user. Snippets are in the language reference.
+
+### 7. Test
+
+At minimum, unit-test the handler with the producer mocked. Assert on the published event, not only on the return value:
+- Delete succeeds: COMPLETE is published with the right `entitiesAffected`, and the data is gone.
+- Delete fails: FAILED is published with the error message, and the handler returns or logs the error.
+- Dry run: COMPLETE is published with the count, and nothing is deleted.
+- Workspace with no data: COMPLETE with 0 entities.
+- A duplicate event after a successful delete: succeeds with 0 entities.
+- Organization events: nothing is deleted and nothing is published.
+- The Workiva or shared-data guard, if applicable.
+
+Add repository-level tests for the new delete and count queries, using the same harness the repo already uses for its data layer.
+
+### 8. Open the PR
+
+Commit the change on a branch and open a PR (don't change commit authorship). The PR description must include these sections:
+
+- **Summary:** what is deleted and counted, which datastores are covered, and how the consumer is enabled.
+- **Not covered / follow-ups:** org-scoped data (organization deletion isn't implemented), data whose tenancy you couldn't determine, workspace data that reused deletion code deliberately skips, and anything else excluded.
+- **Changes to shared code:** if you changed existing deletion code that other paths also use (a support action, crisis API, or admin tool), say what changed and why, so reviewers can check those paths too.
+- **Deploy steps:** enabling the consumer flag per environment, confirming the Kafka ACLs and service token were provisioned, registering expected completion events with support-viewer-service if the team uses it, and adding support tooling for deletion status or dry runs if the service doesn't have it.
+- **Manual testing:** link [Data Deletion @ Workiva](https://sandbox.wdesk.com/a/QWNjb3VudB82NzE5NTMwMjcyOTQ4MjI0/doc/bae22f154ef54d3a9e2cd79f42877d72) and include the steps below, with the service's name and the tables or objects to check filled in.
+
+Manual testing template:
+
+```markdown
+## Manual testing
+
+Follow [Data Deletion @ Workiva](https://sandbox.wdesk.com/a/QWNjb3VudB82NzE5NTMwMjcyOTQ4MjI0/doc/bae22f154ef54d3a9e2cd79f42877d72) in a non-production environment with the consumer enabled:
+
+1. Create a test workspace and add data to <service> in it (<what to create>).
+2. Remove all users from the workspace and set it to Archived (Inactive).
+3. In Support Viewer, open the Support Viewer Service **Actions** page and select **Submit Delete Workspace or Organization Lifecycle Event to GES**.
+4. Enter the workspace and org IDs, set TargetType to **Workspace**, DryRun to **True**, check **Destructive Operation, Confirmation Required**, and click **Perform Action**.
+5. On the **Data Viewer** page, select **Lifecycle Domain Events Produced**, filter by the workspace ID, and open the correlation ID. Confirm a COMPLETE event from <service> with Affected equal to <expected count>, and that no data was deleted (<how to check>).
+6. Repeat steps 4–5 with DryRun set to **False** (requires secondary SSE approval). Confirm a COMPLETE event from <service> and that the workspace's data is gone (<how to check>), while data in other workspaces is untouched.
+7. Re-submit the same deletion and confirm COMPLETE with Affected 0.
+8. Check the <service> logs for the correlation ID to confirm receipt and outcome were logged.
+```
+
+Close with a short summary that links the PR and repeats the follow-ups.
+
+## Checklist before you finish
+
+- [ ] Every datastore holding customer data is mapped to a tenancy level; workspace-scoped data is covered by the workspace handlers, and org-scoped data is listed as a follow-up.
+- [ ] Both workspace handler methods publish a terminal operation event on every code path, including errors and empty workspaces.
+- [ ] Organization handler methods log and return without deleting or publishing.
+- [ ] Dry runs never write.
+- [ ] Deletes are idempotent and can't touch Workiva-owned or shared data.
+- [ ] `v1` topics, a stable group ID, Kafka ACLs (including `group.`), and a service token are in `workiva.yml` or helm.
+- [ ] The consumer starts at boot behind a flag, and is off in local and tests.
+- [ ] Handler tests assert on the published events.
+- [ ] Build and tests pass.
+- [ ] The PR description has the manual testing section linking Data Deletion @ Workiva.

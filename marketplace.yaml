@@ -24,6 +24,13 @@ plugins:
       - engineering/architecture/akf-architecture-assessment
       - engineering/architecture/workiva-api-design-system
 
+  standards:
+    name: Engineering Standards
+    description: Implement Workiva engineering standards and compliance requirements in a service, such as customer data deletion.
+
+    skills:
+      - engineering/standards/customer-data-deletion
+
   guided-review:
     name: Guided Review
     description: One guided pass that reviews a pull request across code review, QA and security aspects, reconciles the findings into a single slate, and posts one review.
