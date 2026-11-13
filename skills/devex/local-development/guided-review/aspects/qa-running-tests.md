@@ -186,14 +186,17 @@ the test, revert the fix, and the test must fail — if it still passes, it neve
 fix:
 
 ```bash
-git stash push -- <the source files the PR changed>   # keep the test, drop the fix
-go test ./connections/ -run '^TestMergeRangesEmpty$'  # must FAIL
-git stash pop                                         # same block, so it cannot outlive the check
+T=/tmp/guided-review-9162.Ab3dEf9Q/trees/reviewed   # the reviewed tree, absolute; set it in every call
+MB=$(git -C /tmp/guided-review-9162.Ab3dEf9Q/trees/base rev-parse HEAD)   # the merge base
+git -C "$T" checkout "$MB" -- <the source files the PR changed>        # keep the test, drop the fix
+go -C "$T" test ./connections/ -run '^TestMergeRangesEmpty$'           # must FAIL
+git -C "$T" checkout "$REVIEWED" -- <the source files the PR changed>  # same block, so it cannot outlive the check
 ```
 
 If it passes with the fix reverted, **the test does not cover the fix** -- a 🔴 dressed as
-green coverage. The `pop` belongs in the same command block as the `push` so an interrupted
-run cannot strand a stash.
+green coverage. The restoring `checkout` belongs in the same command block as the revert so
+an interrupted run cannot leave the tree with the fix removed. Do not use `git stash` here:
+the stash list is shared by every worktree of the repository, the invoker's included.
 
 ## Rung 2 -- scratch tests
 
@@ -201,8 +204,9 @@ The workhorse of this aspect. A scratch test converts a suspicion into a yes or 
 body is the Gap finding's ask -- the author gets the test rather than a request to write one.
 
 ```bash
+T=/tmp/guided-review-9162.Ab3dEf9Q/trees/reviewed   # absolute; set it again in every call
 # somewhere the runner will find it, named so it cannot be mistaken for repo content
-cat > connections/zz_qa_scratch_test.go <<'GO'
+cat > "$T/connections/zz_qa_scratch_test.go" <<'GO'
 package connections
 
 import "testing"
@@ -213,7 +217,7 @@ func TestQAScratchEmptyRanges(t *testing.T) {
 }
 GO
 
-go test ./connections/ -run '^TestQAScratchEmptyRanges$' -v
+go -C "$T" test ./connections/ -run '^TestQAScratchEmptyRanges$' -v
 ```
 
 - **Name it so it cannot be mistaken for repo content** -- a `zz_qa_scratch_` prefix, or the

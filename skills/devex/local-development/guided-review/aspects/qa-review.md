@@ -299,8 +299,8 @@ that matters:**
 - **A golden file or snapshot regenerated in the same commit** -- it now asserts that the new
   behavior is the new behavior.
 - **Passes before the change too.** The strongest check available, and worth doing on any
-  test the PR adds for a bug fix: `git stash` the source change, keep the test, run it. If it
-  still passes, it does not cover the fix.
+  test the PR adds for a bug fix: revert the source change in the reviewed tree, keep the test,
+  run it. If it still passes, it does not cover the fix.
 - **The job does not run on these paths.** A test in a suite CI runs only nightly, only on
   `master`, or only when certain paths change, is not coverage for this PR. Read the
   workflow's triggers and path filters.

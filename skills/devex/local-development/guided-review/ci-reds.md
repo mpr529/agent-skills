@@ -64,19 +64,19 @@ one if there is none.** That is what turns a flake from a line in a review into 
 that is actually settled, and it is nearly free, because the evidence that classified
 it as a flake is the evidence the ticket needs.
 
-Mechanics are already written down --
-`~/.claude/skills/deering-scanner-triage/jira-actions.md` holds the search ladder, the
-five custom fields an LK Bug requires, the payload shape, and the label rules. Use it
-rather than re-deriving any of that. Four things differ for a flaky test:
+Use the ticket tracker and the field, label and payload conventions the team already
+has, and ask the invoker for any that the session cannot see rather than guessing at
+required fields. If no tracker access is available, draft the ticket text from the
+evidence and let the invoker file it. Four things differ for a flaky test:
 
 - **Search on the right tokens.** Jira tokenizes on punctuation, so
   `FooBarTest.testBazQux` finds nothing. Search the bare test class, the bare method,
   the job name, and a quoted phrase from the assertion failure -- separately. That
-  warning is the single most useful thing in `jira-actions.md`, and it is exactly how a
+  warning is the single most useful one here, and it is exactly how a
   flake that has had a ticket for a year gets filed again.
 - **A ticket that exists gets a comment, not a sibling.** Add this observation as
   evidence -- the run, the attempt, the head sha, and that it was green on the merge
-  base -- the same way scanner triage records extra evidence to inform priority. Two
+  base -- so the existing ticket accumulates the data that sets its priority. Two
   tickets for one flaky test is worse than none, because neither accumulates the
   frequency data that gets it prioritized.
 - **It is not the PR author's bill, and the ticket must not read as if it is.** The
