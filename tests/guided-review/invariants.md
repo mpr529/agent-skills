@@ -516,6 +516,40 @@ a prose-only ordering rule had never been written down. The six checks match wit
 every word, so reflowing the paragraphs does not turn them red (found in review of #102).
 *MUST · Principle: P4, P10 · Method: M10 · Check: auto*
 
+**B20. The repository's guidance is trusted as it stood at the base, and a PR that changes
+what setup and tests execute does not get to run them unasked.** [B19](#b-sign-offs-and-gates)
+trusts `AGENTS.md`, CI definitions and testing docs to say how to run the repo's tests -- but
+the aspects read them from the reviewed tree, so a PR that rewrote one told QA which commands
+to run, and QA's setup (installs, codegen, `make` targets) and test run then executed the
+author's code on the invoker's machine with the invoker's environment. Now QA reads that
+guidance from the base tree; before its first command it lists the **build surface** the diff
+touches (CI workflows, build files and package scripts, setup scripts, runner configuration,
+the guidance files themselves). With a human present and that list non-empty it returns a
+`## QUESTION` and runs nothing from the reviewed tree until the invoker says yes; unattended
+it stays at rung 0 and records `not run — PR changes the build surface (auto mode)`. The
+statement of trust in `SKILL.md` and `aspect-contract.md` says it is for the guidance as it
+stood at the base. *Why:* post-merge audit of #234 (2026-11-13), top finding. **This narrows
+the exposure and does not sandbox it**: a base-tree command can still be abused by a PR
+that changes only the code it runs, and the yes is a human reading a list, not a boundary.
+**The text the QA agent reads says so too** -- an empty list narrows the exposure, it does not
+remove it, a scratch test imports the PR's code, and the list includes manifests, lockfiles,
+added tests and scripts the chosen command calls (AUTO-003) -- because a limit stated only in
+this file is one the executing agent never sees.
+*MUST · Principle: P4, P24 · Method: M4, M7 · Check: auto*
+
+**B21. Nothing but QA runs the PR's code, and QA only in the trees the orchestrator handed
+it.** Code review had a standing exception to run "one targeted test or a short script", with no
+worktree to run it in, so it would run on the author's code in the invoker's own checkout; the
+audit worker's brief told it to "run one targeted repro", with the same absence of a tree and
+no rule that the PR and ticket text it reads is data. Both exceptions are gone: code review
+states a question or returns a `## QUESTION` and leaves the run to QA, and the audit runs
+nothing, treats its inputs as untrusted data, may not raise severity on `strengthen`, and may
+not change a finding's `location`, `anchor-line` or `withheld:`. **The orchestrator re-reads
+every audit `skip` of a 🔴 or 🟠 and of a security-aspect finding**, because a skip is the one
+verdict nobody else reads and in auto mode the audit is the only curation step (AUTO-006).
+*Why:* post-merge audit of #234 (2026-11-13). [E9](#e-the-aspect-contract) is why QA's own trees are the orchestrator's.
+*MUST · Principle: P4, P13 · Method: M4, M7 · Check: auto*
+
 ## C. Merge and reconciliation
 
 **C1. A merged finding takes the highest severity of its inputs and the union of its
@@ -746,6 +780,23 @@ second session assembles and posts a body that reads as a normal review, only ab
 session's findings
 ([M4](editing.md#m4-silent-success-is-the-failure-mode-to-design-against)).
 *MUST · Principle: P4, P10 · Method: M4 · Check: auto*
+
+**E11. An author's explanation never suppresses a finding about a trust boundary.**
+"What the author explained is not a finding" stays the rule -- raising it tells them you did
+not read the page -- but it does not reach authentication, authorization, tenancy, a
+permission check or data exposure. The explanation is the author's own text, so a backdoor
+described as intended support access reads exactly like one that is. Such a finding is raised
+at 🔵 at least, and says the author asserted it was intended. **The exception has to sit
+where every rule that drops an explained finding sits**, not in one aspect file: setup's
+"author's own comments preempt findings" (which feeds every brief), the brief row in
+`SKILL.md`, code review's and QA's prune bullets, the audit worker's "author intent" duty
+(which may downgrade a trust-boundary finding but never skip it), and the security aspect.
+*Why:* post-merge audit of #234 (2026-11-13); the rule judged a security-sensitive
+explanation from attacker-authored text. The first fix wrote the exception in one sentence of
+`code-review.md`, and the review of that fix (AUTO-001) found four other rules still dropping
+the finding. This is [P21](principles.md#p21-say-what-you-verified-and-what-you-are-supposing-and-do-the-verifying-that-is-cheaper-for-you-than-for-them)
+applied to what the author said: an assertion is not an observation.
+*MUST · Principle: P21, P4 · Method: M4 · Check: auto*
 
 ## F. Posting
 
@@ -1078,6 +1129,50 @@ work is a false merge-facing "QA is in flight"
 ([M4](editing.md#m4-silent-success-is-the-failure-mode-to-design-against):
 the step is executed and its absence is reportable; [F9](#f-posting) covers the add side).
 *MUST · Principle: P1, P16 · Method: M4, M10 · Check: auto*
+
+**F22. The `## Security Audit Results` comment is the bot's, read in full, and an absent
+one is unreadable rather than empty.** The setup read and the fallback selected the comment by
+its heading alone, and the fallback did not paginate, so any commenter could post the same
+heading and feed invented rule lines -- or a forged "no matches" that removes the Raven signal
+-- into the brief, and on a busy PR the real comment could fall past the API's first 30. Both
+recipes now filter on the bot (`author.login == "btr-github-actions"` in the setup fetch, which
+carries no `[bot]` suffix; `user.login == "btr-github-actions[bot]"` over REST) and the
+fallback uses `--paginate`; with no bot comment the match list is **unreadable** and the brief
+says so. `on base` takes its merge base from the pinned base sha in the brief
+(`git merge-base "$BASE" "$REVIEWED"`), never a local `origin/master`, because a stale ref
+makes shipped code read as introduced here and decides how much of a finding posts publicly.
+`check.py` fails if any recipe selects the comment by heading without naming the bot.
+*Why:* post-merge audit of #234 (2026-11-13), two reviewer-confirmed findings. The security
+sign-off is exactly the thing the merge tooling reads, so steering its input is steering the
+gate ([P22](principles.md#p22-automated-tooling-is-maintained-so-that-its-findings-stay-useful-and-authoritative)).
+*MUST · Principle: P22, P21 · Method: M4, M5 · Check: auto*
+
+**F23. No posted text claims a routing nothing performs.** The security example draft ended
+"routed to #support-infosec", but nothing in the pass files a ticket or sends a message, so a
+comment copied from it states on a public page that a live weakness was reported, and keeps
+saying so if the invoker never acts. The draft says only that detail was withheld; routing is
+the invoker's call, and a line saying so is theirs to add. *Why:* post-merge audit of #234
+(2026-11-13). A worked example is a stronger instruction than the rule beside it
+([M5](editing.md#m5-a-rule-competes-with-the-text-around-it)), and this one was licensing a
+false statement of fact ([P21](principles.md#p21-say-what-you-verified-and-what-you-are-supposing-and-do-the-verifying-that-is-cheaper-for-you-than-for-them)).
+*MUST · Principle: P21, P10 · Method: M5 · Check: auto*
+
+**F24. A thread reply is verified before it posts, in both modes, and an auto-mode reply says
+it is unattended.** `assemble` and `verify` only see a review payload, so a reply -- built from
+thread text anyone may have written -- reached GitHub with no marker, mention, `_Blocks:_`
+or watermark check, and with nothing to say that no human read it. `review_payload.py
+verify-reply` now applies the checks that fit a lone body (a valid watermark, no accidental
+mention or issue reference, no sign-off marker); in auto mode it also forbids a `_Blocks:_`
+line and requires the first line to read `Automated review pass (unattended; not reviewed by
+the invoker):`. `check.py` fails if any fenced recipe that posts a reply (`in_reply_to=`) does
+not run it, **or does not show `verify-reply --mode auto` as its own command**: the default is
+`guided`, so an auto pass that copied a block carrying the flag only in a trailing comment
+would skip the lead-in and `_Blocks:_` checks (AUTO-004). *Why:* post-merge audit of #234 (2026-11-13), which names this as the root cause
+of the known AUTO-002 gap. It extends [B15](#b-sign-offs-and-gates) to the one write B15 allows
+that nothing was checking, and keeps [P4](principles.md#p4-nothing-reaches-the-pr-that-a-human-did-not-say-yes-to)'s
+publication consent honest: the activation token covers a reply nobody read only if the
+thread says so.
+*MUST · Principle: P24, P4, P10 · Method: M4 · Check: auto*
 
 ## G. The harness itself
 

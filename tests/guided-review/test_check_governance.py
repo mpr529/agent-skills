@@ -521,5 +521,132 @@ class TestRoundThreePins(unittest.TestCase):
                 self.assertRegex(result.stdout, r"FAIL\s+B19", result.stdout)
 
 
+class TestPostAuditChecks(unittest.TestCase):
+    """F15, F22 and F24: each check is watched going red, and F15 can no longer pass
+    by scanning nothing."""
+
+    def _mutated(self, rel, old, new):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        skill_copy = Path(tmp.name) / "guided-review"
+        shutil.copytree(SKILL_SRC, skill_copy)
+        target = skill_copy / rel
+        original = target.read_text(encoding="utf-8")
+        self.assertIn(old, original, f"fixture assumption about {rel} moved")
+        target.write_text(original.replace(old, new, 1), encoding="utf-8")
+        return _run_check(skill_copy)
+
+    def test_unmutated_copy_passes_and_f15_scans_something(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            skill_copy = Path(tmp) / "guided-review"
+            shutil.copytree(SKILL_SRC, skill_copy)
+            result = _run_check(skill_copy)
+            self.assertRegex(result.stdout, r"ok\s+F15 no worked reply example[^\n]*\([1-9]\d* scanned\)")
+            self.assertRegex(result.stdout, r"ok\s+F22 every audit-comment selector")
+            self.assertRegex(result.stdout, r"ok\s+F24 every thread-reply recipe")
+
+    def test_f15_fails_on_a_reply_example_led_by_an_icon(self):
+        result = self._mutated(
+            "posting-to-github.md",
+            "printf '%s' 'Retry covers 5xx now",
+            "printf '%s' '🔴 Retry covers 5xx now",
+        )
+        self.assertRegex(result.stdout, r"FAIL\s+F15", result.stdout)
+
+    def test_f15_fails_when_the_reply_recipe_no_longer_matches(self):
+        # A double-quoted body is what the first version of this check missed: it
+        # matched only single quotes, examined nothing, and printed ok. Scanning
+        # nothing must be red, not a silent ok.
+        result = self._mutated(
+            "posting-to-github.md",
+            "printf '%s' 'Retry covers 5xx now, but the 429 path is still unhandled.'",
+            "printf '%s' \"Retry covers 5xx now, but the 429 path is still unhandled.\"",
+        )
+        self.assertRegex(result.stdout, r"FAIL\s+F15 no worked reply example was scanned", result.stdout)
+
+    def test_f24_fails_when_the_reply_recipe_skips_verify_reply(self):
+        result = self._mutated(
+            "posting-to-github.md",
+            "# guided mode:\npython3 \"$PAYLOAD_TOOL\" verify-reply \\\n  --body $REVIEW_DIR/post-body.watermarked.md\n"
+            "# auto mode -- the flag is yours to pass; the default is guided, which skips the lead-in\n"
+            "# and _Blocks:_ checks:\npython3 \"$PAYLOAD_TOOL\" verify-reply --mode auto \\\n  --body $REVIEW_DIR/post-body.watermarked.md\n",
+            "",
+        )
+        self.assertRegex(result.stdout, r"FAIL\s+F24", result.stdout)
+
+    def test_f24_fails_when_the_recipe_shows_no_auto_mode_command(self):
+        result = self._mutated(
+            "posting-to-github.md",
+            "verify-reply --mode auto \\\n",
+            "verify-reply \\\n",
+        )
+        self.assertRegex(result.stdout, r"FAIL\s+F24 posting-to-github.md: the reply recipe never shows", result.stdout)
+
+    def test_f22_fails_when_a_recipe_selects_the_audit_comment_by_heading_alone(self):
+        result = self._mutated(
+            "aspects/security-review.md",
+            'select(.user.login == "btr-github-actions[bot]" and (.body | startswith("## Security Audit Results")))',
+            'select(.body | startswith("## Security Audit Results"))',
+        )
+        self.assertRegex(result.stdout, r"FAIL\s+F22", result.stdout)
+
+    def test_f22_fails_when_prose_names_the_bot_but_the_selector_does_not_filter(self):
+        # The bot's name appearing nearby is not a filter on it.
+        result = self._mutated(
+            "aspects/security-review.md",
+            'select(.user.login == "btr-github-actions[bot]" and (.body | startswith("## Security Audit Results")))',
+            '# comes from btr-github-actions\' bot\nselect(.body | startswith("## Security Audit Results"))',
+        )
+        self.assertRegex(result.stdout, r"FAIL\s+F22", result.stdout)
+
+    def test_f15_ignores_a_printf_that_does_not_write_the_reply_body(self):
+        # An unrelated printf near the reply recipe, opening with an icon, is not a reply.
+        result = self._mutated(
+            "posting-to-github.md",
+            "gh api repos/{owner}/{repo}/pulls/<n>/comments \\\n  -X POST -f body=",
+            "printf '%s' '🔴 unrelated' > $REVIEW_DIR/other.md\ngh api repos/{owner}/{repo}/pulls/<n>/comments \\\n  -X POST -f body=",
+        )
+        self.assertNotRegex(result.stdout, r"FAIL\s+F15", result.stdout)
+
+    def test_f22_fails_when_the_setup_selector_loses_the_author_filter(self):
+        result = self._mutated(
+            "security-selection.md",
+            'select(.author.login == "btr-github-actions"\n    and (.body | startswith("## Security Audit Results")))',
+            'select(.body | startswith("## Security Audit Results"))',
+        )
+        self.assertRegex(result.stdout, r"FAIL\s+F22", result.stdout)
+
+
+class TestPostAuditPinsEachFailWhenTheirSentenceIsRemoved(unittest.TestCase):
+    """A pin nobody has watched fail is not a check. For every phrase pin added by the
+    post-merge audit work, delete exactly the text it matches and require that pin, and
+    that pin's own message, to go red."""
+
+    IDS = {"B20", "B21", "E11", "E12", "F22", "F23", "F24"}
+
+    def test_every_pin_goes_red_when_its_own_text_is_removed(self):
+        check = _load_check_module()
+        pins = [p for p in check.PHRASES
+                if p[0] in self.IDS and isinstance(p[1], str)]
+        self.assertGreaterEqual(len(pins), 20, "expected the audit pins to be present")
+        for cid, rel, pattern, meaning in pins:
+            with self.subTest(pin=f"{cid} {rel}: {meaning}"):
+                with tempfile.TemporaryDirectory() as tmp:
+                    skill_copy = Path(tmp) / "guided-review"
+                    shutil.copytree(SKILL_SRC, skill_copy)
+                    target = skill_copy / rel
+                    text = target.read_text(encoding="utf-8")
+                    match = re.search(pattern, text, re.S)
+                    self.assertIsNotNone(match, "pin does not match the unmutated skill")
+                    target.write_text(text[:match.start()] + text[match.end():],
+                                      encoding="utf-8")
+                    result = _run_check(skill_copy)
+                    self.assertRegex(
+                        result.stdout,
+                        rf"FAIL\s+{cid} {re.escape(rel)}: {re.escape(meaning)} -- ",
+                        result.stdout[-800:],
+                    )
+
+
 if __name__ == "__main__":
     unittest.main()
