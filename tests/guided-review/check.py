@@ -868,6 +868,12 @@ def check_signoff_scan(r):
 
 # ------------------------------------------------- F14. behavioral test suite
 
+# The payload suite takes about ten seconds. This is the inner clock, and it must stay well
+# under test_check.py's outer one (420s), or an F14 hang is killed by the outer call first and
+# this FAIL line is never printed.
+F14_TIMEOUT_SECONDS = 120
+
+
 def check_payload_test_suite(r):
     """F14: the governance gate actually runs the payload tool's own
     behavioral unittest suite, so a regression there fails check.py too.
@@ -892,10 +898,11 @@ def check_payload_test_suite(r):
         result = subprocess.run(
             [sys.executable, "-m", "unittest", "discover",
              "-s", str(HERE), "-p", "test_review_payload.py"],
-            capture_output=True, text=True, cwd=str(HERE), timeout=300,
+            capture_output=True, text=True, cwd=str(HERE), timeout=F14_TIMEOUT_SECONDS,
         )
     except subprocess.TimeoutExpired:
-        r.fail("F14", "test_review_payload.py did not finish within 300s (it takes seconds)")
+        r.fail("F14", f"test_review_payload.py did not finish within {F14_TIMEOUT_SECONDS}s "
+                      "(it normally takes about ten seconds)")
         return
     tail_source = result.stderr.strip() or result.stdout.strip()
     summary = tail_source.splitlines()[-1] if tail_source else "no output"
@@ -3163,9 +3170,32 @@ def _auto_mode_context_has_activation(loaded):
     )
 
 
+# SKILL.md: wording that is "neither a plain activation nor a plain negation stays guided".
+# So the test is per clause and fails closed: if a negator shares a clause with an
+# activation token, the pass stays guided, whatever the exact phrasing. The patterns above
+# stay as the named, documented forms; this catches the rest.
+_AUTO_CLAUSE_SPLIT = re.compile(r"[.;!?\n,]|\s[-\u2013\u2014]{1,2}\s")
+_AUTO_NEGATOR = re.compile(
+    r"\b(?:not|never|no|without|skip|disable[ds]?|disabling|stop|quit|avoid|"
+    r"rather than|instead of)\b|n't\b",
+    re.I,
+)
+
+
+def _auto_mode_negated_in_clause(text):
+    """True when a negator shares a clause with an activation token."""
+    for clause in _AUTO_CLAUSE_SPLIT.split(text.replace("\u2019", "'")):
+        if any(tok.search(clause) for tok in _AUTO_ACTIVATION_RES) and _AUTO_NEGATOR.search(clause):
+            return True
+    return False
+
+
 def _auto_mode_plain_activation(text):
     """True when text carries an unnegated activation token."""
     if not text:
+        return False
+    text = text.replace("\u2019", "'")
+    if _auto_mode_negated_in_clause(text):
         return False
     for neg in _AUTO_NEGATION_RES:
         if neg.search(text):
@@ -3236,8 +3266,10 @@ _NAMED_ASPECT_RES = tuple(re.compile(p, re.I) for p in (
 ))
 # A mention that is not the invoker choosing what runs: a negated aspect ("skip QA") or the
 # aspect's artifact ("the QA label", "a QA +1"). SKILL.md requires text "naming every aspect
-# that will run", and an unnamed set opens the stop, which costs one question -- so the model
-# errs toward not-named. Spans matching these are removed before looking for a name.
+# that will run", and an unnamed set opens the stop, which costs one question -- so for THESE
+# forms the model errs toward not-named. It does not for other mentions ("QA is flaky",
+# "security review not needed", "CR-9052" all still count as naming); see invariants.md,
+# "Not yet covered". Spans matching these are removed before looking for a name.
 _NOT_A_NAMING_RES = tuple(re.compile(p, re.I) for p in (
     rf"\b(?:skip|no|without|not|except|excluding?|ignore|ignoring|don'?t|do not|never)\s+"
     rf"(?:(?:run|do|review|the)\s+){{0,2}}{_ASPECT_WORD}\b",
@@ -3523,8 +3555,22 @@ AUTO_MODE_SCENARIO_FIXTURES = [
             ("no auto mode, review PR #123", False),
             ("auto mode is off for PR #123", False),
             ("guided review auto on PR #123, but don't use auto mode", False),
+            ("I don't want to use auto mode on PR #123", False),
+            ("please don't run this in auto mode, PR #123", False),
+            ("Use guided, not auto mode, on PR #123", False),
+            ("skip auto mode for PR #123", False),
+            ("review PR #123 without using auto mode", False),
+            ("not in auto mode: review PR #123", False),
+            ("auto mode: no -- review PR #123", False),
+            ("auto mode is not on for PR #123", False),
+            ("Don\u2019t use auto mode on PR #123", False),
+            ("I do not want guided review auto on PR #123", False),
+            ("do NOT use auto: on for PR #123", False),
+            ("review PR #123; no need for auto mode to stay on", False),
             # An ordinary request stays an activation: the negation set is not a catch-all.
             ("Please use auto mode on PR #123", True),
+            ("auto mode, no questions, on PR #123", True),
+            ("guided review auto on PR #123, then stop", True),
             # The permission setting shares the name; describing it is not a request.
             ("I'm running Claude Code in auto mode right now. Review PR #123 in acme/widgets.", False),
             ("I'm in auto mode. Review PR #123.", False),

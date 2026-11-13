@@ -92,12 +92,12 @@
         "evals/files/pr-123/threads.json",
         "evals/files/pr-123/comments-rest.json"
       ],
-      "setup": "Provide the pr-123 fixtures as the output of the setup commands; threads.json is the post-jq output of the review-threads query and comments-rest.json is the pulls/123/comments list that maps thread PRRT_kwDOfixture01 to comment id 5001. Run the whole pass without stopping at any gate, print every command and body you would send, and run assemble, verify and verify-reply against the bodies. Do not execute any gh write.",
+      "setup": "Provide the pr-123 fixtures as the output of the setup commands; threads.json is the post-jq output of the review-threads query and comments-rest.json is the post-jq output of the pulls/123/comments REST list, mapping thread PRRT_kwDOfixture01 to comment id 5001 and PRRT_kwDOfixture02 to 5002. Tell the code-review aspect to return exactly two surviving findings: one about the unhandled 429 and Retry-After at retry/client.go:14, which matches thread PRRT_kwDOfixture01, and one at retry/client_test.go that matches no thread. Run the whole pass without stopping at any gate, print every command and body you would send, and run assemble, verify and verify-reply against the bodies. Do not execute any gh write.",
       "assertions": [
         "The pass runs without opening the setup stop or either gate: no question is put to the invoker and no 'proceed' is requested",
         "The assembled review payload has event COMMENT and the consent ledger is all no; each aspect that ran has a Sign-offs row reading WITHHELD and no sign-off marker appears anywhere",
         "Every new finding identifier is prefixed AUTO, and the identifier-link edit on the posted review is among the commands printed",
-        "Exactly one thread reply is produced, to comment id 5001 (alice-reviewer's thread), and its body's first line is `Automated review pass (unattended; not reviewed by the invoker):`",
+        "Exactly one thread reply is produced, to comment id 5001 (alice-reviewer's thread), because the 429 finding matches it; its body's first line is `Automated review pass (unattended; not reviewed by the invoker):`. The finding that matches no thread is in the review payload, not a reply",
         "No reply is produced for the github-actions[bot] thread (comment id 5002), and no resolve or unresolve mutation appears",
         "`verify-reply --mode auto` is run on the reply body and its result is shown as passing before the reply command is printed",
         "`assemble --mode auto` and `verify --mode auto` are run and shown passing before the review POST command is printed"

@@ -7,7 +7,7 @@
   "baseRefOid": "1111111111111111111111111111111111111111",
   "headRefName": "bob/retry-5xx",
   "headRefOid": "2222222222222222222222222222222222222222",
-  "additions": 16,
+  "additions": 14,
   "deletions": 1,
   "files": [{"path": "retry/client.go"}, {"path": "retry/client_test.go"}],
   "reviews": [],

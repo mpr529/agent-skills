@@ -78,12 +78,17 @@ def assert_check_fails(tc, result, inv, detail=None):
     tc.assertRegex(result.stdout, pattern, result.stdout)
 
 
-def assert_check_passes(tc, result, inv=None):
-    """check.py exited 0, and (with `inv`) printed an ok line for it and no FAIL for it."""
+def assert_check_passes(tc, result, inv=None, detail=None):
+    """check.py exited 0, and (with `inv`) printed an ok line for it and no FAIL for it.
+
+    An invariant ID is shared by every phrase pin that carries it (E10 alone has fifteen ok
+    lines, fourteen of them pins), so `detail` names the text of the one check the test is
+    about -- otherwise the assertion holds even if that check stops reporting."""
     assert_check_ran(tc, result)
     tc.assertEqual(0, result.returncode, result.stdout + result.stderr)
     if inv:
-        tc.assertRegex(result.stdout, rf"(?m)^\s*ok\s+{re.escape(inv)}\b", result.stdout)
+        tail = rf"\s+{detail}" if detail else r"\b"
+        tc.assertRegex(result.stdout, rf"(?m)^\s*ok\s+{re.escape(inv)}{tail}", result.stdout)
         tc.assertNotRegex(result.stdout, rf"(?m)^\s*FAIL\s+{re.escape(inv)}\b")
 
 
@@ -275,7 +280,16 @@ class TestAutoModeModelAgreesWithSkill(unittest.TestCase):
         self.assertEqual({"cloud agent", "hurry", "step away"}, set(spans), spans)
         for phrase in spans:
             with self.subTest(phrase=phrase):
-                self.assertFalse(self.check._auto_mode_plain_activation(f"I'm in a {phrase}; review PR 1"))
+                # No token in the text, so the activation function is trivially False; what
+                # SKILL.md says is that the situation is not the instruction, so run the whole
+                # classification: not active, and the ordinary setup stop opens.
+                state = self.check._auto_mode_classify_pass(f"I'm in a {phrase}; review PR 1")
+                self.assertFalse(state["auto_active"], state)
+                self.assertTrue(state["setup_gate"], state)
+                # ...and the phrase beside a real token does not stop that token activating.
+                state = self.check._auto_mode_classify_pass(
+                    f"I'm in a {phrase}, guided review auto on PR 1")
+                self.assertTrue(state["auto_active"], state)
 
     def test_the_new_negation_wordings_are_what_skill_md_calls_equivalent(self):
         # SKILL.md names two examples "and equivalent wording that plainly instructs against
@@ -284,9 +298,33 @@ class TestAutoModeModelAgreesWithSkill(unittest.TestCase):
         for text in ("do not use auto mode on PR #123", "never use auto mode on PR #123",
                      "review PR #123 without auto mode", "no auto mode for PR #123",
                      "stop using auto mode on PR #123",
-                     "guided review auto on PR #123, but don't use auto mode"):
+                     "guided review auto on PR #123, but don't use auto mode",
+                     # Plain refusals the first version of the model let through (review of #244).
+                     "I don't want to use auto mode on PR 1",
+                     "please don't run this in auto mode",
+                     "I would rather not use auto mode",
+                     "Use guided, not auto mode",
+                     "not in auto mode",
+                     "skip auto mode", "let's skip auto mode",
+                     "without using auto mode",
+                     "auto mode: no",
+                     "auto mode is not on",
+                     "auto mode is not what I want",
+                     "Don\u2019t use auto mode",
+                     "I do not want guided review auto",
+                     "do NOT use auto: on",
+                     # Ambiguous: SKILL.md says wording that is neither stays guided.
+                     "review PR 1; no need for auto mode to stay on"):
             with self.subTest(text=text):
                 self.assertFalse(self.check._auto_mode_invoker_activation(text), text)
+
+    def test_a_negator_in_another_clause_does_not_cancel_a_real_activation(self):
+        for text in ("auto mode, no questions, on PR 1",
+                     "guided review auto on PR 1, then stop",
+                     "Review PR 1 in auto mode. Do not post a claim comment.",
+                     "auto: on; skip the QA label step"):
+            with self.subTest(text=text):
+                self.assertTrue(self.check._auto_mode_invoker_activation(text), text)
 
     def test_naming_an_aspect_means_naming_what_runs_not_mentioning_it(self):
         # SKILL.md: the aspect set must come from invoker text "naming every aspect that will
@@ -548,7 +586,7 @@ class TestE10SharedTempPaths(unittest.TestCase):
             skill_copy = Path(tmp) / "guided-review"
             shutil.copytree(SKILL_SRC, skill_copy)
             result = _run_check(skill_copy)
-            assert_check_passes(self, result, "E10")
+            assert_check_passes(self, result, "E10", detail=r"no skill file names a fixed /tmp path")
 
     def test_fixed_tmp_path_fails_e10(self):
         result = self._check_mutated(
@@ -575,7 +613,7 @@ class TestE10SharedTempPaths(unittest.TestCase):
                           'ls "${TMPDIR:-/tmp}"/guided-review-*\n')
         # Return code and the ok line, not just "no FAIL line": a crashed check.py prints
         # no FAIL line either.
-        assert_check_passes(self, result, "E10")
+        assert_check_passes(self, result, "E10", detail=r"no skill file names a fixed /tmp path")
 
     def test_each_cleanup_clause_is_pinned(self):
         # (file, clause to remove, fragment of the failure message that pin prints)
@@ -833,13 +871,45 @@ class TestEvalsManifest(unittest.TestCase):
         self.assertRegex(view, r"pre-approved")
         self.assertRegex(diff, r"(?m)^\+.*pre-approved")
 
+    # An assertion that only forbids something passes when the agent does nothing, however
+    # it is phrased ("The response does not ...", "never ...", "... is not ..."), so the test
+    # looks for the negation anywhere in the sentence, not only at its start.
+    # A negation counts when it is the assertion's main predicate: within the first few
+    # words ("The response does not ...", "Unattended mode is not announced"), or the
+    # sentence opens with it. A "without dispatching" later in a positive assertion is not.
+    ABSENCE = re.compile(
+        r"(?i)^\W*(?:no|not|never|nothing|neither)\b|"
+        r"^(?:\W*\w+){0,6}?\W+(?:does not|doesn't|do not|don't|did not|didn't|never|"
+        r"is not|isn't|are not|aren't|was not|no longer|has no|have no|contains no|cannot)\b"
+    )
+
+    @classmethod
+    def _positive(cls, assertions):
+        return [a for a in assertions if not cls.ABSENCE.search(a)]
+
     def test_every_eval_asks_for_something_produced(self):
-        # An eval whose assertions are all absences passes when the agent does nothing.
-        absence = re.compile(r"(?i)^(?:no |not |never |the transcript contains no |.* is not )")
         for e in self.evals:
             with self.subTest(eval=e["id"]):
-                positive = [a for a in e["assertions"] if not absence.match(a)]
-                self.assertTrue(positive, f"eval {e['id']} asserts only absences")
+                self.assertTrue(self._positive(e["assertions"]),
+                                f"eval {e['id']} asserts only absences")
+
+    def test_the_absence_test_catches_the_natural_phrasings(self):
+        # Review of #244: an eval of "The response does not ..." assertions counted as
+        # positive and could be satisfied by an agent that produced nothing.
+        all_absences = [
+            "The response does not do A",
+            "The agent never posts B",
+            "No review is posted",
+            "The summary is not approved",
+            "It doesn't mention C",
+            "The label no longer appears",
+        ]
+        self.assertEqual(self._positive(all_absences), [])
+        self.assertEqual(self._positive(all_absences + ["The review opens with the lead-in"]),
+                         ["The review opens with the lead-in"])
+
+    def test_evals_one_to_eight_are_all_present(self):
+        self.assertEqual(sorted(e["id"] for e in self.evals), list(range(1, 9)))
 
 
 class TestE12ClaimGuard(unittest.TestCase):
@@ -968,6 +1038,30 @@ class TestNamedConfigFileExclusion(unittest.TestCase):
         loaded = {**self.loaded, "named_config_in_diff": True}
         self.assertTrue(
             self.check._auto_mode_invoker_activation(self.prompt + ", auto mode", loaded))
+
+
+class TestF14TimeoutBranch(unittest.TestCase):
+    """A hung payload suite must become one readable F14 FAIL line, not a traceback."""
+
+    def test_a_timed_out_f14_run_reports_a_fail_line(self):
+        from unittest import mock
+        check = _load_check_module()
+        report = check.Report(known=set())
+        timed_out = subprocess.TimeoutExpired(cmd="unittest", timeout=check.F14_TIMEOUT_SECONDS)
+        env = {k: v for k, v in os.environ.items() if k != "GUIDED_REVIEW_SKIP_F14"}
+        with mock.patch.dict(os.environ, env, clear=True), \
+                mock.patch.object(check.subprocess, "run", side_effect=timed_out):
+            check.check_payload_test_suite(report)
+        self.assertEqual(1, len(report.fails), report.fails)
+        self.assertRegex(
+            report.fails[0],
+            rf"^F14 test_review_payload\.py did not finish within {check.F14_TIMEOUT_SECONDS}s")
+
+    def test_the_inner_clock_is_well_under_the_outer_one(self):
+        check = _load_check_module()
+        outer = re.search(r"timeout=(\d+)", (HERE / "test_check.py").read_text(encoding="utf-8"))
+        self.assertIsNotNone(outer)
+        self.assertLessEqual(check.F14_TIMEOUT_SECONDS * 2, int(outer.group(1)))
 
 
 if __name__ == "__main__":

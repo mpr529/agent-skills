@@ -405,9 +405,15 @@ classify them as that prose says. A green fixture therefore means "the model pas
 green model means "the model agrees with the examples `SKILL.md` currently lists", never
 that an agent reading `SKILL.md` behaves that way (see "Not yet covered"). The model's
 negation set (`do not`/`never`/`don't ... auto mode`, `no`/`without auto mode`,
-`auto mode off`, `stop using auto mode`) and its naming rule (a negated or artifact-only
-mention such as `skip QA` or `the QA label` names nothing that will run, so the setup stop
-opens) both err in the guided direction.
+`auto mode off`, `stop using auto mode`) is now clause-level and fail-closed: a negator
+sharing a clause with a token keeps the pass guided, which catches the refusals the first
+wording list missed (`I don't want to use auto mode`, `not auto mode`, `skip auto mode`,
+a curly apostrophe). **Its naming rule errs guided only for the listed forms** -- a negated
+aspect such as `skip QA`, or the aspect's artifact such as `the QA label` -- **and errs open
+for other mentions**: `QA is flaky so ignore it`, `skip QA and SR` (`SR` stays named),
+`security review not needed`, `QA+1 is already given` and ticket ids like `CR-9052` all read
+as naming, and a named set with no setup question skips the stop. That residue is listed in
+"Not yet covered".
 The overlay replaces every human gate only when active.
 *MUST · Principle: P24, P4 · Method: M7, M10 · Check: auto*
 
@@ -1304,6 +1310,12 @@ Honest gaps, so nobody reads a green run as more than it is:
   eval would add.
 - **Nothing tests behavior.** Every check here reads the skill's text. None of them run it.
   A rule can be present, well-placed, and still not fire.
+- **The auto-mode model's naming rule is not fail-closed.** `_aspects_named_by_invoker`
+  treats `QA is flaky so ignore it`, `skip QA and SR`, `security review not needed`,
+  `QA+1 is already given` and `review PR 1 for CR-9052` as naming the aspect set, so the model
+  returns `setup_gate=False` -- the open direction. Its negation window also covers a negator
+  only within a clause. A green `TestAutoModeModelAgreesWithSkill` means the model agrees with
+  the examples `SKILL.md` lists, not that these wordings are handled.
 - **F2's actual order** is asserted to exist, not to be correct.
 - **The reconciliation vocabulary** (`reconcile.md`) has no checks beyond C1–C3.
 - **M3 has no invariant at all**, by construction — no check distinguishes field-tested
