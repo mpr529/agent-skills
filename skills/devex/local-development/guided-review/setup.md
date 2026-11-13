@@ -183,10 +183,14 @@ REVIEWED=$(jq -r .headRefOid $REVIEW_DIR/pr.json)
 # the diff's other end. The base *branch* keeps moving -- so take the sha the PR
 # is actually against, once, from the same fetch as the head.
 BASE=$(jq -r .baseRefOid $REVIEW_DIR/pr.json)
-[[ "$BASE" =~ ^[0-9a-f]{40}$ ]] || echo "STOP: BASE is '$BASE', not a sha -- see the gh version note below" >&2
-
-# Shell variables do not survive between commands, so write them down once.
-printf 'REVIEWED=%s\nBASE=%s\n' "$REVIEWED" "$BASE" > "$REVIEW_DIR/state.env"
+# Shell variables do not survive between commands, so write them down once -- but only
+# with a real BASE. A bad one writes nothing, so a later `. state.env` fails loudly instead
+# of running range-diff and merge-base against an empty base.
+if [[ "$BASE" =~ ^[0-9a-f]{40}$ ]]; then
+  printf 'REVIEWED=%s\nBASE=%s\n' "$REVIEWED" "$BASE" > "$REVIEW_DIR/state.env"
+else
+  echo "STOP: BASE is '$BASE', not a sha -- see the gh version note above. Setup ends here." >&2
+fi
 ```
 
 **Every later command that uses `$REVIEWED` or `$BASE` begins by sourcing that file**
