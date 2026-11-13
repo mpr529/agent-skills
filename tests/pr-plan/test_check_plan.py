@@ -322,7 +322,7 @@ class SkillText(unittest.TestCase):
         cls.pp = read(os.path.join(SKILL, "SKILL.md"))
 
     def test_lifecycle_version(self):
-        self.assertRegex(self.pl, r"(?m)^  version: 2\.22\.0$")
+        self.assertRegex(self.pl, r"(?m)^  version: 2\.22\.1$")
 
     def test_drift_rules_present(self):
         self.assertIn("**Drift guard (the don't-re-raise rule applies to all five angles; the severity filter does not apply to Buried decisions):**", self.pl)
@@ -331,6 +331,8 @@ class SkillText(unittest.TestCase):
         self.assertIn("**Plan lines:**", self.pl)
         self.assertIn("## Hardening", self.pl)
         self.assertIn("Drift stop: pending", self.pl)
+        self.assertIn("`Simplify removed:` list", self.pl)
+        self.assertIn("never treated as answered", self.pl)
         self.assertIn("**`simplify`**", self.pp)
         self.assertIn("**Reuse check.**", self.pp)
 
