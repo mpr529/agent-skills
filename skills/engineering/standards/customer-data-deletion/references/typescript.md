@@ -109,11 +109,11 @@ Downstream calls made during deletion need the service's identity, built from th
 
 ## Long-running deletes
 
-kafkajs runs the handler inside `eachMessage`; work that takes minutes risks the session timeout even with heartbeats, and blocks the partition. If a delete may exceed a few minutes, or must be throttled:
+kafkajs runs the handler inside `eachMessage`; work that takes minutes risks the session timeout even with heartbeats, and blocks the partition. When the service has a job system, deletion runs in the recurring job described in [database-safety.md](database-safety.md#the-recurring-deletion-job); this is the TypeScript side of it:
 
-1. In the handler, enqueue a job on the service's existing queue with `domainEventToJson(e)`.
-2. Publish `queuedEvent(e, { source: SOURCE })` and return. If enqueueing fails, publish FAILED.
-3. In the job, delete or count in batches, then rebuild the event with `domainEventFromJson(...)` and publish `completeEvent` (total count) or `failedEvent`, so the operation ID matches. Pass `startTime` to keep the original start time.
+1. In the handler, record the request with `domainEventToJson(e)`.
+2. Publish `queuedEvent(e, { source: SOURCE })` and return. If recording fails, publish FAILED.
+3. In each run of the recurring job, do one bounded slice of the delete or count. When it's finished, rebuild the event with `domainEventFromJson(...)` and publish `completeEvent` (total count) or `failedEvent`, so the operation ID matches. Pass `startTime` to keep the original start time.
 4. Make the job idempotent: retries and duplicate events must be safe.
 
 Respect `ctx.signal`: when the consumer is stopping, stop work and either hand off or publish FAILED.

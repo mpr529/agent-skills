@@ -169,11 +169,11 @@ Downstream calls made during deletion need a context carrying the service's iden
 
 ## Long-running deletes
 
-If a delete may exceed a few minutes, or must be throttled:
+When the service has a job system, deletion runs in the recurring job described in [database-safety.md](database-safety.md#the-recurring-deletion-job); this is the Go side of it:
 
-1. In the handler, enqueue a task on the service's existing queue (SQS, a jobs table, and so on). Include the serialized `LifecycleDomainEvent`, or at least the org ID, workspace ID, correlation ID, and dry-run flag.
+1. In the handler, record the request (the request table, or the service's existing work queue). Include the serialized `LifecycleDomainEvent`, or at least the org ID, workspace ID, correlation ID, and dry-run flag.
 2. Publish `WORKIVA_OPERATION_QUEUED` and return. If enqueueing fails, publish FAILED.
-3. In the worker, do the delete or count in batches. Then rebuild the operation event with `NewLifecycleOperationEventBuilder(originalEvent)` so the operation ID matches, and publish COMPLETE (with the total count) or FAILED.
+3. In each run of the recurring job, do one bounded slice of the delete or count. When it's finished, rebuild the operation event with `NewLifecycleOperationEventBuilder(originalEvent)` so the operation ID matches, and publish COMPLETE (with the total count) or FAILED.
 4. Make the task idempotent: retries and duplicate events must be safe.
 
 ## Wiring

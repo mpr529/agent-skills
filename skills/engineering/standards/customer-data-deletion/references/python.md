@@ -120,11 +120,11 @@ The handler runs on the consumer's thread, one event at a time. An asyncio servi
 
 ## Long-running deletes
 
-If a delete may exceed a few minutes, or must be throttled:
+When the service has a job system, deletion runs in the recurring job described in [database-safety.md](database-safety.md#the-recurring-deletion-job); this is the Python side of it:
 
-1. In the handler, enqueue a job on the service's existing queue with the serialized event (`event.SerializeToString()`).
-2. Publish `queued_event(event, source=EVENT_SOURCE)` and return. If enqueueing fails, publish FAILED.
-3. In the job, delete or count in batches, then parse the original event and publish `complete_event` (total count) or `failed_event`, so the operation ID matches. Use `LifecycleOperationEventBuilder(event).with_start_time(...)` to keep the original start time.
+1. In the handler, record the request with the serialized event (`event.SerializeToString()`).
+2. Publish `queued_event(event, source=EVENT_SOURCE)` and return. If recording fails, publish FAILED.
+3. In each run of the recurring job, do one bounded slice of the delete or count. When it's finished, parse the original event and publish `complete_event` (total count) or `failed_event`, so the operation ID matches. Use `LifecycleOperationEventBuilder(event).with_start_time(...)` to keep the original start time.
 4. Make the job idempotent: retries and duplicate events must be safe.
 
 ## Wiring
@@ -208,7 +208,7 @@ Add these under the service entry. If the service already has a GES user, append
 
 The group ACL must name the consumer group ID exactly as passed to `LifecycleConsumer`. Unlike the JVM GES client, which prefixes group IDs with `group.`, Python GES uses the ID as given, so a `group.` prefix ACL doesn't match it. If the service's Kafka user already has a group ACL that covers this ID, reuse it.
 
-A new group starts from the earliest retained event (`auto.offset.reset=earliest`), so the first time the consumer is enabled it replays every retained lifecycle event. That's safe when deletes are idempotent, but expect the burst, or pass `config_overrides={"auto.offset.reset": "latest"}` if the team prefers.
+The library starts new groups at the latest offset, so enabling the consumer doesn't replay retained events. Pass `config_overrides={"auto.offset.reset": "latest"}` anyway to make it explicit in the service.
 
 Add the enable flag to each environment's config, matching the repo's convention. Leave it off locally.
 
