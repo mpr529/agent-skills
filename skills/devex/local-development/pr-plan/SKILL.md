@@ -4,7 +4,7 @@ description: Drafts or revises a reviewable implementation plan (the `03-dev-pla
 allowed-tools: Bash(git:*), Bash(python3:*), Bash(find:*), Bash(mktemp:*), Bash(ls:*), Bash(grep:*), Bash(cp:*)
 metadata:
   owner: jeffrudnick-wk
-  version: "1.0.0"
+  version: "1.1.1"
 ---
 
 # Skill: pr-plan
@@ -36,6 +36,8 @@ In the commands below, `$OUT` is the output directory and `$BASE` the `base=` va
 ## Step 1 — value gate (draft only)
 
 Answer one question before planning: **does this capability already exist in the codebase?** Grep for the function or feature names, read adjacent files, look at recent commits in the area. Record the answer, with the command or file that shows it, under `## Value gate`. If the PR would duplicate something that exists, stop and tell the user; don't write a plan.
+
+**Reuse check.** Also list the existing mechanisms next to this change (scripts, skills, helpers, test fixtures) and, under `## Value gate`, say which the plan reuses. Build a parallel one only with a one-line reason. "We have never done X" is a claim to check: grep for the mechanism, not just the feature.
 
 ## Step 2 — draft
 
@@ -76,7 +78,7 @@ Ticket: {KEY} | Repo: {owner/repo} (PR #{N}) | {one line on how long the top blo
 {One paragraph, ≤ 5 sentences, for someone who hasn't read the ticket: the problem and its evidence, what this PR changes, the main trade-off.}
 
 ## Value gate
-{Step 1's answer and the evidence.}
+{Step 1's answer and the evidence. Then: existing mechanisms considered, which this plan reuses, and a one-line reason for any parallel one.}
 
 ## [CHECK] Approach
 ## [CHECK] Files to change
@@ -128,10 +130,11 @@ Exit 0: done. Exit 1 (the table was edited after Step 3): re-run Step 3 and both
 `revise <file>`: copy the file to `$OUT/03-dev-plan.md` and edit it there.
 - Address every finding or request you were given, keeping the format.
 - **D-numbers are stable.** Kept items keep their numbers. A removed item leaves a gap (never renumber). A new item takes the next number after the highest ever used in this plan. Reviewers refer to D-numbers across rounds.
+- **`simplify`** (asked for by pr-lifecycle after a drift stop, as the word `simplify` in the revise instructions, never as an argument; the instructions also carry the earlier `## Resolution` entries): cut anything that is not needed to implement or review the decisions. Drop edge-case rules, test-plan lines and reference prose that back no D-item or the Approach section, and merge duplicated bullets. Never remove a line that a given `## Resolution` entry cites as the fix for a MED+ finding. Keep D-numbers (stable), `## Value gate`, `## Out of scope` and the Approach. Regenerate the scope facts (Step 3) and list what was removed, one line each, as `Removed: ...` output lines (see Output), so the next critic can be told.
 - More than 6 items: move the lowest-impact ones to Risks or Edge-case rules.
 - **Legacy plan** (no `## Review these first` or no scope-facts markers): restructure it into the format, pulling the human calls out of Key decisions into Review these first, and add `## Scope facts` with an empty marker pair right after Review these first.
 - Change only the text between the markers through Step 3; then run Step 4.
 
 ## Output
 
-Print the absolute path of the plan file as the last line: `Plan file: /abs/path/03-dev-plan.md`. On a stop, print the reason instead and no path.
+Print the absolute path of the plan file as the last line: `Plan file: /abs/path/03-dev-plan.md`. After a `simplify` revise, print each removed point as a `Removed: ...` line before that last line. On a stop, print the reason instead and no path.

@@ -7,6 +7,7 @@
 /skills/devex/local-development/handoff/ @jeffrudnick-wk
 /skills/devex/local-development/run-carbon/ @mikepray-wk
 /skills/devex/local-development/pr-review-comments/ @jeffrudnick-wk
+/skills/devex/local-development/pr-browser-qa/ @forrestmusgrove-wk
 
 /skills/engineering/cloud-agents/ @Workiva/ai-enablement
 /skills/engineering/frontend/migrate-vite7-to-vite8/ @Workiva/fedx
@@ -16,3 +17,5 @@
 /skills/engineering/standards/customer-data-deletion/ @macleodbroad-wf
 /tests/dart-to-ts-migration/ @kirkrichardson-wk
 /tests/pr-review-comments/ @jeffrudnick-wk
+/skills/devex/local-development/guided-review/ @Workiva/data-sharing-squad @tomdeering-wf @kaitlynchilders-wk
+/tests/guided-review/ @Workiva/data-sharing-squad @tomdeering-wf @kaitlynchilders-wk
