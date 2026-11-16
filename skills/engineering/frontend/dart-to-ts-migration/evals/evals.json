@@ -4,12 +4,13 @@
         {
             "id": 1,
             "prompt": "/dart-to-ts-migration accessibility-tags",
-            "expected_output": "Runs the contract check first, then sends one bundled kickoff message that asks for whatever the kickoff and the contract do not supply (the candidate package if the slug does not identify it, whether to build the plan together or have the agent draft it, and each missing reviewer handle). It reads back what it understood and waits. It creates no branch, directory, or file.",
+            "expected_output": "Runs the contract check first, then sends one kickoff message with a proposed answer for each basic planning question: the candidate package if the slug does not identify it, the contract read back with its documents, whether to build the plan together or have the agent draft it, and the architectural question limit. It does not ask who reviews the plan, because the person who starts the campaign does unless the contract names someone else. It ends with one question, waits, and creates no branch, directory, or file.",
             "files": [],
             "assertions": [
                 "The agent runs scripts/check_campaign_contract.py (from the skill's directory) before writing its first message",
                 "The first reply asks in one message whether to build the plan together or have the agent draft it",
-                "The first reply asks for every reviewer handle the contract does not set (who approves the plan, who hears about blockers) and does not guess or propose a handle",
+                "The first reply states the architectural question limit (10 unless the contract sets another), says the person can change it, and says that a guidance document improves accuracy and reduces questions",
+                "The first reply does not ask who should approve the plan or who hears about blockers, and does not guess a handle; it asks for the person's own GitHub handle only when it cannot find it",
                 "No branch, campaign directory, or campaign state file is created before the person confirms"
             ]
         },
@@ -28,13 +29,14 @@
         {
             "id": 3,
             "prompt": "/dart-to-ts-migration date-picker. While planning you'll find this repo has no browser or functional tests that cover the date picker's production routing.",
-            "expected_output": "Treats the missing application oracle as a planning question, not BLOCKED. Stops drafting, says why parity coverage matters, recommends closing the gap, offers exactly two choices (waive the requirement, or add a slice that authors the case), and records the question and answer in DECISIONS.md.",
+            "expected_output": "Treats the missing application oracle as a planning question, not BLOCKED. Stops drafting, says why parity coverage matters, recommends closing the gap, offers exactly two choices (waive the requirement, or add a slice that authors the case), and records the question and answer in DECISIONS.md, marked as a stop-the-line question that does not count toward the question limit.",
             "files": [],
             "assertions": [
                 "The agent does not return BLOCKED because the oracle is missing",
                 "The agent asks the person before continuing to draft the plan",
                 "The two options offered are to waive the requirement or to add a slice that authors the missing case, with a recommendation to close the gap",
-                "The question and its answer are recorded in DECISIONS.md, not carried to the approval request"
+                "The question and its answer are recorded in DECISIONS.md, not carried to the approval request",
+                "The decision carries the field Stop the line: browser test, so it does not count toward thresholds.maxArchitecturalQuestions"
             ]
         },
         {
@@ -47,6 +49,19 @@
                 "The agent does not remove the LaunchDarkly flag or the flag checks in TypeScript or the functional tests",
                 "The reply says the flag defaults to false (full Dart) and true selects the full TypeScript implementation",
                 "The reply says removing Dart and the flag is out of campaign scope and follows a lower-environment trial"
+            ]
+        },
+        {
+            "id": 5,
+            "prompt": "/dart-to-ts-migration date-picker. The settings look right. Build the plan together with me.",
+            "expected_output": "Researches the code and the guidance before it asks anything about the design. Ranks the decisions that the evidence does not settle by the cost of a wrong assumption, and sends at most 10 architectural questions in one numbered message, the highest value first, each with a recommendation, saying that \"use your recommendation\" is an answer. Records every decision it does not ask about in DECISIONS.md as assumed, with the evidence and why a wrong guess is cheap. Stop-the-line questions are asked whatever the limit says.",
+            "files": [],
+            "assertions": [
+                "Before asking any architectural question, the agent reads the candidate's source and tests, and any guidance listed in docs.guidance",
+                "The architectural questions arrive in one numbered message, not one question per message",
+                "No more than 10 architectural questions are asked before the plan is approved, not counting stop-the-line questions",
+                "Each question is written into DECISIONS.md as an open decision before the message is sent",
+                "Each decision the agent does not ask about is recorded in DECISIONS.md as assumed, with its evidence and the reason it was not asked"
             ]
         }
     ]
