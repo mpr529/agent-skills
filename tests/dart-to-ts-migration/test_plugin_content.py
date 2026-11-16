@@ -23,6 +23,7 @@ if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 import campaign_config  # noqa: E402  (import after sys.path edit)
+import campaign_decisions  # noqa: E402
 
 PLACEHOLDER = re.compile(r"<[a-z0-9][a-z0-9-]*>")
 
@@ -213,6 +214,44 @@ def test_the_decision_template_starts_with_nothing_chosen():
     text = (PLUGIN / "templates/campaign/DECISIONS.md").read_text(encoding="utf-8")
 
     assert "planning_mode: unset" in text
+
+
+def test_the_decision_template_parses_and_counts_as_documented():
+    """Agents copy the template, so each example must be a legal entry."""
+    text = (PLUGIN / "templates/campaign/DECISIONS.md").read_text(encoding="utf-8")
+    for placeholder, value in (
+        ("`<name>`, `<YYYY-MM-DD>`", "Pat Example, 2026-01-01"),
+        (
+            "`` `<guidance path>` ``, `<section or lines>`, at `<sha>`",
+            "`guidance/how-we-migrate.md`, at `a1b2c3d`",
+        ),
+    ):
+        assert placeholder in text
+        text = text.replace(placeholder, value)
+    body = text[campaign_decisions.FRONTMATTER.match(text).end() :]
+
+    decisions = campaign_decisions.parse_decisions(body)
+
+    assert [(item.identifier, item.status) for item in decisions] == [
+        ("D1", "open"),
+        ("D2", "answered"),
+        ("D3", "guided"),
+        ("D4", "assumed"),
+        ("D5", "open"),
+    ]
+    assert decisions[4].stop_the_line == "browser test"
+    assert [item.identifier for item in decisions if item.counts_toward_limit] == [
+        "D1",
+        "D2",
+    ]
+
+
+def test_the_planning_playbook_names_every_stop_the_line_condition():
+    """The validator accepts exactly these names, so the playbook must teach them."""
+    text = (PLUGIN / "playbooks/planning.md").read_text(encoding="utf-8")
+
+    for name in campaign_decisions.STOP_THE_LINE:
+        assert "- `{0}`: ".format(name) in text, name
 
 
 def test_the_methodology_skill_stays_explicitly_invoked():

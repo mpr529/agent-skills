@@ -7,19 +7,25 @@ so in prose, and prose alone did not hold: an agent that discovered an
 unanswered question mid-draft recorded an assumption and kept going, because a
 conversation leaves no trace the next session can check.
 
-``DECISIONS.md`` is that trace. Each entry is one question that changes the
+``DECISIONS.md`` is that trace. Each entry is one decision that changes the
 plan, with the options, the recommendation, the answer, and who gave it. The
 validator requires every entry to be settled before the campaign may ask a human
-to approve the plan, which is what makes "ask, do not assume" enforceable rather
-than advisory.
+to approve the plan, which is what makes "do not answer your own question"
+enforceable rather than advisory.
+
+The opposite failure is real too: a planner that asks about everything spends
+the person's attention on questions the code could answer. So the agent asks
+only its most valuable architectural questions, at most
+``thresholds.maxArchitecturalQuestions`` of them, and records every other
+decision as an assumption. :func:`check_question_limit` counts them.
 
 Four statuses, and the difference between them is who answered:
 
 * ``open`` — nobody did. This stops the plan reaching a human.
 * ``answered`` — a named person did, on a date.
-* ``assumed`` — the agent did, from the code. Only ``draft`` planning mode
-  allows it, and the approval command converts every assumption into a named
-  answer in the approver's own commit.
+* ``assumed`` — the agent did, from the evidence, without asking. Either
+  planning mode allows it, and the approval command converts every assumption
+  into a named answer in the approver's own commit.
 * ``guided`` — the repo's own written guidance did, and the entry cites where.
   Asking a person to re-decide something their team already wrote down is the
   interruption guidance exists to prevent, so these are not asked. They are
@@ -57,6 +63,27 @@ DECIDED_PHASES = {
     "awaiting-final-approval",
     "complete",
 }
+
+# Phases in which the architectural question limit applies. The limit covers
+# the conversation that ends at the first plan approval, so later phases, and
+# an amendment after that approval, are not counted.
+QUESTION_PHASES = {"planning", "awaiting-plan-approval"}
+
+# The stop-the-line conditions in playbooks/planning.md, by the name a decision
+# gives in its "Stop the line" field. A person always answers these, so they do
+# not count toward the question limit, and neither guidance nor an assumption
+# may settle one.
+STOP_THE_LINE = (
+    "browser test",
+    "modernization",
+    "source proof",
+    "subsystems",
+    "shared API",
+    "scope",
+    "rule waiver",
+    "guidance conflict",
+    "review blocked",
+)
 
 # "### D1 — open — How we prove the panels still work"
 HEADING = re.compile(
@@ -102,11 +129,33 @@ class Decision(NamedTuple):
     # ``answered_by`` so a caller never has to guess whether it holds a person
     # or a file.
     guidance: Optional[Dict[str, str]] = None
+    # The name from :data:`STOP_THE_LINE`, when this is a stop-the-line question.
+    stop_the_line: Optional[str] = None
+    # Who raised the decision without being asked, such as a person correcting
+    # one of the agent's assumptions.
+    raised_by: Optional[str] = None
+    # Whether the approver sent this decision back with ``--reopen``.
+    reopened: bool = False
 
     @property
     def blocks_approval(self) -> bool:
         """Whether this question stops the plan reaching a human."""
         return self.status == "open"
+
+    @property
+    def counts_toward_limit(self) -> bool:
+        """Whether this is an architectural question the agent chose to ask.
+
+        One decision is one question, however it was phrased. A stop-the-line
+        question had to be asked, and the agent did not choose to ask a
+        decision the person raised or the approver reopened.
+        """
+        return (
+            self.status in ("open", "answered")
+            and self.stop_the_line is None
+            and self.raised_by is None
+            and not self.reopened
+        )
 
 
 def _is_unset(value: str) -> bool:
@@ -120,17 +169,34 @@ def _valid_date(value: Any) -> bool:
         return False
 
 
-def parse_decisions(body: str, mode: str) -> List[Decision]:
+def _stop_the_line(identifier: str, status: str, value: str) -> Optional[str]:
+    if _is_unset(value):
+        return None
+    wanted = " ".join(value.strip().strip("`").rstrip(".").split()).casefold()
+    names = [name for name in STOP_THE_LINE if name.casefold() == wanted]
+    if not names:
+        raise DecisionError(
+            "decision {0} names {1!r} as a stop-the-line condition. Use one "
+            "of: {2}".format(identifier, value.strip(), ", ".join(STOP_THE_LINE))
+        )
+    if status not in ("open", "answered"):
+        raise DecisionError(
+            "decision {0} is a stop-the-line question, so a person must answer "
+            "it. Mark it open and ask.".format(identifier)
+        )
+    return names[0]
+
+
+def parse_decisions(body: str) -> List[Decision]:
     """Parse the ``## Decisions`` section into structured decisions.
 
     Args:
         body: The document below the frontmatter.
-        mode: The ``planning_mode``, which decides whether ``assumed`` is legal.
 
     Raises:
         DecisionError: A decision has an unknown status, a duplicate
-            identifier, an answer that does not match its status, or an
-            assumption outside ``draft`` mode.
+            identifier, an answer that does not match its status, or a
+            stop-the-line marker that is unknown or not answered by a person.
     """
     section = re.search(
         r"^## Decisions[ \t]*$\n(.*?)(?=^## |\Z)", body, re.MULTILINE | re.DOTALL
@@ -201,14 +267,6 @@ def parse_decisions(body: str, mode: str) -> List[Decision]:
             answered_by = {"identity": identity, "date": match.group("date")}
 
         if status == "assumed":
-            if mode != "draft":
-                raise DecisionError(
-                    "decision {0} is assumed, but planning_mode is {1}. Only "
-                    "draft mode lets you answer your own question. Ask the "
-                    "person, or record that they chose draft mode.".format(
-                        identifier, mode
-                    )
-                )
             if not _is_unset(fields.get("answered by", "pending")):
                 raise DecisionError(
                     "decision {0} is assumed, so it must not name a person. Set "
@@ -232,6 +290,7 @@ def parse_decisions(body: str, mode: str) -> List[Decision]:
                 "sha": match.group("sha"),
             }
 
+        raised_by = fields.get("raised by", "").strip()
         decisions.append(
             Decision(
                 identifier,
@@ -240,6 +299,9 @@ def parse_decisions(body: str, mode: str) -> List[Decision]:
                 answer,
                 answered_by,
                 guidance,
+                _stop_the_line(identifier, status, fields.get("stop the line", "")),
+                None if _is_unset(raised_by) else raised_by,
+                not _is_unset(fields.get("reopened", "")),
             )
         )
     return decisions
@@ -287,6 +349,11 @@ class Decisions(NamedTuple):
     def guided_decisions(self) -> List[Decision]:
         """Questions the repo's own guidance answered, with the citation."""
         return [item for item in self.decisions if item.status == "guided"]
+
+    @property
+    def counted_questions(self) -> List[Decision]:
+        """Architectural questions that count toward the question limit."""
+        return [item for item in self.decisions if item.counts_toward_limit]
 
 
 def _parse_meta(text: str, path: Path) -> Dict[str, Any]:
@@ -352,12 +419,7 @@ def read_decisions(campaign: Path) -> Decisions:
             "{0}: missing sections: {1}".format(path, ", ".join(missing))
         )
 
-    return Decisions(
-        path,
-        meta,
-        parse_decisions(body, str(meta["planning_mode"])),
-        parse_outstanding(body),
-    )
+    return Decisions(path, meta, parse_decisions(body), parse_outstanding(body))
 
 
 def check_settled(decisions: Decisions) -> None:
@@ -388,3 +450,32 @@ def check_settled(decisions: Decisions) -> None:
                 decisions.path, len(decisions.outstanding)
             )
         )
+
+
+def check_question_limit(decisions: Decisions, limit: int) -> None:
+    """Raise when more architectural questions count than ``limit`` allows.
+
+    The agent writes each question as an ``open`` decision before it asks, so
+    the count catches an over-long list before it reaches the person.
+
+    Raises:
+        DecisionError: More decisions count toward the limit than it allows.
+    """
+    counted = decisions.counted_questions
+    if len(counted) <= limit:
+        return
+    raise DecisionError(
+        "{0}: {1} architectural {2} toward the limit of {3} in "
+        "thresholds.maxArchitecturalQuestions: {4}. Keep the questions that "
+        "would cost the most if you assumed wrong. If you have not asked the "
+        "others, record them as assumed, with your reasons. Do not mark a "
+        "question you already asked as assumed. A decision marked Stop the "
+        "line, Raised by, or Reopened does not count. Only the person can "
+        "raise the limit, in the campaign contract.".format(
+            decisions.path,
+            len(counted),
+            "question counts" if len(counted) == 1 else "questions count",
+            limit,
+            ", ".join(item.identifier for item in counted),
+        )
+    )

@@ -21,7 +21,7 @@ The command refuses to approve a plan that is not ready, and says why:
 * the plan is already approved, holds a ``TODO(`` or ``TBD:``, or records a
   modernization baseline that is not an ancestor of this commit.
 
-When the plan was drafted without you, its assumptions reach you as ``assumed``
+The decisions the agent did not ask you about reach you as ``assumed``
 decisions. Approving converts each one into an answer in your name, in your
 commit, because approving a plan means owning the assumptions it rests on.
 
@@ -258,9 +258,10 @@ def apply_overrides(
 def settle_assumptions(decisions_text: str, identity: str, date: str) -> str:
     """Convert every ``assumed`` decision into an answer the approver owns.
 
-    A plan drafted without the person reaches them carrying the agent's own
-    answers. Approving the plan is the moment those answers acquire a human, so
-    the record should say so rather than leaving them attributed to nobody.
+    A plan reaches the person carrying the agent's own answers to every
+    decision it did not ask about. Approving the plan is the moment those
+    answers acquire a human, so the record should say so rather than leaving
+    them attributed to nobody.
 
     ``guided`` decisions are deliberately untouched. Those came from guidance
     the team wrote down, so they already have a human behind them, and putting
@@ -268,7 +269,7 @@ def settle_assumptions(decisions_text: str, identity: str, date: str) -> str:
     """
     frontmatter = campaign_decisions.FRONTMATTER.match(decisions_text)
     body = decisions_text[frontmatter.end() :] if frontmatter else decisions_text
-    for decision in campaign_decisions.parse_decisions(body, "draft"):
+    for decision in campaign_decisions.parse_decisions(body):
         if decision.status != "assumed":
             continue
         heading = re.search(

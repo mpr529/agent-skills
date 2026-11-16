@@ -80,16 +80,18 @@ creates the next revision and needs another approval.
 **Modernization baseline** — the commit where the Dart cleanup work for this
 package was finished. Campaign work does not substitute for that cleanup.
 
-**Decision log** — `DECISIONS.md`. Every question the agent asked you while
-planning, with your answer and the date. It exists so a decision is made once,
-and so the next session can tell a settled question from one nobody asked.
+**Decision log** — `DECISIONS.md`. Every decision that shapes the plan: each
+question the agent asked you while planning, with your answer and the date, and
+each decision it made without asking, with its reasons. It exists so a decision
+is made once, and so the next session can tell a settled question from one
+nobody asked.
 
 **Planning mode** — how the plan gets built. `together` means the agent asks you
 each question and writes the plan with you. `draft` means it researches, writes
 the plan alone, and marks every answer it made for you as an assumption.
 
-**Assumption** — an answer the agent gave to its own question, because you asked
-it to draft the plan alone. Approving the plan makes each assumption yours.
+**Assumption** — a decision the agent made without asking you, recorded with the
+evidence and its reasons. Approving the plan makes each assumption yours.
 
 **Guidance** — your team's own writing about how migrations should be done in
 this repository: the patterns to use, what replaces an event or a store, how an

@@ -373,31 +373,40 @@ Two limits. Guidance never settles anything on the stop-the-line list below.
 And `guided` is for what the guidance actually says, not for what you infer
 from its general direction — that is an assumption, and it is recorded as one.
 
-**Never write your own name into `Answered by`.** In `draft` mode, record your
-answer with status `assumed` and leave `Answered by: pending`. The approval
-command converts assumptions into answers in the approver's name, in their
-commit. That is the whole point of the gate.
+**Never write your own name into `Answered by`.** Record a decision you make
+without asking with status `assumed`, in either mode, and leave
+`Answered by: pending`. The approval command converts assumptions into answers
+in the approver's name, in their commit. That is the whole point of the gate.
 
 ### Stop the line
 
 Some discoveries are not assumptions to record and move past. Stop drafting, ask
-immediately, and wait:
+immediately, and wait. Record each one as an `open` decision with a
+`Stop the line` field that gives the name in front of it:
 
-- **No browser test covers the candidate's production routing**, or this
-  environment cannot run one. This changes what acceptance can mean for the rest
-  of the campaign.
-- **The Dart modernization is unfinished**, or nobody can name the commit where
-  it finished. Campaign work does not substitute for that cleanup.
-- **No existing test proves what the code does today.** The migration has no
-  judge until someone decides what one is.
-- **The candidate spans more than one subsystem**, so one campaign would carry
-  several unrelated seams.
-- **The feature needs a shared API**, which needs a second production consumer
-  and its own plan.
-- **The charter and the code disagree** about what is in scope.
-- **The plan would waive a campaign rule** to fit the candidate.
-- **The repo's guidance contradicts a campaign rule.** Say what each one
-  requires, recommend a resolution, and wait. You do not pick a side.
+- `browser test`: **No browser test covers the candidate's production
+  routing**, or this environment cannot run one. This changes what acceptance
+  can mean for the rest of the campaign.
+- `modernization`: **The Dart modernization is unfinished**, or nobody can name
+  the commit where it finished. Campaign work does not substitute for that
+  cleanup.
+- `source proof`: **No existing test proves what the code does today.** The
+  migration has no judge until someone decides what one is.
+- `subsystems`: **The candidate spans more than one subsystem**, so one
+  campaign would carry several unrelated seams.
+- `shared API`: **The feature needs a shared API**, which needs a second
+  production consumer and its own plan.
+- `scope`: **The charter and the code disagree** about what is in scope.
+- `rule waiver`: **The plan would waive a campaign rule** to fit the candidate.
+- `guidance conflict`: **The repo's guidance contradicts a campaign rule.** Say
+  what each one requires, recommend a resolution, and wait. You do not pick a
+  side.
+- `review blocked`: **The plan review returned `blocked`** (step 8). The
+  finding needs a person's decision, not a repair.
+
+These questions do not count toward `thresholds.maxArchitecturalQuestions`,
+because you must ask them. The validator refuses one that is `assumed` or
+`guided`.
 
 Each of these changes what the campaign is, not how it is written. Raising one
 at the approval gate asks a person to redesign the campaign while approving it.
@@ -410,7 +419,7 @@ for these modules" wrote a preference. They did not waive the gate that
 protects them, and they are not in the room to be asked whether they meant to.
 
 This is true in `draft` mode too. Drafting alone changes who answers the
-ordinary questions. It does not make these seven your decision.
+ordinary questions. It does not make any of these your decision.
 
 ### Together: interview one question at a time
 
@@ -561,7 +570,8 @@ findings. Repeat up to `thresholds.planReviewRounds`.
 
 **Stop early on `blocked`.** That outcome means a human decision, not a repair.
 Spending rounds on it wastes context and delays the person who can settle it.
-Record it as a new decision in `DECISIONS.md` and ask.
+Record it as a new decision in `DECISIONS.md`, with
+`- **Stop the line:** review blocked`, and ask.
 
 **After the last round**, escalate anything still open. Do not try again.
 

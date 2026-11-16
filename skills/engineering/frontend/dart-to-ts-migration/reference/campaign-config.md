@@ -220,7 +220,9 @@ code and list it in `docs.guidance`.
 settle by the cost of a wrong assumption, and asks only the top questions, up
 to this limit. It records every other decision in `DECISIONS.md` as an
 assumption, with its reasons, and you can overturn any of them at plan
-approval. The value must be a whole number of `0` or more.
+approval. Until the plan is first approved, the validator refuses a decision
+log that counts more questions than the limit. The value must be a whole
+number of `0` or more.
 
 ---
 

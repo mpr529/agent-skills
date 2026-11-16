@@ -5,9 +5,10 @@ planning_mode: unset
 
 # Decisions: `<candidate>`
 
-Every question that shapes this plan, with the answer and the person who gave
-it. Write an entry before you ask the question, and complete it when the answer
-arrives.
+Every decision that shapes this plan: each question you asked, with the answer
+and the person who gave it, and each decision you made without asking, with
+your reasons. Write an entry before you ask the question, and complete it when
+the answer arrives.
 
 This file exists because a conversation does not survive. The context is
 compacted, the session ends, and the next run cannot tell a settled question
@@ -33,13 +34,25 @@ Number decisions `D1`, `D2`, and so on. Status is one of:
 
 - `open` — nobody has answered. This stops the plan reaching a human.
 - `answered` — a named person answered, on a date.
-- `assumed` — you answered from the code. Only `draft` mode allows this, and the
-  approver settles it at the plan gate.
+- `assumed` — you decided without asking, from the code and the evidence. Legal
+  in either mode. The approver settles it at the plan gate.
 - `guided` — the repo's own guidance answered, and `Answered by` cites where.
   Legal in either mode. Approval leaves these alone, because the team already
   owns the answer.
 
 Silence is not an answer. Leave the decision `open` and ask again.
+
+Until the plan is first approved, each `open` or `answered` decision counts as
+one question toward `thresholds.maxArchitecturalQuestions` in the campaign
+contract. A decision does not count when it has one of these fields:
+
+- `- **Stop the line:** <name>` — a question you must ask, named as in the
+  planning playbook's stop-the-line list. A person answers it, so it is never
+  `assumed` or `guided`.
+- `- **Raised by:** <name>` — the person raised it without being asked, for
+  example to correct one of your assumptions.
+- `- **Reopened:** ...` — the approval command writes this when the approver
+  sends a decision back.
 
 ### D1 — open — `<the question in a few words>`
 
@@ -71,6 +84,25 @@ Silence is not an answer. Leave the decision `open` and ask again.
 Cite the section only when the document has one to cite. The SHA is not
 optional: guidance gets rewritten, and a citation nobody can check against what
 the file said at the time is not a citation.
+
+### D4 — assumed — `<the question in a few words>`
+
+- **Question:** `<the question you decided not to ask>`
+- **Why it matters:** `<what the answer changes about the plan>`
+- **Options:** `<each option, what it costs, and what risk it accepts>`
+- **Recommendation:** `<what you chose, the evidence for it, and why a wrong guess is cheap enough not to ask>`
+- **Answer:** `<what you decided>`
+- **Answered by:** pending
+
+### D5 — open — `<the question in a few words>`
+
+- **Question:** `<what you need to know, in plain words>`
+- **Stop the line:** browser test
+- **Why it matters:** `<what the answer changes about the plan>`
+- **Options:** `<each option, what it costs, and what risk it accepts>`
+- **Recommendation:** `<the option you would choose, and why>`
+- **Answer:** pending
+- **Answered by:** pending
 
 ## Still to ask
 

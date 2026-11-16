@@ -105,6 +105,23 @@ ANSWERED_DECISION = """### D1 — answered — How we prove the panels still wor
 """
 
 
+def questions(count, *, status="answered", start=1, extra=""):
+    """``count`` minimal decisions, numbered from ``D<start>``."""
+    answer, answered_by = {
+        "open": ("pending", "pending"),
+        "answered": ("Keep it.", "Kirk Richardson, 2026-07-23"),
+        "assumed": ("Keep it.", "pending"),
+    }[status]
+    return "".join(
+        f"### D{number} — {status} — Question {number}\n\n"
+        f"- **Question:** Question {number}?\n"
+        f"{extra}"
+        f"- **Answer:** {answer}\n"
+        f"- **Answered by:** {answered_by}\n\n"
+        for number in range(start, start + count)
+    )
+
+
 def decisions(*, mode="together", entries=None, outstanding="- None."):
     body = ANSWERED_DECISION if entries is None else entries
     return f"""---
@@ -585,8 +602,7 @@ class ValidatorTest(unittest.TestCase):
         self.commit("seek approval owing a question")
         self.reject("you have not asked")
 
-    def test_an_assumption_needs_draft_mode(self):
-        assumed = """### D1 — assumed — Which commit finished the Dart cleanup
+    ASSUMED_DECISION = """### D1 — assumed — Which commit finished the Dart cleanup
 
 - **Question:** Which commit finished the Dart cleanup for this package?
 - **Why it matters:** The plan freezes it as the modernization baseline.
@@ -595,13 +611,35 @@ class ValidatorTest(unittest.TestCase):
 - **Answer:** The last cleanup commit on this package.
 - **Answered by:** pending
 """
-        self.write("DECISIONS.md", decisions(entries=assumed))
-        self.seek_approval()
-        self.commit("assume an answer in together mode")
-        self.reject("Only draft mode lets you answer your own question")
 
-        self.write("DECISIONS.md", decisions(mode="draft", entries=assumed))
-        self.commit_if_dirty("assume an answer in draft mode")
+    def test_an_assumption_is_legal_in_either_mode(self):
+        for mode in ("together", "draft"):
+            self.write("DECISIONS.md", decisions(mode=mode, entries=self.ASSUMED_DECISION))
+            self.seek_approval()
+            self.commit_if_dirty(f"assume an answer in {mode} mode")
+            validator.validate_campaign(self.campaign, self.root)
+
+    def test_a_stop_the_line_question_cannot_be_assumed(self):
+        entries = self.ASSUMED_DECISION.replace(
+            "- **Why it matters:**",
+            "- **Stop the line:** modernization\n- **Why it matters:**",
+        )
+        self.write("DECISIONS.md", decisions(mode="draft", entries=entries))
+        self.seek_approval()
+        self.commit("assume the modernization baseline")
+        self.reject("stop-the-line question, so a person must answer it")
+
+    def test_an_amendment_is_not_counted_against_the_question_limit(self):
+        """The limit ended at the first approval; an amendment asks what it needs."""
+        self.write("DECISIONS.md", decisions(entries=questions(11)))
+        self.seek_approval()
+        self.commit("amend the approved plan after eleven answers")
+        validator.validate_campaign(self.campaign, self.root)
+
+    def test_the_question_limit_ends_at_the_first_approval(self):
+        """Approval turns accepted assumptions into answers, which must not count."""
+        self.write("DECISIONS.md", decisions(entries=questions(11)))
+        self.write("RUN.md", self.implementation_run())
         validator.validate_campaign(self.campaign, self.root)
 
     def test_an_answer_needs_a_named_person(self):
@@ -1068,6 +1106,113 @@ class ValidatorTest(unittest.TestCase):
         (work_only / "MIGRATION.md").write_text(plan())
         with self.assertRaisesRegex(validator.ValidationError, "WORK.md alone"):
             validator.validate_campaign(work_only, self.root)
+
+
+class QuestionLimitTest(unittest.TestCase):
+    """The architectural question limit, on a plan that was never approved.
+
+    ``ValidatorTest`` starts from an approved plan, where the limit no longer
+    applies, so these tests build a campaign that is still in its first
+    planning conversation.
+    """
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.campaign = self.root / ".agents/work/items/dart-to-typescript/test"
+        self.campaign.mkdir(parents=True)
+        self.git("init", "-b", "main")
+        self.write("WORK.md", WORK)
+        self.commit("register the campaign")
+        self.write("MIGRATION.md", plan())
+        self.write("RUN.md", run())
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def git(self, *args):
+        subprocess.run(["git", *args], cwd=self.root, check=True, capture_output=True)
+
+    def write(self, name, text):
+        (self.campaign / name).write_text(text, encoding="utf-8")
+
+    def commit(self, message):
+        self.git("add", "-A")
+        self.git("commit", "--allow-empty", "-m", message)
+
+    def validate(self, entries, *, limit=None, mode="together"):
+        self.write("DECISIONS.md", decisions(mode=mode, entries=entries))
+        self.commit("record the planning questions")
+        config = None
+        if limit is not None:
+            config = campaign_config.deep_merge(
+                campaign_config.DEFAULTS,
+                {"thresholds": {"maxArchitecturalQuestions": limit}},
+            )
+        validator.validate_campaign(self.campaign, self.root, config)
+
+    def test_the_default_limit_allows_ten_questions(self):
+        self.validate(questions(5) + questions(5, status="open", start=6))
+
+    def test_an_eleventh_question_fails_while_planning(self):
+        """The agent writes questions down before asking, so this fails in time."""
+        with self.assertRaisesRegex(
+            validator.ValidationError,
+            r"11 architectural questions count toward the limit of 10 in "
+            r"thresholds\.maxArchitecturalQuestions: D1, D2, .*, D11\.",
+        ):
+            self.validate(questions(10) + questions(1, status="open", start=11))
+
+    def test_the_limit_applies_while_awaiting_approval(self):
+        self.write(
+            "RUN.md",
+            run(
+                phase="awaiting-plan-approval",
+                result="NEEDS_HUMAN",
+                action="Obtain plan approval.",
+            ),
+        )
+        with self.assertRaisesRegex(validator.ValidationError, "limit of 10"):
+            self.validate(questions(11))
+
+    def test_decisions_the_agent_did_not_choose_to_ask_do_not_count(self):
+        self.validate(
+            questions(10)
+            + questions(3, status="assumed", start=11)
+            + questions(1, status="open", start=14, extra="- **Stop the line:** scope\n")
+            + questions(1, start=15, extra="- **Raised by:** Kirk Richardson\n")
+            + questions(
+                1,
+                start=16,
+                extra="- **Reopened:** Kirk Richardson, 2026-07-23 - check again\n",
+            ),
+            mode="draft",
+        )
+
+    def test_the_limit_comes_from_the_contract(self):
+        self.validate(questions(12), limit=12)
+        with self.assertRaisesRegex(validator.ValidationError, "limit of 2"):
+            self.validate(questions(3), limit=2)
+
+    def test_a_limit_of_zero_allows_only_assumptions(self):
+        self.validate(questions(3, status="assumed"), limit=0, mode="draft")
+        with self.assertRaisesRegex(
+            validator.ValidationError, "1 architectural question counts toward the limit of 0"
+        ):
+            self.validate(
+                questions(3, status="assumed") + questions(1, start=4),
+                limit=0,
+                mode="draft",
+            )
+
+    def test_a_limit_that_is_not_a_whole_number_fails(self):
+        for value, shown in (("10", "'10'"), (True, "True"), (10.0, "10.0"), (-1, "-1")):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(
+                    validator.ValidationError,
+                    rf"config\.json: thresholds\.maxArchitecturalQuestions is {shown}\.",
+                ):
+                    self.validate(questions(1), limit=value)
 
 
 if __name__ == "__main__":

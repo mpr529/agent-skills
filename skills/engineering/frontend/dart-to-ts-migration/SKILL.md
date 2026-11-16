@@ -92,10 +92,13 @@ For `<slug>`, use `<campaignRoot>/<slug>/`:
 - `DECISIONS.md`: every planning question that shapes the plan, with its answer
   and who gave it. Written while you plan, not afterwards. `planning_mode`
   records whether the person built the plan with you or left you to draft it.
-  Statuses are `open`, `answered`, `assumed`, and `guided`. `assumed` is legal
-  only in `draft` mode; `guided` is legal in either, and cites the repo guidance
-  that settled the question. Required from `awaiting-plan-approval` onward, with
-  nothing `open` and nothing left in `Still to ask`.
+  Statuses are `open`, `answered`, `assumed`, and `guided`, each legal in
+  either mode. `assumed` records a decision you made without asking, and why;
+  `guided` cites the repo guidance that settled the question. Until the plan is
+  first approved, the validator refuses more architectural questions than
+  `thresholds.maxArchitecturalQuestions` allows. Required from
+  `awaiting-plan-approval` onward, with nothing `open` and nothing left in
+  `Still to ask`.
 - `MIGRATION.md`'s `Guidance` section: which documents from `docs.architecture`
   and `docs.guidance` the plan was built on, the commit each was read at, its
   role, and what reconciling them against the campaign rules found.

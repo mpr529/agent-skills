@@ -1,9 +1,9 @@
 """Tests for the planning decision log.
 
-The log is what makes "ask the person, do not assume" checkable instead of
+The log is what makes "do not answer your own question" checkable instead of
 advisory, so these tests are mostly about what it refuses: an unanswered
-question, an answer with nobody's name on it, and an agent answering itself
-outside the mode that permits it.
+question, an answer with nobody's name on it, an agent answering a question
+only a person may answer, and more questions than the contract allows.
 """
 
 import sys
@@ -111,15 +111,15 @@ def test_a_question_still_owed_does_not_settle(tmp_path):
         campaign_decisions.check_settled(log)
 
 
-def test_an_assumption_is_legal_only_in_draft_mode(tmp_path):
-    with pytest.raises(campaign_decisions.DecisionError, match="Only draft mode"):
-        campaign_decisions.read_decisions(write(tmp_path, entries=ASSUMED))
+def test_an_assumption_is_legal_in_either_mode(tmp_path):
+    """The agent asks only its most valuable questions, so it assumes the rest."""
+    for mode in ("together", "draft"):
+        log = campaign_decisions.read_decisions(
+            write(tmp_path, mode=mode, entries=ASSUMED)
+        )
 
-    log = campaign_decisions.read_decisions(
-        write(tmp_path, mode="draft", entries=ASSUMED)
-    )
-    assert [item.identifier for item in log.assumed_decisions] == ["D3"]
-    campaign_decisions.check_settled(log)
+        assert [item.identifier for item in log.assumed_decisions] == ["D3"]
+        campaign_decisions.check_settled(log)
 
 
 def test_an_assumption_must_not_name_a_person(tmp_path):
@@ -269,3 +269,158 @@ def test_a_guided_decision_does_not_block_approval(tmp_path):
     assert log.open_decisions == []
     assert [item.identifier for item in log.guided_decisions] == ["D4"]
     campaign_decisions.check_settled(log)
+
+
+# --------------------------------------------------------------------------- #
+# Stop-the-line questions
+# --------------------------------------------------------------------------- #
+
+def with_field(entry, line):
+    """Add a field line to a decision, just below its question."""
+    return entry.replace("- **Why it matters:**", line + "\n- **Why it matters:**", 1)
+
+
+@pytest.mark.parametrize(
+    "written, name",
+    [
+        ("browser test", "browser test"),
+        ("`Shared API`", "shared API"),
+        ("Review  blocked.", "review blocked"),
+    ],
+)
+def test_a_stop_the_line_name_is_read_loosely(tmp_path, written, name):
+    entries = with_field(OPEN, "- **Stop the line:** {0}".format(written))
+
+    log = campaign_decisions.read_decisions(write(tmp_path, entries=entries))
+
+    assert log.decisions[0].stop_the_line == name
+
+
+def test_an_unknown_stop_the_line_name_lists_the_names(tmp_path):
+    entries = with_field(OPEN, "- **Stop the line:** flaky tests")
+
+    with pytest.raises(
+        campaign_decisions.DecisionError,
+        match="names 'flaky tests' as a stop-the-line condition. Use one of: "
+        "browser test, modernization",
+    ):
+        campaign_decisions.read_decisions(write(tmp_path, entries=entries))
+
+
+@pytest.mark.parametrize("entry", [ASSUMED, GUIDED])
+def test_a_stop_the_line_question_is_never_assumed_or_guided(tmp_path, entry):
+    """Neither the agent nor a document may settle what changes the campaign."""
+    entries = with_field(entry, "- **Stop the line:** modernization")
+
+    with pytest.raises(campaign_decisions.DecisionError, match="a person must answer"):
+        campaign_decisions.read_decisions(write(tmp_path, mode="draft", entries=entries))
+
+
+def test_an_answered_stop_the_line_question_settles(tmp_path):
+    entries = with_field(ANSWERED, "- **Stop the line:** browser test")
+
+    log = campaign_decisions.read_decisions(write(tmp_path, entries=entries))
+
+    assert log.decisions[0].stop_the_line == "browser test"
+    campaign_decisions.check_settled(log)
+
+
+# --------------------------------------------------------------------------- #
+# The question limit
+# --------------------------------------------------------------------------- #
+
+def question(number, *, status="open", extra=""):
+    """A minimal decision numbered ``D<number>``."""
+    answer, answered_by = {
+        "open": ("pending", "pending"),
+        "answered": ("Keep it.", "Kirk Richardson, 2026-09-16"),
+        "assumed": ("Keep it.", "pending"),
+    }[status]
+    return (
+        "### D{0} — {1} — Question {0}\n\n"
+        "- **Question:** Question {0}?\n"
+        "{2}"
+        "- **Answer:** {3}\n"
+        "- **Answered by:** {4}\n\n"
+    ).format(number, status, extra, answer, answered_by)
+
+
+def test_open_and_answered_decisions_count_as_questions(tmp_path):
+    entries = "\n".join([ANSWERED, OPEN, ASSUMED, GUIDED])
+
+    log = campaign_decisions.read_decisions(write(tmp_path, mode="draft", entries=entries))
+
+    assert [item.identifier for item in log.counted_questions] == ["D1", "D2"]
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        "- **Stop the line:** scope\n",
+        "- **Raised by:** Kirk Richardson\n",
+        "- **Reopened:** Kirk Richardson, 2026-09-18 - not for the streaming case\n",
+    ],
+)
+def test_a_question_the_agent_did_not_choose_to_ask_does_not_count(tmp_path, field):
+    log = campaign_decisions.read_decisions(
+        write(tmp_path, entries=question(1, extra=field))
+    )
+
+    assert log.counted_questions == []
+    campaign_decisions.check_question_limit(log, 0)
+
+
+def test_a_raised_by_left_pending_does_not_exempt_a_question(tmp_path):
+    log = campaign_decisions.read_decisions(
+        write(tmp_path, entries=question(1, extra="- **Raised by:** pending\n"))
+    )
+
+    assert log.decisions[0].raised_by is None
+    assert [item.identifier for item in log.counted_questions] == ["D1"]
+
+
+def test_the_limit_allows_exactly_that_many_questions(tmp_path):
+    entries = "".join(
+        question(number, status="answered" if number % 2 else "open")
+        for number in range(1, 11)
+    )
+    log = campaign_decisions.read_decisions(write(tmp_path, entries=entries))
+
+    campaign_decisions.check_question_limit(log, 10)
+    with pytest.raises(
+        campaign_decisions.DecisionError,
+        match="10 architectural questions count toward the limit of 9",
+    ):
+        campaign_decisions.check_question_limit(log, 9)
+
+
+def test_an_over_limit_log_names_the_questions_and_the_repair(tmp_path):
+    entries = question(1) + question(2, status="answered") + question(3, status="assumed")
+    log = campaign_decisions.read_decisions(write(tmp_path, entries=entries))
+
+    with pytest.raises(campaign_decisions.DecisionError) as raised:
+        campaign_decisions.check_question_limit(log, 1)
+
+    message = str(raised.value)
+    assert "2 architectural questions count toward the limit of 1" in message
+    assert ": D1, D2." in message
+    assert "record them as assumed, with your reasons" in message
+    assert "Do not mark a question you already asked as assumed" in message
+
+
+def test_a_limit_of_zero_leaves_only_assumptions_and_stop_the_line_questions(tmp_path):
+    entries = (
+        question(1, status="assumed")
+        + question(2, extra="- **Stop the line:** source proof\n")
+        + GUIDED
+    )
+    campaign_decisions.check_question_limit(
+        campaign_decisions.read_decisions(write(tmp_path, entries=entries)), 0
+    )
+
+    log = campaign_decisions.read_decisions(write(tmp_path, entries=entries + question(5)))
+    with pytest.raises(
+        campaign_decisions.DecisionError,
+        match="1 architectural question counts toward the limit of 0",
+    ):
+        campaign_decisions.check_question_limit(log, 0)
