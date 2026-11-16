@@ -1,12 +1,14 @@
 {
     "name": "@workiva/agent-skills",
-    "version": "0.0.64",
+    "version": "0.0.66",
     "description": "The Engineering domain's governed repository of reusable AI agent skills.",
     "files": [
         "skills",
         "marketplace.yaml",
         "README.md",
         "!skills/**/evals/**",
+        "!skills/**/AGENTS.md",
+        "!skills/**/CLAUDE.md",
         "!skills/**/__pycache__/**",
         "!skills/**/*.pyc"
     ],
