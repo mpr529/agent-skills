@@ -160,6 +160,9 @@ request on the campaign pull request, request review from
 **`BLOCKED`** — push the blocker and any recovery state, request review from
 `reviewers.blocked`, then stop.
 
+When either key is null, request review from the `Directed by` handle in
+`WORK.md`: the person who started the campaign.
+
 A missing or unrunnable application oracle is never `BLOCKED`. Return
 `NEEDS_HUMAN` and ask the person, as the CI note above requires. During
 planning, ask the moment you find the gap rather than saving it for the approval

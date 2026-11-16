@@ -7,7 +7,8 @@ build command can take minutes and the point is a fast gate at kickoff.
 The ten checks are:
 
 1. no unresolved ``<placeholder>`` values,
-2. both reviewer handles set,
+2. each reviewer is a GitHub handle, or null for the person who starts the
+   campaign,
 3. ``thresholds.maxArchitecturalQuestions`` is a whole number of 0 or more,
 4. ``branches.defaultBranch`` resolves as a ref,
 5. ``branches.prBase`` resolves as a ref,
@@ -122,13 +123,13 @@ def test_complete_contract_exits_zero(tmp_path, capsys):
 # 1. Placeholders
 # --------------------------------------------------------------------------- #
 
-def test_no_contract_file_reports_placeholders_and_reviewers(tmp_path):
-    """The built-in defaults alone are not a usable contract."""
+def test_no_contract_file_reports_placeholders_but_not_reviewers(tmp_path):
+    """The built-in defaults alone are not a usable contract, but who reviews is."""
     root = _repo(tmp_path, config=None)
     names = {check.name for check in _failures(root)}
 
     assert "placeholders" in names
-    assert "reviewers" in names
+    assert "reviewers" not in names
 
 
 def test_placeholder_failure_names_every_key(tmp_path):
@@ -143,12 +144,37 @@ def test_placeholder_failure_names_every_key(tmp_path):
 # 2. Reviewers
 # --------------------------------------------------------------------------- #
 
-def test_missing_reviewer_fails_and_names_the_key(tmp_path):
-    root = _repo(tmp_path, _merge({"reviewers": {"planApproval": None}}))
+def test_null_reviewers_pass_and_say_who_is_asked(tmp_path):
+    root = _repo(tmp_path, _merge({"reviewers": {"planApproval": None, "blocked": None}}))
+    check = _check(root, "reviewers")
+
+    assert check.ok and not check.warn
+    assert check.detail == (
+        "plan approval and blockers go to the person who starts each campaign"
+    )
+
+
+def test_set_reviewers_pass_and_name_each_destination(tmp_path):
+    check = _check(_repo(tmp_path), "reviewers")
+    assert check.detail == "plan approval goes to someone-wf; blockers go to someone-else-wf"
+
+    (tmp_path / "one").mkdir()
+    root = _repo(tmp_path / "one", _merge({"reviewers": {"planApproval": None}}))
+    check = _check(root, "reviewers")
+    assert check.ok
+    assert check.detail == (
+        "plan approval goes to the person who starts each campaign; blockers go "
+        "to someone-else-wf"
+    )
+
+
+def test_a_reviewer_that_is_not_a_handle_fails_and_names_the_key(tmp_path):
+    root = _repo(tmp_path, _merge({"reviewers": {"planApproval": 42}}))
     failure = next(c for c in _failures(root) if c.name == "reviewers")
 
     assert "reviewers.planApproval" in failure.detail
     assert "reviewers.blocked" not in failure.detail
+    assert "null" in failure.action
 
 
 # --------------------------------------------------------------------------- #
@@ -341,18 +367,18 @@ def test_architecture_written_as_a_string_warns(tmp_path):
 # --------------------------------------------------------------------------- #
 
 def test_failure_exits_one_and_explains_in_plain_language(tmp_path, capsys):
-    root = _repo(tmp_path, _merge({"reviewers": {"planApproval": None}}))
+    root = _repo(tmp_path, _merge({"commands": {"tsCheck": "pnpm -F <ts-package> run check"}}))
 
     assert check_campaign_contract.main([str(root)]) == 1
 
     output = capsys.readouterr().out
-    assert "reviewers.planApproval" in output
+    assert "commands.tsCheck" in output
     # The report tells the reader what to do, not just what is wrong.
     assert "Add" in output or "Set" in output
 
 
 def test_json_report_shape(tmp_path, capsys):
-    root = _repo(tmp_path, _merge({"reviewers": {"blocked": None}}))
+    root = _repo(tmp_path, _merge({"reviewers": {"blocked": ["someone-else-wf"]}}))
 
     assert check_campaign_contract.main([str(root), "--json"]) == 1
 

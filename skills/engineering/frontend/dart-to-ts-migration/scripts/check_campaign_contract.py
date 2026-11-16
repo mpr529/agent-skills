@@ -4,16 +4,16 @@
 The campaign contract (``.agents/work/campaigns/dart-to-typescript/config.json``)
 carries every repo-specific value a campaign needs: branch names, build and test
 commands, the campaign root, the design system, the behavior oracle, and who to
-ask for approval. Most
-keys have a built-in default, but several defaults ship as ``<placeholder>``
-values that no default could know, such as the setup command, and the two
-reviewer handles have no default at all.
+ask for approval. Every key has a built-in default, but several defaults ship
+as ``<placeholder>`` values that no default could know, such as the setup
+command. The two reviewer handles default to null, which means the person who
+starts each campaign.
 
 Without this check, an unusable contract is invisible until a campaign runs
 ``pnpm -F <ts-package> run check`` and fails with a confusing shell error, or
-until an approval request goes nowhere because no reviewer is named. A question
-limit that is not a whole number is caught here too, before the planner relies
-on it.
+until an approval request goes nowhere because a reviewer is not a handle. A
+question limit that is not a whole number is caught here too, before the
+planner relies on it.
 
 The checks are deliberately cheap: the configured commands are never executed,
 because a build command can take minutes and this runs at kickoff.
@@ -114,15 +114,29 @@ def _check_placeholders(config: dict) -> Check:
 
 
 def _check_reviewers(config: dict) -> Check:
-    missing = campaign_config.missing_required(config)
-    if not missing:
-        return Check("reviewers", True, "both reviewer handles are set")
+    invalid = campaign_config.invalid_reviewers(config)
+    if invalid:
+        return Check(
+            "reviewers",
+            False,
+            "these values are not a GitHub handle or null: {0}".format(
+                ", ".join(invalid)
+            ),
+            "Set each one to a GitHub handle, or to null so that the person who "
+            "starts each campaign is asked.",
+        )
+    reviewers = campaign_config.CampaignConfig.from_mapping(config)
+    director = "the person who starts each campaign"
+    approver = reviewers.plan_approval_reviewer
+    blocked = reviewers.blocked_reviewer
+    if approver is None and blocked is None:
+        return Check("reviewers", True, "plan approval and blockers go to " + director)
     return Check(
         "reviewers",
-        False,
-        "these values are not set: {0}".format(", ".join(missing)),
-        "Add the GitHub handle for each. The agent requests plan approval from "
-        "reviewers.planApproval and escalates blockers to reviewers.blocked.",
+        True,
+        "plan approval goes to {0}; blockers go to {1}".format(
+            approver or director, blocked or director
+        ),
     )
 
 

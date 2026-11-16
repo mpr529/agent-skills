@@ -318,8 +318,19 @@ def test_the_kickoff_proposes_the_contract_and_reads_it_back():
     for label in ('"from your settings file"', '"proposed by me"', '"built-in default"'):
         assert label in text, label
     assert '"Does this look right?"' in text
-    assert "Never propose a reviewer handle." in text
     assert "Then run the contract check again on the file you wrote" in text
+
+
+def test_the_kickoff_finds_the_reviewer_instead_of_asking():
+    """Plan approval and blockers default to the person who starts the campaign."""
+    text = _prose(SKILL_DIR / "playbooks/planning.md")
+
+    assert "Do not ask who should review the plan." in text
+    assert "`gh api user --jq .login`" in text
+    assert "Never guess a handle." in text
+    assert "**Directed by:**" in (PLUGIN / "templates/campaign/WORK.md").read_text(
+        encoding="utf-8"
+    )
 
 
 def test_the_kickoff_asks_whether_to_rely_on_the_documents():

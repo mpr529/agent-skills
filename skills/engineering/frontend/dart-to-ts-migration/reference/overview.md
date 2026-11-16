@@ -46,9 +46,9 @@ If you would rather not be involved until the end, say so and it drafts the plan
 alone. It still records every answer it made for you, and approving the plan
 makes those answers yours.
 
-On the first run in a repo it will ask for two things that have no sensible
-default: who approves plans, and who to tell when a campaign is stuck. It writes
-your answers into the repo, so it only asks once.
+You approve the plan, and you hear about anything that blocks the campaign,
+unless the repo settings name someone else. The agent finds your GitHub handle
+itself, and asks for it only when it cannot.
 
 ### Resume a campaign
 
@@ -178,8 +178,8 @@ under **Settings → Plugins**.
 
 Start a campaign. The agent reads the settings, shows them to you in plain
 language, and asks for anything missing. It stops if a setting still holds a
-placeholder, or if no reviewer is named, because a campaign that starts without
-those fails later in a confusing way.
+placeholder, or if it has nobody to ask for approval, because a campaign that
+starts without those fails later in a confusing way.
 
 To check or edit the file yourself instead:
 

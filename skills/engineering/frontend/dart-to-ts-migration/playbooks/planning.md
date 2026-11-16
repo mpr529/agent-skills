@@ -43,18 +43,39 @@ separate interruptions in the next ten minutes. Ask for:
 - the campaign slug, if the kickoff did not name one;
 - the candidate package, if the slug does not identify it;
 - whether to build the plan together or to draft it for review; and
-- each reviewer handle that the contract does not set: who approves the plan,
-  and who hears about a blocker.
+- the person's GitHub handle, only when you cannot find it (see
+  [Who reviews](#who-reviews)).
 
-Run the contract check from step 1 before you write this message, so you know
-which handles are missing. Do not ask about placeholders here. Step 1 proposes
-a value for each one.
+Run the contract check from step 1 before you write this message. Do not ask
+about placeholders here. Step 1 proposes a value for each one.
 
 After this message, ask one question at a time. Always.
 
 **Read back what you understood, then wait.** Do not create a branch, a
 directory, or a file until the person confirms. A campaign registered against
 the wrong candidate is cheap to prevent and tedious to unwind.
+
+### Who reviews
+
+Do not ask who should review the plan. A reviewer key that the contract leaves
+null means the person who started the campaign: they approve the plan, and they
+hear about blockers. Find that person's GitHub handle in this order:
+
+1. The kickoff names it: a handle in the request, or the GitHub user whose
+   comment or assignment started the run.
+2. `gh api user --jq .login` returns a person's login. In a cloud run this
+   command can fail, or return a bot such as `name[bot]`. Do not use that
+   result.
+3. Ask the person for their own handle, in the kickoff message.
+
+**Never guess a handle.** A git email address, a display name, and a bot
+account are not GitHub handles. A wrong handle sends the approval request to
+the wrong person.
+
+When the contract sets a reviewer key, use that handle instead, and say so when
+you read the contract back. Do not write the person's own handle into the
+contract: every campaign in the repo reads it, and the next campaign may be
+someone else's.
 
 ---
 
@@ -87,9 +108,6 @@ repo that uses `main` is one example. Look in:
 For `oracle.location`, look for directories of browser tests. If the repo has
 none, propose `null`, and say that planning will ask how to prove the feature
 works without them.
-
-**Never propose a reviewer handle.** Ask for it, in the kickoff message. A
-guessed handle sends the approval request to the wrong person.
 
 **Find the documents.** For each of `docs.architecture` and `docs.guidance`
 that the settings file does not set, search the repo for documents that could
@@ -150,8 +168,9 @@ and apply the two stops below to its result.
 
 - A value still holds a `<placeholder>`. A campaign that starts with one fails
   later with a confusing shell error.
-- A reviewer handle is missing. Without one, nobody is asked to approve the
-  plan and nobody is told when the campaign is stuck.
+- Nobody can be asked to review: a reviewer key is null, and you have no
+  GitHub handle for the person who started the campaign. Without one, nobody
+  is asked to approve the plan and nobody is told when the campaign is stuck.
 
 Do not register the campaign while either one remains. Ask for those values in
 plain words. Say what each one does and what goes wrong without it. Do not ask
@@ -183,7 +202,10 @@ contract, so keeping it separate lets PR splitting land it by itself.
 Create `<campaignRoot>/<slug>/` and copy `WORK.md`, `MIGRATION.md`, `RUN.md`,
 and `DECISIONS.md` from
 [`templates/campaign/`](../templates/campaign/). Add `REVIEW.md` when the
-review runs.
+review runs. Write the handle from [Who reviews](#who-reviews) into `WORK.md`
+as `Directed by`. A resumed session reads it there, so it never asks again.
+When the contract sets both reviewer keys and you do not have the handle,
+delete that line instead.
 
 **Commit `WORK.md` alone as the registration.** That commit is the portfolio
 view of this campaign. Keeping it separate lets PR splitting land it before any
@@ -600,7 +622,8 @@ fails, you are not at this step. Go back to step 5.
 
 Post the approval request on the campaign pull request, following the required
 structure in [human-communication.md](human-communication.md), and request
-review from `reviewers.planApproval`.
+review from `reviewers.planApproval`, or from the `Directed by` handle in
+`WORK.md` when that key is null.
 
 The approval request confirms decisions the person already made. It is not where
 they meet them. List every settled decision with its answer, list every

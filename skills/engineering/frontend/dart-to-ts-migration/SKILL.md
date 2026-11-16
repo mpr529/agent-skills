@@ -88,7 +88,9 @@ For `<slug>`, use `<campaignRoot>/<slug>/`:
 
 - `WORK.md`: durable portfolio interface. Registering a campaign commits
   `WORK.md` by itself, so PR splitting can land it on `defaultBranch` ahead of
-  any implementation.
+  any implementation. Its `Directed by` line holds the GitHub handle of the
+  person who started the campaign. That person approves the plan and hears
+  about blockers unless the contract names someone else.
 - `DECISIONS.md`: every planning question that shapes the plan, with its answer
   and who gave it. Written while you plan, not afterwards. `planning_mode`
   records whether the person built the plan with you or left you to draft it.

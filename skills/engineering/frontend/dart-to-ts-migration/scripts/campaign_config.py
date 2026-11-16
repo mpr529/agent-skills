@@ -38,15 +38,15 @@ __all__ = [
     "CONFIG_RELPATH",
     "DERIVED_KEYS",
     "REMOVED_KEYS",
-    "REQUIRED_KEYS",
+    "REVIEWER_KEYS",
     "CampaignConfig",
     "EffectiveKey",
     "config_path",
     "deep_merge",
     "effective",
     "expand_doc_paths",
+    "invalid_reviewers",
     "load_config",
-    "missing_required",
     "question_limit",
     "removed_keys",
     "resolve_root",
@@ -62,9 +62,9 @@ CONFIG_RELPATH = Path(".agents/work/campaigns/dart-to-typescript/config.json")
 # mistaken for a placeholder a human still has to fill in.
 PLACEHOLDER = re.compile(r"<[a-z0-9][a-z0-9-]*>")
 
-# Dotted paths that have no usable default. A campaign must not run until a
-# human supplies them.
-REQUIRED_KEYS: Tuple[str, ...] = ("reviewers.planApproval", "reviewers.blocked")
+# Who approves the plan and who hears about blockers. Null means the person who
+# starts the campaign, and the campaign records that person's handle in WORK.md.
+REVIEWER_KEYS: Tuple[str, ...] = ("reviewers.planApproval", "reviewers.blocked")
 
 # Dotted paths whose value is computed from another key when the contract does
 # not set them explicitly.
@@ -95,8 +95,9 @@ DEFAULTS: Dict[str, Any] = {
         # unless the contract sets it explicitly.
         "prBase": "master",
     },
-    # GitHub handles to request review from. No defaults: every repo differs,
-    # and a wrong guess sends approval requests to the wrong person.
+    # GitHub handles to request review from. Null sends each request to the
+    # person who started that campaign. A handle sends every campaign's
+    # requests to that one person instead.
     "reviewers": {"planApproval": None, "blocked": None},
     # What this environment can do, as opposed to what the methodology wants.
     "capabilities": {"localApplicationRun": False},
@@ -373,14 +374,26 @@ def unresolved_placeholders(config: Mapping[str, Any]) -> List[str]:
     return found
 
 
-def missing_required(config: Mapping[str, Any]) -> List[str]:
-    """Return the required dotted paths that hold no usable value."""
-    values = dict(_flatten(config))
+def invalid_reviewers(config: Mapping[str, Any]) -> List[str]:
+    """Return the reviewer keys that hold neither a handle nor null.
+
+    Null, a missing key, and a blank string all mean the person who starts the
+    campaign. Anything else, such as a number or a list, cannot be a handle.
+    """
+    reviewers = config.get("reviewers", {})
+    if not isinstance(reviewers, Mapping):
+        return ["reviewers"]
     return [
         key
-        for key in REQUIRED_KEYS
-        if not isinstance(values.get(key), str) or not str(values[key]).strip()
+        for key in REVIEWER_KEYS
+        if not isinstance(reviewers.get(key.split(".", 1)[1]), (str, type(None)))
     ]
+
+
+def _handle(value: Any) -> Optional[str]:
+    if not isinstance(value, str):
+        return None
+    return value.strip() or None
 
 
 def question_limit(config: Mapping[str, Any]) -> int:
@@ -523,11 +536,13 @@ class CampaignConfig:
 
     @property
     def plan_approval_reviewer(self) -> Optional[str]:
-        return self.data["reviewers"]["planApproval"]
+        """The plan approver, or None for the person who starts the campaign."""
+        return _handle(self.data["reviewers"]["planApproval"])
 
     @property
     def blocked_reviewer(self) -> Optional[str]:
-        return self.data["reviewers"]["blocked"]
+        """Who hears about blockers, or None for the person who starts the campaign."""
+        return _handle(self.data["reviewers"]["blocked"])
 
     @property
     def capabilities(self) -> Mapping[str, Any]:
