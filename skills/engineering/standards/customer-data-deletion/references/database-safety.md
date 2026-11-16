@@ -109,6 +109,7 @@ A consumer that explicitly sets an earliest offset (for example `withOffsetEarli
 ## Counting
 
 - Count on a read replica, and only for dry runs. For a real delete, sum the rows each batch deleted.
+- Before adding an index for the delete path, look for a path through existing indexes: child rows via the parent's indexed foreign key (for example a binder's copy records via its `operation` rows, then by primary key), or one scan per deletion request whose result (for example the workspace's user IDs) is saved in the request's progress. Each new index costs a migration, a pre-enablement check, and write overhead forever.
 - Add indexes for the delete path only. Where an exact count would need an extra index, cap it (`SELECT COUNT(*) FROM (SELECT 1 ... LIMIT 10001) x`, reported as "10000+") or estimate from rows reachable through an existing index, and mark it approximate in the event details.
 - A count built from a delete's `WHERE` clause inherits its scans: fix the delete's predicates first.
 
