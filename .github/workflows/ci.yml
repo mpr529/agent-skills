@@ -74,5 +74,5 @@ jobs:
           exit $rc
       - name: Upload Test Artifacts
         if: always()
-        uses: Workiva/gha-upload-test-reports@v2.0.50
+        uses: Workiva/gha-upload-test-reports@v2.0.51
     
