@@ -86,9 +86,21 @@ each decision it made without asking, with its reasons. It exists so a decision
 is made once, and so the next session can tell a settled question from one
 nobody asked.
 
-**Planning mode** — how the plan gets built. `together` means the agent asks you
-each question and writes the plan with you. `draft` means it researches, writes
-the plan alone, and marks every answer it made for you as an assumption.
+**Planning mode** — how the plan gets built. `together` means the agent asks
+its questions before it writes the plan, and shows you the draft before review.
+`draft` means it researches, writes the plan alone, and asks only what it cannot
+responsibly assume. In both modes, it marks every answer it made for you as an
+assumption.
+
+**Basic planning question** — a question about how the campaign runs, not about
+the code: whether the settings are right, which documents to use, how to build
+the plan, and how many architectural questions the agent may ask. The agent
+asks all of them in its first message, with the answer it proposes for each.
+
+**Architectural question** — a question about the code and the migration
+design, such as where the seam starts and ends. The agent asks at most
+`thresholds.maxArchitecturalQuestions` of these before you approve the plan,
+10 by default. It asks the ones that would cost the most if it guessed wrong.
 
 **Assumption** — a decision the agent made without asking you, recorded with the
 evidence and its reasons. Approving the plan makes each assumption yours.

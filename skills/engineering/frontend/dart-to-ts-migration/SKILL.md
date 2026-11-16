@@ -26,14 +26,19 @@ functional tests, is later work. It is out of campaign scope. See
 **Planning is interactive. Execution is not.** A campaign is a conversation
 until a named human approves the plan, and an unattended run afterwards.
 
-Before the gate, ask one question at a time, wait for the answer, and record it
-in `DECISIONS.md`. Never answer your own question to keep moving. After the
-gate, run as one long session and stop only at a named gate, a technical
-blocker, or completion.
+Before the gate, ask only the questions whose answers change the plan the most:
+at most `thresholds.maxArchitecturalQuestions` about the code and the design,
+in as few messages as you can. Record every answer in `DECISIONS.md`, and
+record each decision you did not ask about as an assumption, with your reasons.
+Never answer a question you asked. [Planning](playbooks/planning.md#two-kinds-of-question)
+defines the two kinds of question and the limit. After the gate, run as one
+long session and stop only at a named gate, a technical blocker, or completion.
 
 Both halves fail the same way when you blur them. An agent that drafts through
-an unanswered question freezes a guess into the plan. An agent that stops mid
-implementation to report progress wastes the autonomy the gate bought.
+an unanswered question freezes a guess into the plan. An agent that asks about
+everything spends the attention the person needs for the questions that matter.
+An agent that stops mid implementation to report progress wastes the autonomy
+the gate bought.
 
 ## Startup
 
@@ -44,14 +49,17 @@ carry policy. [The settings reference](reference/campaign-config.md)
 explains every setting and its default.
 
 Start a campaign with [Planning](playbooks/planning.md): take the kickoff,
-review the contract, register the campaign, choose how to build the plan, ask
-what you need, draft it, have it reviewed, then seek approval.
+review the contract, register the campaign, choose how to build the plan,
+research, ask only what you need, draft it, have it reviewed, then seek
+approval.
 
-A bare kickoff is an invitation to ask, not permission to proceed. Ask for
-everything you need in that first reply, then one question at a time after it.
-When no plan exists, the first planning question is how to build it: together,
-one question at a time, or drafted by you for the person to settle at the gate.
-Ask this even on an autonomous cloud run, unless the kickoff already chose. See
+A bare kickoff is an invitation to ask, not permission to proceed. Put every
+basic planning question in that first reply, each with the answer you propose:
+the contract, the documents, how to build the plan, and the question limit. Do
+not ask who reviews. The person who starts the campaign approves the plan
+unless the contract names someone else. When no plan exists, ask how to build
+it: together, or drafted by you for the person to settle at the gate. Ask this
+even on an autonomous cloud run, unless the kickoff already chose. See
 [Planning](playbooks/planning.md).
 
 Resume a campaign in this order:
@@ -91,15 +99,17 @@ For `<slug>`, use `<campaignRoot>/<slug>/`:
   any implementation. Its `Directed by` line holds the GitHub handle of the
   person who started the campaign. That person approves the plan and hears
   about blockers unless the contract names someone else.
-- `DECISIONS.md`: every planning question that shapes the plan, with its answer
-  and who gave it. Written while you plan, not afterwards. `planning_mode`
-  records whether the person built the plan with you or left you to draft it.
-  Statuses are `open`, `answered`, `assumed`, and `guided`, each legal in
-  either mode. `assumed` records a decision you made without asking, and why;
-  `guided` cites the repo guidance that settled the question. Until the plan is
-  first approved, the validator refuses more architectural questions than
-  `thresholds.maxArchitecturalQuestions` allows. Required from
-  `awaiting-plan-approval` onward, with nothing `open` and nothing left in
+- `DECISIONS.md`: every decision that shapes the plan: each question, with its
+  answer and who gave it, and each assumption, with its reasons. Written while
+  you plan, not afterwards. `planning_mode` records whether the person built
+  the plan with you or left you to draft it. Statuses are `open`, `answered`,
+  `assumed`, and `guided`, each legal in either mode. `assumed` records a
+  decision you made without asking, and why; `guided` cites the repo guidance
+  that settled the question. Until the plan is first approved, the validator
+  refuses more architectural questions than
+  `thresholds.maxArchitecturalQuestions` allows, counted as
+  [Planning](playbooks/planning.md#what-counts-toward-the-limit) says. Required
+  from `awaiting-plan-approval` onward, with nothing `open` and nothing left in
   `Still to ask`.
 - `MIGRATION.md`'s `Guidance` section: which documents from `docs.architecture`
   and `docs.guidance` the plan was built on, the commit each was read at, its
@@ -352,16 +362,10 @@ Return `NEEDS_HUMAN` when:
 
 Planning questions are a fourth case, and they are answered in the conversation
 rather than at a gate. Some discoveries change what the campaign is, so ask
-about them the moment you find them, and wait:
-
-- no browser test covers the candidate's production routing, or this
-  environment cannot run one;
-- the Dart modernization is unfinished, or nobody can name its baseline commit;
-- no existing test proves what the code does today;
-- the candidate spans more than one subsystem;
-- the feature needs a shared API;
-- the charter and the code disagree about scope; or
-- the plan would waive a campaign rule to fit the candidate.
+about them the moment you find them, and wait. The
+[stop-the-line list](playbooks/planning.md#stop-the-line) names them. They do
+not count toward the question limit, and neither guidance nor an assumption
+settles one.
 
 A missing or unrunnable application oracle is the first of these, and it is
 never `BLOCKED`. The oracle proves the same behavior with the selection flag

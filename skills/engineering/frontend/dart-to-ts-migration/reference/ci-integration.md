@@ -10,9 +10,9 @@ It also enforces the two gates that protect a plan on its way to a human. From
 `awaiting-plan-approval` onward, a
 campaign must carry a `REVIEW.md` that describes the plan as it currently
 stands, with no unsettled findings. That is what stops a plan reaching a human
-unreviewed. It must also carry a `DECISIONS.md` in which every planning question
-is answered and `planning_mode` is set. That is what stops an agent answering
-its own question and freezing the guess into an approved plan.
+unreviewed. It must also carry a `DECISIONS.md` in which no question is left
+open and `planning_mode` is set. That is what stops an agent drafting past a
+question nobody answered and freezing the guess into an approved plan.
 
 Two other commands are worth running in CI, though neither is required:
 

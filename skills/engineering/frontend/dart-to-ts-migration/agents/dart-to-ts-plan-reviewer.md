@@ -19,13 +19,15 @@ author's reasoning inherits the author's blind spots.
 
 The assignment provides the campaign directory, the plan digest under review,
 the contract values you need (`prBase`, `defaultBranch`, `oracle`,
-`capabilities`), the repo's guidance documents from `docs.guidance`, the focus
-(`full` or `reread`), and prior findings when this is a reread. Load only the
-playbooks relevant to what you are checking.
+`capabilities`, `thresholds.maxArchitecturalQuestions`), the repo's guidance
+documents from `docs.guidance`, the focus (`full` or `reread`), and prior
+findings when this is a reread. Load only the playbooks relevant to what you
+are checking.
 
 `DECISIONS.md` in the campaign directory records what the person directing the
-campaign answered. It is the one part of the author's reasoning you should read,
-because the plan has to match it.
+campaign answered, and what the author assumed without asking. It is the one
+part of the author's reasoning you should read, because the plan has to match
+it.
 
 Read the guidance documents from the repository, not from the author's summary
 of them. You are given paths for that reason: a summary carries the author's
@@ -43,6 +45,21 @@ that asserts something is proven is not proof.
   that contradicts an answer a person gave, and any plan choice that no decision
   or repository evidence supports. An unanswered question the plan resolves
   anyway is a `blocker`: the agent decided something that was not its to decide.
+- **Questions.** Count the `open` and `answered` decisions that have no
+  `Stop the line`, `Raised by`, or `Reopened` field. More than
+  `thresholds.maxArchitecturalQuestions` is a `blocker`, unless this is an
+  amendment to a plan that was approved before. A `Stop the line` name that
+  does not match the decision, or a `Raised by` on a question the author asked,
+  is a `blocker`, because it hides a question from the limit. Read the history
+  with `git log -p` on `DECISIONS.md`. A decision that went from `open` to
+  `assumed`, or an answer that changed with no person named, is a `blocker`.
+- **Assumptions.** Each `assumed` decision must give its evidence and say why
+  a wrong guess is cheap enough not to ask. One that does not is a
+  `should-fix`. An assumption that the repository contradicts, or that would be
+  expensive to undo after approval, is a `should-fix` that names the evidence.
+  Do not report an assumption only because you would have asked about it. Never
+  make a new question the repair when the limit has no room left: the repair is
+  a better-supported assumption, listed first in the approval request.
 - **Placeholders.** Report every `TODO(`, `TBD:`, and required table left empty.
   A plan reaching a human with an empty required table is a `blocker`.
 - **Source proof.** Every disposition row must cite a command that exists and

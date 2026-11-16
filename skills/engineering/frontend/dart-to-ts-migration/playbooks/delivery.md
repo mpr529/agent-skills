@@ -11,7 +11,7 @@ to run, and is invisible to the validator. This file is versioned and testable.
 ## Keep going
 
 **This starts at named plan approval.** Before that gate, the campaign is a
-conversation: you ask one question, you wait, and waiting is the correct
+conversation: you ask your questions, you wait, and waiting is the correct
 behavior. See [planning.md](planning.md). Nothing in this section licenses
 drafting past an unanswered question.
 

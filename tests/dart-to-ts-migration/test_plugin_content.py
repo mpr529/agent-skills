@@ -138,6 +138,8 @@ def test_every_contract_key_is_documented():
         "Quarantine",
         "Decision log",
         "Planning mode",
+        "Basic planning question",
+        "Architectural question",
         "Assumption",
         "Selection flag",
     ],
@@ -333,13 +335,9 @@ def test_the_kickoff_finds_the_reviewer_instead_of_asking():
     )
 
 
-def test_the_kickoff_asks_whether_to_rely_on_the_documents():
+def test_the_kickoff_explains_the_documents_it_proposes():
     text = _prose(SKILL_DIR / "playbooks/planning.md")
 
-    assert (
-        '"Do these documents look right, and should the campaign rely on them in '
-        'these roles?"' in text
-    )
     for rule in (
         "Propose a role only for a list that you searched.",
         "the plan's boundaries and ownership are checked against architecture "
@@ -350,6 +348,43 @@ def test_the_kickoff_asks_whether_to_rely_on_the_documents():
     ):
         assert rule in text, rule
     assert "## 3. Load the repo's architecture and guidance documents" in text
+
+
+def test_the_planning_playbook_defines_both_kinds_of_question():
+    """One definition, so the other documents refer to it instead of drifting."""
+    text = _prose(SKILL_DIR / "playbooks/planning.md")
+
+    assert "## Two kinds of question" in text
+    for term in ("**Basic planning questions**", "**Architectural questions**"):
+        assert term in text, term
+    assert "### What counts toward the limit" in text
+    assert "`thresholds.maxArchitecturalQuestions`" in text
+    for name in ("SKILL.md", "playbooks/human-communication.md"):
+        assert "planning.md#two-kinds-of-question" in (SKILL_DIR / name).read_text(
+            encoding="utf-8"
+        ), name
+
+
+def test_the_kickoff_offers_to_change_the_question_limit():
+    text = _prose(SKILL_DIR / "playbooks/planning.md").replace(" > ", " ")
+
+    assert "### The question limit" in text
+    assert "a higher limit can mean fewer code changes after the migration" in text
+    assert "point me to a guidance document" in text
+
+
+def test_planning_no_longer_asks_one_question_at_a_time():
+    """The old rule is what produced fifty-question plans."""
+    for name in ("playbooks/planning.md", "SKILL.md", "playbooks/human-communication.md"):
+        assert "one question at a time" not in _prose(SKILL_DIR / name), name
+
+
+def test_the_plan_reviewer_checks_the_question_limit():
+    text = _prose(SKILL_DIR / "agents/dart-to-ts-plan-reviewer.md")
+
+    assert "`thresholds.maxArchitecturalQuestions`" in text
+    assert "**Questions.**" in text
+    assert "Do not report an assumption only because you would have asked about it." in text
 
 
 def test_registration_commits_the_contract_then_work_md_alone():

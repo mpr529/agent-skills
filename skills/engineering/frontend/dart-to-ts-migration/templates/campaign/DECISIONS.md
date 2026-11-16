@@ -23,10 +23,13 @@ came from and the next reader can check it.
 
 - `unset` — nobody chose yet. Ask how to build the plan before you write any
   part of it.
-- `together` — the person answers each question, and you write the matching plan
-  section after they answer.
-- `draft` — you answer from the code, record each answer as an assumption, and
-  the approver settles every assumption at the plan gate.
+- `together` — you ask your questions before you write the plan, and you show
+  the person the draft before review.
+- `draft` — you draft the plan from the code, and you ask only what you cannot
+  responsibly assume.
+
+In both modes, record each decision you make without asking as `assumed`. The
+approver settles every assumption at the plan gate.
 
 ## Decisions
 

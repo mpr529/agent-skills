@@ -17,10 +17,13 @@ the TypeScript code and from the functional tests, comes after that trial. It
 is not part of the campaign.
 
 **Planning is a conversation. Everything after it is not.** Until you approve
-the plan, the agent asks one question at a time and waits for your answer. It
-writes each question and answer into the campaign's decision log, so nothing is
-decided twice and nothing is quietly guessed. Once you approve, it runs for
-hours without you and stops only at the next gate.
+the plan, the agent asks you only the questions that matter most: by default,
+at most 10 about the code and the migration design. It answers the rest from
+the code and your team's guidance, and it shows you each of those answers as
+an assumption that you can overturn. It writes every question, answer, and
+assumption into the campaign's decision log, so nothing is decided twice and
+nothing is quietly guessed. Once you approve, it runs for hours without you and
+stops only at the next gate.
 
 You do not need to learn the methodology to run a campaign. The agent asks you
 what it needs, in plain language. [`reference/glossary.md`](glossary.md)
@@ -37,14 +40,17 @@ Campaign slug: accessibility-tags
 ```
 
 That is the whole prompt. The agent replies with everything it needs to start,
-in one message. After that it asks one question at a time: it shows you the repo
-settings and asks you to confirm them, asks whether to build the plan with you
-or to draft it for you to review, works through what it needs, has the plan
-reviewed, and then asks you to approve it.
+in one message: the repo settings for you to confirm, whether to build the plan
+with you or to draft it for you to review, and how many questions it may ask
+you. After you reply, it researches the code, asks its questions in as few
+messages as it can, has the plan reviewed, and then asks you to approve it.
 
 If you would rather not be involved until the end, say so and it drafts the plan
 alone. It still records every answer it made for you, and approving the plan
 makes those answers yours.
+
+To get better assumptions and fewer questions, write down how your team
+migrates code, and list it in the repo settings as guidance.
 
 You approve the plan, and you hear about anything that blocks the campaign,
 unless the repo settings name someone else. The agent finds your GitHub handle
@@ -98,7 +104,8 @@ contract.
   states the campaign rules: branch layout, campaign state, the definition of
   done, and how the parent agent checks each subagent result.
   - `playbooks/planning.md` — the interactive half: settings review, the
-    planning interview, plan authoring, plan review, and approval.
+    planning questions and the question limit, plan authoring, plan review,
+    and approval.
   - `playbooks/delivery.md` — session continuation, the end-of-cycle checklist,
     CI triage, and what to do at each outcome.
   - `playbooks/human-communication.md` — how the agent writes when it addresses

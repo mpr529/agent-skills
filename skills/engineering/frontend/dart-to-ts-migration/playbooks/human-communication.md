@@ -47,7 +47,9 @@ rather than "application oracle", and "needs your decision" rather than
 
 ## Asking a question
 
-Ask one question per message. Wait for the answer.
+[Planning](planning.md#two-kinds-of-question) defines the two kinds of
+question, the question limit, and how to choose what to ask. This section says
+how to write a question.
 
 Each question states:
 
@@ -63,13 +65,20 @@ Write the question into `DECISIONS.md` before you ask it, and write the answer
 in when it arrives. A question that lives only in the conversation is lost at
 the next compaction, and the next session cannot tell it from one nobody asked.
 
-There is one exception to one-question-per-message: the first reply to a bare
-kickoff. Ask for everything you need to start in that one message. Four separate
-interruptions in ten minutes costs the person more than one longer reply.
+**Ask in as few messages as you can.** Several interruptions in ten minutes
+cost the person more than one longer reply.
 
-**Do not answer your own question.** Recording your own guess and continuing is
-the failure this format exists to prevent. When the plan was drafted without the
-person, mark your answer `assumed` so the approver can see it was yours.
+- Put every basic planning question in the kickoff message, each with the
+  answer you propose, so that the person can confirm all of them at once.
+- Put the architectural questions in one numbered list, the highest value
+  first. Say that "use your recommendation" is an answer.
+- Send another message only for a question that depends on an earlier answer,
+  or for a stop-the-line question that you find later.
+
+**Do not answer a question you asked.** Recording your own guess after you
+asked is the failure this format exists to prevent. A decision you choose not
+to ask about is different: record it as `assumed`, with your reasons, so the
+approver can see that it was yours.
 
 ---
 
@@ -95,7 +104,8 @@ time. A question they have never seen does not belong in an approval request. It
 belongs in a message you send when you find it.
 
 List every `assumed` decision separately, and say plainly that approving makes
-each one theirs.
+each one theirs. Put the assumptions that would cost the most if wrong first,
+and give the reason for each.
 
 ### 4. What your guidance decided
 
