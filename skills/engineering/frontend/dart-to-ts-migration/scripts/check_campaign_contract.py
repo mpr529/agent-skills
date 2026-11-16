@@ -11,7 +11,9 @@ reviewer handles have no default at all.
 
 Without this check, an unusable contract is invisible until a campaign runs
 ``pnpm -F <ts-package> run check`` and fails with a confusing shell error, or
-until an approval request goes nowhere because no reviewer is named.
+until an approval request goes nowhere because no reviewer is named. A question
+limit that is not a whole number is caught here too, before the planner relies
+on it.
 
 The checks are deliberately cheap: the configured commands are never executed,
 because a build command can take minutes and this runs at kickoff.
@@ -121,6 +123,32 @@ def _check_reviewers(config: dict) -> Check:
         "these values are not set: {0}".format(", ".join(missing)),
         "Add the GitHub handle for each. The agent requests plan approval from "
         "reviewers.planApproval and escalates blockers to reviewers.blocked.",
+    )
+
+
+def _check_question_limit(config: dict) -> Check:
+    try:
+        limit = campaign_config.question_limit(config)
+    except ValueError as error:
+        return Check(
+            "questionLimit",
+            False,
+            str(error),
+            "Use a whole number such as 10. Zero means the planner asks only "
+            "stop-the-line questions and records every other decision as an "
+            "assumption.",
+        )
+    if limit == 0:
+        return Check(
+            "questionLimit",
+            True,
+            "the planner asks only stop-the-line questions and records every "
+            "other decision as an assumption",
+        )
+    return Check(
+        "questionLimit",
+        True,
+        "the planner asks at most {0} architectural questions".format(limit),
     )
 
 
@@ -328,6 +356,7 @@ def run_checks(root: Path) -> List[Check]:
     return [
         _check_placeholders(config),
         _check_reviewers(config),
+        _check_question_limit(config),
         _check_ref(root, "defaultBranch", "branches.defaultBranch", branches["defaultBranch"]),
         _check_ref(root, "prBase", "branches.prBase", branches["prBase"]),
         _check_campaign_root(root, config),

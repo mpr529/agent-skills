@@ -4,19 +4,20 @@ Written first (TDD). The verifier answers one question before a campaign starts:
 is this contract usable? It never executes the configured commands, because a
 build command can take minutes and the point is a fast gate at kickoff.
 
-The nine checks are:
+The ten checks are:
 
 1. no unresolved ``<placeholder>`` values,
 2. both reviewer handles set,
-3. ``branches.defaultBranch`` resolves as a ref,
-4. ``branches.prBase`` resolves as a ref,
-5. ``campaignRoot`` exists, or its parent does,
-6. ``oracle.location`` exists, or is null for a repo with no browser tests,
-7. both document lists are set, and every architecture document exists,
-8. every ``docs.guidance`` entry can be read, and
-9. the contract sets no key that no longer does anything.
+3. ``thresholds.maxArchitecturalQuestions`` is a whole number of 0 or more,
+4. ``branches.defaultBranch`` resolves as a ref,
+5. ``branches.prBase`` resolves as a ref,
+6. ``campaignRoot`` exists, or its parent does,
+7. ``oracle.location`` exists, or is null for a repo with no browser tests,
+8. both document lists are set, and every architecture document exists,
+9. every ``docs.guidance`` entry can be read, and
+10. the contract sets no key that no longer does anything.
 
-Checks 7, 8, and 9 can also warn. A warning says the contract works and something
+Checks 8, 9, and 10 can also warn. A warning says the contract works and something
 about it will not age well, so it never changes the exit code.
 """
 
@@ -107,7 +108,7 @@ def test_complete_contract_passes_every_check(tmp_path):
     root = _repo(tmp_path)
     checks = check_campaign_contract.run_checks(root)
 
-    assert len(checks) == 9
+    assert len(checks) == 10
     assert all(check.ok for check in checks), [c.detail for c in checks if not c.ok]
     assert not any(check.warn for check in checks)
 
@@ -151,7 +152,38 @@ def test_missing_reviewer_fails_and_names_the_key(tmp_path):
 
 
 # --------------------------------------------------------------------------- #
-# 3 and 4. Branch refs
+# 3. The architectural question limit
+# --------------------------------------------------------------------------- #
+
+def test_the_default_question_limit_passes_and_says_what_it_means(tmp_path):
+    check = _check(_repo(tmp_path), "questionLimit")
+
+    assert check.ok and not check.warn
+    assert "at most 10 architectural questions" in check.detail
+
+
+def test_a_question_limit_of_zero_passes(tmp_path):
+    """Zero is a choice, not a mistake: only stop-the-line questions are asked."""
+    root = _repo(tmp_path, _merge({"thresholds": {"maxArchitecturalQuestions": 0}}))
+    check = _check(root, "questionLimit")
+
+    assert check.ok and not check.warn
+    assert "asks only stop-the-line questions" in check.detail
+
+
+@pytest.mark.parametrize("value", [-1, 2.5, True, "10", None])
+def test_a_question_limit_that_is_not_a_whole_number_fails(tmp_path, value):
+    root = _repo(tmp_path, _merge({"thresholds": {"maxArchitecturalQuestions": value}}))
+    failures = _failures(root)
+
+    assert [check.name for check in failures] == ["questionLimit"]
+    assert "maxArchitecturalQuestions" in failures[0].detail
+    assert failures[0].action
+    assert check_campaign_contract.main([str(root)]) == 1
+
+
+# --------------------------------------------------------------------------- #
+# 4 and 5. Branch refs
 # --------------------------------------------------------------------------- #
 
 def test_unknown_default_branch_fails(tmp_path):
@@ -182,7 +214,7 @@ def test_remote_tracking_branch_counts_as_resolvable(tmp_path):
 
 
 # --------------------------------------------------------------------------- #
-# 5 and 6. Paths
+# 6 and 7. Paths
 # --------------------------------------------------------------------------- #
 
 def test_missing_campaign_root_parent_fails(tmp_path):
@@ -242,7 +274,7 @@ def test_a_blank_oracle_fails(tmp_path, location):
 
 
 # --------------------------------------------------------------------------- #
-# 7. Document lists
+# 8. Document lists
 # --------------------------------------------------------------------------- #
 
 def _without_docs() -> dict:
@@ -326,7 +358,7 @@ def test_json_report_shape(tmp_path, capsys):
 
     report = json.loads(capsys.readouterr().out)
     assert report["ok"] is False
-    assert len(report["checks"]) == 9
+    assert len(report["checks"]) == 10
     failed = [check for check in report["checks"] if not check["ok"]]
     assert [check["name"] for check in failed] == ["reviewers"]
     assert failed[0]["action"]
@@ -375,7 +407,7 @@ def test_a_contract_that_relied_on_the_old_defaults_stops_on_placeholders(tmp_pa
 
 
 # --------------------------------------------------------------------------- #
-# 8. Guidance documents
+# 9. Guidance documents
 # --------------------------------------------------------------------------- #
 
 def _with_guidance(tmp_path: Path, entries, files=()) -> Path:
@@ -461,7 +493,7 @@ def test_guidance_at_the_cap_does_not_warn(tmp_path):
 
 
 # --------------------------------------------------------------------------- #
-# 9. Removed keys
+# 10. Removed keys
 # --------------------------------------------------------------------------- #
 
 def test_removed_keys_warn_and_name_each_one(tmp_path):

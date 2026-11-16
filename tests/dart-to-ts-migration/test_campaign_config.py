@@ -81,6 +81,7 @@ def test_defaults_match_reference_contract_values():
     assert defaults["thresholds"] == {
         "continueMaxAttempts": 3,
         "planReviewRounds": 3,
+        "maxArchitecturalQuestions": 10,
     }
     assert defaults["commands"] == {
         "setup": "<setup-command>",
@@ -344,6 +345,51 @@ def test_reviewer_and_capability_accessors(tmp_path):
 
 
 # --------------------------------------------------------------------------- #
+# 6b. The architectural question limit
+# --------------------------------------------------------------------------- #
+
+def test_the_question_limit_defaults_to_ten(tmp_path):
+    """A contract that never mentions the limit gets the documented default."""
+    config = campaign_config.load_config(root=tmp_path)
+
+    assert campaign_config.question_limit(config) == 10
+    assert campaign_config.CampaignConfig(config).max_architectural_questions == 10
+
+
+def test_a_partial_thresholds_block_keeps_the_default_limit(tmp_path):
+    _write_config(tmp_path, {"thresholds": {"planReviewRounds": 5}})
+
+    assert campaign_config.question_limit(campaign_config.load_config(root=tmp_path)) == 10
+
+
+@pytest.mark.parametrize("value", [0, 1, 10, 25])
+def test_the_question_limit_accepts_a_whole_number(tmp_path, value):
+    """Zero is legal: the planner asks only stop-the-line questions."""
+    _write_config(tmp_path, {"thresholds": {"maxArchitecturalQuestions": value}})
+
+    assert campaign_config.question_limit(campaign_config.load_config(root=tmp_path)) == value
+
+
+@pytest.mark.parametrize("value", [-1, 2.5, 10.0, True, False, "10", None, [10]])
+def test_the_question_limit_refuses_anything_but_a_whole_number(tmp_path, value):
+    """``True`` would compare as 1 and ``10.0`` as 10, so both are refused."""
+    _write_config(tmp_path, {"thresholds": {"maxArchitecturalQuestions": value}})
+
+    with pytest.raises(ValueError, match="maxArchitecturalQuestions is"):
+        campaign_config.question_limit(campaign_config.load_config(root=tmp_path))
+
+
+def test_an_unmerged_contract_without_the_limit_gets_the_default():
+    assert campaign_config.question_limit({}) == 10
+    assert campaign_config.question_limit({"thresholds": {}}) == 10
+
+
+def test_the_question_limit_survives_a_thresholds_block_that_is_not_an_object():
+    with pytest.raises(ValueError, match="thresholds is 10"):
+        campaign_config.question_limit({"thresholds": 10})
+
+
+# --------------------------------------------------------------------------- #
 # 7. Unresolved placeholders
 # --------------------------------------------------------------------------- #
 
@@ -572,7 +618,11 @@ def test_removed_keys_are_dropped_from_the_merged_contract(tmp_path):
         "campaignPrefix": "integration/dart-to-ts/",
         "prBase": "main",
     }
-    assert config["thresholds"] == {"continueMaxAttempts": 4, "planReviewRounds": 3}
+    assert config["thresholds"] == {
+        "continueMaxAttempts": 4,
+        "planReviewRounds": 3,
+        "maxArchitecturalQuestions": 10,
+    }
     assert "gitNamespace" not in config
     assert "candidates" not in config
 

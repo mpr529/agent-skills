@@ -47,6 +47,7 @@ __all__ = [
     "expand_doc_paths",
     "load_config",
     "missing_required",
+    "question_limit",
     "removed_keys",
     "resolve_root",
     "unresolved_placeholders",
@@ -104,6 +105,11 @@ DEFAULTS: Dict[str, Any] = {
         # campaign stops and asks.
         "continueMaxAttempts": 3,
         "planReviewRounds": 3,
+        # The most architectural questions the planner may put to a person
+        # before the plan is first approved. Zero is legal: the planner then
+        # asks only stop-the-line questions and records every other decision
+        # as an assumption.
+        "maxArchitecturalQuestions": 10,
     },
     "commands": {
         "setup": "<setup-command>",
@@ -377,6 +383,34 @@ def missing_required(config: Mapping[str, Any]) -> List[str]:
     ]
 
 
+def question_limit(config: Mapping[str, Any]) -> int:
+    """Return ``thresholds.maxArchitecturalQuestions``, or its default if unset.
+
+    Raises:
+        ValueError: The value is not a whole number of 0 or more. A boolean or
+            a float is refused even though Python would compare ``True`` as 1
+            and ``10.0`` as 10, because a contract that writes either did not
+            write a count.
+    """
+    thresholds = config.get("thresholds", {})
+    if not isinstance(thresholds, Mapping):
+        raise ValueError(
+            "thresholds is {0!r}. Write it as an object, such as "
+            '{{"maxArchitecturalQuestions": 10}}, in the campaign '
+            "contract.".format(thresholds)
+        )
+    value = thresholds.get(
+        "maxArchitecturalQuestions",
+        DEFAULTS["thresholds"]["maxArchitecturalQuestions"],
+    )
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise ValueError(
+            "thresholds.maxArchitecturalQuestions is {0!r}. Set it to a whole "
+            "number of 0 or more in the campaign contract.".format(value)
+        )
+    return value
+
+
 def removed_keys(override: Mapping[str, Any]) -> List[str]:
     """Return the dotted paths in a raw contract that no longer do anything.
 
@@ -515,6 +549,11 @@ class CampaignConfig:
     @property
     def continue_max_attempts(self) -> int:
         return self.data["thresholds"]["continueMaxAttempts"]
+
+    @property
+    def max_architectural_questions(self) -> int:
+        """The architectural question limit. :func:`question_limit` validates it."""
+        return self.data["thresholds"]["maxArchitecturalQuestions"]
 
     @property
     def commands(self) -> Mapping[str, Any]:

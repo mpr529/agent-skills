@@ -14,7 +14,8 @@
   },
   "thresholds": {
     "continueMaxAttempts": 3,
-    "planReviewRounds": 3
+    "planReviewRounds": 3,
+    "maxArchitecturalQuestions": 10
   },
   "commands": {
     "setup": "make ready",

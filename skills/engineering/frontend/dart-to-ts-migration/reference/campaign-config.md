@@ -35,8 +35,9 @@ Then check your work:
 python3 <skill-dir>/scripts/check_campaign_contract.py
 ```
 
-The checker looks for unresolved placeholders, missing reviewers, branches that
-do not exist, and paths that are not there. It warns about document lists that
+The checker looks for unresolved placeholders, missing reviewers, a question
+limit that is not a whole number, branches that do not exist, and paths that
+are not there. It warns about document lists that
 are not set yet, and about keys that no longer do anything. It does not run
 your build commands.
 
@@ -197,6 +198,29 @@ plans need more passes.
 **In the campaign** the plan reviewer returns findings, the agent repairs them,
 and the reviewer rereads. After this many rounds, anything still unresolved is
 escalated to you instead of tried again.
+
+### `thresholds.maxArchitecturalQuestions`
+
+**Controls** the most architectural questions the planner may ask you before
+the plan is approved. An architectural question is about the code and the
+migration design, such as where the seam starts and ends. Questions about how
+the campaign runs, such as which documents to read, do not count. Neither do
+the stop-the-line questions that the planner must always ask.
+
+**Default** `10`
+
+**Change it when** migrations in this repo are complex enough that a wrong
+assumption is expensive. A higher limit means more questions before the plan
+and fewer code changes after the migration. A lower limit keeps planning
+quiet, and `0` means the planner asks only the stop-the-line questions. To
+improve accuracy and get fewer questions, write down how your team migrates
+code and list it in `docs.guidance`.
+
+**In the campaign** the planner researches first. It ranks what it could not
+settle by the cost of a wrong assumption, and asks only the top questions, up
+to this limit. It records every other decision in `DECISIONS.md` as an
+assumption, with its reasons, and you can overturn any of them at plan
+approval. The value must be a whole number of `0` or more.
 
 ---
 
