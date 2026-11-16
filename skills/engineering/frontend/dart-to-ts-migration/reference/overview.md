@@ -92,7 +92,7 @@ scope for now, and run the browser tests locally rather than waiting for CI.
 
 ## Status
 
-Version 0.6.0. The methodology, the campaign machinery, and the repo-agnostic
+Version 0.7.0. The methodology, the campaign machinery, and the repo-agnostic
 settings contract all ship here. Repo-specific details live behind that
 contract.
 
@@ -218,6 +218,31 @@ fails the build. See
 Actions example, exit codes, and how the repo root is resolved.
 
 ## Upgrading
+
+### From 0.6.0
+
+No campaign-state migration. Planning now asks one kickoff message of basic
+questions, then at most `thresholds.maxArchitecturalQuestions` questions about
+the code, and records the rest as assumptions.
+
+Check your settings file:
+
+```bash
+python3 <skill-dir>/scripts/check_campaign_contract.py
+```
+
+- `thresholds.maxArchitecturalQuestions` is new, and defaults to 10. Until a
+  plan is first approved, the validator refuses a decision log that counts more
+  architectural questions than the limit. If a campaign that is still planning
+  fails for this reason, raise the limit to the number that the validator
+  reports until that plan is approved. An approved plan is not affected.
+- `reviewers.planApproval` and `reviewers.blocked` now default to `null`, which
+  means the person who starts each campaign. 0.6.0 required both, so your file
+  already names someone. Keep a handle only when that person reviews every
+  campaign in the repo.
+- A campaign registered with 0.6.0 has no `Directed by` line in `WORK.md`. If
+  you set a reviewer key to `null`, add that line to each campaign that is
+  still running, with the GitHub handle of the person who started it.
 
 ### From 0.5.1
 

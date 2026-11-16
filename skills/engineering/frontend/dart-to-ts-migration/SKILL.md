@@ -8,7 +8,7 @@ description: >-
 disable-model-invocation: true
 metadata:
   owner: kirkrichardson-wk
-  version: "0.6.0"
+  version: "0.7.0"
 ---
 
 # Dart-to-TypeScript Migration
