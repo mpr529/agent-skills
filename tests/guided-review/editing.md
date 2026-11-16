@@ -79,7 +79,7 @@ ever ran them — so re-review quietly stopped resolving threads and reported su
 - **When you add a rule, name what fails loudly if it does not fire.** If the answer is
   "nothing", you have written a suggestion.
 
-**Invariants:** D9, F3, F4, F7, G9, G10, B19, B20, B21, E11, F21, F22, F24, C4, F11, F13, F14, B13, B15, D11, F18, E9, E10.
+**Invariants:** D9, F3, F4, F7, G9, G10, B19, B20, B21, E11, E12, F21, F22, F24, C4, F11, F13, F14, B13, B15, D11, F18, E9, E10.
 
 ## M5. A rule competes with the text around it
 

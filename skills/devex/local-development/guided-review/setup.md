@@ -183,8 +183,27 @@ REVIEWED=$(jq -r .headRefOid $REVIEW_DIR/pr.json)
 # the diff's other end. The base *branch* keeps moving -- so take the sha the PR
 # is actually against, once, from the same fetch as the head.
 BASE=$(jq -r .baseRefOid $REVIEW_DIR/pr.json)
-[[ "$BASE" =~ ^[0-9a-f]{40}$ ]] || echo "STOP: BASE is '$BASE', not a sha -- see the gh version note below" >&2
+# Shell variables do not survive between commands, so write them down once -- but only
+# with a real BASE. A bad one writes nothing, so a later `. state.env` fails loudly instead
+# of running range-diff and merge-base against an empty base.
+if [[ "$BASE" =~ ^[0-9a-f]{40}$ ]]; then
+  printf 'REVIEWED=%s\nBASE=%s\n' "$REVIEWED" "$BASE" > "$REVIEW_DIR/state.env"
+else
+  echo "STOP: BASE is '$BASE', not a sha -- see the gh version note above. Setup ends here." >&2
+fi
 ```
+
+**Every later command that uses `$REVIEWED` or `$BASE` begins by sourcing that file**
+(`REVIEW_DIR=<the path>; . "$REVIEW_DIR/state.env"`). **The claim-comment recipes and an
+aspect's pinned reads add `: "${REVIEWED:?}"` after it** (`: "${BASE:?}"` where `$BASE` is
+used) -- those are the commands where an empty value is silent, and `assemble` already rejects
+an empty `--commit-id` on its own. An unset `$REVIEWED` does not fail on
+its own: `"${REVIEWED}:path"` becomes `:path`, the index of whatever checkout the shell is in,
+and the claim comment posts publicly as "Reviewing now at  —". Add `ME`, `REPO`, `CLAIM_ID`
+and `PASS_TREES` to `state.env` as they are set, **appending with `>>`** (`>` would replace
+the file and drop `REVIEWED` and `BASE`). The file lives in `$REVIEW_DIR`,
+so [the checklist below](#ending-the-pass-one-checklist-for-the-close-and-every-abort) removes
+it with the rest.
 
 **`$BASE` and `$REVIEWED` are what make the diff reproducible.** Every
 [anchor check](workflow.md#verify-every-inline-anchor-before-the-walk) diffs
@@ -637,7 +656,7 @@ Six things about it, all verified against a live PR:
 - `viewerDidAuthor` on the first comment identifies the threads that are the invoker's to
   act on -- more reliable than string-matching `author.login`.
 - **`authorType` settles bot-ness** (`Bot` vs human) when positioning against an existing
-  thread; the [speaker table](#who-is-speaking-matters-more-than-what-was-said) settles the
+  thread, except that no author and a `btr-*` login are never human; the [speaker table](#who-is-speaking-matters-more-than-what-was-said) settles the
   class by login. AI reviewer bots (e.g. Copilot, Bugbot) share the human reply-and-dedupe
   path; status and coverage bots do not. An unlisted `foo[bot]` is out of scope — never reply.
 - `resolvedBy.login` is the difference between *"the author closed this"* and *"I closed
@@ -651,6 +670,7 @@ Six things about it, all verified against a live PR:
 | **The PR author** | Explanation, not findings. An extension of the description | Context that **preempts** findings -- see below |
 | **Another human reviewer** | Prior findings the pass must position itself against | Agree, disagree, improve, or generalize -- see below |
 | **An AI reviewer bot** (e.g. `copilot-pull-request-reviewer[bot]`, Cursor Bugbot) | Real findings, of uneven quality | Same reply-and-dedupe path as a human reviewer -- verify before agreeing (frequently confidently wrong), then reply on their thread rather than opening a parallel comment. Status and coverage bots below stay out of scope |
+| **No author, or a `btr-*` login** (a deleted account; the machine users automation runs as) | Not a person | Treat as a status bot: skip, never reply, never position against it |
 | **Status bots** (merge requirements, semver audit) | Noise for review purposes | Skip. Never comment on them. **The security audit bot is the exception** -- see [`security-selection.md`](security-selection.md) |
 | **Coverage bots** (e.g. `codecov`) | Evidence | Useful for "this new branch is untested" -- cite the report instead of asserting it |
 

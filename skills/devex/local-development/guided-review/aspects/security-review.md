@@ -40,8 +40,8 @@ invoker then has to re-approve a table they already approved.
 >
 > ```bash
 > git fetch origin "pull/<n>/head"      # once, so $REVIEWED is present locally
-> git show "$REVIEWED:perm/document.go"            # a whole file, as it will exist
-> git show "$REVIEWED:aviary.yaml"                 # the PR's rules, not the base's
+> git show "${REVIEWED}:perm/document.go"            # a whole file, as it will exist
+> git show "${REVIEWED}:aviary.yaml"                 # the PR's rules, not the base's
 > git grep -n 'BypassingPermsChecks' "$REVIEWED"   # call sites, at the right commit
 > gh pr diff <n>                                   # the diff itself
 > ```
@@ -52,6 +52,14 @@ invoker then has to re-approve a table they already approved.
 > finding look already-shipped -- routing detail off-PR that did not need to be -- or hides a
 > weakness this diff introduced. **And `aviary.yaml` is the file a PR may be changing**, so an
 > unscoped read gives you the rules as they were, not as they will be.
+>
+> **Shell variables do not survive between calls, and an empty `$REVIEWED` fails silently:**
+> `"${REVIEWED}:path"` becomes `:path`, the *index* of whatever checkout your shell is in -- the
+> wrong-tree read this warning exists to prevent, with no error. Brace the variable. zsh parses
+> `$REVIEWED:path` as a modifier, which rewrites the sha and then the path, and a path
+> beginning `s` fails outright with `bad substitution`. Write the sha out literally
+> from the brief, or begin the command with `REVIEWED=<sha>; : "${REVIEWED:?}"`. If
+> `git rev-parse --verify "$REVIEWED^{commit}"` fails, return a `## QUESTION`; do not read.
 
 To answer `on base`, read the merge base the same way -- `git fetch origin "$BASE"` (the PR's
 base sha, from the brief), then `git merge-base "$BASE" "$REVIEWED"`, then

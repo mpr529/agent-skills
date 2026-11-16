@@ -64,7 +64,7 @@ files rather than the patch**, so you see the code as it will exist.
 >
 > ```bash
 > git fetch origin "pull/<n>/head"        # once, so $REVIEWED is present locally
-> git show "$REVIEWED:connections/merge.go"          # a whole file, as it will exist
+> git show "${REVIEWED}:connections/merge.go"          # a whole file, as it will exist
 > git grep -n 'mergeRanges' "$REVIEWED"              # callers, at the right commit
 > gh pr diff <n>                                     # the diff itself
 > ```
@@ -72,6 +72,14 @@ files rather than the patch**, so you see the code as it will exist.
 > Both work against a fetched commit with no checkout anywhere, which is why you do not need
 > one. `git blame -L 80,95 <base>` is the exception and is correct as written -- it is
 > deliberately reading the *base*.
+>
+> **Shell variables do not survive between calls, and an empty `$REVIEWED` fails silently:**
+> `"${REVIEWED}:path"` becomes `:path`, the *index* of whatever checkout your shell is in -- the
+> wrong-tree read this warning exists to prevent, with no error. **Write it braced**: zsh reads
+> `"$REVIEWED:path"` as a history modifier, so a path starting `c` becomes the sha plus the
+> rest of the name, and one starting `s` is a `bad substitution`. Write the sha out literally
+> from the brief, or begin the command with `REVIEWED=<sha>; : "${REVIEWED:?}"`. If
+> `git rev-parse --verify "$REVIEWED^{commit}"` fails, return a `## QUESTION`; do not read.
 
 **On a re-review, read the delta, not the whole PR again.** Re-reading unchanged files
 re-derives findings already raised and burns attention that belongs on what moved. Two
