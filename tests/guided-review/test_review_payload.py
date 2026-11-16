@@ -3891,5 +3891,157 @@ class TestNonUtf8Input(unittest.TestCase):
                     self.assertNotIn("Traceback", result.stderr)
 
 
+class TestEscapedBackticks(unittest.TestCase):
+    """A backslash-escaped backtick is literal, so it hides nothing."""
+
+    def setUp(self):
+        self.module = _load_review_payload_module()
+        # Split so this file never carries a live mention.
+        self.at = "@"
+
+    def _flagged(self, text):
+        return self.module.find_accidental_references(text)[0]
+
+    def test_escaped_backticks_do_not_hide_a_mention(self):
+        text = "cc \\`" + self.at + "octocat\\` please"
+        self.assertEqual(
+            self._flagged(text), [f"accidental reference '{self.at}octocat'"],
+        )
+
+    def test_real_code_span_still_hides_a_mention(self):
+        self.assertEqual(self._flagged(f"cc `{self.at}octocat` please"), [])
+
+    def test_escaped_backslash_before_a_backtick_still_opens_a_span(self):
+        # `\\` is a literal backslash, so the backtick after it is a real opener.
+        text = "path \\\\`" + self.at + "octocat` here"
+        self.assertEqual(self._flagged(text), [])
+
+    def test_backslash_inside_a_span_does_not_stop_it_closing(self):
+        text = "`a\\` then " + self.at + "octocat"
+        self.assertEqual(
+            self._flagged(text), [f"accidental reference '{self.at}octocat'"],
+        )
+
+    def test_escaped_first_backtick_of_a_longer_run_leaves_the_rest_as_opener(self):
+        # The escaped first backtick is literal; the second opens a one-tick
+        # span that the single closing tick ends.
+        text = "x \\``" + self.at + "octocat` y"
+        self.assertEqual(self._flagged(text), [])
+        # A two-tick closer does not match a one-tick opener, so nothing hides it.
+        text = "x \\``" + self.at + "octocat`` y"
+        self.assertEqual(
+            self._flagged(text), [f"accidental reference '{self.at}octocat'"],
+        )
+
+
+class TestCommitIdRegex(unittest.TestCase):
+    def setUp(self):
+        self.module = _load_review_payload_module()
+
+    def test_trailing_newline_is_rejected(self):
+        self.assertIsNone(self.module.COMMIT_ID_RE.match(COMMIT_ID + "\n"))
+
+    def test_plain_sha_is_accepted(self):
+        self.assertIsNotNone(self.module.COMMIT_ID_RE.match(COMMIT_ID))
+
+    def test_assemble_rejects_a_sha_with_a_trailing_newline(self):
+        errors = self.module.validate_payload({
+            "event": "COMMENT",
+            "commit_id": COMMIT_ID + "\n",
+            "body": stamp_test_watermark("Body.\n"),
+            "comments": [],
+        })
+        self.assertTrue(any("invalid commit_id" in e for e in errors), errors)
+
+
+class TestVerifyReply(unittest.TestCase):
+    """verify-reply gives a lone thread reply the checks a review gets."""
+
+    def setUp(self):
+        self.module = _load_review_payload_module()
+        self.at = "@"
+        self.lead = self.module.AUTO_REPLY_LEAD_IN
+
+    def _check(self, text, mode="guided", stamp=True, allow=()):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "reply.md"
+            path.write_text(
+                stamp_test_watermark(text) if stamp else text, encoding="utf-8",
+            )
+            return self.module.verify_reply(path, mode, frozenset(allow))
+
+    def _cli(self, text, *extra):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "reply.md"
+            path.write_text(stamp_test_watermark(text), encoding="utf-8")
+            return subprocess.run(
+                [sys.executable, str(SCRIPT), "verify-reply", "--body", str(path), *extra],
+                capture_output=True, text=True,
+            )
+
+    def test_plain_guided_reply_passes(self):
+        self.assertEqual(self._check("Retry covers 5xx now.\n"), [])
+
+    def test_auto_reply_with_lead_in_passes(self):
+        self.assertEqual(self._check(f"{self.lead}\n\nRetry covers 5xx.\n", "auto"), [])
+
+    def test_auto_reply_without_lead_in_fails(self):
+        errors = self._check("Retry covers 5xx now.\n", "auto")
+        self.assertTrue(any("must open with" in e for e in errors), errors)
+
+    def test_auto_reply_with_lead_in_not_on_the_first_line_fails(self):
+        errors = self._check(f"Retry covers 5xx.\n\n{self.lead}\n", "auto")
+        self.assertTrue(any("must open with" in e for e in errors), errors)
+
+    def test_unstamped_reply_fails(self):
+        errors = self._check("Retry covers 5xx now.\n", stamp=False)
+        self.assertTrue(any("watermark is missing" in e for e in errors), errors)
+
+    def test_mention_in_reply_fails(self):
+        errors = self._check(f"cc {self.at}octocat please\n")
+        self.assertTrue(any("accidental reference" in e for e in errors), errors)
+
+    def test_escaped_backtick_mention_in_reply_fails(self):
+        errors = self._check("cc \\`" + self.at + "octocat\\` please\n")
+        self.assertTrue(any("accidental reference" in e for e in errors), errors)
+
+    def test_licensed_mention_passes_and_stale_licence_fails(self):
+        ok = self._check(f"cc {self.at}octocat\n", allow=[f"{self.at}octocat"])
+        self.assertEqual(ok, [])
+        stale = self._check("No mention.\n", allow=[f"{self.at}octocat"])
+        self.assertTrue(any("unused --allow-reference" in e for e in stale), stale)
+
+    def test_sign_off_markers_fail_in_both_modes(self):
+        for mode in ("guided", "auto"):
+            for marker in ("QA +1", "security +1", "+1 security"):
+                with self.subTest(mode=mode, marker=marker):
+                    lead = f"{self.lead}\n\n" if mode == "auto" else ""
+                    errors = self._check(f"{lead}Looks fine. {marker}\n", mode)
+                    self.assertIn("reply forbids sign-off markers", errors)
+
+    def test_blocks_line_fails_only_in_auto(self):
+        body = "Still blocking.\n\n_Blocks:_ code review\n"
+        self.assertEqual(self._check(body), [])
+        errors = self._check(f"{self.lead}\n\n{body}", "auto")
+        self.assertIn("reply forbids _Blocks:_ line in auto mode", errors)
+
+    def test_cli_exit_codes_and_no_traceback(self):
+        ok = self._cli("Fine.\n")
+        self.assertEqual((ok.returncode, ok.stdout.strip()), (0, "reply verified"))
+        bad = self._cli("Fine.\n", "--mode", "auto")
+        self.assertEqual(bad.returncode, 1)
+        self.assertIn("STOP:", bad.stderr)
+        self.assertNotIn("Traceback", bad.stderr)
+
+    def test_missing_file_stops_cleanly(self):
+        result = subprocess.run(
+            [sys.executable, str(SCRIPT), "verify-reply", "--body", "/nonexistent/x.md"],
+            capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("STOP: cannot read", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

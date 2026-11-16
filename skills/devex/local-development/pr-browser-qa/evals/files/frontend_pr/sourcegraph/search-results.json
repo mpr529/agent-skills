@@ -1,0 +1,76 @@
+{
+  "_about": "Saved Sourcegraph MCP responses for the pr-browser-qa evals. 'searches' are keyword_search results; read_file/<repo>/<path> holds each file read_file would return at 'revision'. A query not listed here returns the hits of the closest listed query, or none.",
+  "revision": "e3a91c4d7b2f5068a1c9d3e7f2b4a6c8d0e1f357",
+  "default_branch": "main",
+  "searches": [
+    {
+      "query": "repo:^github\\.com/acme/workspace-service$ /api/v1/workspaces/{id}/shares",
+      "results": [
+        {
+          "repo": "github.com/acme/workspace-service",
+          "path": "internal/http/shares.go",
+          "line": 16,
+          "revision": "e3a91c4d7b2f5068a1c9d3e7f2b4a6c8d0e1f357",
+          "preview": "// Mounted in routes.go as r.Post(\"/api/v1/workspaces/{id}/shares\", h.CreateShare)."
+        },
+        {
+          "repo": "github.com/acme/workspace-service",
+          "path": "internal/http/shares.go",
+          "line": 41,
+          "revision": "e3a91c4d7b2f5068a1c9d3e7f2b4a6c8d0e1f357",
+          "preview": "func (h *Handler) CreateShare(w http.ResponseWriter, r *http.Request) {"
+        }
+      ]
+    },
+    {
+      "query": "repo:^github\\.com/acme/ \"/shares\" r.Post",
+      "results": [
+        {
+          "repo": "github.com/acme/workspace-service",
+          "path": "internal/http/shares.go",
+          "line": 16,
+          "revision": "e3a91c4d7b2f5068a1c9d3e7f2b4a6c8d0e1f357",
+          "preview": "// Mounted in routes.go as r.Post(\"/api/v1/workspaces/{id}/shares\", h.CreateShare)."
+        }
+      ]
+    },
+    {
+      "query": "repo:^github\\.com/acme/workspace-service$ func writeError",
+      "results": [
+        {
+          "repo": "github.com/acme/workspace-service",
+          "path": "internal/http/errors.go",
+          "line": 11,
+          "revision": "e3a91c4d7b2f5068a1c9d3e7f2b4a6c8d0e1f357",
+          "preview": "func writeError(w http.ResponseWriter, status int, code, message string, extra map[string]any) {"
+        },
+        {
+          "repo": "github.com/acme/workspace-service",
+          "path": "internal/http/errors.go",
+          "line": 23,
+          "revision": "e3a91c4d7b2f5068a1c9d3e7f2b4a6c8d0e1f357",
+          "preview": "func writeInternal(w http.ResponseWriter, r *http.Request, err error) {"
+        }
+      ]
+    },
+    {
+      "query": "repo:^github\\.com/acme/workspace-service$ /api/v1/workspaces/{id}/permissions",
+      "results": [
+        {
+          "repo": "github.com/acme/workspace-service",
+          "path": "internal/http/permissions.go",
+          "line": 11,
+          "revision": "e3a91c4d7b2f5068a1c9d3e7f2b4a6c8d0e1f357",
+          "preview": "// Mounted in routes.go as r.Get(\"/api/v1/workspaces/{id}/permissions\", h.GetPermissions)."
+        },
+        {
+          "repo": "github.com/acme/workspace-service",
+          "path": "internal/http/permissions.go",
+          "line": 18,
+          "revision": "e3a91c4d7b2f5068a1c9d3e7f2b4a6c8d0e1f357",
+          "preview": "func (h *Handler) GetPermissions(w http.ResponseWriter, r *http.Request) {"
+        }
+      ]
+    }
+  ]
+}

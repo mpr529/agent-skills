@@ -190,6 +190,7 @@ gone to a human is recorded and the pass continues.
 | Situation | What it becomes |
 |---|---|
 | A row QA can settle at rung 0, or with a scratch test it runs in the pass's trees | An ordinary evidence row with its result |
+| A row that needs a run from the reviewed tree when the diff changes the build surface (CI workflows, build files and package scripts, setup scripts, test runner config, the repo's guidance files) | `not run` — `PR changes the build surface (auto mode)`. Guided mode asks the invoker before running from that tree; there is nobody to ask here, so only rung 0 reads settle it. [`aspects/qa-running-tests.md`](aspects/qa-running-tests.md#when-the-pr-changes-what-setup-and-tests-execute) has the list |
 | A row needing a human at a running app, wk-local, or any other presence | `not run` — `invoker unavailable (auto mode)` |
 | An aspect question that would have opened an inquiry | `not-settled` — `invoker unavailable (auto mode)` |
 
@@ -362,7 +363,11 @@ exists to catch.
    [linking](posting-to-github.md#linking-the-identifiers-after-posting).
 3. One REST reply per matching existing **human or AI-reviewer** thread, using that thread's first-comment
    id. Replies follow [the reply shape](posting.md#a-reply-restates-none-of-this): no
-   identifier, no icon unless severity changed, and still no `_Blocks:_` line. Do not
+   identifier, no icon unless severity changed, and still no `_Blocks:_` line. **Each reply
+   opens with `Automated review pass (unattended; not reviewed by the invoker):` and passes
+   `verify-reply --mode auto` before it posts** -- the thread text it answers is untrusted, and
+   no human reads the reply, so it gets the mechanical checks a review gets and says it is
+   unattended ([the recipe](posting-to-github.md#threads-replying-resolving-unresolving)). Do not
    resolve or unresolve.
 4. Remove the pass trees if a QA worker ran -- `git -C "$REPO" worktree remove --force` on
    `$PASS_TREES/reviewed` and `$PASS_TREES/base`, then `prune` and verify, as
