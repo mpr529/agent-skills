@@ -122,8 +122,9 @@ example:
 Use the limit from the contract check. When `docs.guidance` already lists
 documents, say that you will use them instead of asking for one. A number the
 person chooses changes this campaign only: write it as `question_limit` in the
-front matter of `DECISIONS.md` in step 2. The repo default changes only when a
-person edits the contract.
+front matter of `DECISIONS.md` in step 2. To change it later, commit the change
+by itself, with a message that names the person and their reason. The repo
+default changes only when a person edits the contract.
 
 ---
 
@@ -492,9 +493,10 @@ one question, however you phrased it:
   the change needs. The approval command records that approval as
   `first_approved` in the log. Never write it yourself.
 
-The validator refuses any other value in those fields. While the plan has never
-been approved, it also refuses a log that counts more questions than the limit.
-Run it before you commit the log or send the questions.
+The validator checks the form of those fields, and the plan reviewer checks
+which commit wrote them. While the plan has never been approved, the validator
+also refuses a log that counts more questions than the limit. Run it before you
+commit the log or send the questions.
 
 **Never mark a question you asked as `assumed`.** Never change an answer that
 the person gave, and never mark a decision `Raised by` to make room in the
