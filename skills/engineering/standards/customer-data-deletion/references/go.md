@@ -13,8 +13,10 @@ Source: [Workiva/lifecycle](https://github.com/Workiva/lifecycle). Read the pack
 
 ## Dependency
 
+Don't take `@latest` blindly: each lifecycle tag raises its minimum `platform`, which can drag `go-auth`, gRPC, `app_intelligence_go` and others along. Lifecycle's Go source has been identical from v1.0.229 to v1.0.337, so pick the newest tag whose `go.mod` the repo's existing `platform` satisfies (read each candidate with `go mod download -json github.com/Workiva/lifecycle@<tag>`). Tags before v1.0.83 import `platform/ges/consumer`, which newer platforms dropped. One exception: require `github.com/Workiva/platform` v1.4.507 or later. Older versions commit every polled offset on a rebalance, so deletion events queued behind the one being handled can be skipped and never answered. If the repo is below v1.4.507, upgrade `platform` to exactly v1.4.507 and list the modules it moves in the PR.
+
 ```sh
-go get github.com/Workiva/lifecycle@latest
+go get github.com/Workiva/lifecycle@<tag> github.com/Workiva/platform@v1.4.507   # platform only if the repo is older
 go mod tidy
 ```
 
