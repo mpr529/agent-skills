@@ -558,8 +558,8 @@ of it:
 - `scope`: **The charter and the code disagree** about what is in scope.
 - `rule waiver`: **The plan would waive a campaign rule** to fit the candidate.
 - `guidance conflict`: **The repo's guidance contradicts a campaign rule.** Say
-  what each one requires, recommend a resolution, and wait. You do not pick a
-  side.
+  what each one requires, recommend one and say why, and do not apply it until
+  the person answers.
 - `review blocked`: **The plan review returned `blocked`, or its last round
   left a finding open** (step 8). The finding needs a person's decision.
 

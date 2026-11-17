@@ -330,6 +330,17 @@ def test_the_kickoff_proposes_the_contract_and_reads_it_back():
     assert "Then run the contract check again on the file you wrote" in text
 
 
+def test_a_guidance_conflict_gets_a_recommendation_and_waits():
+    """The entry said both to recommend a resolution and not to pick a side."""
+    text = _prose(SKILL_DIR / "playbooks/planning.md")
+
+    assert (
+        "Say what each one requires, recommend one and say why, and do not apply it until "
+        "the person answers."
+    ) in text
+    assert "You do not pick a side" not in text
+
+
 def test_a_missing_handle_is_asked_for_in_the_closing_question():
     """The kickoff ends with one question, so a failed handle lookup must not add a second."""
     text = _prose(SKILL_DIR / "playbooks/planning.md")
