@@ -109,7 +109,7 @@ consent rules, or the substance of what you return.
 
 | Repo says | Do |
 |---|---|
-| "No emoji in review comments" | Drop the icons from your drafts and put priority in the label -- `**Finding (critical):**`. Still report `severity` as the icon in the contract field; that is structured data, not a comment |
+| "No emoji in review comments" | Drop the icons from your drafts and put priority in the label -- `**Finding (blocking):**`. Still report `severity` as the icon in the contract field; that is structured data, not a comment |
 | "Do not run this suite locally" (slow, needs credentials, hits shared state) | Honor it and never work around it. Drop to rung 0 for those cases and mark anything that genuinely needed a run `not run — repo forbids local runs` |
 | Nothing about testing process | Everything here applies |
 
@@ -669,9 +669,9 @@ gate -- so it has to arrive as its own row, not folded into a result.
 
 ### 7. Draft each finding as a terse labeled pair
 
-This is the `draft` field, **at full quality** -- on 🔴, 🟠 and 🟡. Only 🟢 and 🔵 get a
+This is the `draft` field, **at full quality** -- on 🔴 and 🟡. Only 🔵 gets a
 one-line `draft-sketch`, and you are resumed for a full draft if one survives the prune
-([the contract](../aspect-contract.md#sketch-only-the-bottom-two-tiers)).
+([the contract](../aspect-contract.md#sketch-only-the-bottom-tier)).
 
 **Your Gaps are 🟡, so they always get a full draft with full evidence.** That is deliberate:
 a Gap's deliverable is the named test, the one-line Risk, and the scratch-test body in a fold,
@@ -745,8 +745,8 @@ func TestQAScratchEmptyRanges(t *testing.T) {
   concrete, Fix restates it.
 - **Keep the Risk to one line.** It is what makes a Gap reviewable rather than a demand for
   busywork: what regresses, undetected, and who notices.
-- **Never drop the label.** The icons differ by colour alone, and 🔴/🟢 is the worst pair for
-  red-green colour blindness.
+- **Never drop the label.** The icons differ by colour alone, so the label is what a reader
+  who cannot tell them apart has left.
 - **The icon is the first character.** Nothing precedes it.
 - **Code goes in a folded plain fenced block, never a `suggestion` block** --
   [the contract](../aspect-contract.md#code-in-a-draft-always-a-folded-block-never-a-suggestion) has the
@@ -764,8 +764,8 @@ func TestQAScratchEmptyRanges(t *testing.T) {
   no bare `@name` (it emails a stranger). Backtick every code identifier. Rules and the table
   of traps are in [`code-review.md`](code-review.md#never-create-an-accidental-reference).
 
-**Use [the five-tier scale](../aspect-contract.md#severity)** -- 🔴 🟠 🟡 🟢 🔵. Only 🔴
-blocks. Issues that pre-date the diff are 🔵 at most, and say so.
+**Use [the three-tier scale](../aspect-contract.md#severity)** -- 🔴 blocking, 🟡
+non-blocking, 🔵 info. Only 🔴 blocks. Issues that pre-date the diff are 🔵 at most, and say so.
 
 **A missing test is usually 🟡. It earns 🔴 in three cases:**
 

@@ -149,11 +149,11 @@ gap, the severity is wrong, not the bar.
 > - **Raise it explicitly** rather than letting a `+1` appear over an uncommitted core-claim
 >   test. *"The concurrent-refresh case is verified only by my scratch test — that normally
 >   holds the `+1`. Override, or hold it until they commit one?"*
-> - **An accepted override downgrades the finding to 🟠, and the downgrade is visible.** It has
+> - **An accepted override downgrades the finding to 🟡, and the downgrade is visible.** It has
 >   to: the first clause is *"no 🔴 outstanding that this aspect raised"*, so leaving the gap at
 >   🔴 posts a **GRANTED** — QA +1 row above a comment reading `_Blocks: my QA sign-off._` --
 >   a review that contradicts itself on its most consequential line. After a genuine override
->   blocks no sign-off, so 🟠 is the accurate tier and
+>   blocks no sign-off, so 🟡 is the accurate tier and
 >   [the existing normalization](workflow.md#5-reconcile) already covers the mechanics.
 >
 >   **This is not the suppressed-marker case and does not weaken it.** Suppression is a
@@ -289,34 +289,33 @@ have nothing to bite on.
 
 ### Severity, and the aspect label
 
-**Five tiers, and they supersede the four-tier scale in both single-aspect skills.**
+**Three tiers, and they supersede the scales in both single-aspect skills.**
 Full definitions in [the contract](aspect-contract.md#severity); the short form:
 
-**🔴 🟠 🟡 🟢 🔵, highest to lowest** -- which is also colour order. That is the sort
+**🔴 🟡 🔵, highest to lowest** -- which is also colour order. That is the sort
 order everywhere a slate, a
 table, or a walk is severity-ranked.
 
 | | Tier | Blocks? |
 |---|---|---|
-| 🔴 | critical | **Yes** -- a sign-off you would otherwise grant |
-| 🟠 | major | No. Should be fixed. Most real findings land here |
-| 🟡 | minor | No. Worth doing, fine to defer |
-| 🟢 | nit | No. Naming, formatting, wording; ignorable |
-| 🔵 | info | No. **Lowest, because no action is necessarily requested** |
+| 🔴 | Blocking | **Yes** -- a sign-off you would otherwise grant |
+| 🟡 | Non-blocking | No. Worth acting on, now or in a follow-up; the author may decline. Most real findings land here |
+| 🔵 | Info | No. FYI, a question, or a nit; **lowest, because no action is necessarily wanted** |
 
 **Only 🔴 blocks anything.** An aspect proposing 🔴 with an empty `blocks` field gets
-corrected to 🟠 -- but `blocks` means *would hold that sign-off, whoever grants it*, so a
+corrected to 🟡 -- but `blocks` means *would hold that sign-off, whoever grants it*, so a
 sign-off this pass cannot grant is still blockable. **Never demote a 🔴 because the marker
 is being withheld**; withholding it is the consequence, not a reason the finding was
 weaker. Two consequences elsewhere: the ratchet keeps only 🔴 on unchanged code,
-and the `QA +1` bar reads *no 🔴 outstanding in that review* -- 🟠s do not hold it.
+and the `QA +1` bar reads *no 🔴 outstanding in that review* -- 🟡s do not hold it.
 
-**🔵 sits at the bottom because no action is necessarily requested**, not because it is
-unimportant, and it runs in both directions: asking for information -- *"why this?"* --
-and offering it, like a pre-existing gap the author should know about. **A comment that
-does request a change, however cosmetic, is 🟢 at least.** The distinction the author
-reads off the icon is *do I have to do something*, and 🔵 is the only tier where the
-answer is not necessarily yes.
+**🔵 sits at the bottom because no action is necessarily wanted**, not because it is
+unimportant, and it runs in several directions: asking for information -- *"why this?"* --
+offering it, like a pre-existing gap the author should know about, and cosmetic nits.
+**A comment that asks for a change that matters -- behavior, a missing test, a design to
+reconsider -- is 🟡 at least.** The distinction the author reads off the icon is *do I have
+to do something*, and 🔵 is the tier where the answer is not necessarily yes, so nothing in
+it may need an answer.
 
 ### Finding identifiers
 
@@ -325,7 +324,7 @@ answer is not necessarily yes.
 
 ```
 🔴 **TD-001 · Finding(CR):** Return early when `in` is empty, don't index `in[0]`.
-🟠 **TD-002 · Gap(QA):** No CI case covers the empty range list.
+🟡 **TD-002 · Gap(QA):** No CI case covers the empty range list.
 ```
 
 The identifier is a short handle a human can speak, grep, and put in a commit message:
@@ -506,7 +505,7 @@ Removing the host passthrough exposes that Compose cannot find `jobrunr.env`.
 
 | Return it when | What it looks like |
 |---|---|
-| **The severity moved** | Lead with the new icon and say which way in the first clause: `🟡 Downgrading — the crash is fixed; the retry gap is now cosmetic` |
+| **The severity moved** | Lead with the new icon and say which way in the first clause: `🔵 Downgrading — the crash is fixed; the retry gap is now cosmetic` |
 | **The set `_Blocks:_` names changed** | Restate the whole line: `_Blocks: my approval, my QA sign-off._` -- it now holds a sign-off it did not hold last round |
 
 Both are worth their line precisely because they are rare. **When every reply opens the
@@ -552,7 +551,7 @@ _Blocks: my approval, my QA sign-off._
 - **On a reply, only when the set it names changed.** Restating an unchanged
   `_Blocks:_` line is the repetition [a reply drops](#a-reply-restates-none-of-this);
   restating a changed one is the whole reason the line exists.
-- **Never on anything below 🔴.** Only 🔴 blocks, so a `_Blocks:_` line on a 🟠 is a
+- **Never on anything below 🔴.** Only 🔴 blocks, so a `_Blocks:_` line on a 🟡 is a
   contradiction, not an emphasis.
 - **No aspect tag in front.** The priority icon stays the first character.
 
@@ -732,10 +731,10 @@ One collapsed block in the summary body, holding what was weighed and not presse
 `````
 <details><summary>Considered and not pressing — 4 items</summary>
 
-- `TD-004` `merge.go:88` 🟠 (`spec`) — retry on 429; the existing 5xx retry absorbs the observed cases
-- `TD-005` `sync.go:140` 🟠 (`answered`) — held pending the `mergeRanges` refactor thread
+- `TD-004` `merge.go:88` 🟡 (`spec`) — retry on 429; the existing 5xx retry absorbs the observed cases
+- `TD-005` `sync.go:140` 🟡 (`answered`) — held pending the `mergeRanges` refactor thread
 - `TD-006` `ranges.go:20` 🔵 (`preexist`) — pre-existing nil path, not from this change
-- `TD-007` `doc.go` 🟢 (`wontfix`) — naming inconsistency, author's call
+- `TD-007` `doc.go` 🔵 (`wontfix`) — naming inconsistency, author's call
 
 </details>
 `````
@@ -754,7 +753,7 @@ commit it was judged against for free.
 | Irrelevant, out of scope, not worth the author's attention | **No** |
 
 **Default the bucket by severity** rather than adding a question per row: an omitted
-🔴 or 🟠 is a block entry unless it was simply wrong; an omitted 🟡, 🟢 or 🔵 is not. Ask
+🔴 or 🟡 is a block entry unless it was simply wrong; an omitted 🔵 is not. Ask
 only when the default looks wrong.
 
 **Name the reason with a code**, from the set `people/kaitlyn/skills/finding-format.md`
@@ -764,7 +763,7 @@ depend on: `wrong` never appears on the block, because a false positive is noise
 other seven are all legitimate entries.
 
 ```
-- `TD-004` `merge.go:88` 🟠 (`spec`) — retry on 429; the existing 5xx retry absorbs the observed cases
+- `TD-004` `merge.go:88` 🟡 (`spec`) — retry on 429; the existing 5xx retry absorbs the observed cases
 - `TD-005` `ranges.go:20` 🔵 (`preexist`) — pre-existing nil path, not from this change
 ```
 
@@ -973,14 +972,12 @@ fold ever competes for space, cut the one furthest down.
 
 ### The footer
 
-**Write the legend from [the five-tier scale](#severity-and-the-aspect-label), not from
-the single-aspect skills' footers.** Theirs still say
-`🔴 blocking · 🟡 nice to have · 🔵 informational · 🟢 nit`. Every glyph keeps its rough
-meaning under the five-tier scale, but 🔴 narrows to *critical only* and 🟠 is absent
-entirely, so the inherited line understates the top tier and cannot label a major:
+**Write the legend from [the three-tier scale](#severity-and-the-aspect-label), not from
+the single-aspect skills' footers.** Theirs carry a fourth glyph and different wording, so
+the inherited line mislabels the scale this pass uses:
 
 ```
-**Legend:** 🔴 critical · 🟠 major · 🟡 minor · 🟢 nit · 🔵 info — no action required
+**Legend:** 🔴 blocking · 🟡 non-blocking · 🔵 info — no action necessarily required
 **Findings:** finding IDs are references you can quote · visible lines are `Finding` / `Suggestion` / `Impact` · Gap/Defect still used by QA · `(CR)` code review, `(QA)` QA, `(SR)` security review
 ```
 
@@ -1036,7 +1033,7 @@ testing steps -- **the same line says which, and what the pass did instead:**
 
 **This is the only place a thin input is mentioned, and it is deliberately not a finding.**
 No icon, no identifier, no `Ask`; it is not in the count line and it never becomes an
-inline comment. All three are common enough that raising them would put a 🟢 on half the
+inline comment. All three are common enough that raising them would put a 🔵 on half the
 PRs this skill sees, and the author cannot act on any of them for the change already in
 front of you. **What they can do is not do it again, and spare the next reviewer** -- and
 in third-party mode this line is the only part of the pass that reaches them at all.

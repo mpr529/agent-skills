@@ -217,7 +217,7 @@ open → clear | finding | not-settled
 - A finding keeps the routed aspect's attribution. It may block another selected
   sign-off when the evidence warrants it (for example, a scoped SR finding may
   block code approval), but it does not add or block the unselected aspect's
-  sign-off. If it blocks no selected sign-off, its maximum severity is 🟠 under
+  sign-off. If it blocks no selected sign-off, its maximum severity is 🟡 under
   the existing normalization.
 - Split across aspects only when both lenses are necessary; confirm the split
   before dispatch and reconcile their returns normally.
@@ -298,8 +298,8 @@ Evidence — 12 cases: 9 pass, 1 fail, 2 not run · 6 CI-backed, 6 not
 
  #  Pri  Aspect  Artifact  Location        Ask (short)
  1  🔴   CR+QA   CR        merge.go:88     Return early on empty input     [merged]
- 2  🟠   CR      CR        sync.go:140     Retry only covers 5xx
- 3  🟠   QA      QA        --              Empty case not covered in CI
+ 2  🟡   CR      CR        sync.go:140     Retry only covers 5xx
+ 3  🟡   QA      QA        --              Empty case not covered in CI
  4  🟡   QA      QA        ranges.go:20    CONTINGENT on thread #1
  5  🟡   CR/QA   --        sync.go:62      CONTRADICTION — needs your call
 ```
@@ -336,7 +336,7 @@ after validation, reconciliation, anchors, and prune.
 
 **Severity descending, and within a tier grouped by aspect.** Both properties matter:
 
-- Every 🔴 is walked before any 🟠 regardless of aspect, so an *interrupted* walk has
+- Every 🔴 is walked before any 🟡 regardless of aspect, so an *interrupted* walk has
   still settled everything that blocks a merge. **That is insurance against the invoker
   having to step away, not a licence to stop early** -- what an interrupted walk did not
   reach does not post. See [6c](#6c-the-fast-path-is-the-invokers-to-invoke).
@@ -400,7 +400,7 @@ an invoker who cannot see the finding is guessing, and has to type *"I can't see
 **Other** to get it. In Cursor the form has sometimes appeared without the text printed
 before it, and whether the harness or the ordering was at fault is not established, so
 **the question's own text repeats the identifying line** --
-`4/12 · 🟠 <title> · file:line` -- and never stands alone or says only *"see above"*.
+`4/12 · 🟡 <title> · file:line` -- and never stands alone or says only *"see above"*.
 
 **Re-show the finding before every return to it** -- after **explain**, **run**,
 **investigate**, **edit** (show the result), **Ask or discuss** or free text -- because a
@@ -471,11 +471,11 @@ walking every row. Inherit that, with their carve-outs and one of its own:
 seen at [6a](#6a-show-the-slate). **You never elect it and never read it into a silence.** An
 invoker who asked to walk the findings asked for all of them.
 
-**When the walk is running long, ask -- do not truncate.** *"6 left, all 🟢 and 🟡 -- walk
+**When the walk is running long, ask -- do not truncate.** *"6 left, all 🔵 and 🟡 -- walk
 them, or post them as-is with the disclosure?"* is the fast path offered over the remainder,
 and it is a good thing to offer: it costs one line, it names exactly what they are waiving,
 and their answer licenses whatever follows. Offering the
-[cheapest reduction](#6a-show-the-slate) instead -- *"drop the four 🟢s?"* -- is just as good
+[cheapest reduction](#6a-show-the-slate) instead -- *"drop the four 🔵s?"* -- is just as good
 an answer. **What is not allowed is skipping the question and treating the marker as their
 reply.**
 
@@ -619,7 +619,7 @@ remain `undecided` until this gate resolves them.
 |---|---|
 | Eligibility alone | QA ran and every row passed |
 | Approving findings or the evidence table | *"I approve all the comments as drafted"* |
-| The fast path | *"post them"* over unwalked 🟢s |
+| The fast path | *"post them"* over unwalked 🔵s |
 | Choosing **Post the review** | It grants exactly the boxes ticked in the same submit, and none when none are |
 | Silence or ambiguity | Grants nothing; eligible entries remain `undecided` |
 

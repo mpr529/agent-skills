@@ -428,7 +428,7 @@ in:
 | **Documented testing steps** | Neither place carries any, **and QA is in the aspect set** -- without QA the pass never needed them and has nothing to report | [1c](#1c-the-documented-testing-steps----in-both-places-then-distrust-them) |
 
 **None of these is a finding and none of them carries a severity.** All three are common,
-none is a defect in the change, and a 🟢 apiece would spend the author's attention on the
+none is a defect in the change, and a 🔵 apiece would spend the author's attention on the
 thing they can least act on now. It states what the review rested on, so it travels with
 the rest of the provenance.
 
@@ -773,7 +773,7 @@ rather than rebuilding it.
 | Addressed | **Resolve.** No "thanks, fixed" reply -- the resolution says it |
 | No longer applies (code moved on) | **Resolve**, with a one-line reply saying why |
 | Partly addressed, or not addressed | Leave open and **reply** with the one thing still outstanding. Never a new comment -- that splits the conversation |
-| Declined, and it was a 🟢 or 🟡 | **Resolve.** A nit the author chose not to take is their call |
+| Declined, and it was a 🔵 or 🟡 | **Resolve.** A suggestion or nit the author chose not to take is their call |
 | Declined, and it was a 🔴 | **Leave open and escalate to the invoker.** A blocking finding the author declined is a disagreement about whether the PR is safe to merge, which is not the pass's to close -- surface it at Gate 2 |
 | Author replied with a question | Leave open and answer it |
 | **Author resolved it, but it is not addressed** | **Unresolve and reply** -- see the bar below |
@@ -792,7 +792,7 @@ untouched thread with no reply and no code change is simply *not addressed*.
   a resolution by someone else is a candidate for unresolving.
 - **Replies inherit the thread's identifier and priority** -- no repeated identifier, no
   second icon, no aspect tag. Lead with an icon only if the priority actually changed, and
-  then say so (`🟡 Downgrading — the crash is fixed; the retry gap is now cosmetic`). Full
+  then say so (`🔵 Downgrading — the crash is fixed; the retry gap is now cosmetic`). Full
   shape in [`posting.md`](posting.md#a-reply-restates-none-of-this).
 
 **The bar for unresolving** is higher than for the original finding, because it

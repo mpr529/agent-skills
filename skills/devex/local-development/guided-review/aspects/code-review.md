@@ -207,8 +207,9 @@ this, so anything you leave out is lost.
 
 ## 4. Severity
 
-**Use [the five-tier scale](../aspect-contract.md#severity)** -- 🔴 🟠 🟡 🟢 🔵. Only 🔴
-blocks, and a 🔴 needs its `blocks` field filled in or it is 🟠 at most.
+**Use [the three-tier scale](../aspect-contract.md#severity)** -- 🔴 blocking, 🟡
+non-blocking, 🔵 info. Only 🔴 blocks, and a 🔴 needs its `blocks` field filled in or it is
+🟡 at most.
 
 - **The icon is the first character of the draft.** Nothing precedes it -- no authorship
   marker, no signature emoji, however strongly a repo convention suggests one. Two glyphs
@@ -225,11 +226,11 @@ blocks, and a 🔴 needs its `blocks` field filled in or it is 🟠 at most.
 This is the `draft` field, **at full quality, exactly as it would post.** You read the
 code; the orchestrator did not, and it will not rewrite your prose.
 
-**Full drafts on 🔴, 🟠 and 🟡. Only 🟢 and 🔵 get a one-line `draft-sketch`**, because a nit
-is a rename and a 🔵 is a question, so almost nothing is lost by deferring them -- and they are
-the tiers the prune cuts first. If one survives, you get resumed for the real draft, so the
-shape below is what you write then too. See
-[the contract](../aspect-contract.md#sketch-only-the-bottom-two-tiers).
+**Full drafts on 🔴 and 🟡. Only 🔵 gets a one-line `draft-sketch`**, because a nit
+is a rename and the rest of the tier is a question or an FYI, so almost nothing is lost by
+deferring them -- and it is the tier the prune cuts first. If one survives, you get resumed
+for the real draft, so the shape below is what you write then too. See
+[the contract](../aspect-contract.md#sketch-only-the-bottom-tier).
 
 Three labeled parts, separated by blank lines, **as short as they can be while staying
 unambiguous.** Aim for one line each. Sentence fragments are preferred -- drop articles,

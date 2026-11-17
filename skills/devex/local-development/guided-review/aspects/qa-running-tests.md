@@ -288,7 +288,7 @@ go -C "$T" test ./connections/ -run '^TestQAScratchEmptyRanges$' -v
   `draft`.** Each such finding names it in `scratch-test` and carries the whole file in its
   `draft` fold
   ([the contract](../aspect-contract.md#a-finding-that-refers-to-a-scratch-test-shows-it)), so
-  the file has to still exist when you write those drafts. **A sketched 🟢 or 🔵 names the test
+  the file has to still exist when you write those drafts. **A sketched 🔵 names the test
   and carries no fold**, so the source is still owed if the orchestrator resumes you for a
   full draft after the prune -- emitting the finding is not the moment the file becomes
   disposable. Losing it earlier leaves you retyping a test from memory into a review comment,
