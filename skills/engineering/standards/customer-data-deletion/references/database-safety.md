@@ -25,19 +25,21 @@ Use this whenever the service already has a job system (JobRunr, Spring `@Schedu
 4. **Bound the life of a request without failing slow ones.** At the defaults one service deletes roughly 720,000 rows a night, so a large workspace can take days or weeks; the policy deadline is 180 days. Publish FAILED, with what was deleted so far, only after N consecutive runs with no progress (default 5: runs that error, or delete nothing while work remains) or past a hard max age (default 150 days). Requests run oldest first, so state the throughput in the PR. Purge finished request rows after 30 days.
 5. **Make it configurable:** cron or interval, per-run time and row budgets, batch size, pause, max age, max no-progress runs, the off-peak window (settable to always-on), and a kill switch that pauses the job.
 
-The singleton job replaces deletion threads, in-consumer time budgets, long Kafka poll intervals, FAILED-on-shutdown logic, and cross-pod locks: state is durable, so a restart resumes. Keep index checks at startup, per-batch statement and lock timeouts, pacing inside a run, and capped dry-run counts.
+The singleton job replaces deletion threads, in-consumer time budgets, long Kafka poll intervals, FAILED-on-shutdown logic, and cross-pod locks: state is durable, so a restart resumes. Keep startup checks for any new index, per-batch statement and lock timeouts, pacing inside a run, and capped dry-run counts.
 
 ## Inactive-workspace optimizations
 
-The library's safety check guarantees the workspace is inactive with no members, so its rows are effectively static. That removes the need for most of the protection deletes usually carry against concurrent writers.
+The library's safety check guarantees the workspace is inactive with no members, so no user can write to it. Assume its rows don't change while they're deleted. That removes the need for most of the protection deletes usually carry against concurrent writers.
 
 Do these by default:
 
 1. **Find keys on the read replica; delete by primary key on the primary.** Key discovery (the scans and index walks that find the workspace's rows) runs on the replica, where lag doesn't matter because the set isn't growing. The primary only runs `DELETE ... WHERE <pk> IN (...)` (or a PK range) for known keys, the cheapest write there is. Without a replica, use plain non-locking reads on the primary.
 2. **One ordered walk per table.** Page each table's keys once in primary-key order with a persisted cursor (last PK handled per table, saved in the request's progress). Batches never rescan, and deletes touch the clustered index sequentially. Page the keys; don't load them all at once.
-3. **Drop locking defensiveness.** Key discovery needs no `SELECT ... FOR UPDATE` or locking subqueries, and the delete needs no re-checks for rows re-referenced mid-delete. Run the purge session at READ COMMITTED where the binlog format allows.
+3. **Drop locking defensiveness.** Key discovery needs no `SELECT ... FOR UPDATE` or locking subqueries. The delete needs no re-checks for rows re-referenced mid-delete, and no re-walk of a parent's children before deleting it. Run the purge session at READ COMMITTED where the binlog format allows.
 
-Confirm per service what can still write to an inactive workspace (background jobs, sync pollers, automation triggers, re-indexers, retention jobs) and keep guards for rows other workspaces can reference (shared copies, shared snapshots, shared namespaces). Deletes stay idempotent, so a stray late write is removed on a later run.
+If a write slips through anyway, let the database catch it: the foreign key rejects that batch, it rolls back, later runs retry it, and the no-progress rule publishes FAILED with the error. Don't add code to work around it. Confirm per service what can still write without a user (background jobs, sync pollers, automation triggers, re-indexers, retention jobs), and keep guards for rows other workspaces can reference (shared copies, shared snapshots, shared user rows).
+
+The same assumption shrinks the lookups. One walk over the workspace's ownership key (for example rows `created_by` its saved users) returns every row it owns, including subtypes stored in the same table, such as reviews of a binder. Lookups that navigate from each parent to its related rows usually come from interactive code that deletes one entity at a time, and are only needed for related rows the walk can't reach. Delete order only matters where a real foreign key enforces it; read the schema rather than copying the interactive path's order. In binders-service, a per-binder review lookup needed its own index. Reviews turned out to be created by the workspace's own users, and nothing references a review's binder or nodes by foreign key. One walk over `created_by` replaced it, and the PR needed no new index. A one-off query in "Before enabling" confirms the data matches.
 
 Options, when the service needs more headroom:
 
@@ -109,15 +111,16 @@ A consumer that explicitly sets an earliest offset (for example `withOffsetEarli
 ## Counting
 
 - Count on a read replica, and only for dry runs. For a real delete, sum the rows each batch deleted.
-- Before adding an index for the delete path, look for a path through existing indexes: child rows via the parent's indexed foreign key, a primary key derived from the parent (verify how the writing code sets it: for example a copy record keyed by the copied item's own id), or one scan per deletion request whose result (for example the workspace's user IDs) is saved in the request's progress. Each new index costs a migration, a pre-enablement check, and write overhead forever.
-- Add indexes for the delete path only. Where an exact count would need an extra index, cap it (`SELECT COUNT(*) FROM (SELECT 1 ... LIMIT 10001) x`, reported as "10000+") or estimate from rows reachable through an existing index, and mark it approximate in the event details.
+- Before adding an index for the delete path, check whether the lookup is needed at all (see [Inactive-workspace optimizations](#inactive-workspace-optimizations): one walk by ownership key often covers it), then look for a path through existing indexes: child rows via the parent's indexed foreign key, a primary key derived from the parent (verify how the writing code sets it: for example a copy record keyed by the copied item's own id), or one scan per deletion request whose result (for example the workspace's user IDs) is saved in the request's progress. Each new index costs a migration, a pre-enablement check, and write overhead forever.
+- Add indexes for the delete path only, never for a count or a one-off check. A check that confirms an assumption runs once by hand on the replica, off-peak, even if it reads the whole table. Where an exact count would need an extra index, cap it (`SELECT COUNT(*) FROM (SELECT 1 ... LIMIT 10001) x`, reported as "10000+") or estimate from rows reachable through an existing index, and mark it approximate in the event details.
 - A count built from a delete's `WHERE` clause inherits its scans: fix the delete's predicates first.
 
 ## Before enabling
 
 Put these in the PR's `## Database safety` section as a "Before enabling" list, adapted to the service:
 
-- Every new index is applied and verified in production (`SHOW INDEX`, `\d`, `sys.indexes`), and the consumer refuses to start without it.
+- Every new index, if any, is applied and verified in production (`SHOW INDEX`, `\d`, `sys.indexes`), and the consumer refuses to start without it.
+- Each data assumption the deletion relies on (for example that every related row belongs to its parent's workspace, or that a key is derived from its parent) has a one-off check query, run on the replica, off-peak, with the expected result.
 - `binlog_format` is ROW or MIXED wherever purges run at READ COMMITTED.
 - The read-replica endpoint used for dry runs is configured in every environment.
 - Queries tested only on H2 or mocks have been run once against the real engine in a dev environment, with `EXPLAIN` on the delete and count queries.

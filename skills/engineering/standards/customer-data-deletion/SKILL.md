@@ -3,7 +3,7 @@ name: customer-data-deletion
 description: Adds Workiva customer data deletion (workspace deletion) to a service by wiring it into the Platform Lifecycle flow - consume `workiva.lifecycle.v1.lifecycle-domain-event`, delete or dry-run count the workspace's data, and publish a `LifecycleOperationEvent` result - using the Go `Workiva/lifecycle` library, the JVM `platform-lifecycle` library (Java and Kotlin), the Python `w-platform-lifecycle` library, or the TypeScript `@workiva/platform-lifecycle` library, then open a PR with manual testing steps. Use whenever a repo stores customer data and needs to comply with the Customer Data Deletion policy, or the user mentions workspace deletion, data deletion, tenant offboarding, shred, data retention, lifecycle domain events, LifecycleEventHandler, consumer.Handler, or reviewing an existing deletion implementation - even if they don't name the library.
 metadata:
   owner: macleodbroad-wf
-  version: "1.3.0"
+  version: "1.4.0"
 ---
 
 # Customer Data Deletion
@@ -71,13 +71,19 @@ For the workspace methods:
 
 Keep the handler thin. Put the delete and count logic in the service's domain or repository layer, next to the existing data access code, so it gets tested like the rest of it.
 
+Keep code comments to the safety constraints a maintainer could break without knowing: why a transaction runs at READ COMMITTED (and needs ROW or MIXED binlog), a scan that must run once per request on the replica because its column has no index, why rows are detached or deleted in a given order, why rows other workspaces reference are kept, a key derived from how another code path writes it, and the no-concurrent-writes assumption. Match the repo's comment density. Don't write KDoc or docstrings that restate a name, comments that narrate the next lines, or notes about what changed; the design explanation belongs in the PR description.
+
 ### 4a. Keep the database safe
 
 A workspace can hold millions of rows, and deletion events arrive in bursts (an org offboarding, a resend after an outage). Deletion code that's fine in a test database can stall production for every tenant. Read [references/database-safety.md](references/database-safety.md) before writing any delete or count query: it has the recurring-job pattern, the inactive-workspace optimizations, and the gotchas for MySQL/Aurora, PostgreSQL, SQL Server, DynamoDB/S3, ORMs, and each Kafka library. Then hold every delete and count query to these rules:
 
 - **Run deletion in a recurring job when the service has a job system** (JobRunr, `@Scheduled` with ShedLock, a scheduled executor, a work-queue table). The handler records a request row and publishes QUEUED; a cluster-wide singleton job does one bounded slice per run (defaults: every 5 minutes, off-peak 00:00-06:00 local, at most 60 seconds or 10,000 rows), persists progress, and publishes STARTED, then COMPLETE or FAILED. Without a job system, use a single worker with a cross-pod lock and a time budget.
-- **Treat the workspace's rows as static.** It's inactive with no members, so find keys on the read replica with non-locking reads, walk each table once in primary-key order with a persisted cursor, and delete on the primary by primary key. Check what can still write to an inactive workspace in this service, and keep guards for rows other workspaces reference.
-- **Reach every row through an index,** verified in the migrations. A scanning `DELETE` under MySQL's REPEATABLE READ locks every row it scans, across tenants. Prefer paths that already exist: child rows through the parent's indexed foreign key, then by primary key, or one scan per request whose result is saved in the request's progress. Add a new index only when no existing path works; add it online, make the consumer refuse to start until it exists, and list it in the PR as a pre-enablement step.
+- **Assume nothing writes to the workspace while it's deleted.** The library's safety check only lets a delete through for an inactive workspace with no members, so no user can add or change its data. Find keys on the read replica with non-locking reads, walk each table once in primary-key order with a persisted cursor, and delete on the primary by primary key. Don't add re-walks, re-checks or locks against concurrent writers. If something does write, the foreign key rejects that batch, it rolls back, and the no-progress rule publishes FAILED. Still check for background jobs in this service that write without a user, and keep guards for rows other workspaces reference. State the assumption in the PR.
+- **Avoid new indexes.** A scanning `DELETE` under MySQL's REPEATABLE READ locks every row it scans, across tenants, so every delete-path lookup must use an index, verified in the migrations. Get there without a new one:
+  - Find rows by the workspace's ownership key in one walk (for example every row `created_by` one of the workspace's saved users) instead of walking from each parent to its related rows. Subtypes stored in the same table (reviews, copies, drafts) come back from the same walk.
+  - Question lookups copied from interactive code. Code that deletes one entity has to find that entity's children; deleting a whole workspace often reaches the same rows through the ownership walk. Delete order only matters where a real foreign key enforces it, so check the schema rather than copying the interactive path's order.
+  - Otherwise use the parent's indexed foreign key, a primary key derived from the parent, or one scan per request saved in the request's progress.
+  - Add an index only when none of these works. Add it online, make the consumer refuse to start until it exists, and list it in the PR as a pre-enablement step. Confirm a data assumption (for example "every child row belongs to its parent's workspace") with a one-off query on the replica, off-peak, listed under "Before enabling", rather than with an index.
 - **Delete in batches of 500-1,000 rows, each its own short transaction,** bounded by rows rather than parent entities, at READ COMMITTED where the binlog format allows. Write bulk `DELETE` statements, children first; ORM per-entity deletes and interactive shred code delete one row at a time.
 - **Pace and cap the work:** sleep between batches at least as long as the batch took, run one workspace deletion per service at a time (one per workspace), and set statement and lock timeouts so a stuck batch fails fast. Concurrency stays fixed as pods scale.
 - **Keep the Kafka handler fast:** slow work off the poll thread, new consumer groups starting at the latest offset.
@@ -123,7 +129,7 @@ Commit the change on a branch and open a PR (don't change commit authorship). Th
 - **Summary:** what is deleted and counted, which datastores are covered, and how the consumer is enabled.
 - **Not covered / follow-ups:** org-scoped data (organization deletion isn't implemented), data whose tenancy you couldn't determine, workspace data that reused deletion code deliberately skips, and anything else excluded.
 - **Changes to shared code:** if you changed existing deletion code that other paths also use (a support action, crisis API, or admin tool), say what changed and why, so reviewers can check those paths too.
-- **Database safety:** how deletion is throttled (recurring job, budgets, off-peak window, concurrency cap), the indexes it needs, and a "Before enabling" list from the last section of [references/database-safety.md](references/database-safety.md).
+- **Database safety:** how deletion is throttled (recurring job, budgets, off-peak window, concurrency cap), the no-concurrent-writes assumption, each lookup's access path and any new index it needs, and a "Before enabling" list from the last section of [references/database-safety.md](references/database-safety.md).
 - **Deploy steps:** enabling the consumer flag per environment, confirming the Kafka ACLs and service token were provisioned, registering expected completion events with support-viewer-service if the team uses it, and adding support tooling for deletion status or dry runs if the service doesn't have it.
 - **Manual testing:** link [Data Deletion @ Workiva](https://sandbox.wdesk.com/a/QWNjb3VudB82NzE5NTMwMjcyOTQ4MjI0/doc/bae22f154ef54d3a9e2cd79f42877d72) and include the steps below, with the service's name and the tables or objects to check filled in.
 
@@ -152,7 +158,9 @@ Close with a short summary that links the PR and repeats the follow-ups.
 - [ ] Both workspace handler methods publish a terminal operation event on every code path, including errors and empty workspaces.
 - [ ] Organization handler methods log and return without deleting or publishing.
 - [ ] Dry runs never write.
-- [ ] Every delete uses an index (verified in the migrations); missing delete-path indexes are added online and called out as a pre-enablement step. Counts that would need an index the delete doesn't are capped or estimated, not indexed.
+- [ ] Every delete uses an index (verified in the migrations), reached through existing indexes wherever possible: one walk by the workspace's ownership key, no lookups copied from interactive code that the walk already covers. Any new index is added online and called out as a pre-enablement step. Counts and one-off checks never get their own index.
+- [ ] The deletion assumes no concurrent writes (no re-walks or locks against writers), and the PR states that assumption.
+- [ ] Code comments cover only safety constraints; no comments restating names or narrating code.
 - [ ] Deletes run in a recurring job (or a single capped worker) in bounded, paced, separately committed batches; keys come from the replica and rows are deleted by primary key; dry-run counts run on the replica; the consumer starts at the latest offset.
 - [ ] The PR has a `Database safety` section with a "Before enabling" list.
 - [ ] Deletes are idempotent and can't touch Workiva-owned or shared data.
