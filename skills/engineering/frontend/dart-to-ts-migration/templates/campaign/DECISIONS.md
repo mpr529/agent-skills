@@ -45,18 +45,11 @@ Number decisions `D1`, `D2`, and so on. Status is one of:
 
 Silence is not an answer. Leave the decision `open` and ask again.
 
-Until the plan is first approved, each `open` or `answered` decision counts as
-one question toward `thresholds.maxArchitecturalQuestions` in the campaign
-contract. A decision does not count when it has one of these fields:
-
-- `- **Stop the line:** <name>` — a question you must ask, named as in the
-  planning playbook's stop-the-line list. A person answers it, so it is never
-  `assumed` or `guided`.
-- `- **Raised by:** <name>` — the person decided it without being asked, for
-  example to correct one of your assumptions. Mark it `answered`, with the
-  same name in `Answered by`.
-- `- **Reopened:** ...` — the approval command writes this when the approver
-  sends a decision back.
+Until the plan is first approved, the decisions you ask count toward the
+question limit. The planning playbook says which ones count, and how to mark
+the ones that do not. Add `question_limit` to the front matter only when the
+person chose a limit for this campaign. The approval command adds
+`first_approved`.
 
 ### D1 — open — `<the question in a few words>`
 

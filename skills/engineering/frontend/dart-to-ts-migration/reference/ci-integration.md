@@ -52,9 +52,10 @@ The validator does not need the file. It reads only `campaignRoot`,
 Keys you do set are deep-merged over the defaults; a malformed file is ignored
 with a warning and the defaults apply. The `campaignRoot` key tells the
 validator which directory to scan (default
-`.agents/work/items/dart-to-typescript`). The question limit applies only
-while a plan has never been approved: until then, the validator fails a
-decision log that counts more architectural questions than the limit.
+`.agents/work/items/dart-to-typescript`). Until the approval command records
+`first_approved` in a campaign's `DECISIONS.md`, the validator fails a log that
+counts more architectural questions than the limit: the log's own
+`question_limit`, or `thresholds.maxArchitecturalQuestions` when it sets none.
 
 Replace `<skill-dir>` with the path to this skill's directory. See
 [Get the validator into CI](#3-get-the-validator-into-ci) for how that path is

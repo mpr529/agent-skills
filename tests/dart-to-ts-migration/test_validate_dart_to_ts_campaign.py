@@ -122,12 +122,12 @@ def questions(count, *, status="answered", start=1, extra=""):
     )
 
 
-def decisions(*, mode="together", entries=None, outstanding="- None."):
+def decisions(*, mode="together", entries=None, outstanding="- None.", front=""):
     body = ANSWERED_DECISION if entries is None else entries
     return f"""---
 schema_version: 2
 planning_mode: {mode}
----
+{front}---
 
 # Decisions: test
 
@@ -631,10 +631,20 @@ class ValidatorTest(unittest.TestCase):
 
     def test_an_amendment_is_not_counted_against_the_question_limit(self):
         """The limit ended at the first approval; an amendment asks what it needs."""
-        self.write("DECISIONS.md", decisions(entries=questions(11)))
+        self.write(
+            "DECISIONS.md",
+            decisions(entries=questions(11), front="first_approved: 2026-07-23\n"),
+        )
         self.seek_approval()
         self.commit("amend the approved plan after eleven answers")
         validator.validate_campaign(self.campaign, self.root)
+
+    def test_an_approved_plan_in_history_does_not_end_the_limit(self):
+        """Only the approval command's record does; a revert keeps the old commit."""
+        self.write("DECISIONS.md", decisions(entries=questions(11)))
+        self.seek_approval()
+        self.commit("seek approval again after eleven answers")
+        self.reject("11 architectural questions count toward the limit of 10")
 
     def test_the_question_limit_ends_at_the_first_approval(self):
         """Approval turns accepted assumptions into answers, which must not count."""
@@ -1140,8 +1150,8 @@ class QuestionLimitTest(unittest.TestCase):
         self.git("add", "-A")
         self.git("commit", "--allow-empty", "-m", message)
 
-    def validate(self, entries, *, limit=None, mode="together"):
-        self.write("DECISIONS.md", decisions(mode=mode, entries=entries))
+    def validate(self, entries, *, limit=None, mode="together", front=""):
+        self.write("DECISIONS.md", decisions(mode=mode, entries=entries, front=front))
         self.commit("record the planning questions")
         config = None
         if limit is not None:
@@ -1193,6 +1203,21 @@ class QuestionLimitTest(unittest.TestCase):
         self.validate(questions(12), limit=12)
         with self.assertRaisesRegex(validator.ValidationError, "limit of 2"):
             self.validate(questions(3), limit=2)
+
+    def test_the_campaign_limit_overrides_the_contract(self):
+        """The kickoff changes this campaign's limit, not the repo default."""
+        self.validate(questions(12), front="question_limit: 12\n")
+        for count, limit in ((13, 12), (3, 2)):
+            with self.subTest(limit=limit):
+                with self.assertRaisesRegex(
+                    validator.ValidationError,
+                    rf"{count} architectural questions count toward the limit of "
+                    rf"{limit} in question_limit:",
+                ):
+                    self.validate(questions(count), front=f"question_limit: {limit}\n")
+
+    def test_the_first_approval_ends_the_limit(self):
+        self.validate(questions(30), front="first_approved: 2026-07-23\n")
 
     def test_a_limit_of_zero_allows_only_assumptions(self):
         self.validate(questions(3, status="assumed"), limit=0, mode="draft")

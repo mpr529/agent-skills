@@ -45,10 +45,11 @@ that asserts something is proven is not proof.
   that contradicts an answer a person gave, and any plan choice that no decision
   or repository evidence supports. An unanswered question the plan resolves
   anyway is a `blocker`: the agent decided something that was not its to decide.
-- **Questions.** Count the `open` and `answered` decisions that have no
-  `Stop the line`, `Raised by`, or `Reopened` field. More than
-  `thresholds.maxArchitecturalQuestions` is a `blocker`, unless this is an
-  amendment to a plan that was approved before. A `Stop the line` name that
+- **Questions.** Count the questions as the planning playbook's "What counts
+  toward the limit" says. More than the limit is a `blocker`: `question_limit`
+  in `DECISIONS.md`, or `thresholds.maxArchitecturalQuestions` when the log
+  sets none. Nothing counts once the log records `first_approved`, but one
+  that no approval commit wrote is a `blocker`. A `Stop the line` name that
   does not match the decision, or a `Raised by` on a question the author asked,
   is a `blocker`, because it hides a question from the limit. Read the history
   with `git log -p` on `DECISIONS.md`. A decision that went from `open` to

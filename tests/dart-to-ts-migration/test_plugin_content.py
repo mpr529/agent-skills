@@ -365,6 +365,16 @@ def test_the_planning_playbook_defines_both_kinds_of_question():
         ), name
 
 
+def test_the_counting_rules_are_explained_once():
+    """Every other document points at planning.md rather than restating them."""
+    for relative, path in shipped_files(suffixes=(".md",)):
+        if relative == "playbooks/planning.md" or relative.startswith("evals/"):
+            continue
+        text = path.read_text(encoding="utf-8")
+        for marker in ("**Raised by:**", "**Reopened:**"):
+            assert marker not in text, "{0}: {1}".format(relative, marker)
+
+
 def test_the_kickoff_offers_to_change_the_question_limit():
     text = _prose(SKILL_DIR / "playbooks/planning.md").replace(" > ", " ")
 
@@ -382,7 +392,9 @@ def test_planning_no_longer_asks_one_question_at_a_time():
 def test_the_plan_reviewer_checks_the_question_limit():
     text = _prose(SKILL_DIR / "agents/dart-to-ts-plan-reviewer.md")
 
-    assert "`thresholds.maxArchitecturalQuestions`" in text
+    for name in ("`question_limit`", "`thresholds.maxArchitecturalQuestions`"):
+        assert name in text, name
+    assert "Nothing counts once the log records `first_approved`" in text
     assert "**Questions.**" in text
     assert "Do not report an assumption only because you would have asked about it." in text
 

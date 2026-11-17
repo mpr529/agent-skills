@@ -581,36 +581,14 @@ def validate_decisions(directory: Path, phase: str) -> None:
         raise ValidationError(str(error)) from error
 
 
-def plan_was_approved(root: Path, migration: Document) -> bool:
-    """Whether any committed version of the plan was approved.
-
-    An amendment returns the plan to draft, so the current bytes cannot say
-    whether planning already ended once. The history can.
-    """
-    path = relative(root, migration.path)
-    try:
-        commits = git(root, "log", "--format=%H", "--", path).splitlines()
-    except ValidationError:
-        return False  # A repo with no commits has approved nothing.
-    for commit in commits:
-        try:
-            historic = parse(git(root, "show", f"{commit}:{path}"), migration.path)
-        except ValidationError:
-            continue
-        if historic.meta.get("plan_status") == "approved":
-            return True
-    return False
-
-
 def validate_question_limit(
-    directory: Path, root: Path, migration: Document, phase: str, config: dict[str, Any]
+    directory: Path, root: Path, phase: str, config: dict[str, Any]
 ) -> None:
-    """Refuse more architectural questions than the contract allows.
+    """Refuse more architectural questions than the campaign allows.
 
-    The limit covers the planning conversation that ends at the first plan
-    approval. An amendment after that asks only what the change needs, so it
-    is not counted. The agent writes each question down before it asks, so
-    this fails while an over-long list can still be cut.
+    The decision log carries both the campaign's own limit and the date its
+    plan was first approved, so this reads no history:
+    :func:`campaign_decisions.check_question_limit` says how the two apply.
     """
     if phase not in campaign_decisions.QUESTION_PHASES:
         return
@@ -620,8 +598,6 @@ def validate_question_limit(
         limit = campaign_config.question_limit(config)
     except ValueError as error:
         raise ValidationError(f"{campaign_config.config_path(root)}: {error}") from error
-    if plan_was_approved(root, migration):
-        return
     try:
         decisions = campaign_decisions.read_decisions(directory)
         campaign_decisions.check_question_limit(decisions, limit)
@@ -717,7 +693,7 @@ def validate_campaign(
     validate_run(run, migration, root)
     validate_attempts(run, config["thresholds"]["continueMaxAttempts"])
     validate_decisions(directory, str(run.meta["phase"]))
-    validate_question_limit(directory, root, migration, str(run.meta["phase"]), config)
+    validate_question_limit(directory, root, str(run.meta["phase"]), config)
     validate_guidance(directory, migration, str(run.meta["phase"]))
     validate_review(directory, str(run.meta["phase"]))
 

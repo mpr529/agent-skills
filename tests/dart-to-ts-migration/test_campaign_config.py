@@ -353,7 +353,7 @@ def test_the_question_limit_defaults_to_ten(tmp_path):
     config = campaign_config.load_config(root=tmp_path)
 
     assert campaign_config.question_limit(config) == 10
-    assert campaign_config.CampaignConfig(config).max_architectural_questions == 10
+    assert not hasattr(campaign_config.CampaignConfig, "max_architectural_questions")
 
 
 def test_a_partial_thresholds_block_keeps_the_default_limit(tmp_path):

@@ -107,9 +107,10 @@ DEFAULTS: Dict[str, Any] = {
         "continueMaxAttempts": 3,
         "planReviewRounds": 3,
         # The most architectural questions the planner may put to a person
-        # before the plan is first approved. Zero is legal: the planner then
-        # asks only stop-the-line questions and records every other decision
-        # as an assumption.
+        # before the plan is first approved, unless a campaign's DECISIONS.md
+        # sets its own question_limit. Zero is legal: the planner then asks
+        # only stop-the-line questions and records every other decision as an
+        # assumption.
         "maxArchitecturalQuestions": 10,
     },
     "commands": {
@@ -564,11 +565,6 @@ class CampaignConfig:
     @property
     def continue_max_attempts(self) -> int:
         return self.data["thresholds"]["continueMaxAttempts"]
-
-    @property
-    def max_architectural_questions(self) -> int:
-        """The architectural question limit. :func:`question_limit` validates it."""
-        return self.data["thresholds"]["maxArchitecturalQuestions"]
 
     @property
     def commands(self) -> Mapping[str, Any]:

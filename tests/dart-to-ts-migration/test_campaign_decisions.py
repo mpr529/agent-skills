@@ -58,11 +58,13 @@ GUIDED = """### D4 — guided — How network responses are cached
 """
 
 
-def write(tmp_path, *, mode="together", entries=ANSWERED, outstanding="- None."):
+def write(
+    tmp_path, *, mode="together", entries=ANSWERED, outstanding="- None.", front=""
+):
     (tmp_path / "DECISIONS.md").write_text(
-        "---\nschema_version: 2\nplanning_mode: {0}\n---\n\n"
+        "---\nschema_version: 2\nplanning_mode: {0}\n{3}---\n\n"
         "# Decisions: widgets\n\n## Decisions\n\n{1}\n## Still to ask\n\n{2}\n".format(
-            mode, entries, outstanding
+            mode, entries, outstanding, front
         ),
         encoding="utf-8",
     )
@@ -463,6 +465,52 @@ def test_an_over_limit_log_names_the_questions_and_the_repair(tmp_path):
     assert message.endswith("Only the person can raise the limit.")
     for exemption in ("Stop the line", "Raised by", "Reopened"):
         assert exemption not in message, exemption
+
+
+def test_the_campaign_limit_wins_over_the_contract(tmp_path):
+    entries = "".join(question(number) for number in range(1, 4))
+
+    log = campaign_decisions.read_decisions(
+        write(tmp_path, entries=entries, front="question_limit: 3\n")
+    )
+    assert log.question_limit == 3
+    campaign_decisions.check_question_limit(log, 0)
+
+    log = campaign_decisions.read_decisions(
+        write(tmp_path, entries=entries, front="question_limit: 2\n")
+    )
+    with pytest.raises(
+        campaign_decisions.DecisionError, match="limit of 2 in question_limit: D1"
+    ):
+        campaign_decisions.check_question_limit(log, 10)
+
+
+def test_the_first_approval_ends_the_limit(tmp_path):
+    entries = "".join(question(number, status="answered") for number in range(1, 4))
+
+    log = campaign_decisions.read_decisions(
+        write(tmp_path, entries=entries, front="first_approved: 2026-09-17\n")
+    )
+
+    assert log.first_approved == "2026-09-17"
+    campaign_decisions.check_question_limit(log, 0)
+
+
+@pytest.mark.parametrize(
+    "front, error",
+    [
+        ("question_limit: -1\n", "question_limit is '-1'"),
+        ("question_limit: ten\n", "question_limit is 'ten'"),
+        ("question_limit: 2.5\n", "question_limit is '2.5'"),
+        ("question_limit:\n", "question_limit is ''"),
+        ("first_approved: yes\n", "first_approved is 'yes'"),
+        ("first_approved: 2026-02-30\n", "first_approved is '2026-02-30'"),
+        ("approved: 2026-09-17\n", "unsupported fields: approved"),
+    ],
+)
+def test_the_log_refuses_a_limit_or_approval_it_cannot_read(tmp_path, front, error):
+    with pytest.raises(campaign_decisions.DecisionError, match=error):
+        campaign_decisions.read_decisions(write(tmp_path, front=front))
 
 
 def test_a_limit_of_zero_leaves_only_assumptions_and_stop_the_line_questions(tmp_path):

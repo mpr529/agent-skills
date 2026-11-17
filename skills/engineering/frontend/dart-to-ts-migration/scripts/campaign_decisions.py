@@ -15,9 +15,10 @@ enforceable rather than advisory.
 
 The opposite failure is real too: a planner that asks about everything spends
 the person's attention on questions the code could answer. So the agent asks
-only its most valuable architectural questions, at most
-``thresholds.maxArchitecturalQuestions`` of them, and records every other
-decision as an assumption. :func:`check_question_limit` counts them.
+only its most valuable architectural questions, up to the campaign's
+``question_limit`` or the contract's ``thresholds.maxArchitecturalQuestions``,
+and records every other decision as an assumption.
+:func:`check_question_limit` counts them.
 
 Four statuses, and the difference between them is who answered:
 
@@ -47,6 +48,11 @@ from typing import Any, Dict, List, NamedTuple, Optional
 FRONTMATTER = re.compile(r"\A---\r?\n(.*?)^---\r?\n", re.MULTILINE | re.DOTALL)
 
 DECISION_FIELDS = {"schema_version", "planning_mode"}
+# ``question_limit`` is this campaign's limit, written at kickoff when the
+# person chose one other than the contract's. ``first_approved`` is written by
+# the approval command and ends the limit. History cannot carry that: a revert
+# keeps the approval commit, and a renamed directory hides it.
+OPTIONAL_DECISION_FIELDS = {"question_limit", "first_approved"}
 DECISION_SECTIONS = {"Decisions", "Still to ask"}
 
 # How the plan gets built. ``unset`` is the shipped default, so a campaign that
@@ -389,6 +395,16 @@ class Decisions(NamedTuple):
         """Architectural questions that count toward the question limit."""
         return [item for item in self.decisions if item.counts_toward_limit]
 
+    @property
+    def question_limit(self) -> Optional[int]:
+        """This campaign's own limit, when its kickoff set one."""
+        return self.meta.get("question_limit")
+
+    @property
+    def first_approved(self) -> Optional[str]:
+        """The date the plan was first approved, as the approval command wrote it."""
+        return self.meta.get("first_approved")
+
 
 def _parse_meta(text: str, path: Path) -> Dict[str, Any]:
     match = FRONTMATTER.match(text)
@@ -406,7 +422,7 @@ def _parse_meta(text: str, path: Path) -> Dict[str, Any]:
         meta[key] = int(value) if value.isdigit() else value
 
     missing = sorted(DECISION_FIELDS - meta.keys())
-    extra = sorted(meta.keys() - DECISION_FIELDS)
+    extra = sorted(meta.keys() - DECISION_FIELDS - OPTIONAL_DECISION_FIELDS)
     if missing:
         raise DecisionError("{0}: missing fields: {1}".format(path, ", ".join(missing)))
     if extra:
@@ -442,6 +458,20 @@ def read_decisions(campaign: Path) -> Decisions:
         raise DecisionError(
             "{0}: planning_mode must be one of: {1}".format(
                 path, ", ".join(sorted(MODES))
+            )
+        )
+    if not isinstance(meta.get("question_limit", 0), int):
+        raise DecisionError(
+            "{0}: question_limit is {1!r}. Write the limit the person chose for "
+            "this campaign as a whole number of 0 or more, or delete the line "
+            "to use thresholds.maxArchitecturalQuestions from the campaign "
+            "contract.".format(path, meta["question_limit"])
+        )
+    if "first_approved" in meta and not _valid_date(meta["first_approved"]):
+        raise DecisionError(
+            "{0}: first_approved is {1!r}. The approval command writes the date "
+            "the plan was first approved, as YYYY-MM-DD.".format(
+                path, meta["first_approved"]
             )
         )
 
@@ -486,29 +516,39 @@ def check_settled(decisions: Decisions) -> None:
         )
 
 
-def check_question_limit(decisions: Decisions, limit: int) -> None:
-    """Raise when more architectural questions count than ``limit`` allows.
+def check_question_limit(decisions: Decisions, contract_limit: int) -> None:
+    """Raise when more architectural questions count than the campaign allows.
 
-    The agent writes each question as an ``open`` decision before it asks, so
-    the count catches an over-long list before it reaches the person.
+    The limit is the log's own ``question_limit``, or ``contract_limit`` when
+    the log sets none. It covers the conversation that ends at the first plan
+    approval, so a log with ``first_approved`` is not counted: approval turns
+    assumptions into answers, and an amendment asks only what it needs. The
+    agent runs this before it commits or sends its questions, so an over-long
+    list can still be cut.
 
     Raises:
         DecisionError: More decisions count toward the limit than it allows.
     """
+    if decisions.first_approved is not None:
+        return
+    if decisions.question_limit is None:
+        limit, source = contract_limit, "thresholds.maxArchitecturalQuestions"
+    else:
+        limit, source = decisions.question_limit, "question_limit"
     counted = decisions.counted_questions
     if len(counted) <= limit:
         return
     raise DecisionError(
-        "{0}: {1} architectural {2} toward the limit of {3} in "
-        "thresholds.maxArchitecturalQuestions: {4}. Keep the questions that "
-        "would cost the most if you assumed wrong. Remove the others, or record "
-        "them as assumed, with your reasons, before you commit. Do not mark a "
-        "question you already asked as assumed. Only the person can raise the "
-        "limit.".format(
+        "{0}: {1} architectural {2} toward the limit of {3} in {4}: {5}. Keep "
+        "the questions that would cost the most if you assumed wrong. Remove "
+        "the others, or record them as assumed, with your reasons, before you "
+        "commit. Do not mark a question you already asked as assumed. Only the "
+        "person can raise the limit.".format(
             decisions.path,
             len(counted),
             "question counts" if len(counted) == 1 else "questions count",
             limit,
+            source,
             ", ".join(item.identifier for item in counted),
         )
     )

@@ -231,11 +231,13 @@ Check your settings file:
 python3 <skill-dir>/scripts/check_campaign_contract.py
 ```
 
-- `thresholds.maxArchitecturalQuestions` is new, and defaults to 10. Until a
-  plan is first approved, the validator refuses a decision log that counts more
-  architectural questions than the limit. If a campaign that is still planning
-  fails for this reason, raise the limit to the number that the validator
-  reports until that plan is approved. An approved plan is not affected.
+- `thresholds.maxArchitecturalQuestions` is new, and defaults to 10. Until the
+  approval command records a plan's first approval in `DECISIONS.md`, the
+  validator refuses a decision log that counts more architectural questions
+  than the limit. If a campaign that is planning or amending its plan fails
+  for this reason, set `question_limit` in its `DECISIONS.md` front matter to
+  the number the validator reports. Campaigns in later phases are not
+  affected.
 - `reviewers.planApproval` and `reviewers.blocked` now default to `null`, which
   means the person who starts each campaign. 0.6.0 required both, so your file
   already names someone. Keep a handle only when that person reviews every

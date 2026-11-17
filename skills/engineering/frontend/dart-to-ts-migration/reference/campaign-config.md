@@ -204,11 +204,11 @@ escalated to you instead of tried again.
 
 ### `thresholds.maxArchitecturalQuestions`
 
-**Controls** the most architectural questions the planner may ask you before
-the plan is approved. An architectural question is about the code and the
-migration design, such as where the seam starts and ends. Questions about how
-the campaign runs, such as which documents to read, do not count. Neither do
-the stop-the-line questions that the planner must always ask.
+**Controls** the repo's default for the most architectural questions the
+planner may ask you before a plan is first approved: questions about the code
+and the migration design, such as where the seam starts and ends.
+[Planning](../playbooks/planning.md#what-counts-toward-the-limit) says what
+counts.
 
 **Default** `10`
 
@@ -219,13 +219,13 @@ quiet, and `0` means the planner asks only the stop-the-line questions. To
 improve accuracy and get fewer questions, write down how your team migrates
 code and list it in `docs.guidance`.
 
-**In the campaign** the planner researches first. It ranks what it could not
-settle by the cost of a wrong assumption, and asks only the top questions, up
-to this limit. It records every other decision in `DECISIONS.md` as an
-assumption, with its reasons, and you can overturn any of them at plan
-approval. Until the plan is first approved, the validator refuses a decision
-log that counts more questions than the limit. The value must be a whole
-number of `0` or more.
+**In the campaign** the kickoff tells you the limit. A number you choose there
+applies to that campaign only, as `question_limit` in its `DECISIONS.md`. The
+planner researches first, ranks what it could not settle by the cost of a
+wrong assumption, and asks only the top questions, up to the limit. It records
+every other decision in `DECISIONS.md` as an assumption, with its reasons, and
+you can overturn any of them at plan approval. The validator enforces the
+limit. The value must be a whole number of `0` or more.
 
 ---
 

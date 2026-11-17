@@ -64,7 +64,14 @@ from typing import Dict, List, Optional
 import campaign_config
 import campaign_decisions
 import campaign_review
-from campaign_text import field, replace_section, set_field, set_nested_field, write_atomic
+from campaign_text import (
+    add_field,
+    field,
+    replace_section,
+    set_field,
+    set_nested_field,
+    write_atomic,
+)
 import validate_dart_to_ts_campaign as validator
 
 SHA = re.compile(r"^[0-9a-f]{40}$")
@@ -451,6 +458,9 @@ def _write_and_commit(
 
     decisions_text = decisions_path.read_text(encoding="utf-8")
     settled = settle_assumptions(decisions_text, identity, date)
+    # Ends the question limit. A revert of this commit removes it again.
+    if field(settled, "first_approved") is None:
+        settled = add_field(settled, "first_approved", date)
     if settled != decisions_text:
         write_atomic(decisions_path, settled)
 

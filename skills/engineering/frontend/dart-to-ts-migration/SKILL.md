@@ -27,8 +27,8 @@ functional tests, is later work. It is out of campaign scope. See
 until a named human approves the plan, and an unattended run afterwards.
 
 Before the gate, ask only the questions whose answers change the plan the most:
-at most `thresholds.maxArchitecturalQuestions` about the code and the design,
-in as few messages as you can. Record every answer in `DECISIONS.md`, and
+at most the question limit about the code and the design, in as few messages as
+you can. Record every answer in `DECISIONS.md`, and
 record each decision you did not ask about as an assumption, with your reasons.
 Never answer a question you asked. [Planning](playbooks/planning.md#two-kinds-of-question)
 defines the two kinds of question and the limit. After the gate, run as one
@@ -106,8 +106,7 @@ For `<slug>`, use `<campaignRoot>/<slug>/`:
   `assumed`, and `guided`, each legal in either mode. `assumed` records a
   decision you made without asking, and why; `guided` cites the repo guidance
   that settled the question. Until the plan is first approved, the validator
-  refuses more architectural questions than
-  `thresholds.maxArchitecturalQuestions` allows, counted as
+  refuses more architectural questions than the question limit allows, as
   [Planning](playbooks/planning.md#what-counts-toward-the-limit) says. Required
   from `awaiting-plan-approval` onward, with nothing `open` and nothing left in
   `Still to ask`.

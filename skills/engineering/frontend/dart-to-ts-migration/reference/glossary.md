@@ -98,9 +98,10 @@ the plan, and how many architectural questions the agent may ask. The agent
 asks all of them in its first message, with the answer it proposes for each.
 
 **Architectural question** — a question about the code and the migration
-design, such as where the seam starts and ends. The agent asks at most
-`thresholds.maxArchitecturalQuestions` of these before you approve the plan,
-10 by default. It asks the ones that would cost the most if it guessed wrong.
+design, such as where the seam starts and ends. Before you approve the plan,
+the agent asks at most 10 of these, unless the repo settings or your kickoff
+set another limit. It asks the ones that would cost the most if it guessed
+wrong.
 
 **Assumption** — a decision the agent made without asking you, recorded with the
 evidence and its reasons. Approving the plan makes each assumption yours.

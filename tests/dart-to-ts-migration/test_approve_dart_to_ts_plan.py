@@ -22,6 +22,7 @@ if str(SCRIPTS_DIR) not in sys.path:
 import approve_dart_to_ts_plan as approve  # noqa: E402
 import campaign_decisions  # noqa: E402
 import campaign_review  # noqa: E402
+import validate_dart_to_ts_campaign as validator  # noqa: E402
 from campaign_text import field  # noqa: E402
 
 CAMPAIGN_RELPATH = ".agents/work/items/dart-to-typescript/widgets"
@@ -544,6 +545,88 @@ def test_approval_makes_the_agents_assumptions_the_approvers(repo):
     committed = git("show", "--name-only", "--format=", "HEAD").split()
     assert any(name.endswith("DECISIONS.md") for name in committed)
     assert not git("status", "--porcelain")
+
+
+# --------------------------------------------------------------------------- #
+# The first approval ends the question limit
+#
+# The approval commit records it in DECISIONS.md, so the record travels with the
+# campaign and disappears with a revert. Git history does neither.
+# --------------------------------------------------------------------------- #
+
+def answered_questions(count):
+    """``count`` answered decisions, numbered after the fixture's D1."""
+    return "".join(
+        "### D{0} — answered — Question {0}\n\n- **Question:** Question {0}?\n"
+        "- **Answer:** Keep it.\n- **Answered by:** Kirk Richardson, 2026-09-16\n\n".format(
+            number
+        )
+        for number in range(2, 2 + count)
+    )
+
+
+def _add_answers(campaign, git, count, message):
+    text = read(campaign, "DECISIONS.md").replace(
+        "## Still to ask", answered_questions(count) + "## Still to ask"
+    )
+    (campaign / "DECISIONS.md").write_text(text, encoding="utf-8")
+    git("add", "-A")
+    git("commit", "-m", message)
+
+
+def test_approval_records_the_first_approval_in_the_decision_log(repo):
+    root, campaign, git = repo
+
+    assert approve_it(campaign) == 0
+
+    assert field(read(campaign, "DECISIONS.md"), "first_approved") == "2026-09-16"
+    shown = git("show", "--format=", "HEAD", "--", CAMPAIGN_RELPATH + "/DECISIONS.md")
+    assert "+first_approved: 2026-09-16" in shown
+
+
+def test_a_later_approval_keeps_the_first_approval_date(repo):
+    root, campaign, git = repo
+    text = read(campaign, "DECISIONS.md").replace(
+        "planning_mode: together\n", "planning_mode: together\nfirst_approved: 2026-01-02\n"
+    )
+    (campaign / "DECISIONS.md").write_text(text, encoding="utf-8")
+    git("add", "-A")
+    git("commit", "-m", "an earlier approval")
+
+    assert approve_it(campaign) == 0
+
+    assert field(read(campaign, "DECISIONS.md"), "first_approved") == "2026-01-02"
+
+
+def test_an_amendment_is_not_counted_after_the_campaign_is_renamed(repo):
+    root, campaign, git = repo
+    assert approve_it(campaign) == 0
+    baseline = field(read(campaign, "MIGRATION.md"), "modernization_baseline_sha")
+    (campaign / "MIGRATION.md").write_text(plan(baseline=baseline), encoding="utf-8")
+    (campaign / "RUN.md").write_text(
+        run(phase="planning", result="PROGRESSED"), encoding="utf-8"
+    )
+    _add_answers(campaign, git, 10, "amend the plan")
+    git("mv", CAMPAIGN_RELPATH, CAMPAIGN_RELPATH + "-v2")
+    git("commit", "-m", "rename the campaign")
+
+    validator.validate_campaign(root / (CAMPAIGN_RELPATH + "-v2"), root)
+
+
+def test_reverting_an_approval_brings_the_question_limit_back(repo):
+    """Reverting a self-approval is the documented repair, so it must count again."""
+    root, campaign, git = repo
+    assert approve_it(campaign) == 0
+    git("revert", "--no-edit", "HEAD")
+    assert field(read(campaign, "DECISIONS.md"), "first_approved") is None
+
+    _add_answers(campaign, git, 10, "ask ten more questions")
+
+    with pytest.raises(
+        validator.ValidationError,
+        match="11 architectural questions count toward the limit of 10",
+    ):
+        validator.validate_campaign(campaign, root)
 
 
 # --------------------------------------------------------------------------- #

@@ -34,10 +34,9 @@ says how to find out.
 **Architectural questions** are about the code and the migration design: where
 the seam starts and ends, what is in scope, what proves the code works today,
 what cleans up what the feature creates, and which slice comes first. Until
-the plan is first approved, the contract caps them at
-`thresholds.maxArchitecturalQuestions`, which defaults to 10. Step 5 says how
-to choose them, and [What counts toward the limit](#what-counts-toward-the-limit)
-says how to count them.
+the plan is first approved, the question limit caps them, 10 by default. Step 5
+says how to choose them, and [What counts toward the limit](#what-counts-toward-the-limit)
+says how to count them and where the limit comes from.
 
 A stop-the-line question is an architectural question that you must always
 ask, so it does not count toward the limit. See [Stop the line](#stop-the-line).
@@ -126,8 +125,10 @@ example:
 > point me to a guidance document about how your team migrates code.
 
 Use the limit from the contract check. When `docs.guidance` already lists
-documents, say that you will use them instead of asking for one. A new limit
-goes into the shared settings file, so later campaigns use it too.
+documents, say that you will use them instead of asking for one. A number the
+person chooses changes this campaign only: write it as `question_limit` in the
+front matter of `DECISIONS.md` in step 2. The repo default changes only when a
+person edits the contract.
 
 ---
 
@@ -479,8 +480,10 @@ reason to ask more.
 
 ### What counts toward the limit
 
-Until the plan is first approved, each `open` or `answered` decision in
-`DECISIONS.md` is one question, however you phrased it:
+The limit is `question_limit` in the front matter of `DECISIONS.md`, or the
+contract's `thresholds.maxArchitecturalQuestions` when the log sets none. Until
+the plan is first approved, each `open` or `answered` decision in the log is
+one question, however you phrased it:
 
 - Two decisions in one sentence are two questions.
 - A follow-up that clarifies the same decision is not a new question. Keep it in
@@ -494,8 +497,9 @@ Until the plan is first approved, each `open` or `answered` decision in
   `Answered by`.
 - A decision that the approver sent back does not count. Only the approval
   command writes its `- **Reopened:** <name>, <date> - <reason>` line.
-- An amendment after the plan was first approved is not counted. Ask what the
-  change needs.
+- Nothing counts once the plan is first approved, so an amendment asks what
+  the change needs. The approval command records that approval as
+  `first_approved` in the log. Never write it yourself.
 
 The validator refuses any other value in those fields. While the plan has never
 been approved, it also refuses a log that counts more questions than the limit.
