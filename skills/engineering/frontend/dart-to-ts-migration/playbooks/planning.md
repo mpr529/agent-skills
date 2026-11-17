@@ -91,16 +91,19 @@ someone else's.
 
 ### The question limit
 
-Tell the person the limit in plain words, and say that they can change it. For
+Tell the person, in plain words: the limit, and that stop-the-line questions
+come on top of it; that a higher limit can mean fewer code changes after the
+migration; that a guidance document is the best way to get more accurate
+assumptions and fewer questions; how to give one, as a path in the repo or
+pasted; and that they can choose a different limit for this campaign. For
 example:
 
 > I will ask at most 10 questions about the code and the migration design,
-> plus anything that would stop the campaign, which I flag when I find it. For
-> a complex migration, a higher limit can mean fewer code changes after the
-> migration. A guidance document about how your team migrates code is the best
-> way to make my assumptions more accurate and need fewer questions. Give me
-> its path in the repo, or paste it here. If you want a different limit for
-> this campaign, tell me the number.
+> plus anything that would stop the campaign. For a complex migration, a higher
+> limit can mean fewer code changes after the migration. A guidance document
+> about how your team migrates code is the best way to make my assumptions more
+> accurate, so I ask fewer questions. Give me its path in the repo, or paste it
+> here. If you want a different limit for this campaign, tell me the number.
 
 Use the limit from the contract check. When `docs.guidance` already lists
 documents, say that you will use them instead of asking for one. A number the

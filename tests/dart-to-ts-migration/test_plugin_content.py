@@ -575,12 +575,31 @@ def test_the_kickoff_offers_to_change_the_question_limit():
     text = _prose(SKILL_DIR / "playbooks/planning.md").replace(" > ", " ")
 
     assert "### The question limit" in text
-    assert "plus anything that would stop the campaign, which I flag when I find it" in text
+    assert (
+        "Tell the person, in plain words: the limit, and that stop-the-line questions "
+        "come on top of it; that a higher limit can mean fewer code changes after the "
+        "migration; that a guidance document is the best way to get more accurate "
+        "assumptions and fewer questions; how to give one, as a path in the repo or "
+        "pasted; and that they can choose a different limit for this campaign."
+    ) in text
+    assert "plus anything that would stop the campaign." in text
     assert "a higher limit can mean fewer code changes after the migration" in text
-    assert "is the best way to make my assumptions more accurate" in text
+    assert "is the best way to make my assumptions more accurate, so I ask fewer" in text
     assert "Give me its path in the repo, or paste it here." in text
     assert "If you want a different limit for this campaign, tell me the number." in text
     assert "means fewer" not in _prose(SKILL_DIR / "reference/campaign-config.md")
+
+
+def test_the_question_limit_example_keeps_to_the_sentence_limit():
+    """Human-facing descriptions get at most 25 words a sentence."""
+    raw = (SKILL_DIR / "playbooks/planning.md").read_text(encoding="utf-8")
+    section = raw.split("### The question limit", 1)[1].split("\n---\n", 1)[0]
+    example = " ".join(line[2:] for line in section.splitlines() if line.startswith("> "))
+    sentences = re.split(r"(?<=\.)\s+", example.strip())
+
+    assert len(sentences) == 5, sentences
+    for sentence in sentences:
+        assert len(sentence.split()) <= 25, sentence
 
 
 def test_planning_no_longer_asks_one_question_at_a_time():
