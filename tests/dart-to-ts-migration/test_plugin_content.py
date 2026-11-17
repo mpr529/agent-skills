@@ -581,6 +581,22 @@ def test_the_plan_reviewer_checks_the_question_limit():
     assert "Do not report an assumption only because you would have asked about it." in text
 
 
+def test_an_assumption_says_why_it_was_not_asked():
+    """Past the limit, an expensive decision is assumed too, so "cheap" misleads."""
+    reason = "a wrong guess is cheap, or the limit went to questions that cost more"
+    evals = json.loads((SKILL_DIR / "evals/evals.json").read_text(encoding="utf-8"))["evals"]
+
+    for name in ("playbooks/planning.md", "templates/campaign/DECISIONS.md"):
+        assert "why you did not ask: " + reason in _prose(SKILL_DIR / name), name
+    assert "why it was not asked: " + reason in evals[2]["assertions"][-1]
+    assert "why it was not asked is a `should-fix`" in _prose(
+        SKILL_DIR / "agents/dart-to-ts-plan-reviewer.md"
+    )
+    for path in SKILL_DIR.rglob("*"):
+        if path.suffix in (".md", ".json"):
+            assert "cheap enough not to ask" not in path.read_text(encoding="utf-8"), path
+
+
 def test_a_plan_approved_under_0_6_0_may_add_first_approved():
     """Planning forbade what the upgrade note and the plan reviewer allow."""
     note = "(../reference/overview.md#from-060)"

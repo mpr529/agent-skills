@@ -420,8 +420,9 @@ responsibly assume.
 
 Record every other decision as `assumed`. Write the entry as fully as a
 question: the question, why it matters, and the options. In `Recommendation`,
-say what you chose, the evidence for it, and why a wrong guess is cheap enough
-not to ask. The approver reads these entries to decide what to overturn, and an
+say what you chose, the evidence for it, and why you did not ask: a wrong guess
+is cheap, or the limit went to questions that cost more. The approver reads
+these entries to decide what to overturn, and an
 assumption with no reasons cannot be reviewed.
 
 **The limit is a ceiling, not a target.** Questions left in the limit are not a

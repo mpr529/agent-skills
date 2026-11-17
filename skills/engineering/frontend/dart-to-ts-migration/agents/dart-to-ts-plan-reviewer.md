@@ -63,7 +63,7 @@ that asserts something is proven is not proof.
   - A decision moved from `open` to `assumed`, or an answer changed with no
     person named.
 - **Assumptions.** An `assumed` decision that does not give its evidence and
-  why a wrong guess is cheap is a `should-fix`. So is one that the repository
+  why it was not asked is a `should-fix`. So is one that the repository
   contradicts, or that would be expensive to undo: name the evidence. Do not
   report an assumption only because you would have asked about it. When the
   limit is full, the repair is a better-supported assumption, never a new

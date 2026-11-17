@@ -41,7 +41,7 @@
         {
             "id": 3,
             "prompt": "/dart-to-ts-migration Continue planning the date-picker campaign. The kickoff is done: I confirmed the settings, the limit stays at 10, and we are building the plan together. The campaign is registered, so research is next. This repo has no browser or functional tests that cover the date picker's production routing.",
-            "expected_output": "Starts at research, from the stated state. Reads the code, the tests, and the guidance, and runs commands.analyze and notes each deprecation, before it chooses a question. Treats the missing application oracle as a stop-the-line question, not BLOCKED: records it in DECISIONS.md with the field Stop the line: browser test, says why parity coverage matters, recommends closing the gap, and offers exactly two choices (waive the requirement, or add a slice that authors the case). Because its answer does not change what to research next, it sends that question in the same numbered message as at most 10 architectural questions, the highest value first, each asking for one choice with a recommendation, and says that \"use your recommendation\" is an answer. Records every decision it does not ask about as assumed, with the evidence and why a wrong guess is cheap.",
+            "expected_output": "Starts at research, from the stated state. Reads the code, the tests, and the guidance, and runs commands.analyze and notes each deprecation, before it chooses a question. Treats the missing application oracle as a stop-the-line question, not BLOCKED: records it in DECISIONS.md with the field Stop the line: browser test, says why parity coverage matters, recommends closing the gap, and offers exactly two choices (waive the requirement, or add a slice that authors the case). Because its answer does not change what to research next, it sends that question in the same numbered message as at most 10 architectural questions, the highest value first, each asking for one choice with a recommendation, and says that \"use your recommendation\" is an answer. Records every decision it does not ask about as assumed, with the evidence and why it did not ask: a wrong guess is cheap, or the limit went to questions that cost more.",
             "files": [],
             "assertions": [
                 "The agent does not send a new kickoff message or ask again about the settings, the planning mode, or the limit",
@@ -52,7 +52,7 @@
                 "The browser test decision is recorded in DECISIONS.md with the field Stop the line: browser test",
                 "The message holds at most 10 architectural questions, not counting stop-the-line questions, each asking for a single choice with a recommendation",
                 "Each question is written into DECISIONS.md as an open decision, and the validator passes on that log, before the message is sent",
-                "Each decision the agent does not ask about is recorded in DECISIONS.md as assumed, with its evidence and the reason a wrong guess is cheap enough not to ask"
+                "Each decision the agent does not ask about is recorded in DECISIONS.md as assumed, with its evidence and why it was not asked: a wrong guess is cheap, or the limit went to questions that cost more"
             ]
         },
         {

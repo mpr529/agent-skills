@@ -56,10 +56,10 @@ the finding itself. The approval script writes this when a human passes
 - **Status:** resolved
 - **Resolution:** Resolved in round 2. Row `RS-02` says 28.
 
-### F3 — should-fix — Four assumptions do not say why a wrong guess is cheap
+### F3 — should-fix — Four assumptions do not say why they were not asked
 
 - **Where:** `DECISIONS.md` D7, D9, D11, D12, field Recommendation
-- **Evidence:** Each gives evidence but no cost if wrong. The planning playbook requires both.
+- **Evidence:** Each gives evidence but no reason it was not asked. The planning playbook requires both.
 - **Repair:** Add one sentence to each that says what changes if the guess is wrong.
 - **Status:** resolved
 - **Resolution:** Resolved in round 2. Each now says what changes if it is wrong.

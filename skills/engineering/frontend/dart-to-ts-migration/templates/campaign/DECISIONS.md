@@ -82,7 +82,7 @@ the file said at the time is not a citation.
 - **Question:** `<the question you decided not to ask>`
 - **Why it matters:** `<what the answer changes about the plan>`
 - **Options:** `<each option, what it costs, and what risk it accepts>`
-- **Recommendation:** `<what you chose, the evidence for it, and why a wrong guess is cheap enough not to ask>`
+- **Recommendation:** `<what you chose, the evidence for it, and why you did not ask: a wrong guess is cheap, or the limit went to questions that cost more>`
 - **Answer:** `<what you decided>`
 - **Answered by:** pending
 
