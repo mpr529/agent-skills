@@ -874,6 +874,18 @@ class ValidatorTest(unittest.TestCase):
         ):
             self.validate_plan()
 
+    def test_a_draft_may_keep_the_template_base(self):
+        self.write("MIGRATION.md", plan().replace("master...", "TODO(prBase)..."))
+        self.validate_plan()
+
+    def test_an_approved_plan_must_diff_against_the_pr_base(self):
+        approved = plan(1, "approved", self.baseline, "Plan Approver", "2026-07-23")
+        self.write("MIGRATION.md", approved.replace("master...", "TODO(prBase)..."))
+        with self.assertRaisesRegex(
+            validator.ValidationError, r"diffs against TODO\(prBase\)"
+        ):
+            self.validate_plan()
+
     def test_acceptance_without_a_changed_path_check_fails(self):
         self.write(
             "MIGRATION.md", plan().replace(ACCEPTANCE, "We will look at the diff.")
@@ -1118,6 +1130,53 @@ class ValidatorTest(unittest.TestCase):
         (work_only / "MIGRATION.md").write_text(plan())
         with self.assertRaisesRegex(validator.ValidationError, "WORK.md alone"):
             validator.validate_campaign(work_only, self.root)
+
+
+TEMPLATES = Path(validator.__file__).resolve().parents[1] / "templates/campaign"
+
+
+class TemplateTest(unittest.TestCase):
+    """A campaign registered from the templates, as planning step 2 says."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.campaign = self.root / ".agents/work/items/dart-to-typescript/date-picker"
+        self.campaign.mkdir(parents=True)
+        subprocess.run(["git", "init", "-q", "-b", "master"], cwd=self.root, check=True)
+        for name in ("WORK.md", "MIGRATION.md", "RUN.md", "DECISIONS.md"):
+            text = (TEMPLATES / name).read_text(encoding="utf-8")
+            (self.campaign / name).write_text(text, encoding="utf-8")
+        self.edit(
+            "WORK.md",
+            "`<GitHub handle of the person who started this campaign>`",
+            "`octocat`",
+        )
+        self.edit("RUN.md", "<candidate>", "date-picker")
+        text = (self.campaign / "DECISIONS.md").read_text(encoding="utf-8")
+        head, rest = text.split("### D1", 1)
+        self.write_decisions(head + "## Still to ask" + rest.split("## Still to ask", 1)[1])
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def edit(self, name, old, new):
+        path = self.campaign / name
+        path.write_text(path.read_text(encoding="utf-8").replace(old, new), encoding="utf-8")
+
+    def write_decisions(self, text):
+        (self.campaign / "DECISIONS.md").write_text(text, encoding="utf-8")
+
+    def test_a_new_campaign_validates(self):
+        validator.validate_campaign(self.campaign, self.root)
+
+    def test_a_new_campaign_still_counts_its_questions(self):
+        self.edit("DECISIONS.md", "## Still to ask", questions(11, status="open") + "\n## Still to ask")
+        with self.assertRaisesRegex(
+            validator.ValidationError,
+            "11 architectural questions count toward the limit of 10",
+        ):
+            validator.validate_campaign(self.campaign, self.root)
 
 
 class DirectedByTest(unittest.TestCase):

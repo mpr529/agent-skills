@@ -330,6 +330,10 @@ def validate_acceptance_base(
             f"`git diff --name-only {pr_base}...<last_verified_sha>`"
         )
     base = match.group("base")
+    # A new draft still holds the template's TODO(prBase). The plan reviewer
+    # and the approval command refuse any TODO( left in a plan.
+    if base.startswith("TODO(") and document.meta["plan_status"] == "draft":
+        return
     if base not in {pr_base, f"origin/{pr_base}"}:
         raise ValidationError(
             f"{document.path}: Exact acceptance diffs against {base}, but the "

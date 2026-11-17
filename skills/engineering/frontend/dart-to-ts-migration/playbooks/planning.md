@@ -254,8 +254,8 @@ contract, so keeping it separate lets PR splitting land it by itself.
 
 Create `<campaignRoot>/<slug>/` and copy `WORK.md`, `MIGRATION.md`, `RUN.md`,
 and `DECISIONS.md` from
-[`templates/campaign/`](../templates/campaign/). Add `REVIEW.md` when the
-review runs. Write the handle from [Who reviews](#who-reviews) into `WORK.md`
+[`templates/campaign/`](../templates/campaign/). Delete the example decisions
+from `DECISIONS.md`. Add `REVIEW.md` when the review runs. Write the handle from [Who reviews](#who-reviews) into `WORK.md`
 as `Directed by`. A resumed session reads it there, so it never asks again.
 When the contract sets both reviewer keys and you do not have the handle,
 delete that line instead.
