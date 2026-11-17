@@ -55,12 +55,14 @@ that asserts something is proven is not proof.
 - **Decision history.** Read `git log -p` on `DECISIONS.md`. Only the approval
   command writes `first_approved` and `Reopened`, in commits titled
   `dart-to-ts(<slug>): approve migration plan revision <N>` and
-  `dart-to-ts(<slug>): reopen <IDs>`. Each of these is a `blocker`: either line
-  added by another commit, a `Raised by` on a decision first committed as
-  `open`, a `question_limit` changed after the log's first commit by a commit
-  whose message does not name the person and their reason, a decision that
-  went from `open` to `assumed`, and an answer that changed with no person
-  named.
+  `dart-to-ts(<slug>): reopen <IDs>`. The exception is a plan approved before
+  0.7.0: another commit may add its `first_approved` when the history of
+  `MIGRATION.md` shows an approved revision at or before that commit. Each of
+  these is a `blocker`: either line added by another commit, a `Raised by` on a
+  decision first committed as `open`, a `question_limit` changed after the
+  log's first commit by a commit whose message does not name the person and
+  their reason, a decision that went from `open` to `assumed`, and an answer
+  that changed with no person named.
 - **Assumptions.** Each `assumed` decision must give its evidence and say why
   a wrong guess is cheap enough not to ask. One that does not is a
   `should-fix`. An assumption that the repository contradicts, or that would be

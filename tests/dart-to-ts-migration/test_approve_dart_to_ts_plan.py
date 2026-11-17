@@ -9,6 +9,7 @@ The override path matters too: a human who disagrees with a finding records that
 decision in their own commit, rather than the agent recording it for them.
 """
 
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -631,6 +632,43 @@ def test_a_first_approval_on_a_plan_never_approved_is_refused(repo, capsys):
     )
     assert git("rev-parse", "HEAD") == head
     assert field(read(campaign, "MIGRATION.md"), "plan_status") == "draft"
+
+
+def test_a_plan_approved_under_0_6_0_amends_once_the_upgrade_note_is_followed(repo):
+    """0.6.0 wrote no first_approved, so the amendment counted its old questions."""
+    root, campaign, git = repo
+    assert approve_it(campaign) == 0
+    text = re.sub(r"^first_approved: .*\n", "", read(campaign, "DECISIONS.md"), flags=re.M)
+    (campaign / "DECISIONS.md").write_text(text, encoding="utf-8")
+    git("commit", "-am", "an approval as 0.6.0 recorded it")
+    baseline = field(read(campaign, "MIGRATION.md"), "modernization_baseline_sha")
+    (campaign / "MIGRATION.md").write_text(
+        plan(baseline=baseline, extra="\nAn accepted amendment.\n"), encoding="utf-8"
+    )
+    (campaign / "RUN.md").write_text(
+        run(phase="planning", result="PROGRESSED"), encoding="utf-8"
+    )
+    _add_answers(campaign, git, 10, "amend, with the questions 0.6.0 asked")
+    with pytest.raises(validator.ValidationError, match="11 architectural questions"):
+        validator.validate_campaign(campaign, root)
+
+    text = read(campaign, "DECISIONS.md").replace(
+        "planning_mode: together\n", "planning_mode: together\nfirst_approved: 2026-09-16\n"
+    )
+    (campaign / "DECISIONS.md").write_text(text, encoding="utf-8")
+    git("commit", "-am", "record the 0.6.0 approval date, as the upgrade note says")
+    validator.validate_campaign(campaign, root)
+
+    (campaign / "RUN.md").write_text(run(), encoding="utf-8")
+    (campaign / "REVIEW.md").write_text(
+        review(digest=campaign_review.digest_of(campaign)), encoding="utf-8"
+    )
+    git("commit", "-am", "review the amendment")
+    assert approve.main(
+        [str(campaign), "--identity", "Kirk Richardson", "--date", "2026-09-20"]
+    ) == 0
+    assert field(read(campaign, "MIGRATION.md"), "plan_revision") == "2"
+    assert field(read(campaign, "DECISIONS.md"), "first_approved") == "2026-09-16"
 
 
 def test_an_amendment_is_not_counted_after_the_campaign_is_renamed(repo):
