@@ -366,12 +366,9 @@ guidance nor an assumption settles one.
 
 A missing or unrunnable application oracle is the first of these, and it is
 never `BLOCKED`. The oracle proves the same behavior with the selection flag
-off and on, so its absence changes what acceptance can mean
-rather than stopping the campaign. Stop drafting, say why parity coverage
-matters, recommend closing the gap, and offer two choices: waive the
-requirement, or add a slice that authors the case. Record the question and the
-answer in `DECISIONS.md`. Carrying it to the approval request instead asks a
-person to redesign the campaign while approving it.
+off and on, so its absence changes what acceptance can mean rather than
+stopping the campaign. The `browser test` entry in that list says what to
+recommend.
 
 Green checks and agent review are evidence, not human approval.
 

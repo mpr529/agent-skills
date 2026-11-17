@@ -466,6 +466,17 @@ def test_a_missing_oracle_is_a_stop_the_line_question():
     assert "never in the approval request" in _prose(SKILL_DIR / "playbooks/delivery.md")
 
 
+def test_the_browser_test_recommendation_is_kept_in_one_place():
+    recommendation = (
+        "recommend closing the gap, and offer exactly two choices: waive the requirement, "
+        "or add a slice that authors the case"
+    )
+
+    assert recommendation in _prose(SKILL_DIR / "playbooks/planning.md")
+    assert "recommend closing the gap" not in _prose(SKILL)
+    assert "The `browser test` entry in that list says what to recommend." in _prose(SKILL)
+
+
 def test_planning_sends_stop_the_line_questions_with_the_others():
     """In the dry run, each one found during planning cost the person a message."""
     planning = _prose(SKILL_DIR / "playbooks/planning.md")

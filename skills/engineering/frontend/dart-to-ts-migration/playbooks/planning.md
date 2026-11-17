@@ -557,7 +557,9 @@ of it:
 - `browser test`: **No browser test covers the candidate's production
   routing**, or the plan needs a browser check that neither CI nor this
   environment can run. This changes what acceptance can mean for the rest of
-  the campaign.
+  the campaign. Say why parity coverage matters, recommend closing the gap,
+  and offer exactly two choices: waive the requirement, or add a slice that
+  authors the case.
 - `modernization`: **The Dart modernization is unfinished**, or nobody can name
   the commit where it finished. Campaign work does not substitute for that
   cleanup.
