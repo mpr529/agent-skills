@@ -518,7 +518,8 @@ review the plan. Do not skip review because the plan came from a person.
 
 1. Write each question into `DECISIONS.md` as an `open` decision: the question,
    why it matters, the options, and your recommendation.
-2. Run the validator on the log, and commit it only when it passes.
+2. Run the validator on the log, and commit it only when it passes, with
+   `RUN.md` §Next action naming whose answers you are waiting for.
 3. Send the questions in one message, numbered, the highest value first, with
    each stop-the-line question you have found. Follow
    the format in [human-communication.md](human-communication.md#asking-a-question).

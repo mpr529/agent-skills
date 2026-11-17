@@ -559,6 +559,10 @@ def test_a_pending_question_goes_in_next_action():
 
     assert "Only a `blocked` campaign lists blockers" in text
     assert "put a question you are waiting on in §Next action" in text
+    assert (
+        "commit it only when it passes, with `RUN.md` §Next action naming whose answers "
+        "you are waiting for."
+    ) in _prose(SKILL_DIR / "playbooks/planning.md")
 
 
 def test_the_browser_test_recommendation_is_kept_in_one_place():
