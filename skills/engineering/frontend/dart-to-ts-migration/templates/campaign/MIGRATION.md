@@ -25,12 +25,13 @@ freezes the bytes established by each approved revision.
 
 ## Guidance
 
-Repo guidance this plan was built on, and the commit each document was read at.
-Write `None configured.` instead of a table when the contract lists no guidance.
+The documents this plan was built on, the commit each one was read at, and its
+role. Write `None configured.` instead of a table when the contract lists no
+documents.
 
-| Guidance file | Read at SHA |
-|---|---|
-| TODO(repo-relative path from docs.guidance) | TODO(short SHA) |
+| Document | Read at SHA | Role |
+|---|---|---|
+| TODO(repo-relative path from docs) | TODO(short SHA) | TODO(architecture or guidance) |
 
 **Reconciled against campaign rules:** TODO(date, and what it found: no
 conflicts, or the decisions that recorded them)

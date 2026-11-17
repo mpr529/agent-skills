@@ -66,9 +66,9 @@ PLAN_HEADINGS = [
 ]
 ACCEPTANCE = "`git diff --name-only master...<last_verified_sha>`"
 GUIDANCE_FILE = "guidance/how-we-migrate.md"
-GUIDANCE_TABLE = """| Guidance file | Read at SHA |
-|---|---|
-| `{0}` | `a1b2c3d` |
+GUIDANCE_TABLE = """| Document | Read at SHA | Role |
+|---|---|---|
+| `{0}` | `a1b2c3d` | guidance |
 
 **Reconciled against campaign rules:** 2026-07-23, no conflicts""".format(
     GUIDANCE_FILE
@@ -714,6 +714,14 @@ class ValidatorTest(unittest.TestCase):
         self.commit("seek approval recording the guidance read")
         validator.validate_campaign(self.campaign, self.root)
 
+    def test_a_table_without_the_role_column_is_still_read(self):
+        """Plans written before the template had a Role column stay valid."""
+        two_columns = GUIDANCE_TABLE.replace(" Role |", "").replace("|---|---|---|", "|---|---|")
+        self.seek_approval(self.plan_recording_guidance(two_columns.replace(" guidance |", "")))
+        self.write("DECISIONS.md", decisions(entries=ANSWERED_DECISION + "\n" + GUIDED_DECISION))
+        self.commit("seek approval with a two-column guidance table")
+        validator.validate_campaign(self.campaign, self.root)
+
     def test_a_guided_decision_must_cite_guidance_the_plan_records(self):
         """The only check that can catch a citation the agent invented."""
         self.write(
@@ -1232,6 +1240,16 @@ class TemplateTest(unittest.TestCase):
 
     def test_a_new_campaign_validates(self):
         validator.validate_campaign(self.campaign, self.root)
+
+    def test_the_guidance_table_records_each_documents_role(self):
+        """planning.md records a path, a commit, and a role for each document."""
+        text = (TEMPLATES / "MIGRATION.md").read_text(encoding="utf-8")
+        header = next(line for line in text.splitlines() if line.startswith("| Document"))
+        self.assertEqual(header, "| Document | Read at SHA | Role |")
+        row = "| `docs/architecture.md` | `a1b2c3d` | architecture |"
+        self.assertEqual(
+            validator.PROVENANCE_ROW.search(row).group("path"), "docs/architecture.md"
+        )
 
     def test_a_new_campaign_still_counts_its_questions(self):
         self.edit("DECISIONS.md", "## Still to ask", questions(11, status="open") + "\n## Still to ask")

@@ -153,9 +153,9 @@ ASSUMED_DECISION = """### D2 — assumed — Which commit finished the Dart clea
 """
 
 GUIDANCE_FILE = "guidance/how-we-migrate.md"
-GUIDANCE_TABLE = """| Guidance file | Read at SHA |
-|---|---|
-| `{0}` | `a1b2c3d` |
+GUIDANCE_TABLE = """| Document | Read at SHA | Role |
+|---|---|---|
+| `{0}` | `a1b2c3d` | guidance |
 
 **Reconciled against campaign rules:** 2026-09-16, no conflicts""".format(
     GUIDANCE_FILE
