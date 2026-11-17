@@ -47,7 +47,7 @@ rather than "application oracle", and "needs your decision" rather than
 
 ## Asking a question
 
-[Planning](planning.md#two-kinds-of-question) defines the two kinds of
+[Planning](planning.md#three-kinds-of-question) defines the three kinds of
 question, the question limit, and how to choose what to ask. This section says
 how to write a question.
 

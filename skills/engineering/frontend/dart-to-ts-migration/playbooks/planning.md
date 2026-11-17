@@ -19,17 +19,17 @@ Ask only the questions whose answers change the plan the most. Settle the rest
 from the code and the guidance, and record each one as an assumption that the
 person can overturn at approval.
 
-## Two kinds of question
+## Three kinds of question
 
-Every question you put to a person while planning is one of two kinds.
+Every question you put to a person while planning is one of three kinds.
 
 **Basic planning questions** are about how the campaign runs, not about the
 code: which campaign and candidate, whether the contract and its documents are
 right, whether to build the plan together or to draft it, and the question
-limit. Ask them all in the kickoff message, each with the answer you propose
-(step 0). They do not count toward the limit, and they do not go in the
-decision log. Do not ask who reviews the plan. [Who reviews](#who-reviews)
-says how to find out.
+limit. Step 0 asks them in the kickoff message, each with the answer you
+propose, and step 7 adds one check of the draft. They do not count toward the
+limit, and they do not go in the decision log. Do not ask who reviews the plan.
+[Who reviews](#who-reviews) says how to find out.
 
 **Architectural questions** are about the code and the migration design: where
 the seam starts and ends, what is in scope, what proves the code works today,
@@ -38,8 +38,10 @@ the plan is first approved, the question limit caps them, 10 by default. Step 5
 says how to choose them, and [What counts toward the limit](#what-counts-toward-the-limit)
 says how to count them and where the limit comes from.
 
-A stop-the-line question is an architectural question that you must always
-ask, so it does not count toward the limit. See [Stop the line](#stop-the-line).
+**Stop-the-line questions** are discoveries that change what the campaign is,
+such as a feature that no browser test covers. Ask each one when you find it,
+whatever the limit says. They do not count toward the limit.
+[Stop the line](#stop-the-line) lists them.
 
 A limit of `0` means that you ask no architectural questions. You still ask
 every stop-the-line question, and you record every other decision as an
@@ -120,10 +122,12 @@ someone else's.
 Tell the person the limit in plain words, and say that they can change it. For
 example:
 
-> I will ask at most 10 questions about the code and the migration design. For
+> I will ask at most 10 questions about the code and the migration design,
+> plus anything that would stop the campaign, which I flag when I find it. For
 > a complex migration, a higher limit can mean fewer code changes after the
-> migration. To make my assumptions more accurate and need fewer questions,
-> point me to a guidance document about how your team migrates code.
+> migration. A guidance document about how your team migrates code is the best
+> way to make my assumptions more accurate and need fewer questions. Give me
+> its path in the repo, or paste it here.
 
 Use the limit from the contract check. When `docs.guidance` already lists
 documents, say that you will use them instead of asking for one. A number the
@@ -581,8 +585,9 @@ immediately, and wait. Record each one as an `open` decision with a
 `Stop the line` field that gives the name in front of it:
 
 - `browser test`: **No browser test covers the candidate's production
-  routing**, or this environment cannot run one. This changes what acceptance
-  can mean for the rest of the campaign.
+  routing**, or the plan needs a browser check that neither CI nor this
+  environment can run. This changes what acceptance can mean for the rest of
+  the campaign.
 - `modernization`: **The Dart modernization is unfinished**, or nobody can name
   the commit where it finished. Campaign work does not substitute for that
   cleanup.
@@ -600,9 +605,8 @@ immediately, and wait. Record each one as an `open` decision with a
 - `review blocked`: **The plan review returned `blocked`** (step 8). The
   finding needs a person's decision, not a repair.
 
-These questions do not count toward `thresholds.maxArchitecturalQuestions`,
-because you must ask them. The validator refuses one that is `assumed` or
-`guided`.
+These questions do not count toward the limit, because you must ask them. The
+validator refuses one that is `assumed` or `guided`.
 
 Each of these changes what the campaign is, not how it is written. Raising one
 at the approval gate asks a person to redesign the campaign while approving it.

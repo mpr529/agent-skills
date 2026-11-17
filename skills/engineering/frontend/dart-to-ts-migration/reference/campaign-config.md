@@ -213,11 +213,12 @@ counts.
 **Default** `10`
 
 **Change it when** migrations in this repo are complex enough that a wrong
-assumption is expensive. A higher limit means more questions before the plan
-and fewer code changes after the migration. A lower limit keeps planning
-quiet, and `0` means the planner asks only the stop-the-line questions. To
-improve accuracy and get fewer questions, write down how your team migrates
-code and list it in `docs.guidance`.
+assumption is expensive. A higher limit can mean more questions before the
+plan and fewer code changes after the migration. A lower limit keeps planning
+quiet, and `0` means the planner asks only the stop-the-line questions. A
+guidance document is the best way to improve accuracy and get fewer questions:
+write down how your team migrates code, and list it in `docs.guidance` or
+paste it into the kickoff.
 
 **In the campaign** the kickoff tells you the limit. A number you choose there
 applies to that campaign only, as `question_limit` in its `DECISIONS.md`. The

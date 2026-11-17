@@ -49,8 +49,9 @@ If you would rather not be involved until the end, say so and it drafts the plan
 alone. It still records every answer it made for you, and approving the plan
 makes those answers yours.
 
-To get better assumptions and fewer questions, write down how your team
-migrates code, and list it in the repo settings as guidance.
+A guidance document is the best way to get better assumptions and fewer
+questions. Write down how your team migrates code, and list it in the repo
+settings as guidance or paste it into the kickoff.
 
 You approve the plan, and you hear about anything that blocks the campaign,
 unless the repo settings name someone else. The agent finds your GitHub handle

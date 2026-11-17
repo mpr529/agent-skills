@@ -95,13 +95,17 @@ assumption.
 **Basic planning question** — a question about how the campaign runs, not about
 the code: whether the settings are right, which documents to use, how to build
 the plan, and how many architectural questions the agent may ask. The agent
-asks all of them in its first message, with the answer it proposes for each.
+asks them in one message, with the answer it proposes for each.
 
 **Architectural question** — a question about the code and the migration
 design, such as where the seam starts and ends. Before you approve the plan,
 the agent asks at most 10 of these, unless the repo settings or your kickoff
 set another limit. It asks the ones that would cost the most if it guessed
 wrong.
+
+**Stop-the-line question** — a discovery that changes what the campaign is,
+such as a feature that no browser test covers. The agent asks it as soon as it
+finds it, whatever the limit, and it never counts toward the limit.
 
 **Assumption** — a decision the agent made without asking you, recorded with the
 evidence and its reasons. Approving the plan makes each assumption yours.

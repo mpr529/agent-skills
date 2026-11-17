@@ -30,8 +30,8 @@ Before the gate, ask only the questions whose answers change the plan the most:
 at most the question limit about the code and the design, in as few messages as
 you can. Record every answer in `DECISIONS.md`, and
 record each decision you did not ask about as an assumption, with your reasons.
-Never answer a question you asked. [Planning](playbooks/planning.md#two-kinds-of-question)
-defines the two kinds of question and the limit. After the gate, run as one
+Never answer a question you asked. [Planning](playbooks/planning.md#three-kinds-of-question)
+defines the three kinds of question and the limit. After the gate, run as one
 long session and stop only at a named gate, a technical blocker, or completion.
 
 Both halves fail the same way when you blur them. An agent that drafts through

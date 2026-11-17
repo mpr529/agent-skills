@@ -352,19 +352,24 @@ def test_the_kickoff_explains_the_documents_it_proposes():
     assert "## 3. Load the repo's architecture and guidance documents" in text
 
 
-def test_the_planning_playbook_defines_both_kinds_of_question():
+def test_the_planning_playbook_defines_every_kind_of_question():
     """One definition, so the other documents refer to it instead of drifting."""
     text = _prose(SKILL_DIR / "playbooks/planning.md")
 
-    assert "## Two kinds of question" in text
-    for term in ("**Basic planning questions**", "**Architectural questions**"):
+    assert "## Three kinds of question" in text
+    for term in (
+        "**Basic planning questions**",
+        "**Architectural questions**",
+        "**Stop-the-line questions**",
+    ):
         assert term in text, term
     assert "### What counts toward the limit" in text
     assert "`thresholds.maxArchitecturalQuestions`" in text
     for name in ("SKILL.md", "playbooks/human-communication.md"):
-        assert "planning.md#two-kinds-of-question" in (SKILL_DIR / name).read_text(
+        assert "planning.md#three-kinds-of-question" in (SKILL_DIR / name).read_text(
             encoding="utf-8"
         ), name
+    assert "**Stop-the-line question**" in _prose(SKILL_DIR / "reference/glossary.md")
 
 
 def test_the_approval_request_puts_the_costliest_assumptions_first():
@@ -404,8 +409,11 @@ def test_the_kickoff_offers_to_change_the_question_limit():
     text = _prose(SKILL_DIR / "playbooks/planning.md").replace(" > ", " ")
 
     assert "### The question limit" in text
+    assert "plus anything that would stop the campaign, which I flag when I find it" in text
     assert "a higher limit can mean fewer code changes after the migration" in text
-    assert "point me to a guidance document" in text
+    assert "is the best way to make my assumptions more accurate" in text
+    assert "Give me its path in the repo, or paste it here." in text
+    assert "means fewer" not in _prose(SKILL_DIR / "reference/campaign-config.md")
 
 
 def test_planning_no_longer_asks_one_question_at_a_time():
