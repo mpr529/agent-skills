@@ -70,40 +70,37 @@ a message, and how to record each one in `DECISIONS.md`.
 ## The approval request
 
 This is the most important thing you write. It is where a person decides, and
-where they are most likely to approve without reading. Use exactly these
-sections.
+where they are most likely to approve without reading. Keep it to about 600
+words, and link to `DECISIONS.md` and `REVIEW.md` for the rest. Use these
+sections in this order, and number only the ones you include.
 
-### 1. What you are approving
+### What you are approving
 
 One sentence. No campaign terms.
 
-### 2. What the plan will do
+### What the plan will do
 
 Three to five bullets in plain words.
 
-### 3. What you already decided
+### What you already decided
 
-List every `answered` decision from `DECISIONS.md` with the answer the person
-gave. This section confirms what they said. It is not where they meet it for
-the first time. A question they have never seen does not belong in an approval
-request. It belongs in a message you send when you find it.
+Start with one line: the question limit, where it came from (the repo default,
+or the number set for this campaign), and how many questions counted. Then give
+every `answered` decision, one line each, with the answer the person gave. A
+question they have never seen does not belong here.
 
-### 4. What your guidance decided
+### What your guidance decided
 
-List every `guided` decision with its answer and the guidance file it came
-from. Leave this section out when there are none.
+Every `guided` decision, one line each, with the guidance file it came from.
+Say that approving does not make these theirs, because their team already wrote
+them down. Leave this section out when there are none.
 
-Say plainly that approving does not make these theirs, because they already
-are: the answer came from something their team wrote down, not from you and not
-from this conversation. That is the difference between this section and the
-assumptions after it, and it is the reason they are not in the same list.
+### What approving commits you to
 
-### 5. What approving commits you to
-
-Say plainly that approving makes each `assumed` decision theirs. Rank them as
+Say that approving makes each `assumed` decision theirs. Rank them as
 [planning](planning.md#choose-what-to-ask) ranks decisions, by the cost of a
-wrong guess. Give the five that would cost the most in full: the question, what
-you chose, the evidence, and what must change if it is wrong. List the rest one
+wrong guess. Give the three that would cost the most in full, in about 50 words
+each: what you chose, and what must change if it is wrong. List the rest one
 line each, grouped by plan section, with a link to `DECISIONS.md`.
 
 Under the list, name the way out. If an assumption or a guided answer is wrong,
@@ -115,25 +112,29 @@ python3 <skill-dir>/scripts/approve_dart_to_ts_plan.py <campaign-dir> \
   --identity "Their Name" --reopen D4="why it does not fit here"
 ```
 
-That returns the decision to `open` and refuses the approval, which is the
-outcome they want: the question goes back to somebody who can answer it.
+That returns the decision to `open` and refuses the approval.
 
-### 6. What I checked
+### Changed since you saw the draft
 
-The evidence, with the exact commands and their results.
+In `together` mode, when the plan changed after the person saw the draft: at
+most three bullets.
 
-### 7. What review found
+### What review found
 
-Every finding from `REVIEW.md`, with how each was settled. Say plainly if
-something was overridden rather than fixed.
+Each finding that is still open or was overridden, one line each, then how many
+were fixed. Link to what you checked, in the pull request description.
 
-### 8. How to approve
+### How to approve
 
-The exact command, ready to copy:
+The commands, ready to copy, with the real branch, campaign directory, and
+skill path when you know them:
 
 ```bash
+git fetch origin <branch>
+git switch <branch>
 python3 <skill-dir>/scripts/approve_dart_to_ts_plan.py <campaign-dir> \
   --identity "Their Name"
+git push
 ```
 
 If they want to accept a finding rather than fix it, show them the override
@@ -144,7 +145,9 @@ form, so the decision is recorded as theirs.
 ## Other human-facing text
 
 **Pull request body.** What changed, why, how to check it, and what state the
-campaign is in. One topic per paragraph. At most six sentences per paragraph.
+campaign is in. Under "What I checked", give the evidence, with the exact
+commands and their results. One topic per paragraph. At most six sentences per
+paragraph.
 
 **`RUN.md` §Next action.** One sentence, in plain words, naming who does what.
 "Obtain named plan approval" is campaign vocabulary. "Ask Kirk to approve the
@@ -213,17 +216,3 @@ Written for the reader:
 >
 > **I recommend option 1.** This feature is only reachable through those two
 > panels, so a unit test cannot see the failure that would matter most.
->
-> What I checked: `dart run dart_dev test` in `subpackages/accessibility_tags`
-> passes 24 tests. The eight consumer tests in `document_module` pass.
->
-> What review found: three issues, all fixed. One was that the plan compared
-> changes against the wrong branch.
->
-> To approve, run:
->
-> ```bash
-> python3 <skill-dir>/scripts/approve_dart_to_ts_plan.py \
->   .agents/work/items/dart-to-typescript/accessibility-tags \
->   --identity "Your Name"
-> ```

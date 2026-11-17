@@ -378,8 +378,9 @@ Green checks and agent review are evidence, not human approval.
 
 Write every gate request in plain language, following
 [Human communication](playbooks/human-communication.md). State what the person
-is approving, what approving commits them to, what you checked, what review
-found, and the exact command to approve. A human approves a plan with:
+is approving, what approving commits them to, what review found, and the exact
+commands to approve. Link to what you checked in the pull request description.
+A human approves a plan with:
 
 ```bash
 python3 <skill-dir>/scripts/approve_dart_to_ts_plan.py <campaign-dir> \

@@ -376,13 +376,27 @@ def test_the_approval_request_puts_the_costliest_assumptions_first():
     """Nothing is still open at approval, so assumptions are what it commits to."""
     text = (SKILL_DIR / "playbooks/human-communication.md").read_text(encoding="utf-8")
     section = " ".join(
-        text.split("### 5. What approving commits you to", 1)[1].split("\n### ", 1)[0].split()
+        text.split("### What approving commits you to", 1)[1].split("\n### ", 1)[0].split()
     )
 
-    assert "Give the five that would cost the most in full" in section
+    assert "Give the three that would cost the most in full, in about 50 words each" in section
     assert "List the rest one line each, grouped by plan section" in section
     assert "--reopen" in section
     assert "What I need from you" not in text
+
+
+def test_the_approval_request_stays_short_and_copyable():
+    """The dry run's request was 1,389 words, and its approval steps were prose."""
+    text = _prose(SKILL_DIR / "playbooks/human-communication.md")
+
+    assert "Keep it to about 600 words" in text
+    assert "number only the ones you include" in text
+    assert "the question limit, where it came from" in text
+    assert "Each finding that is still open or was overridden" in text
+    assert "### Changed since you saw the draft" in text
+    assert "### What I checked" not in text
+    for command in ("git fetch origin <branch>", "git switch <branch>", "git push"):
+        assert command in text, command
 
 
 def test_a_reviewer_who_opened_the_pull_request_is_mentioned():
