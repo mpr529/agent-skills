@@ -516,6 +516,9 @@ def test_the_browser_test_recommendation_is_kept_in_one_place():
     assert recommendation in _prose(SKILL_DIR / "playbooks/planning.md")
     assert "recommend closing the gap" not in _prose(SKILL)
     assert "The `browser test` entry in that list says what to recommend." in _prose(SKILL)
+    assert "Today it would offer only options 1 and 3 below" in _prose(
+        SKILL_DIR / "playbooks/human-communication.md"
+    )
 
 
 def test_planning_sends_stop_the_line_questions_with_the_others():

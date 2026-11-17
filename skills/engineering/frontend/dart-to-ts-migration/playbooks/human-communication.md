@@ -187,7 +187,9 @@ for example: branch: integration/dart-to-ts/accessibility-tags
 
 This was posted on a real campaign, as part of an approval request. Under the
 current format it is a planning question, asked when the agent found the gap and
-recorded in `DECISIONS.md`. The writing lesson is the same either way.
+recorded in `DECISIONS.md`. The writing lesson is the same either way. Today it
+would offer only options 1 and 3 below, the two choices that
+[Stop the line](planning.md#stop-the-line) names.
 
 The original:
 
