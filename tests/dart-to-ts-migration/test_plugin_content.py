@@ -527,6 +527,9 @@ def test_the_counting_rules_are_explained_once():
         text = path.read_text(encoding="utf-8")
         for marker in ("**Raised by:**", "**Reopened:**"):
             assert marker not in text, "{0}: {1}".format(relative, marker)
+    template = _prose(SKILL_DIR / "templates/campaign/DECISIONS.md")
+    for rule in ("which ones count", "first_approved", "question_limit"):
+        assert rule not in template, rule
 
 
 def test_the_kickoff_offers_to_change_the_question_limit():

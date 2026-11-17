@@ -43,13 +43,8 @@ Number decisions `D1`, `D2`, and so on. Status is one of:
   Legal in either mode. Approval leaves these alone, because the team already
   owns the answer.
 
-Silence is not an answer. Leave the decision `open` and ask again.
-
-Until the plan is first approved, the decisions you ask count toward the
-question limit. The planning playbook says which ones count, and how to mark
-the ones that do not. Add `question_limit` to the front matter only when the
-person chose a limit for this campaign. The approval command adds
-`first_approved`.
+Silence is not an answer. Leave the decision `open` and ask again. The planning
+playbook says how this log counts toward the question limit.
 
 ### D1 — open — `<the question in a few words>`
 
