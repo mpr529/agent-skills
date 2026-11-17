@@ -402,13 +402,8 @@ keep moving.
 ### The decision log
 
 Every decision that changes the plan goes in `DECISIONS.md`: each question you
-ask, and each decision you make without asking. A conversation does not survive
-compaction, a new session, or a handover. The log does. It is also what the
-validator reads, so a question you asked but never recorded counts as never
-asked.
-
-Use `## Still to ask` for questions you know you owe but have not reached. Empty
-it before you seek approval.
+ask, and each decision you make without asking. The validator reads only the
+log, so a question you asked but never recorded counts as never asked.
 
 ### Research first
 
