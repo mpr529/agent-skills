@@ -709,9 +709,8 @@ set, no decision is `open`, and `## Still to ask` is empty. If any of those
 fails, you are not at this step. Go back to step 5.
 
 Post the approval request on the campaign pull request, following the required
-structure in [human-communication.md](human-communication.md), and request
-review from `reviewers.planApproval`, or from the `Directed by` handle in
-`WORK.md` when that key is null.
+structure in [human-communication.md](human-communication.md), and ask for
+review as [Delivery](delivery.md#when-a-cycle-ends) says.
 
 The approval request confirms decisions the person already made. It is not where
 they meet them. List every settled decision with its answer. List every

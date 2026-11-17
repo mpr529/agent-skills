@@ -161,7 +161,10 @@ request on the campaign pull request, request review from
 `reviewers.blocked`, then stop.
 
 When either key is null, request review from the `Directed by` handle in
-`WORK.md`: the person who started the campaign.
+`WORK.md`: the person who started the campaign. GitHub refuses a review request
+to the pull request's author, so when the reviewer opened the pull request
+(`gh pr view --json author`), @-mention them in your comment instead, and tell
+them in the conversation. You may also assign the pull request to them.
 
 A missing or unrunnable application oracle is never `BLOCKED`. Return
 `NEEDS_HUMAN` and ask the person, as the CI note above requires. During

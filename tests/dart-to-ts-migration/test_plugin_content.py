@@ -367,6 +367,16 @@ def test_the_planning_playbook_defines_both_kinds_of_question():
         ), name
 
 
+def test_a_reviewer_who_opened_the_pull_request_is_mentioned():
+    """GitHub refuses a review request to the pull request's author."""
+    delivery = _prose(SKILL_DIR / "playbooks/delivery.md")
+    planning = _prose(SKILL_DIR / "playbooks/planning.md")
+
+    assert "GitHub refuses a review request to the pull request's author" in delivery
+    assert "@-mention them in your comment instead" in delivery
+    assert "ask for review as [Delivery](delivery.md#when-a-cycle-ends) says" in planning
+
+
 def test_the_counting_rules_are_explained_once():
     """Every other document points at planning.md rather than restating them."""
     for relative, path in shipped_files(suffixes=(".md",)):
