@@ -398,6 +398,10 @@ time. Read the source, the tests, the evidence, and the guidance before you
 choose a single question. Delegate the searching to a subagent to protect your
 own context, then bring the findings back.
 
+Run `commands.analyze` on the candidate, and note each deprecation it reports,
+before you decide the modernization question. A deprecated API that the
+candidate still uses can mean its Dart cleanup is unfinished.
+
 Research answers questions of fact. It never answers a question of intent. If a
 finding would change scope, the definition of done, or what counts as proof,
 that is a decision. Ask it, or record it as an assumption that the person will
