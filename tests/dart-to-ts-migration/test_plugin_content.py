@@ -468,6 +468,7 @@ def test_the_kickoff_offers_to_change_the_question_limit():
     assert "a higher limit can mean fewer code changes after the migration" in text
     assert "is the best way to make my assumptions more accurate" in text
     assert "Give me its path in the repo, or paste it here." in text
+    assert "If you want a different limit for this campaign, tell me the number." in text
     assert "means fewer" not in _prose(SKILL_DIR / "reference/campaign-config.md")
 
 

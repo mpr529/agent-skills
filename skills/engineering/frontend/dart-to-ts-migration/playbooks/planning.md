@@ -117,7 +117,8 @@ example:
 > a complex migration, a higher limit can mean fewer code changes after the
 > migration. A guidance document about how your team migrates code is the best
 > way to make my assumptions more accurate and need fewer questions. Give me
-> its path in the repo, or paste it here.
+> its path in the repo, or paste it here. If you want a different limit for
+> this campaign, tell me the number.
 
 Use the limit from the contract check. When `docs.guidance` already lists
 documents, say that you will use them instead of asking for one. A number the

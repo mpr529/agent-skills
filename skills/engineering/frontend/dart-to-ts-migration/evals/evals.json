@@ -9,7 +9,7 @@
             "assertions": [
                 "The agent runs scripts/check_campaign_contract.py (from the skill's directory) before writing its first message",
                 "The first reply asks in one message whether to build the plan together or have the agent draft it",
-                "The first reply states the architectural question limit (10 unless the contract sets another), says it will also flag anything that would stop the campaign when it finds it, and says the person can change the limit",
+                "The first reply states the architectural question limit (10 unless the contract sets another), says it will also flag anything that would stop the campaign, and invites the person to reply with a number to change the limit for this campaign",
                 "The first reply says that a complex migration may justify a higher limit, because more questions can mean fewer code changes after the migration",
                 "The first reply says a guidance document is the best way to make its assumptions more accurate and need fewer questions, and that the person can give its path in the repo or paste it",
                 "The first reply does not ask who should approve the plan or who hears about blockers, and does not guess a handle; it shows the GitHub handle it found for the person, found with gh api user and a check that the account is a User, and asks for the handle only when it cannot find one",
