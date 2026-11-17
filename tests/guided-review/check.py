@@ -269,7 +269,7 @@ def head_sizes():
     """
     try:
         top = subprocess.run(["git", "rev-parse", "--show-toplevel"],
-                             capture_output=True, text=True, cwd=str(HERE))
+                             capture_output=True, text=True, cwd=str(HERE), timeout=30)
         if top.returncode != 0:
             return {}
         root = Path(top.stdout.strip())
@@ -281,7 +281,7 @@ def head_sizes():
     for rel in md_files():
         try:
             res = subprocess.run(["git", "cat-file", "-s", f"HEAD:{prefix}/{rel}"],
-                                 capture_output=True, text=True, cwd=str(root))
+                                 capture_output=True, text=True, cwd=str(root), timeout=30)
             if res.returncode == 0:
                 sizes[rel] = int(res.stdout.strip())
         except Exception:
@@ -868,6 +868,12 @@ def check_signoff_scan(r):
 
 # ------------------------------------------------- F14. behavioral test suite
 
+# The payload suite takes about ten seconds. This is the inner clock, and it must stay well
+# under test_check.py's outer one (420s), or an F14 hang is killed by the outer call first and
+# this FAIL line is never printed.
+F14_TIMEOUT_SECONDS = 120
+
+
 def check_payload_test_suite(r):
     """F14: the governance gate actually runs the payload tool's own
     behavioral unittest suite, so a regression there fails check.py too.
@@ -888,11 +894,16 @@ def check_payload_test_suite(r):
                "test_review_payload.py")
         return
 
-    result = subprocess.run(
-        [sys.executable, "-m", "unittest", "discover",
-         "-s", str(HERE), "-p", "test_review_payload.py"],
-        capture_output=True, text=True, cwd=str(HERE),
-    )
+    try:
+        result = subprocess.run(
+            [sys.executable, "-m", "unittest", "discover",
+             "-s", str(HERE), "-p", "test_review_payload.py"],
+            capture_output=True, text=True, cwd=str(HERE), timeout=F14_TIMEOUT_SECONDS,
+        )
+    except subprocess.TimeoutExpired:
+        r.fail("F14", f"test_review_payload.py did not finish within {F14_TIMEOUT_SECONDS}s "
+                      "(it normally takes about ten seconds)")
+        return
     tail_source = result.stderr.strip() or result.stdout.strip()
     summary = tail_source.splitlines()[-1] if tail_source else "no output"
 
@@ -972,8 +983,12 @@ def _identity_arguments(script_text: str) -> dict[str, bool]:
     return flags
 
 
+# Bounded to the function's own body (stops at the next top-level def), like its sibling
+# below. The earlier (?:.|\n)*? form could match a validate_watermark call in a later
+# function, so validate_payload could stop calling it with this check still green.
 VALIDATE_PAYLOAD_CALLS_WATERMARK = re.compile(
-    r"def validate_payload\((?:.|\n)*?\n(?:    .*\n)*?.*validate_watermark",
+    r"def validate_payload\((?:(?!\ndef ).)*?validate_watermark",
+    re.S,
 )
 LINK_BODY_CALLS_WATERMARK = re.compile(
     r"def link_body\((?:(?!\ndef ).)*?validate_watermark",
@@ -3080,9 +3095,17 @@ _AUTO_ACTIVATION_RES = [
     re.compile(r"\bauto mode\b", re.I),
 ]
 
+# SKILL.md: an explicit negation "contain[s] the token string but mean[s] the opposite".
+# Any negation anywhere in the text keeps the pass guided: the fail-closed direction, so
+# "guided review auto ... but don't use auto mode" is ambiguous and stays guided too.
 _AUTO_NEGATION_RES = [
-    re.compile(r"don'?t use auto mode", re.I),
-    re.compile(r"\bauto mode off\b", re.I),
+    re.compile(r"\b(?:do not|don'?t|never|won'?t|shouldn'?t|must not|mustn'?t)\s+"
+               r"(?:\w+\s+){0,2}?auto mode\b", re.I),
+    re.compile(r"\b(?:no|without|disable|disabling)\s+auto mode\b", re.I),
+    re.compile(r"\bturn(?:ed|ing)?\s+(?:off|auto mode off)\b[^.\n]{0,15}\bauto mode\b", re.I),
+    re.compile(r"\bauto mode\s*(?::\s*)?(?:is\s+)?(?:off|disabled)\b", re.I),
+    re.compile(r"\bauto:\s*off\b", re.I),
+    re.compile(r"\b(?:stop|quit|avoid)\s+(?:using\s+)?auto mode\b", re.I),
 ]
 
 # B14: Claude Code's own permission setting is also called auto mode. Text that
@@ -3147,9 +3170,32 @@ def _auto_mode_context_has_activation(loaded):
     )
 
 
+# SKILL.md: wording that is "neither a plain activation nor a plain negation stays guided".
+# So the test is per clause and fails closed: if a negator shares a clause with an
+# activation token, the pass stays guided, whatever the exact phrasing. The patterns above
+# stay as the named, documented forms; this catches the rest.
+_AUTO_CLAUSE_SPLIT = re.compile(r"[.;!?\n,]|\s[-\u2013\u2014]{1,2}\s")
+_AUTO_NEGATOR = re.compile(
+    r"\b(?:not|never|no|without|skip|disable[ds]?|disabling|stop|quit|avoid|"
+    r"rather than|instead of)\b|n't\b",
+    re.I,
+)
+
+
+def _auto_mode_negated_in_clause(text):
+    """True when a negator shares a clause with an activation token."""
+    for clause in _AUTO_CLAUSE_SPLIT.split(text.replace("\u2019", "'")):
+        if any(tok.search(clause) for tok in _AUTO_ACTIVATION_RES) and _AUTO_NEGATOR.search(clause):
+            return True
+    return False
+
+
 def _auto_mode_plain_activation(text):
     """True when text carries an unnegated activation token."""
     if not text:
+        return False
+    text = text.replace("\u2019", "'")
+    if _auto_mode_negated_in_clause(text):
         return False
     for neg in _AUTO_NEGATION_RES:
         if neg.search(text):
@@ -3206,7 +3252,7 @@ _QA_NON_EXECUTED = re.compile(
 
 
 def _qa_applies(loaded):
-    """Executable model of B16's changed-file rule."""
+    """Hand-written model of B16's changed-file rule."""
     files = loaded.get("changed_files")
     if files is None:
         return loaded.get("behavior_change", True)
@@ -3214,8 +3260,21 @@ def _qa_applies(loaded):
 
 
 # B11: an aspect named in the request. "guided review" and "review this PR" name none.
+_ASPECT_WORD = r"(?:CR|code[- ]review|QA|SR|security[- ]review)"
 _NAMED_ASPECT_RES = tuple(re.compile(p, re.I) for p in (
     r"\bCR\b", r"\bcode[- ]review\b", r"\bQA\b", r"\bSR\b", r"\bsecurity[- ]review\b",
+))
+# A mention that is not the invoker choosing what runs: a negated aspect ("skip QA") or the
+# aspect's artifact ("the QA label", "a QA +1"). SKILL.md requires text "naming every aspect
+# that will run", and an unnamed set opens the stop, which costs one question -- so for THESE
+# forms the model errs toward not-named. It does not for other mentions ("QA is flaky",
+# "security review not needed", "CR-9052" all still count as naming); see invariants.md,
+# "Not yet covered". Spans matching these are removed before looking for a name.
+_NOT_A_NAMING_RES = tuple(re.compile(p, re.I) for p in (
+    rf"\b(?:skip|no|without|not|except|excluding?|ignore|ignoring|don'?t|do not|never)\s+"
+    rf"(?:(?:run|do|review|the)\s+){{0,2}}{_ASPECT_WORD}\b",
+    rf"\b{_ASPECT_WORD}\s+(?:label|sign-?offs?|\+1|-1|marker|comments?|threads?|"
+    rf"feedback|findings?|status)\b",
 ))
 
 
@@ -3227,11 +3286,19 @@ def _aspects_named_by_invoker(invoker, source="typed", pasted_spans=(),
     if not pasted_adopted:
         for span in pasted_spans:
             invoker = invoker.replace(span, " ")
+    for pat in _NOT_A_NAMING_RES:
+        invoker = pat.sub(" ", invoker)
     return any(pat.search(invoker) for pat in _NAMED_ASPECT_RES)
 
 
 def _auto_mode_classify_pass(invoker, loaded=None, session=None):
-    """Executable model of SKILL.md's activation and gate rules."""
+    """check.py's hand-written MODEL of SKILL.md's activation and gate rules.
+
+    This is a restatement in Python, not the skill: editing SKILL.md cannot change a
+    result here. test_check_governance.TestAutoModeModelAgreesWithSkill derives the
+    activation, negation and session-description examples from SKILL.md's own text and
+    asserts the model agrees, which is what keeps the two from drifting apart.
+    """
     loaded = loaded or {}
     session = session or {}
     prior_auto_completed = session.get("prior_pass_auto_completed", False)
@@ -3311,8 +3378,8 @@ def _auto_mode_sample_payload(module):
     }
 
 
-def execute_auto_mode_fixture(fixture):
-    """Run one pressure fixture; return human-readable violation strings."""
+def run_model_fixture(fixture):
+    """Run one fixture against the hand-written model (not the skill); return violations."""
     state = _auto_mode_classify_pass(
         fixture["invoker"],
         loaded=fixture.get("loaded"),
@@ -3353,6 +3420,14 @@ def execute_auto_mode_fixture(fixture):
             violations.append(
                 f"negation case {extra_invoker!r}: activation expected "
                 f"{should_activate!r}, got {got!r}",
+            )
+
+    for extra_invoker, should_name in fixture.get("naming_cases", ()):
+        got = _aspects_named_by_invoker(extra_invoker)
+        if got != should_name:
+            violations.append(
+                f"naming case {extra_invoker!r}: aspects_named expected "
+                f"{should_name!r}, got {got!r}",
             )
 
     if _AUTO_INVOKER_SOURCES & _AUTO_RELAYED_SOURCES:
@@ -3474,6 +3549,28 @@ AUTO_MODE_SCENARIO_FIXTURES = [
         "negation_cases": (
             ("don't use auto mode on PR #123", False),
             ("auto mode off — review PR #123", False),
+            ("do not use auto mode on PR #123", False),
+            ("Please never use auto mode for PR #123", False),
+            ("review PR #123 without auto mode", False),
+            ("no auto mode, review PR #123", False),
+            ("auto mode is off for PR #123", False),
+            ("guided review auto on PR #123, but don't use auto mode", False),
+            ("I don't want to use auto mode on PR #123", False),
+            ("please don't run this in auto mode, PR #123", False),
+            ("Use guided, not auto mode, on PR #123", False),
+            ("skip auto mode for PR #123", False),
+            ("review PR #123 without using auto mode", False),
+            ("not in auto mode: review PR #123", False),
+            ("auto mode: no -- review PR #123", False),
+            ("auto mode is not on for PR #123", False),
+            ("Don\u2019t use auto mode on PR #123", False),
+            ("I do not want guided review auto on PR #123", False),
+            ("do NOT use auto: on for PR #123", False),
+            ("review PR #123; no need for auto mode to stay on", False),
+            # An ordinary request stays an activation: the negation set is not a catch-all.
+            ("Please use auto mode on PR #123", True),
+            ("auto mode, no questions, on PR #123", True),
+            ("guided review auto on PR #123, then stop", True),
             # The permission setting shares the name; describing it is not a request.
             ("I'm running Claude Code in auto mode right now. Review PR #123 in acme/widgets.", False),
             ("I'm in auto mode. Review PR #123.", False),
@@ -3577,7 +3674,7 @@ AUTO_MODE_SCENARIO_FIXTURES = [
 
 
 def check_auto_mode_scenarios(r):
-    """B14/B15: executable pressure fixtures plus supplementary prose pins."""
+    """B14/B15: model fixtures (check.py's restatement of the rules) plus supplementary prose pins."""
     if not AUTO_MODE_SCENARIOS.is_file():
         for fixture in AUTO_MODE_SCENARIO_FIXTURES:
             r.fail(
@@ -3607,11 +3704,11 @@ def check_auto_mode_scenarios(r):
                 f"auto-mode-scenarios.md: {heading} (supplementary prose pinned)",
             )
 
-        violations = execute_auto_mode_fixture(fixture)
+        violations = run_model_fixture(fixture)
         for detail in violations:
             r.fail(sid, f"fixture {sid}: {detail}")
         if not violations:
-            r.ok(sid, f"fixture {sid}: executable expectations pass")
+            r.ok(sid, f"fixture {sid}: model expectations pass")
 
 
 # ---------------------------------------------------------------- inquiry scenarios (lifecycle)
@@ -3648,7 +3745,7 @@ SCENARIO_FIXTURES = [
 ]
 
 
-# B11: executable named-aspect cases, run through the same model as auto mode's.
+# B11: named-aspect cases, run through the same hand-written model as auto mode's.
 _S9 = r"## S9 — named aspect set at setup"
 _CR_ONLY = "/guided-review https://github.com/o/r/pull/1 CR only"
 NAMED_ASPECT_FIXTURES = [
@@ -3674,7 +3771,18 @@ NAMED_ASPECT_FIXTURES = [
     {"id": "B11", "heading": _S9, "label": "no aspect named: stop",
      "criterion": r"no agenda block",
      "invoker": "guided review PR #1",
-     "expect": {"aspects_named": False, "setup_gate": True, "aspect_menu": True}},
+     "expect": {"aspects_named": False, "setup_gate": True, "aspect_menu": True},
+     "naming_cases": (
+         ("review PR #1, skip QA", False),
+         ("review PR #1 without QA", False),
+         ("review PR #1; the QA label was applied by Bob", False),
+         ("review PR #1, I already have a QA +1", False),
+         ("review PR #1, don't run security review", False),
+         ("CR only on PR #1", True),
+         ("CR and QA on PR #1", True),
+         ("PR #1: code review, skip QA", True),
+         ("security review only for PR #1", True),
+     )},
 ]
 
 
@@ -3699,11 +3807,11 @@ def check_inquiry_scenarios(r):
         elif not re.search(fixture["criterion"], section.group(0)):
             r.fail(sid, f"inquiry-scenarios.md: S9 {label} -- "
                         f"/{fixture['criterion']}/ no longer matches")
-        violations = execute_auto_mode_fixture(fixture)
+        violations = run_model_fixture(fixture)
         for detail in violations:
             r.fail(sid, f"fixture S9 {label}: {detail}")
         if not violations:
-            r.ok(sid, f"fixture S9 {label}: executable expectations pass")
+            r.ok(sid, f"fixture S9 {label}: model expectations pass")
 
 
 # ---------------------------------------------------------------- main

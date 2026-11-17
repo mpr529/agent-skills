@@ -18,6 +18,8 @@ HERE = Path(__file__).resolve().parent
 SKILL = Path(os.environ.get("GUIDED_REVIEW_SKILL",
                             HERE.parents[1] / "skills" / "devex" / "local-development" / "guided-review")).resolve()
 SCRIPT = SKILL / "scripts" / "review_payload.py"
+# Every call is a fast local script run (the whole suite takes seconds); a hang is a bug.
+SUBPROCESS_TIMEOUT = 60
 COMMIT_ID = "a" * 40
 WATERMARK_IDENTITY = {
     "github_user": "tomdeering",
@@ -202,7 +204,7 @@ def run_verify(
     ]
     for reference in allow_reference or []:
         cmd.extend(["--allow-reference", reference])
-    return subprocess.run(cmd, capture_output=True, text=True)
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=SUBPROCESS_TIMEOUT)
 
 
 def run_link(body_path, links_path, output_path, allow_unlinked=None, identifiers=None):
@@ -221,7 +223,7 @@ def run_link(body_path, links_path, output_path, allow_unlinked=None, identifier
         cmd.extend(["--allow-unlinked", identifier])
     for identifier in identifiers or []:
         cmd.extend(["--identifier", identifier])
-    return subprocess.run(cmd, capture_output=True, text=True)
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=SUBPROCESS_TIMEOUT)
 
 
 def run_check_anchors(diff_path, comments_path):
@@ -237,6 +239,7 @@ def run_check_anchors(diff_path, comments_path):
         ],
         capture_output=True,
         text=True,
+        timeout=SUBPROCESS_TIMEOUT,
     )
 
 
@@ -269,7 +272,7 @@ def run_link_from_comments(
         cmd.extend(["--allow-unlinked", identifier])
     for identifier in identifiers or []:
         cmd.extend(["--identifier", identifier])
-    return subprocess.run(cmd, capture_output=True, text=True)
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=SUBPROCESS_TIMEOUT)
 
 
 def run_assemble(
@@ -298,7 +301,7 @@ def run_assemble(
         mode,
     ]
     cmd.extend(_watermark_identity_args())
-    return subprocess.run(cmd, capture_output=True, text=True)
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=SUBPROCESS_TIMEOUT)
 
 
 def run_watermark(body_path, output_path, append_path=None, **identity):
@@ -316,7 +319,7 @@ def run_watermark(body_path, output_path, append_path=None, **identity):
     if append_path is not None:
         cmd.extend(["--append", str(append_path)])
     cmd.extend(_watermark_identity_args(merged))
-    return subprocess.run(cmd, capture_output=True, text=True)
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=SUBPROCESS_TIMEOUT)
 
 
 class TestAssemble(unittest.TestCase):
@@ -1418,7 +1421,7 @@ class TestCliModeDefault(unittest.TestCase):
                 str(output_path),
             ]
             cmd.extend(_watermark_identity_args())
-            result = subprocess.run(cmd, capture_output=True, text=True)
+            result = subprocess.run(cmd, capture_output=True, text=True, timeout=SUBPROCESS_TIMEOUT)
             self.assertEqual(result.returncode, 0, result.stderr)
             payload = json.loads(output_path.read_text(encoding="utf-8"))
             self.assertEqual(payload["event"], "APPROVE")
@@ -1451,7 +1454,7 @@ class TestCliModeDefault(unittest.TestCase):
                 "--post-security",
                 "no",
             ]
-            result = subprocess.run(cmd, capture_output=True, text=True)
+            result = subprocess.run(cmd, capture_output=True, text=True, timeout=SUBPROCESS_TIMEOUT)
             self.assertEqual(result.returncode, 0, result.stderr)
 
 
@@ -2371,7 +2374,7 @@ class TestWatermarkCli(unittest.TestCase):
                 "--skill",
                 "guided-review",
             ]
-            result = subprocess.run(cmd, capture_output=True, text=True)
+            result = subprocess.run(cmd, capture_output=True, text=True, timeout=SUBPROCESS_TIMEOUT)
             self.assertNotEqual(result.returncode, 0)
             stderr = result.stderr
             self.assertRegex(stderr, r"STOP:.*required --github-user")
@@ -2487,7 +2490,7 @@ class TestWatermarkAssemble(unittest.TestCase):
                 "--skill",
                 "guided-review",
             ]
-            result = subprocess.run(cmd, capture_output=True, text=True)
+            result = subprocess.run(cmd, capture_output=True, text=True, timeout=SUBPROCESS_TIMEOUT)
             self.assertNotEqual(result.returncode, 0)
             stderr = result.stderr
             self.assertRegex(stderr, r"STOP:.*required --github-user")
@@ -2519,7 +2522,7 @@ class TestWatermarkAssemble(unittest.TestCase):
                 "--github-user",
                 "tomdeering",
             ]
-            result = subprocess.run(cmd, capture_output=True, text=True)
+            result = subprocess.run(cmd, capture_output=True, text=True, timeout=SUBPROCESS_TIMEOUT)
             self.assertNotEqual(result.returncode, 0)
             stderr = result.stderr
             self.assertRegex(stderr, r"STOP:.*required --skill")
@@ -3430,7 +3433,7 @@ class TestScanPr(unittest.TestCase):
                 cmd.extend(["--inline-comments", str(inline_path)])
             if head is not None:
                 cmd.extend(["--head", head])
-            return subprocess.run(cmd, capture_output=True, text=True)
+            return subprocess.run(cmd, capture_output=True, text=True, timeout=SUBPROCESS_TIMEOUT)
 
     def _pr(self, reviews=None, comments=None, head=None):
         return {
@@ -3884,7 +3887,7 @@ class TestNonUtf8Input(unittest.TestCase):
                 with self.subTest(command=name):
                     result = subprocess.run(
                         [sys.executable, str(SCRIPT), *map(str, args)],
-                        capture_output=True, text=True,
+                        capture_output=True, text=True, timeout=SUBPROCESS_TIMEOUT,
                     )
                     self.assertEqual(result.returncode, 1, result.stderr)
                     self.assertRegex(result.stderr, r"STOP: cannot read")
@@ -3976,7 +3979,7 @@ class TestVerifyReply(unittest.TestCase):
             path.write_text(stamp_test_watermark(text), encoding="utf-8")
             return subprocess.run(
                 [sys.executable, str(SCRIPT), "verify-reply", "--body", str(path), *extra],
-                capture_output=True, text=True,
+                capture_output=True, text=True, timeout=SUBPROCESS_TIMEOUT,
             )
 
     def test_plain_guided_reply_passes(self):
@@ -4036,7 +4039,7 @@ class TestVerifyReply(unittest.TestCase):
     def test_missing_file_stops_cleanly(self):
         result = subprocess.run(
             [sys.executable, str(SCRIPT), "verify-reply", "--body", "/nonexistent/x.md"],
-            capture_output=True, text=True,
+            capture_output=True, text=True, timeout=SUBPROCESS_TIMEOUT,
         )
         self.assertEqual(result.returncode, 1)
         self.assertIn("STOP: cannot read", result.stderr)
