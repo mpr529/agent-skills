@@ -74,7 +74,9 @@ message.
 
 This is the most important thing you write. It is where a person decides, and
 where they are most likely to approve without reading. Keep it to about 600
-words, and link to `DECISIONS.md` and `REVIEW.md` for the rest. Use these
+words, and link to `DECISIONS.md` and `REVIEW.md` for the rest. When the branch
+is not on GitHub yet, give those as paths in the repo, and leave out the
+commands that reach GitHub: `git fetch`, the merge, and `git push`. Use these
 sections in this order, and number only the ones you include.
 
 ### What you are approving

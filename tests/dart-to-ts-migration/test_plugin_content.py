@@ -450,6 +450,10 @@ def test_the_approval_request_stays_short_and_copyable():
     assert "### Changed since you saw the draft" in text
     assert "### What I checked" not in text
     assert 'Point to what you checked by its heading, "What I checked" in the pull' in text
+    assert (
+        "When the branch is not on GitHub yet, give those as paths in the repo, and leave out "
+        "the commands that reach GitHub"
+    ) in text
     assert "Link to what you checked" not in text
     assert "Link to what you checked" not in _prose(SKILL)
 
