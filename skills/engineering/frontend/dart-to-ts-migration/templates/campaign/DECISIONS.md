@@ -15,6 +15,10 @@ compacted, the session ends, and the next run cannot tell a settled question
 from one nobody asked. A decision that lives only in chat gets made twice, or
 silently guessed.
 
+A question the repo's own guidance already answers is not put to a person. It is
+recorded as `guided`, citing the document, so the record says where the answer
+came from and the next reader can check it.
+
 `planning_mode` is one of:
 
 - `unset` — nobody chose yet. Ask how to build the plan before you write any
@@ -36,7 +40,8 @@ Number decisions `D1`, `D2`, and so on. Status is one of:
   Legal in either mode. Approval leaves these alone, because the team already
   owns the answer.
 
-The planning playbook says how this log counts toward the question limit.
+Silence is not an answer. Leave the decision `open` and ask again. The planning
+playbook says how this log counts toward the question limit.
 
 ### D1 — open — `<the question in a few words>`
 
