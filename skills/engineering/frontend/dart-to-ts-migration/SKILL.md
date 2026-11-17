@@ -69,7 +69,8 @@ Resume a campaign in this order:
 3. Reconstruct state, as cycle step 1 says, and run
    `python3 <skill-dir>/scripts/validate_dart_to_ts_campaign.py`. If it fails, fix
    the state before you do anything else. When it names `Directed by`, ask
-   the person for their GitHub handle.
+   the person for their GitHub handle. If `RUN.md` records a
+   `last_verified_sha`, adding the line means verifying that slice again.
 
 The branch layout comes from the contract's `branches` block and from
 `campaignRoot`:

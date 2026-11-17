@@ -49,8 +49,8 @@ cp <skill-dir>/reference/campaign.config.example.json \
 The validator does not need the file. It reads only `campaignRoot`,
 `branches.prBase`, the two `reviewers` keys, `thresholds.continueMaxAttempts`,
 and `thresholds.maxArchitecturalQuestions`, and each one has a built-in default.
-While a reviewer key is null, `WORK.md` must give a person's GitHub handle in
-`Directed by`.
+While a reviewer key is null, a campaign with a `RUN.md` that is not `COMPLETE`
+must give a person's GitHub handle in `Directed by`.
 Keys you do set are deep-merged over the defaults; a malformed file is ignored
 with a warning and the defaults apply. The `campaignRoot` key tells the
 validator which directory to scan (default

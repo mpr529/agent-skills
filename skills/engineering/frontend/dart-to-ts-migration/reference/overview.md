@@ -222,9 +222,9 @@ Actions example, exit codes, and how the repo root is resolved.
 
 ### From 0.6.0
 
-No campaign-state migration. Planning now asks one kickoff message of basic
-questions, then at most `thresholds.maxArchitecturalQuestions` questions about
-the code, and records the rest as assumptions.
+Planning now asks one kickoff message of basic questions, then at most
+`thresholds.maxArchitecturalQuestions` questions about the code, and records
+the rest as assumptions.
 
 Check your settings file:
 
@@ -243,10 +243,12 @@ python3 <skill-dir>/scripts/check_campaign_contract.py
   means the person who starts each campaign. 0.6.0 required both, so your file
   already names someone. Keep a handle only when that person reviews every
   campaign in the repo.
-- A campaign registered with 0.6.0 has no `Directed by` line in `WORK.md`, and
-  the validator refuses it while a reviewer key is `null`. Add that line to
-  each campaign that is still running, with the GitHub handle of the person
-  who started it.
+- A campaign registered with 0.6.0 has no `Directed by` line in `WORK.md`.
+  While a reviewer key is `null`, the validator refuses a campaign that can
+  still send a request: one whose `RUN.md` result is not `COMPLETE`. Add the
+  line to each, with the GitHub handle of the person who started it. If its
+  `RUN.md` records a `last_verified_sha`, the campaign must verify that slice
+  again.
 
 ### From 0.5.1
 

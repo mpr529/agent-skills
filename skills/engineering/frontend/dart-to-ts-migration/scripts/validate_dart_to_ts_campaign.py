@@ -262,18 +262,25 @@ def validate_bullet_section(path: Path, label: str, text: str) -> None:
             raise ValidationError(f"{path}: {label} must contain bullets only")
 
 
-def validate_work(path: Path, config: dict[str, Any]) -> None:
+def validate_work(path: Path) -> None:
     body = path.read_text(encoding="utf-8")
     required = {"Goal", "Boundaries", "Prerequisite status", "Human completion criteria"}
     found = set(re.findall(r"^## (.+?)\s*$", body, re.MULTILINE))
     if body.startswith("---") or required - found:
         raise ValidationError(f"{path}: invalid WORK.md charter")
 
-    # A null reviewer key sends approval or blockers to the person who started
-    # the campaign, so a wrong handle sends them to nobody.
+
+def validate_director(path: Path, config: dict[str, Any]) -> None:
+    """Require the handle that a null reviewer key sends requests to.
+
+    A wrong handle sends them to nobody. Only a campaign that can still send a
+    request needs one, so the caller skips WORK.md alone, which is a
+    registration whose state lives on its own branch, and a COMPLETE campaign.
+    """
     reviewers = campaign_config.CampaignConfig.from_mapping(config)
     if reviewers.plan_approval_reviewer and reviewers.blocked_reviewer:
         return
+    body = path.read_text(encoding="utf-8")
     line = DIRECTED_BY.search(body)
     handle = line.group("handle").strip().strip("`").strip() if line else ""
     if GITHUB_LOGIN.fullmatch(handle) and handle.lower() not in UNFILLED_HANDLES:
@@ -726,15 +733,17 @@ def validate_campaign(
         if (directory / name).is_file()
     }
     if present == {"WORK.md"}:
-        validate_work(directory / "WORK.md", config)
+        validate_work(directory / "WORK.md")
         return
     if present != {"WORK.md", "MIGRATION.md", "RUN.md"}:
         raise ValidationError(f"{directory}: require WORK.md alone or all three files")
-    validate_work(directory / "WORK.md", config)
+    validate_work(directory / "WORK.md")
     migration = read(directory / "MIGRATION.md")
     validate_migration(migration, root, pr_base)
     run = read(directory / "RUN.md")
     validate_run(run, migration, root)
+    if run.meta["result"] != "COMPLETE":
+        validate_director(directory / "WORK.md", config)
     validate_placeholders(migration, str(run.meta["phase"]))
     validate_attempts(run, config["thresholds"]["continueMaxAttempts"])
     validate_decisions(directory, str(run.meta["phase"]))

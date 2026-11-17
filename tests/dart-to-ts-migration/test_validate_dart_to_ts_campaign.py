@@ -1122,6 +1122,30 @@ class ValidatorTest(unittest.TestCase):
                 self.write("RUN.md", text)
                 self.reject(message)
 
+    def test_a_complete_campaign_needs_no_directed_by(self):
+        """It sends no more requests, so a registration from 0.6.0 still validates."""
+        self.write("WORK.md", WORK.replace("**Directed by:** `octocat`\n", ""))
+        semantic = self.commit("a registration from before Directed by")
+        self.write_complete(semantic=semantic)
+        self.commit("record run approval")
+        validator.validate_campaign(self.campaign, self.root)
+
+    def test_a_running_campaign_needs_directed_by(self):
+        self.write("WORK.md", WORK.replace("**Directed by:** `octocat`\n", ""))
+        semantic = self.commit("a registration from before Directed by")
+        self.write(
+            "RUN.md",
+            run(
+                phase="implementation",
+                plan_gate="approved",
+                semantic=semantic,
+                action="Implement the next slice.",
+                evidence=[f"Slice verified at {semantic}."],
+            ),
+        )
+        self.commit("back to implementation")
+        self.reject("Directed by must give the GitHub handle")
+
     def test_work_only_and_partial_discovery(self):
         parent = self.root / ".agents/work/items/dart-to-typescript"
         work_only = parent / "work-only"
@@ -1219,13 +1243,18 @@ class TemplateTest(unittest.TestCase):
 
 
 class DirectedByTest(unittest.TestCase):
-    """A null reviewer key sends the plan to the person in Directed by."""
+    """A null reviewer key sends the plan to the person in Directed by.
+
+    These campaigns are new, so they are planning and can still send requests.
+    """
 
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
         self.campaign = self.root / ".agents/work/items/dart-to-typescript/test"
         self.campaign.mkdir(parents=True)
+        (self.campaign / "MIGRATION.md").write_text(plan(), encoding="utf-8")
+        (self.campaign / "RUN.md").write_text(run(), encoding="utf-8")
 
     def tearDown(self):
         self.temp.cleanup()
@@ -1281,6 +1310,15 @@ class DirectedByTest(unittest.TestCase):
 
     def test_no_handle_is_needed_when_the_contract_names_both_reviewers(self):
         self.validate("", {"planApproval": "lead-wk", "blocked": "platform-wk"})
+
+    def test_a_registration_alone_is_not_checked(self):
+        """On the default branch, WORK.md alone is all a campaign leaves.
+
+        Its requests come from its own branch, where the rest of its state is.
+        """
+        (self.campaign / "MIGRATION.md").unlink()
+        (self.campaign / "RUN.md").unlink()
+        self.validate("")
 
 
 class QuestionLimitTest(unittest.TestCase):
