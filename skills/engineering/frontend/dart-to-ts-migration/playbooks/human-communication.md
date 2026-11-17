@@ -98,14 +98,10 @@ Three to five bullets in plain words.
 
 ### 3. What you already decided
 
-List every decision from `DECISIONS.md` with the answer the person gave. This
-section confirms what they said. It is not where they meet it for the first
-time. A question they have never seen does not belong in an approval request. It
-belongs in a message you send when you find it.
-
-List every `assumed` decision separately, and say plainly that approving makes
-each one theirs. Put the assumptions that would cost the most if wrong first,
-and give the reason for each.
+List every `answered` decision from `DECISIONS.md` with the answer the person
+gave. This section confirms what they said. It is not where they meet it for
+the first time. A question they have never seen does not belong in an approval
+request. It belongs in a message you send when you find it.
 
 ### 4. What your guidance decided
 
@@ -115,10 +111,18 @@ from. Leave this section out when there are none.
 Say plainly that approving does not make these theirs, because they already
 are: the answer came from something their team wrote down, not from you and not
 from this conversation. That is the difference between this section and the
-assumptions above it, and it is the reason they are not in the same list.
+assumptions after it, and it is the reason they are not in the same list.
 
-End the section by naming the way out. If a guided answer is wrong, out of
-date, or stretched to fit this candidate, they send it back rather than
+### 5. What approving commits you to
+
+Say plainly that approving makes each `assumed` decision theirs. Rank them as
+[planning](planning.md#choose-what-to-ask) ranks decisions, by the cost of a
+wrong guess. Give the five that would cost the most in full: the question, what
+you chose, the evidence, and what must change if it is wrong. List the rest one
+line each, grouped by plan section, with a link to `DECISIONS.md`.
+
+Under the list, name the way out. If an assumption or a guided answer is wrong,
+out of date, or stretched to fit this candidate, they send it back rather than
 approving around it:
 
 ```bash
@@ -129,32 +133,16 @@ python3 <skill-dir>/scripts/approve_dart_to_ts_plan.py <campaign-dir> \
 That returns the decision to `open` and refuses the approval, which is the
 outcome they want: the question goes back to somebody who can answer it.
 
-### 5. What I need from you
-
-Number each remaining decision. For each one give:
-
-- the option, in plain words;
-- what it costs;
-- what risk it accepts; and
-- whether it can be changed later.
-
-A decision with no stated consequence is not a decision, it is a formality.
-
-### 6. My recommendation
-
-Name the option you would choose and say why. You have read the code and they
-have not. Withholding your view is not neutrality, it is abdication.
-
-### 7. What I checked
+### 6. What I checked
 
 The evidence, with the exact commands and their results.
 
-### 8. What review found
+### 7. What review found
 
 Every finding from `REVIEW.md`, with how each was settled. Say plainly if
 something was overridden rather than fixed.
 
-### 9. How to approve
+### 8. How to approve
 
 The exact command, ready to copy:
 

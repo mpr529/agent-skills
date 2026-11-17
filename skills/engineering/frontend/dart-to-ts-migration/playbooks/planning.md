@@ -708,27 +708,9 @@ Check the state the validator checks, before the person does: `planning_mode` is
 set, no decision is `open`, and `## Still to ask` is empty. If any of those
 fails, you are not at this step. Go back to step 5.
 
-Post the approval request on the campaign pull request, following the required
-structure in [human-communication.md](human-communication.md), and ask for
-review as [Delivery](delivery.md#when-a-cycle-ends) says.
-
-The approval request confirms decisions the person already made. It is not where
-they meet them. List every settled decision with its answer. List every
-`assumed` decision as something they are about to own by approving, with the
-ones that would cost the most if wrong first. List every `guided` decision in
-its own section as something their team already owns.
-
-Those three lists say different things about who decided, so do not merge them.
-Filing a written team convention next to an agent's guess either inflates what
-the approver has to review or quietly downgrades their own guidance to
-guesswork.
-
-The request must end with the exact command:
-
-```bash
-python3 <skill-dir>/scripts/approve_dart_to_ts_plan.py <campaign-dir> \
-  --identity "Their Name"
-```
+Post the approval request on the campaign pull request, in the sections that
+[human-communication.md](human-communication.md#the-approval-request) gives,
+and ask for review as [Delivery](delivery.md#when-a-cycle-ends) says.
 
 Never edit the approval fields yourself, and never treat a comment as approval.
 A named human approving the plan is the safety property this whole methodology
