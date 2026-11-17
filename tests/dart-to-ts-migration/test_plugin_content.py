@@ -446,6 +446,9 @@ def test_the_approval_request_stays_short_and_copyable():
     assert "Each finding that is still open or was overridden" in text
     assert "### Changed since you saw the draft" in text
     assert "### What I checked" not in text
+    assert 'Point to what you checked by its heading, "What I checked" in the pull' in text
+    assert "Link to what you checked" not in text
+    assert "Link to what you checked" not in _prose(SKILL)
 
     raw = (SKILL_DIR / "playbooks/human-communication.md").read_text(encoding="utf-8")
     block = raw.split("### How to approve", 1)[1].split("```bash\n", 1)[1].split("```", 1)[0]

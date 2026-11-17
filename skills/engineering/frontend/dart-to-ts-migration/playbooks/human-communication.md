@@ -122,7 +122,8 @@ most three bullets.
 ### What review found
 
 Each finding that is still open or was overridden, one line each, then how many
-were fixed. Link to what you checked, in the pull request description.
+were fixed. Point to what you checked by its heading, "What I checked" in the
+pull request description, rather than by a link.
 
 ### How to approve
 
