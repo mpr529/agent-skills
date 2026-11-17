@@ -590,8 +590,8 @@ immediately, and wait. Record each one as an `open` decision with a
 - `guidance conflict`: **The repo's guidance contradicts a campaign rule.** Say
   what each one requires, recommend a resolution, and wait. You do not pick a
   side.
-- `review blocked`: **The plan review returned `blocked`** (step 8). The
-  finding needs a person's decision, not a repair.
+- `review blocked`: **The plan review returned `blocked`, or its last round
+  left a finding open** (step 8). The finding needs a person's decision.
 
 These questions do not count toward the limit, because you must ask them. The
 validator refuses one that is `assumed` or `guided`.
@@ -681,9 +681,10 @@ Record it as a new decision in `DECISIONS.md`, with
 Escalate like this. Leave `phase: planning` and set `result: NEEDS_HUMAN`. An
 unsettled plan is not ready to approve, so it does not move to
 `awaiting-plan-approval`, and the validator rejects that phase while a finding
-is open. Keep each open finding in `REVIEW.md`. Put the decision to the person
-in plain words, and say what you recommend. They either direct a repair or
-accept the finding with `--override` when they approve.
+is open. Keep each open finding in `REVIEW.md`. Record the decision it needs as
+an `open` decision marked `- **Stop the line:** review blocked`, put it to the
+person in plain words, and say what you recommend. They either direct a repair
+or accept the finding with `--override` when they approve.
 
 **Record.** Write `REVIEW.md` from the template. Findings are numbered, each
 with severity, location, evidence, repair, and status. The digest binds the
