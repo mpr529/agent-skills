@@ -466,6 +466,14 @@ def test_a_missing_oracle_is_a_stop_the_line_question():
     assert "never in the approval request" in _prose(SKILL_DIR / "playbooks/delivery.md")
 
 
+def test_a_pending_question_goes_in_next_action():
+    """The validator allows only `- None.` in Blockers outside the blocked phase."""
+    text = _prose(SKILL_DIR / "playbooks/human-communication.md")
+
+    assert "Only a `blocked` campaign lists blockers" in text
+    assert "put a question you are waiting on in §Next action" in text
+
+
 def test_the_browser_test_recommendation_is_kept_in_one_place():
     recommendation = (
         "recommend closing the gap, and offer exactly two choices: waive the requirement, "

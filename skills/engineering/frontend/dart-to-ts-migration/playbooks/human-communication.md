@@ -153,7 +153,9 @@ paragraph.
 "Obtain named plan approval" is campaign vocabulary. "Ask Kirk to approve the
 plan before TypeScript work starts" is not.
 
-**`RUN.md` §Blockers.** Say what is stuck and what would unstick it.
+**`RUN.md` §Blockers.** Only a `blocked` campaign lists blockers: say what is
+stuck and what would unstick it. Otherwise write `- None.`, and put a question
+you are waiting on in §Next action.
 
 **Status.** Do not report a terminal token as though it were a sentence. Say
 what happened and what you need.
