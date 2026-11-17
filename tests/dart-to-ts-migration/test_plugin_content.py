@@ -409,6 +409,19 @@ def test_the_approval_request_stays_short_and_copyable():
     assert reopen.splitlines()[-1] == "# git push"
 
 
+def test_each_question_keeps_to_about_100_words():
+    """The second dry run's question messages were its longest, at 804 and 836 words."""
+    text = _prose(SKILL_DIR / "playbooks/human-communication.md")
+    evals = json.loads((SKILL_DIR / "evals/evals.json").read_text(encoding="utf-8"))["evals"]
+
+    assert "**Keep each question to about 100 words.**" in text
+    assert "The person must be able to answer from the message alone." in text
+    assert (
+        "Leave the rest of the evidence in the question's `DECISIONS.md` entry, and give its ID."
+    ) in text
+    assert any("Each question is about 100 words" in a for a in evals[2]["assertions"])
+
+
 def test_a_reviewer_who_opened_the_pull_request_is_mentioned():
     """GitHub refuses a review request to the pull request's author."""
     delivery = _prose(SKILL_DIR / "playbooks/delivery.md")

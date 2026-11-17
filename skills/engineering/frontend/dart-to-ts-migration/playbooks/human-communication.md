@@ -57,6 +57,11 @@ Each question states:
 3. the options, in plain words, when you have them; and
 4. which one you would choose, and why.
 
+**Keep each question to about 100 words.** Give why it matters in one line,
+each option in one line with what it costs, and your recommendation with its
+reason. The person must be able to answer from the message alone. Leave the
+rest of the evidence in the question's `DECISIONS.md` entry, and give its ID.
+
 Never ask someone to answer in campaign vocabulary. Translate it for them, take
 their plain answer, and record the campaign term yourself.
 
