@@ -143,8 +143,7 @@ technical blocker goes elsewhere, to `reviewers.blocked`.
 **Controls** who the agent escalates a blocker to.
 
 **Default** `null`, which means the person who starts the campaign, as
-recorded in `WORK.md`. With null, the person who directs the campaign handles
-its blockers too.
+recorded in `WORK.md`.
 
 **Change it when** blockers in this repo go to a named escalation contact,
 such as a platform team.

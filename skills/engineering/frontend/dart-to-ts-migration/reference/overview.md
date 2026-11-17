@@ -208,9 +208,8 @@ Actions example, exit codes, and how the repo root is resolved.
 
 ### From 0.6.0
 
-Planning now asks one kickoff message of basic questions, then at most
-`thresholds.maxArchitecturalQuestions` questions about the code, and records
-the rest as assumptions.
+Planning now asks at most `thresholds.maxArchitecturalQuestions` questions
+about the code, and records the rest as assumptions.
 
 Check your settings file:
 

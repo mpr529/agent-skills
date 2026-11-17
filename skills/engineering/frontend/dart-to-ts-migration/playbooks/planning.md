@@ -336,8 +336,8 @@ been compared against the campaign rules.
 ## 4. Choose how to build the plan
 
 `DECISIONS.md` ships with `planning_mode: unset`, and the validator refuses to
-let an unset campaign ask for approval, so this choice is not optional. Ask it
-in the kickoff message, with your recommendation. Record the answer as
+let an unset campaign ask for approval, so this choice is not optional. Record
+the answer as
 `planning_mode: together` or `planning_mode: draft` in `DECISIONS.md`.
 
 Offer two options in plain words:
@@ -410,7 +410,7 @@ Settle each one from the evidence when you can. The code may also raise
 decisions that this list does not name. Treat those the same way.
 
 When the evidence for 4, 5, or 6 comes up empty, or 7 needs a shared API, the
-decision becomes a stop-the-line question. Ask it whatever the limit says.
+decision becomes a stop-the-line question.
 
 ### Choose what to ask
 
