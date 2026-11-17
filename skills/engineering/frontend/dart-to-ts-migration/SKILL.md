@@ -360,8 +360,7 @@ Return `NEEDS_HUMAN` when:
 Planning questions are a fourth case, and they are answered in the conversation
 rather than at a gate. Some discoveries change what the campaign is. The
 [stop-the-line list](playbooks/planning.md#stop-the-line) names them and says
-when to ask each one. They do not count toward the question limit, and neither
-guidance nor an assumption settles one.
+when to ask each one. Neither guidance nor an assumption settles one.
 
 A missing or unrunnable application oracle is the first of these, and it is
 never `BLOCKED`. The oracle proves the same behavior with the selection flag
