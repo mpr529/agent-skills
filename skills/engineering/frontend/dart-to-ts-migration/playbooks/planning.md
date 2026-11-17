@@ -21,31 +21,14 @@ person can overturn at approval.
 
 ## Three kinds of question
 
-Every question you put to a person while planning is one of three kinds.
-
-**Basic planning questions** are about how the campaign runs, not about the
-code: which campaign and candidate, whether the contract and its documents are
-right, whether to build the plan together or to draft it, and the question
-limit. Step 0 asks them in the kickoff message, each with the answer you
-propose, and step 7 adds one check of the draft. They do not count toward the
-limit, and they do not go in the decision log. Do not ask who reviews the plan.
-[Who reviews](#who-reviews) says how to find out.
-
-**Architectural questions** are about the code and the migration design: where
-the seam starts and ends, what is in scope, what proves the code works today,
-what cleans up what the feature creates, and which slice comes first. Until
-the plan is first approved, the question limit caps them, 10 by default. Step 5
-says how to choose them, and [What counts toward the limit](#what-counts-toward-the-limit)
-says how to count them and where the limit comes from.
-
-**Stop-the-line questions** are discoveries that change what the campaign is,
-such as a feature that no browser test covers. Ask each one whatever the limit
-says. They do not count toward the limit.
-[Stop the line](#stop-the-line) lists them.
-
-A limit of `0` means that you ask no architectural questions. You still ask
-every stop-the-line question, and you record every other decision as an
-assumption.
+- **Basic planning questions** are about how the campaign runs, not the code.
+  [Step 0](#0-take-the-kickoff) asks them in the kickoff message.
+- **Architectural questions** are about the code and the migration design.
+  [The question limit](#what-counts-toward-the-limit) caps them until the plan
+  is first approved, and a limit of `0` means you ask none.
+- **Stop-the-line questions** are discoveries that change what the campaign
+  is. Ask each one whatever the limit says. [Stop the line](#stop-the-line)
+  lists them.
 
 The steps below run in order, with two exceptions. The kickoff message in step
 0 carries the work of step 1 and the question of step 4, so the person answers
@@ -489,8 +472,7 @@ the person can raise the limit.
 
 Do not ask a person to re-decide something their own team wrote down. Record it
 as `guided`, cite the file, the section if it has one, and the commit you read
-it at, and move to the next decision. A `guided` decision does not count toward
-the limit.
+it at, and move to the next decision.
 
 Write the entry as fully as any other: the question, what it changes, the
 options, and why this answer fits. A `guided` decision that only says "the
@@ -577,8 +559,7 @@ of it:
 - `review blocked`: **The plan review returned `blocked`, or its last round
   left a finding open** (step 8). The finding needs a person's decision.
 
-These questions do not count toward the limit, because you must ask them. The
-validator refuses one that is `assumed` or `guided`.
+The validator refuses one that is `assumed` or `guided`.
 
 **When to ask.** One that you find before you send your questions goes in
 that message, unless its answer changes what you research next: then ask it
