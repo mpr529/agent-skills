@@ -317,12 +317,37 @@ def test_the_kickoff_proposes_the_contract_and_reads_it_back():
     text = _prose(SKILL_DIR / "playbooks/planning.md")
 
     assert "check_campaign_contract.py --json" in text
-    for label in ('"from your settings file"', '"proposed by me"', '"built-in default"'):
+    for label in (
+        '"from your settings file"',
+        '"from your message"',
+        '"proposed by me"',
+        '"built-in default"',
+    ):
         assert label in text, label
     assert "Show only the values you propose, the ones whose check failed" in text
     assert "Keep the message to about 350 words" in text
     assert '"Does this look right?"' in text
     assert "Then run the contract check again on the file you wrote" in text
+
+
+def test_the_kickoff_takes_a_handle_or_guidance_from_the_person():
+    """In the second dry run, the person named a guidance file and no rule said what to do with it."""
+    text = _prose(SKILL_DIR / "playbooks/planning.md")
+
+    assert (
+        "A kickoff carries a slug, and perhaps the person's GitHub handle or a guidance "
+        "document, which you read back for them to confirm."
+    ) in text
+    assert "A kickoff carries a slug and nothing else" not in text
+    assert (
+        "A document the person gives you, by path or pasted, is a proposed `guidance` entry "
+        "even when the settings file sets that list."
+    ) in text
+    assert "Save pasted text as a file in the repo, commit it with the settings file in step 2" in text
+    assert (
+        "When `docs.guidance` already lists documents, or the person has given you one, "
+        "say that you will use them instead of asking for one."
+    ) in text
 
 
 def test_the_kickoff_finds_the_reviewer_instead_of_asking():

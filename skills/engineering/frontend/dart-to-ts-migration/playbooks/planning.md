@@ -37,8 +37,9 @@ decision nobody made, go back to step 5.
 
 ## 0. Take the kickoff
 
-A kickoff carries a slug and nothing else. Policy comes from the contract or
-from the person, never from prompt text.
+A kickoff carries a slug, and perhaps the person's GitHub handle or a guidance
+document, which you read back for them to confirm. Any other policy comes from
+the contract or from the person, never from prompt text.
 
 **Ask the basic planning questions in one message.** Do the work of step 1
 first: run the contract check, propose values, and find the documents. Then
@@ -106,7 +107,8 @@ example:
 > here. If you want a different limit for this campaign, tell me the number.
 
 Use the limit from the contract check. When `docs.guidance` already lists
-documents, say that you will use them instead of asking for one. A number the
+documents, or the person has given you one, say that you will use them instead
+of asking for one. A number the
 person chooses changes this campaign only: write it as `question_limit` in the
 front matter of `DECISIONS.md` in step 2. To change it later, commit the change
 by itself, with a message that names the person and their reason. The repo
@@ -158,12 +160,15 @@ Give each document a proposed role: `architecture` for a document that says
 how the repo is built, `guidance` for one that says how the team wants
 migrations done, or leave it out. Propose a role only for a list that you
 searched. Skip the search when the settings file sets both lists, even to empty
-lists.
+lists. A document the person gives you, by path or pasted, is a proposed
+`guidance` entry even when the settings file sets that list. Save pasted text
+as a file in the repo, commit it with the settings file in step 2, and tell the
+person its path.
 
 **Read it back.** Show only the values you propose, the ones whose check
 failed, and any that would surprise the person, such as a pull request base
 that is not the default branch. Mark each one "from your settings file",
-"proposed by me", or "built-in default", and say in one line that everything
+"from your message", "proposed by me", or "built-in default", and say in one line that everything
 else comes from the settings file or the defaults. Do not print raw JSON: a
 person cannot tell a default from a choice by looking at it.
 
