@@ -16,14 +16,8 @@ TypeScript code. Removing the Dart code, and removing the flag checks from
 the TypeScript code and from the functional tests, comes after that trial. It
 is not part of the campaign.
 
-**Planning is a conversation. Everything after it is not.** Until you approve
-the plan, the agent asks you only the questions that matter most: by default,
-at most 10 about the code and the migration design. It answers the rest from
-the code and your team's guidance, and it shows you each of those answers as
-an assumption that you can overturn. It writes every question, answer, and
-assumption into the campaign's decision log, so nothing is decided twice and
-nothing is quietly guessed. Once you approve, it runs for hours without you and
-stops only at the next gate.
+**Planning is a conversation. Everything after it is not.** Once you approve the
+plan, the agent runs for hours without you and stops only at the next gate.
 
 You do not need to learn the methodology to run a campaign. The agent asks you
 what it needs, in plain language. [`reference/glossary.md`](glossary.md)
@@ -48,14 +42,6 @@ messages as it can, has the plan reviewed, and then asks you to approve it.
 If you would rather not be involved until the end, say so and it drafts the plan
 alone. It still records every answer it made for you, and approving the plan
 makes those answers yours.
-
-A guidance document is the best way to get better assumptions and fewer
-questions. Write down how your team migrates code, and list it in the repo
-settings as guidance or paste it into the kickoff.
-
-You approve the plan, and you hear about anything that blocks the campaign,
-unless the repo settings name someone else. The agent finds your GitHub handle
-itself, and asks for it only when it cannot.
 
 ### Resume a campaign
 
