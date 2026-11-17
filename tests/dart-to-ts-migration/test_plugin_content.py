@@ -528,9 +528,18 @@ def test_each_reviewer_key_routes_only_its_own_request():
     ) in planning
     assert "nobody gets that key's request" in planning
     assert "A reviewer key that is null means this person." in _prose(SKILL)
-    for name in ("SKILL.md", "playbooks/planning.md", "playbooks/delivery.md"):
+    for name in (
+        "SKILL.md",
+        "playbooks/planning.md",
+        "playbooks/delivery.md",
+        "reference/campaign-config.md",
+    ):
         text = _prose(SKILL_DIR / name)
-        for slip in ("either key", "approves the plan and hears about blockers"):
+        for slip in (
+            "either key",
+            "approves the plan and hears about blockers",
+            "approve a plan or help with a blocker",
+        ):
             assert slip not in text, (name, slip)
 
 

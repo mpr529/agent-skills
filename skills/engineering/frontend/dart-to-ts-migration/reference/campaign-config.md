@@ -52,8 +52,7 @@ confusing shell error.
 
 **Nobody can be asked to review.** When a reviewer key is null, the agent asks
 the person who started the campaign, and it does not start until it has their
-GitHub handle. Without one, nobody can be asked to approve a plan or help with
-a blocker.
+GitHub handle.
 
 ---
 
