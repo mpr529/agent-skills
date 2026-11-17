@@ -406,6 +406,11 @@ def test_a_reviewer_who_opened_the_pull_request_is_mentioned():
 
     assert "GitHub refuses a review request to the pull request's author" in delivery
     assert "@-mention them in your comment instead" in delivery
+    assert (
+        "Whichever handle gets the request, check who opened the pull request first"
+    ) in delivery
+    assert "When you cannot write to GitHub" in delivery
+    assert "give the request in the conversation instead" in delivery
     assert "ask for review as [Delivery](delivery.md#when-a-cycle-ends) says" in planning
 
 
