@@ -409,6 +409,16 @@ def test_the_approval_request_stays_short_and_copyable():
     assert reopen.splitlines()[-1] == "# git push"
 
 
+def test_the_guided_decisions_take_one_line():
+    """Approving does not make them the person's, so listing each one cost words for nothing."""
+    text = _prose(SKILL_DIR / "playbooks/human-communication.md")
+    section = text.split("### What your guidance decided", 1)[1].split("###", 1)[0]
+
+    assert "One line: the ID of each `guided` decision" in section
+    assert "answered six decisions: D9 (rule 2), D10 (rule 7)" in section
+    assert "Every `guided` decision, one line each" not in text
+
+
 def test_each_question_keeps_to_about_100_words():
     """The second dry run's question messages were its longest, at 804 and 836 words."""
     text = _prose(SKILL_DIR / "playbooks/human-communication.md")

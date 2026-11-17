@@ -94,9 +94,12 @@ question they have never seen does not belong here.
 
 ### What your guidance decided
 
-Every `guided` decision, one line each, with the guidance file it came from.
-Say that approving does not make these theirs, because their team already wrote
-them down. Leave this section out when there are none.
+One line: the ID of each `guided` decision, with the file and the rule or
+section it came from, and that approving does not make these theirs, because
+their team already wrote them down. For example: "Your guidance in
+`docs/migrating.md` answered six decisions: D9 (rule 2), D10 (rule 7), D17
+(rule 3), D18 (rule 6), D19 (rule 9), and D23 (rule 4). Approving does not make
+them yours." Leave this section out when there are none.
 
 ### What approving commits you to
 
