@@ -319,6 +319,8 @@ def test_the_kickoff_proposes_the_contract_and_reads_it_back():
     assert "check_campaign_contract.py --json" in text
     for label in ('"from your settings file"', '"proposed by me"', '"built-in default"'):
         assert label in text, label
+    assert "Show only the values you propose, the ones whose check failed" in text
+    assert "Keep the message to about 350 words" in text
     assert '"Does this look right?"' in text
     assert "Then run the contract check again on the file you wrote" in text
 
@@ -342,9 +344,7 @@ def test_the_kickoff_explains_the_documents_it_proposes():
 
     for rule in (
         "Propose a role only for a list that you searched.",
-        "the plan's boundaries and ownership are checked against architecture "
-        "documents, and a missing one draws only a note;",
-        "a guidance document that is kept outside the repo can be handed over",
+        "Name the documents in at most two sentences",
         "Write each list you searched for: the documents the person confirmed "
         "for it, or an empty list when there are none.",
     ):

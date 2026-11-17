@@ -70,11 +70,12 @@ the documents. Then send one message that covers:
   recommendation (step 4);
 - the question limit, and how to change it (see
   [The question limit](#the-question-limit)); and
-- the person's GitHub handle, only when you cannot find it (see
+- the GitHub handle you found for the person, or a request for it (see
   [Who reviews](#who-reviews)).
 
 Propose an answer for each one, so that the person can confirm all of them in
-one reply. End the message with one question: "Does this look right?"
+one reply. Keep the message to about 350 words, and end it with one question:
+"Does this look right?"
 
 When the kickoff names no candidate and the slug does not identify one, ask for
 the candidate first, by itself. Step 1 searches near the candidate, so the rest
@@ -169,42 +170,24 @@ fill it:
 - decision records; and
 - migration guides and TypeScript guides.
 
-Give each document a proposed role and a one-line reason. The role is
-`architecture` for a document that says how the repo is built, `guidance` for
-one that says how the team wants migrations done, or leave it out. Propose a
-role only for a list that you searched. Skip the search when the settings file
-sets both lists, even to empty lists.
+Give each document a proposed role: `architecture` for a document that says
+how the repo is built, `guidance` for one that says how the team wants
+migrations done, or leave it out. Propose a role only for a list that you
+searched. Skip the search when the settings file sets both lists, even to empty
+lists.
 
-**Read it back.** Present the contract in plain language, grouped by what each
-value controls. Mark each value "from your settings file", "proposed by me", or
-"built-in default". Do not print raw JSON as the main display; a user cannot
-tell a default from a choice by looking at JSON.
+**Read it back.** Show only the values you propose, the ones whose check
+failed, and any that would surprise the person, such as a pull request base
+that is not the default branch. Mark each one "from your settings file",
+"proposed by me", or "built-in default", and say in one line that everything
+else comes from the settings file or the defaults. Do not print raw JSON: a
+person cannot tell a default from a choice by looking at it.
 
-Cover at least: the branch the campaign runs on, the branch the pull request
-targets, who approves the plan, who hears about blockers, the commands that
-prove the Dart code works, the commands that prove the TypeScript code works,
-where the browser tests live, whether this environment can run them, the
-documents in `docs.architecture` and `docs.guidance`, and the question limit.
-
-Name the documents even though you read them later, in step 3. It costs one
-line, and it is the cheapest moment for someone to say "that file is out of
-date" — before a plan is built on it.
-
-The read-back goes in the kickoff message, which asks one question: "Does this
-look right?" Walk individual values only if the answer is no.
-
-**Explain the documents.** If you searched for documents, give each one with
-its proposed role in the read-back, and explain in plain words:
-
-- the plan's boundaries and ownership are checked against architecture
-  documents, and a missing one draws only a note;
-- guidance can answer planning questions, and the decision log records those
-  answers as `guided`;
-- a guidance file that the campaign cannot read stops the campaign;
-- the lists go into the shared settings file, so later campaigns read them too;
-  and
-- a guidance document that is kept outside the repo can be handed over
-  (step 3).
+Name the documents in at most two sentences: each one with its role, and that
+the lists go into the shared settings file, so later campaigns read them too.
+You read them later, in step 3, but this is the cheapest moment for someone to
+say "that file is out of date". Walk individual values only if the answer to
+"Does this look right?" is no.
 
 **Write only what the person confirmed.** Write each list you searched for:
 the documents the person confirmed for it, or an empty list when there are
