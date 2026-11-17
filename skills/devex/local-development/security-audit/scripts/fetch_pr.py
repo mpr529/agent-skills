@@ -448,6 +448,13 @@ def analyze_aviary(files, changed_files, base_text, head_text, fetch_failed=None
         out["verdict"] = "⚠️ Overly broad"
         out["detail"] = f"not evaluated: aviary.yaml not retrievable ({refs}); review manually"
         return out
+    if base_text is None and head_text is None and any(
+            f.get("filename") == "aviary.yaml" and f.get("status") != "removed" for f in files):
+        # both fetches 404ed although the PR touches the file: not "unchanged", just unreadable
+        out["parse_error"] = "aviary.yaml not retrievable (changed in PR, absent at both refs)"
+        out["verdict"] = "⚠️ Overly broad"
+        out["detail"] = "not evaluated: aviary.yaml not retrievable; review manually"
+        return out
     note = "file list truncated; aviary.yaml compared by content" if truncated else None
     out["changed"] = base_text != head_text
     if base_text is not None and head_text is None:
@@ -524,6 +531,17 @@ def wrap_long_lines(diff, width=WRAP_AT):
         out.append(line[:width])
         out.extend(WRAP_MARK + line[i:i + width] for i in range(width, len(line), width))
     return "\n".join(out), wrapped
+
+
+def binary_diff_files(diff):
+    """b-side names of files whose diff section carries no readable content (binary patches)."""
+    names = []
+    sections = re.split(r"^(?=diff --git )", diff, flags=re.M)
+    for sec in sections:
+        m = re.match(r"diff --git a/(.+) b/(.+)\n", sec)
+        if m and re.search(r"^(Binary files .* differ|GIT binary patch)$", sec, re.M):
+            names.append(m.group(2))
+    return names
 
 
 def diff_file_names(diff):
@@ -613,6 +631,7 @@ def _fetch_into(out_dir, repo, number):
         diff, unreviewed = _fallback_diff(files)
         diff_source = "files_api"
         diff_fallback_reason = (e.stderr or str(e)).strip()[:LINE_CAP]
+    unreviewed = sorted(set(unreviewed) | set(binary_diff_files(diff)))
     diff, wrapped_lines = wrap_long_lines(diff)  # before the cap so the cap bounds the final size
     diff_truncated = False
     raw = diff.encode("utf-8")

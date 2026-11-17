@@ -359,6 +359,18 @@ class Aviary(unittest.TestCase):
         self.assertFalse(b["aviary.json"]["changed"])
         self.assertTrue(b["aviary.json"]["files_truncated"])
 
+    def test_both_404_but_file_changed_is_not_unchanged(self):
+        a = fp.analyze_aviary([{"filename": "aviary.yaml", "status": "added"}], 1, None, None)
+        self.assertEqual(a["verdict"], "⚠️ Overly broad")
+        self.assertIn("not retrievable", a["parse_error"])
+        self.assertFalse(a["changed"])
+
+    def test_binary_diff_files_listed(self):
+        d = ("diff --git a/x.py b/x.py\n--- a/x.py\n+++ b/x.py\n@@ -1 +1 @@\n-a\n+b\n"
+             "diff --git a/img.png b/img.png\nBinary files a/img.png and b/img.png differ\n"
+             "diff --git a/k.bin b/k.bin\nGIT binary patch\nliteral 3\n")
+        self.assertEqual(fp.binary_diff_files(d), ["img.png", "k.bin"])
+
     def test_broad_patterns(self):
         for pat, invalid in ((".*", False), (".+", False), ("^src/", False), ("lib/", False), ("*", True)):
             with self.subTest(pat=pat):

@@ -51,7 +51,8 @@ Read `references/audit-prompt.md`, replace `{PR_REF}` with `<owner>/<repo>#<N>`,
 Audit the eight domains from the prompt against `diff.patch`. Rules:
 
 - A domain the diff does not touch is `N/A`, except Secrets, which has no `N/A` option: `✅ None detected` or `⚠️ Findings`.
-- If `diff_lines` is 0 (a rename-only or binary-only PR), nothing could be read: every domain is `⚠️ not reviewable`, naming the `unreviewed` files, never `N/A` or `✅` (Secrets included).
+- If `diff_lines` is 0, or every changed file is listed in `unreviewed` (a rename-only or binary-only PR; binary diffs still emit headers, so `diff_lines` is not 0 for them), nothing could be read: every domain is `⚠️ not reviewable`, naming the `unreviewed` files, never `N/A` or `✅` (Secrets included).
+- Secrets is never `✅ None detected` while `unreviewed` is non-empty: say the unreviewed files could not be checked for secrets.
 - Deleted files: audit the removal only for weakened controls (for example a removed security header or check).
 - Binary or generated files: list them as skipped under Detailed findings.
 - Secrets: cite `file:line` and show only the first four characters of the value, masking the rest.
