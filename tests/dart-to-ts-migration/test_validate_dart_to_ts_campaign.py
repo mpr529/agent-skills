@@ -694,10 +694,11 @@ class ValidatorTest(unittest.TestCase):
         validator.validate_campaign(self.campaign, self.root)
 
     def test_an_unfilled_guidance_section_blocks_approval(self):
-        """The template's own placeholder is not a recorded result."""
-        self.seek_approval(
-            self.plan_recording_guidance("| TODO(path) | TODO(short SHA) |")
-        )
+        """A table with no rows is not a recorded result.
+
+        The template's own TODO( row is refused earlier, as a placeholder.
+        """
+        self.seek_approval(self.plan_recording_guidance("| Document | Read at SHA |\n|---|---|"))
         self.commit("seek approval with the guidance template unfilled")
         self.reject("Guidance section records nothing")
 
