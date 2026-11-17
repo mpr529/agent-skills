@@ -2,7 +2,6 @@
 Run: python3 -m unittest discover -s tests/security-audit -v   (from the repo root)
 """
 import os
-import re
 import sys
 import unittest
 
