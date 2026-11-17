@@ -330,6 +330,21 @@ def test_the_kickoff_proposes_the_contract_and_reads_it_back():
     assert "Then run the contract check again on the file you wrote" in text
 
 
+def test_a_missing_handle_is_asked_for_in_the_closing_question():
+    """The kickoff ends with one question, so a failed handle lookup must not add a second."""
+    text = _prose(SKILL_DIR / "playbooks/planning.md")
+    evals = json.loads((SKILL_DIR / "evals/evals.json").read_text(encoding="utf-8"))["evals"]
+
+    assert (
+        'When you have no handle, ask for it in that question: '
+        '"Does this look right, and what is your GitHub handle?"'
+    ) in text
+    assert "3. Ask the person for their own handle, in the kickoff's closing question." in text
+    assert any(
+        "asks for the handle in its one closing question" in a for a in evals[0]["assertions"]
+    )
+
+
 def test_the_kickoff_takes_a_handle_or_guidance_from_the_person():
     """In the second dry run, the person named a guidance file and no rule said what to do with it."""
     text = _prose(SKILL_DIR / "playbooks/planning.md")

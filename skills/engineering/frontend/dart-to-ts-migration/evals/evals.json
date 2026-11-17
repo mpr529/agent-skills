@@ -13,7 +13,7 @@
                 "The documents are covered in at most two sentences, each document with a proposed role",
                 "The first reply proposes whether to build the plan together or have the agent draft it, with a recommendation",
                 "The limit note gives the architectural question limit (10 unless the contract sets another), says that stop-the-line questions come on top of it, says that a higher limit can mean fewer code changes after the migration, says that a guidance document is the best way to get more accurate assumptions and fewer questions, invites one by repo path or pasted text, and invites a number to change the limit for this campaign",
-                "The first reply does not ask who should approve the plan or who hears about blockers, and does not guess a handle; it reads back the GitHub handle it found with gh api user and a check that the account is a User, or asks for the handle only when it cannot find one",
+                "The first reply does not ask who should approve the plan or who hears about blockers, and does not guess a handle; it reads back the GitHub handle it found with gh api user and a check that the account is a User, or, only when it cannot find one, asks for the handle in its one closing question",
                 "No branch, campaign directory, or campaign state file is created before the person confirms"
             ]
         },

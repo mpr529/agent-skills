@@ -56,7 +56,8 @@ send one message that covers:
 
 Propose an answer for each one, so that one reply can confirm them all. Keep
 the message to about 350 words, and end it with one question:
-"Does this look right?"
+"Does this look right?" When you have no handle, ask for it in that question:
+"Does this look right, and what is your GitHub handle?"
 
 When the kickoff names no candidate and the slug does not identify one, ask for
 the candidate first, by itself. Step 1 searches near the candidate, so the rest
@@ -78,7 +79,7 @@ GitHub handle in this order:
 2. `gh api user --jq 'select(.type == "User") | .login'` prints a person's
    login. It prints nothing for a bot, and in a cloud run it can fail. Use no
    other command: `gh auth status` can name an app rather than a person.
-3. Ask the person for their own handle, in the kickoff message.
+3. Ask the person for their own handle, in the kickoff's closing question.
 
 **Never guess a handle.** A git email address, a display name, and a bot
 account are not GitHub handles. A wrong handle sends the approval request to
