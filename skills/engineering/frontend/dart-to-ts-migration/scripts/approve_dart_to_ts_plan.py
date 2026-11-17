@@ -33,7 +33,8 @@ fit, send it back instead of approving around it::
     --reopen D4="TanStack Query is right generally, not for this streaming case"
 
 That returns the decision to ``open``, records who reopened it and why, and
-refuses the approval. Somebody answers the question, and you approve again.
+refuses the approval. Push the branch so the agent sees it. Once somebody
+answers, bring your copy of the branch up to date and approve again.
 
 If you disagree with a finding rather than wanting it fixed, override it::
 
@@ -585,8 +586,10 @@ def main(argv: Optional[List[str]] = None) -> int:
             identifiers = reopen(campaign, Path(root), identity, date, reopens)
             print(
                 "Sent {0} back to be answered, as {1} on {2}.\n"
-                "The plan is not approved. Once somebody answers, run this "
-                "command again.".format(", ".join(identifiers), identity, date)
+                "The plan is not approved. Once somebody answers, update the "
+                "branch and run this command again.\n"
+                "Push the branch now, so the agent sees what you sent "
+                "back.".format(", ".join(identifiers), identity, date)
             )
             return 1
         revision = approve(campaign, Path(root), identity, date, overrides)

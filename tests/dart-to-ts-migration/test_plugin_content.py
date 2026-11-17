@@ -395,8 +395,18 @@ def test_the_approval_request_stays_short_and_copyable():
     assert "Each finding that is still open or was overridden" in text
     assert "### Changed since you saw the draft" in text
     assert "### What I checked" not in text
-    for command in ("git fetch origin <branch>", "git switch <branch>", "git push"):
-        assert command in text, command
+
+    raw = (SKILL_DIR / "playbooks/human-communication.md").read_text(encoding="utf-8")
+    block = raw.split("### How to approve", 1)[1].split("```bash\n", 1)[1].split("```", 1)[0]
+    approval, _, reopen = block.partition("\n\n")
+    assert approval.splitlines()[:3] == [
+        "git fetch origin <branch>",
+        "git switch <branch>",
+        "git merge --ff-only origin/<branch>",
+    ]
+    assert approval.splitlines()[-1] == "git push"
+    assert "--reopen" in reopen
+    assert reopen.splitlines()[-1] == "# git push"
 
 
 def test_a_reviewer_who_opened_the_pull_request_is_mentioned():

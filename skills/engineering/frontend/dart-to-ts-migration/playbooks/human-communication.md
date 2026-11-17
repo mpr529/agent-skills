@@ -102,15 +102,9 @@ each: what you chose, and what must change if it is wrong. List the rest one
 line each, grouped by plan section, with a link to `DECISIONS.md`.
 
 Under the list, name the way out. If an assumption or a guided answer is wrong,
-out of date, or stretched to fit this candidate, they send it back rather than
-approving around it:
-
-```bash
-python3 <skill-dir>/scripts/approve_dart_to_ts_plan.py <campaign-dir> \
-  --identity "Their Name" --reopen D4="why it does not fit here"
-```
-
-That returns the decision to `open` and refuses the approval.
+out of date, or stretched to fit this candidate, they send it back with
+`--reopen`, as [How to approve](#how-to-approve) shows, rather than approving
+around it.
 
 ### Changed since you saw the draft
 
@@ -130,9 +124,15 @@ skill path when you know them:
 ```bash
 git fetch origin <branch>
 git switch <branch>
+git merge --ff-only origin/<branch>
 python3 <skill-dir>/scripts/approve_dart_to_ts_plan.py <campaign-dir> \
   --identity "Their Name"
 git push
+
+# Or, to send a decision back instead of approving:
+# python3 <skill-dir>/scripts/approve_dart_to_ts_plan.py <campaign-dir> \
+#   --identity "Their Name" --reopen <ID>="why it does not fit here"
+# git push
 ```
 
 If they want to accept a finding rather than fix it, show them the override

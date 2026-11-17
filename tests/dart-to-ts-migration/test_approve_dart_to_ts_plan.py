@@ -768,7 +768,9 @@ def test_reopening_a_guided_decision_refuses_the_approval(repo, capsys):
         "- **Reopened:** Kirk Richardson, 2026-09-16 - not right for a "
         "streaming response" in text
     )
-    assert "Sent D4 back" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "Sent D4 back" in out
+    assert out.rstrip().endswith("Push the branch now, so the agent sees what you sent back.")
     assert git("log", "-1", "--format=%s") == "dart-to-ts(widgets): reopen D4"
     assert not git("status", "--porcelain")
 
@@ -781,6 +783,66 @@ def test_a_reopened_decision_blocks_the_next_approval(repo, capsys):
 
     assert approve_it(campaign) == 1
     assert "still unanswered: D4" in capsys.readouterr().err
+
+
+SKILL_DIR = Path(approve.__file__).resolve().parents[1]
+
+
+def _approval_block(campaign_dir):
+    """The commands the approval request gives the person, filled in for this repo."""
+    playbook = (SKILL_DIR / "playbooks/human-communication.md").read_text(encoding="utf-8")
+    section = playbook.split("### How to approve", 1)[1]
+    block = re.search(r"```bash\n(.*?)```", section, re.DOTALL).group(1)
+    return (
+        block.replace("<branch>", "master")
+        .replace("python3 <skill-dir>", "{0} {1}".format(sys.executable, SKILL_DIR))
+        .replace("<campaign-dir>", campaign_dir)
+        .replace("Their Name", "Kirk Richardson")
+    )
+
+
+def test_the_approval_block_approves_what_the_agent_pushed_last(repo, tmp_path, monkeypatch):
+    """Whoever sent a decision back still holds the branch from before its answer."""
+    root, campaign, git = repo
+    _write_guided(repo)
+    origin = tmp_path / "origin.git"
+    git("init", "--quiet", "--bare", "--initial-branch=master", str(origin))
+    git("remote", "add", "origin", str(origin))
+    git("push", "--quiet", "--set-upstream", "origin", "master")
+    person = tmp_path / "person"
+    git("clone", "--quiet", str(origin), str(person))
+
+    def shell(script):
+        return subprocess.run(
+            ["bash", "-c", "set -e\n" + script], cwd=person, capture_output=True, text=True
+        )
+
+    shell('git config user.name "Kirk Richardson"\ngit config user.email kirk@example.com')
+    monkeypatch.setenv("CURSOR_PROJECT_DIR", str(person))
+    assert reopen_it(person / CAMPAIGN_RELPATH, 'D4="not for this streaming case"') == 1
+    assert shell("git push --quiet").returncode == 0
+
+    git("pull", "--quiet", "--ff-only")
+    text = (
+        read(campaign, "DECISIONS.md")
+        .replace("### D4 — open —", "### D4 — answered —")
+        .replace("- **Answer:** pending", "- **Answer:** TanStack Query, with a stream adapter.")
+        .replace("- **Answered by:** pending", "- **Answered by:** Kirk Richardson, 2026-09-17")
+    )
+    (campaign / "DECISIONS.md").write_text(text, encoding="utf-8")
+    git("commit", "--quiet", "-am", "record the answer to D4")
+    git("push", "--quiet")
+
+    block = _approval_block(CAMPAIGN_RELPATH)
+    stale = shell(block.replace("git merge --ff-only origin/master\n", ""))
+    assert stale.returncode == 1
+    assert "still unanswered: D4" in stale.stderr
+
+    result = shell(block)
+    assert result.returncode == 0, result.stderr
+    assert git("--git-dir", str(origin), "log", "-1", "--format=%s", "master") == (
+        "dart-to-ts(widgets): approve migration plan revision 1"
+    )
 
 
 def test_an_assumed_decision_can_also_be_sent_back(repo):
