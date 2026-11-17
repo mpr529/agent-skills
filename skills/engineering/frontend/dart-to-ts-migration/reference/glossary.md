@@ -80,35 +80,23 @@ creates the next revision and needs another approval.
 **Modernization baseline** — the commit where the Dart cleanup work for this
 package was finished. Campaign work does not substitute for that cleanup.
 
-**Decision log** — `DECISIONS.md`. Every decision that shapes the plan: each
-question the agent asked you while planning, with your answer and the date, and
-each decision it made without asking, with its reasons. It exists so a decision
-is made once, and so the next session can tell a settled question from one
-nobody asked.
+**Decision log** — `DECISIONS.md`: each question the agent asked you, and each
+decision it made without asking.
 
-**Planning mode** — how the plan gets built. `together` means the agent asks
-its questions before it writes the plan, and shows you the draft before review.
-`draft` means it researches, writes the plan alone, and asks only what it cannot
-responsibly assume. In both modes, it marks every answer it made for you as an
-assumption.
+**Planning mode** — `together` (the agent asks first, then shows you the draft)
+or `draft` (it writes the plan alone and asks only what it must).
 
-**Basic planning question** — a question about how the campaign runs, not about
-the code: whether the settings are right, which documents to use, how to build
-the plan, and how many architectural questions the agent may ask. The agent
-asks them in one message, with the answer it proposes for each.
+**Basic planning question** — a question about how the campaign runs, not the
+code, asked in the kickoff message.
 
 **Architectural question** — a question about the code and the migration
-design, such as where the seam starts and ends. Before you approve the plan,
-the agent asks at most 10 of these, unless the repo settings or your kickoff
-set another limit. It asks the ones that would cost the most if it guessed
-wrong.
+design. The question limit caps these, 10 by default.
 
 **Stop-the-line question** — a discovery that changes what the campaign is,
-such as a feature that no browser test covers. The agent always asks it, with
-its other questions when it can, and it never counts toward the limit.
+which the agent always asks you about.
 
-**Assumption** — a decision the agent made without asking you, recorded with the
-evidence and its reasons. Approving the plan makes each assumption yours.
+**Assumption** — a decision the agent made without asking you, with its
+reasons. Approving the plan makes it yours.
 
 **Guidance** — your team's own writing about how migrations should be done in
 this repository: the patterns to use, what replaces an event or a store, how an
