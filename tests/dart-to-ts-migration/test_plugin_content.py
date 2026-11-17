@@ -328,8 +328,10 @@ def test_the_kickoff_finds_the_reviewer_instead_of_asking():
     text = _prose(SKILL_DIR / "playbooks/planning.md")
 
     assert "Do not ask who should review the plan." in text
-    assert "`gh api user --jq .login`" in text
+    assert "`gh api user --jq 'select(.type == \"User\") | .login'`" in text
+    assert "`gh auth status` can name an app" in text
     assert "Never guess a handle." in text
+    assert "Show the handle you found in the kickoff read-back" in text
     assert "**Directed by:**" in (PLUGIN / "templates/campaign/WORK.md").read_text(
         encoding="utf-8"
     )

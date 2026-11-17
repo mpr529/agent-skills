@@ -242,9 +242,10 @@ python3 <skill-dir>/scripts/check_campaign_contract.py
   means the person who starts each campaign. 0.6.0 required both, so your file
   already names someone. Keep a handle only when that person reviews every
   campaign in the repo.
-- A campaign registered with 0.6.0 has no `Directed by` line in `WORK.md`. If
-  you set a reviewer key to `null`, add that line to each campaign that is
-  still running, with the GitHub handle of the person who started it.
+- A campaign registered with 0.6.0 has no `Directed by` line in `WORK.md`, and
+  the validator refuses it while a reviewer key is `null`. Add that line to
+  each campaign that is still running, with the GitHub handle of the person
+  who started it.
 
 ### From 0.5.1
 

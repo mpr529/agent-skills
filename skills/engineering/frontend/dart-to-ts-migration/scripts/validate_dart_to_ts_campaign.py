@@ -3,11 +3,11 @@
 
 Checks the named campaign directories, or every campaign under the repo
 contract's campaignRoot (default .agents/work/items/dart-to-typescript):
-frontmatter and sections, plan-revision monotonicity, semantic-SHA ancestry,
-final-approval coherence, the attempt limit, the decision log, the question
-limit, the guidance record, and the plan review. The repository root is
-CURSOR_PROJECT_DIR when it is set, and otherwise the git top level of the
-working directory.
+frontmatter and sections, the Directed by handle, plan-revision monotonicity,
+semantic-SHA ancestry, final-approval coherence, the attempt limit, the
+decision log, the question limit, the guidance record, and the plan review.
+The repository root is CURSOR_PROJECT_DIR when it is set, and otherwise the git
+top level of the working directory.
 """
 
 from __future__ import annotations
@@ -42,6 +42,13 @@ ACCEPTANCE_DIFF = re.compile(r"git diff --name-only\s+(?P<base>[^\s`|]+?)\.\.\."
 
 SHA = re.compile(r"^[0-9a-f]{40}$")
 SLICE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+# A GitHub login: letters, digits, and single inner hyphens, at most 39
+# characters. A bot's name[bot], a <placeholder>, an @mention, and a display
+# name all fail it.
+GITHUB_LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}")
+DIRECTED_BY = re.compile(
+    r"^(?:-[ \t]+)?\*\*Directed by:\*\*[ \t]*(?P<handle>.*?)[ \t]*$", re.MULTILINE
+)
 PLAN_FIELDS = {
     "schema_version",
     "plan_revision",
@@ -250,12 +257,30 @@ def validate_bullet_section(path: Path, label: str, text: str) -> None:
             raise ValidationError(f"{path}: {label} must contain bullets only")
 
 
-def validate_work(path: Path) -> None:
+def validate_work(path: Path, config: dict[str, Any]) -> None:
     body = path.read_text(encoding="utf-8")
     required = {"Goal", "Boundaries", "Prerequisite status", "Human completion criteria"}
     found = set(re.findall(r"^## (.+?)\s*$", body, re.MULTILINE))
     if body.startswith("---") or required - found:
         raise ValidationError(f"{path}: invalid WORK.md charter")
+
+    # A null reviewer key sends approval or blockers to the person who started
+    # the campaign, so a wrong handle sends them to nobody.
+    reviewers = campaign_config.CampaignConfig.from_mapping(config)
+    if reviewers.plan_approval_reviewer and reviewers.blocked_reviewer:
+        return
+    line = DIRECTED_BY.search(body)
+    handle = line.group("handle").strip().strip("`").strip() if line else ""
+    if GITHUB_LOGIN.fullmatch(handle) and handle.lower() not in campaign_decisions.UNSET_VALUES:
+        return
+    holds = f"It holds {handle!r}." if handle else "It is missing or empty."
+    raise ValidationError(
+        f"{path}: Directed by must give the GitHub handle of the person who "
+        f"started the campaign, as **Directed by:** `octocat`. {holds} A "
+        f"reviewer key in the contract is null, so this person approves the "
+        f"plan or hears about blockers. If you do not have their handle, ask "
+        f"them for it."
+    )
 
 
 def require_schema(document: Document) -> None:
@@ -682,11 +707,11 @@ def validate_campaign(
         if (directory / name).is_file()
     }
     if present == {"WORK.md"}:
-        validate_work(directory / "WORK.md")
+        validate_work(directory / "WORK.md", config)
         return
     if present != {"WORK.md", "MIGRATION.md", "RUN.md"}:
         raise ValidationError(f"{directory}: require WORK.md alone or all three files")
-    validate_work(directory / "WORK.md")
+    validate_work(directory / "WORK.md", config)
     migration = read(directory / "MIGRATION.md")
     validate_migration(migration, root, pr_base)
     run = read(directory / "RUN.md")

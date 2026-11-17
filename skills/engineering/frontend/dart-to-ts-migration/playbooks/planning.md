@@ -100,14 +100,15 @@ hear about blockers. Find that person's GitHub handle in this order:
 
 1. The kickoff names it: a handle in the request, or the GitHub user whose
    comment or assignment started the run.
-2. `gh api user --jq .login` returns a person's login. In a cloud run this
-   command can fail, or return a bot such as `name[bot]`. Do not use that
-   result.
+2. `gh api user --jq 'select(.type == "User") | .login'` prints a person's
+   login. It prints nothing for a bot, and in a cloud run it can fail. Use no
+   other command: `gh auth status` can name an app rather than a person.
 3. Ask the person for their own handle, in the kickoff message.
 
 **Never guess a handle.** A git email address, a display name, and a bot
 account are not GitHub handles. A wrong handle sends the approval request to
-the wrong person.
+the wrong person. Show the handle you found in the kickoff read-back, so the
+person can correct it in the same reply.
 
 When the contract sets a reviewer key, use that handle instead, and say so when
 you read the contract back. Do not write the person's own handle into the

@@ -29,6 +29,8 @@ CAMPAIGN_RELPATH = ".agents/work/items/dart-to-typescript/widgets"
 
 WORK = """# Convert widgets
 
+**Directed by:** `octocat`
+
 ## Goal
 Move widgets to TypeScript.
 ## Boundaries

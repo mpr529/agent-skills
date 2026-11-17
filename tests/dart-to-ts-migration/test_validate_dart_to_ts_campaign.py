@@ -38,6 +38,8 @@ import validate_dart_to_ts_campaign as validator  # noqa: E402  (after sys.path 
 
 WORK = """# Convert test
 
+**Directed by:** `octocat`
+
 ## Goal
 Test.
 ## Boundaries
@@ -1116,6 +1118,61 @@ class ValidatorTest(unittest.TestCase):
         (work_only / "MIGRATION.md").write_text(plan())
         with self.assertRaisesRegex(validator.ValidationError, "WORK.md alone"):
             validator.validate_campaign(work_only, self.root)
+
+
+class DirectedByTest(unittest.TestCase):
+    """A null reviewer key sends the plan to the person in Directed by."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.campaign = self.root / ".agents/work/items/dart-to-typescript/test"
+        self.campaign.mkdir(parents=True)
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def validate(self, line, reviewers=None):
+        (self.campaign / "WORK.md").write_text(
+            WORK.replace("**Directed by:** `octocat`", line), encoding="utf-8"
+        )
+        config = campaign_config.deep_merge(
+            campaign_config.DEFAULTS, {"reviewers": reviewers or {}}
+        )
+        validator.validate_campaign(self.campaign, self.root, config)
+
+    def test_a_person_handle_passes(self):
+        for line in (
+            "**Directed by:** `octocat`",
+            "**Directed by:** Octo-Cat",
+            "- **Directed by:** `a1`",
+        ):
+            with self.subTest(line=line):
+                self.validate(line)
+
+    def test_anything_else_fails_while_a_reviewer_key_is_null(self):
+        for line in (
+            "**Directed by:** `<GitHub handle of the person who started this campaign>`",
+            "**Directed by:**",
+            "",
+            "**Directed by:** `cursor[bot]`",
+            "**Directed by:** `@octocat`",
+            "**Directed by:** Kirk Richardson",
+            "**Directed by:** pending",
+            "**Directed by:** octo--cat",
+            "**Directed by:** " + "a" * 40,
+        ):
+            for reviewers in ({}, {"planApproval": "lead-wk"}, {"blocked": "platform-wk"}):
+                with self.subTest(line=line, reviewers=reviewers):
+                    with self.assertRaisesRegex(
+                        validator.ValidationError,
+                        "Directed by must give the GitHub handle of the person who "
+                        "started the campaign",
+                    ):
+                        self.validate(line, reviewers)
+
+    def test_no_handle_is_needed_when_the_contract_names_both_reviewers(self):
+        self.validate("", {"planApproval": "lead-wk", "blocked": "platform-wk"})
 
 
 class QuestionLimitTest(unittest.TestCase):
