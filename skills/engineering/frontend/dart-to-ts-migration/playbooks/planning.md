@@ -560,8 +560,10 @@ of it:
 The validator refuses one that is `assumed` or `guided`.
 
 **When to ask.** One that you find before you send your questions goes in
-that message, unless its answer changes what you research next: then ask it
-by itself, at once, and wait. One that you find later, while drafting or after
+that message, unless its answer changes what you research next, as a `scope`
+or `subsystems` answer can: then ask it by itself, at once, and wait. A missing
+browser test does not change what you research, so it goes in that message.
+One that you find later, while drafting or after
 approval, you ask at once, and you wait for the answer. Never save one for the
 approval request. Each of these changes what the campaign is, so raising one
 there asks a person to redesign the campaign while approving it.

@@ -503,6 +503,10 @@ def test_planning_sends_stop_the_line_questions_with_the_others():
         "One that you find before you send your questions goes in that message, unless "
         "its answer changes what you research next"
     ) in planning
+    assert "as a `scope` or `subsystems` answer can" in planning
+    assert (
+        "A missing browser test does not change what you research, so it goes in that message."
+    ) in planning
     assert "after approval, you ask at once" in planning
     assert "Never save one for the approval request." in planning
     assert "with each stop-the-line question you have found" in planning
@@ -556,6 +560,12 @@ def test_the_approval_request_eval_starts_from_its_fixture():
             assert (SKILL_DIR / path).is_dir(), path
     approval = next(case for case in evals if "evals/files/approval-request" in case["files"])
     assert "I opened the campaign pull request" in approval["prompt"]
+    link = next(text for text in approval["assertions"] if "pull request link" in text)
+    assert re.search(r"https://\S+", link), link
+    for case in evals:
+        for text in case["assertions"]:
+            for url in re.findall(r"https://[^\s,]+", text):
+                assert url in case["prompt"], (case["id"], url)
 
 
 def test_the_counting_rules_are_explained_once():
