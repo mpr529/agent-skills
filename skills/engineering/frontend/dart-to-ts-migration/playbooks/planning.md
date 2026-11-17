@@ -47,21 +47,10 @@ A limit of `0` means that you ask no architectural questions. You still ask
 every stop-the-line question, and you record every other decision as an
 assumption.
 
-Order:
-
-0. Take the kickoff.
-1. Review the contract.
-2. Register the campaign.
-3. Load the repo's architecture and guidance documents.
-4. Choose how to build the plan.
-5. Research, then choose your questions.
-6. Ask, and record the answers.
-7. Write the plan.
-8. Review the plan.
-9. Ask for approval.
-
-Steps 5, 6, and 7 can loop. When drafting uncovers a decision nobody made, go
-back to step 5.
+The steps below run in order, with two exceptions. The kickoff message in step
+0 carries the work of step 1 and the question of step 4, so the person answers
+them in one reply. Steps 5, 6, and 7 can loop: when drafting uncovers a
+decision nobody made, go back to step 5.
 
 ---
 
@@ -443,22 +432,23 @@ is later work and out of scope.
 Every plan settles the decisions below. Each one is a candidate question, not a
 question you must ask:
 
-1. Which LaunchDarkly flag key selects this seam, and what exact boundary that
-   flag covers.
-2. What is in scope, and what is deliberately not.
-3. Which commit proves that the Dart cleanup for this package is finished.
-4. Which existing tests prove what this code does today.
-5. Which browser tests exercise this feature the way a user would.
-6. Whether the TypeScript version owns this feature by itself, or something
+1. Which LaunchDarkly flag key selects this seam.
+2. What exact boundary that flag covers.
+3. What is in scope, and what is deliberately not.
+4. Which commit proves that the Dart cleanup for this package is finished.
+5. Which existing tests prove what this code does today.
+6. Which browser tests exercise this feature the way a user would.
+7. Whether the TypeScript version owns this feature by itself, or something
    else needs to share it.
-7. For each thing the feature creates, what cleans it up, and in what order.
-8. Which first step you could watch working on its own.
-9. Which exact commands decide pass or fail.
+8. What cleans up each thing the feature creates.
+9. In what order that cleanup runs.
+10. Which first step you could watch working on its own.
+11. Which exact commands decide pass or fail.
 
 Settle each one from the evidence when you can. The code may also raise
 decisions that this list does not name. Treat those the same way.
 
-When the evidence for 3, 4, or 5 comes up empty, or 6 needs a shared API, the
+When the evidence for 4, 5, or 6 comes up empty, or 7 needs a shared API, the
 decision becomes a stop-the-line question. Ask it whatever the limit says.
 
 ### Choose what to ask
@@ -490,9 +480,9 @@ contract's `thresholds.maxArchitecturalQuestions` when the log sets none. Until
 the plan is first approved, each `open` or `answered` decision in the log is
 one question, however you phrased it:
 
-- Two decisions in one sentence are two questions.
-- A follow-up that clarifies the same decision is not a new question. Keep it in
-  the same entry.
+- Two decisions in one sentence are two questions. Ask for one choice in each.
+- One short follow-up that clarifies a decision is not a new question. Keep it
+  in the same entry, and ask no more than one.
 - A basic planning question does not count, and it does not go in the log.
 - A stop-the-line question does not count. Mark it
   `- **Stop the line:** <name>`, with a name from the list in step 6.
@@ -635,10 +625,11 @@ ask it if it outranks the decisions you assumed and the limit has room.
 **Show the draft once.** In `together` mode, send the person one message that
 summarizes the plan, a few lines for each section, with the assumptions that
 would cost the most if wrong first. Do not paste the plan itself. End with
-"Does this look right?" and wait. Record each correction as a decision the
-person made without being asked: `answered`, and `Raised by` them. In `draft`
-mode, do not wait for the person here: the approval
-request shows them every assumption.
+"Does this look right?" and wait. That check is a basic planning question, so
+it does not count. Record each correction as a decision the person raised:
+`answered`, with their name in both `Raised by` and `Answered by`. In `draft`
+mode, do not wait for the person here: the approval request shows them every
+assumption.
 
 ---
 

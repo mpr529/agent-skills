@@ -53,14 +53,11 @@ review the contract, register the campaign, choose how to build the plan,
 research, ask only what you need, draft it, have it reviewed, then seek
 approval.
 
-A bare kickoff is an invitation to ask, not permission to proceed. Put every
-basic planning question in that first reply, each with the answer you propose:
-the contract, the documents, how to build the plan, and the question limit. Do
-not ask who reviews. The person who starts the campaign approves the plan
-unless the contract names someone else. When no plan exists, ask how to build
-it: together, or drafted by you for the person to settle at the gate. Ask this
-even on an autonomous cloud run, unless the kickoff already chose. See
-[Planning](playbooks/planning.md).
+A bare kickoff is an invitation to ask, not permission to proceed. Ask the
+basic planning questions as [planning step 0](playbooks/planning.md#0-take-the-kickoff)
+says: in one message, each with the answer you propose, once you know the
+candidate. Ask how to build the plan even on an autonomous cloud run, unless
+the kickoff already chose. Do not ask who reviews.
 
 Resume a campaign in this order:
 

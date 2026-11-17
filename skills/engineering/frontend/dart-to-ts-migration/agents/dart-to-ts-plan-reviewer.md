@@ -51,9 +51,11 @@ that asserts something is proven is not proof.
   sets none. Nothing counts once the log records `first_approved`, but one
   that no approval commit wrote is a `blocker`. A `Stop the line` name that
   does not match the decision, or a `Raised by` on a question the author asked,
-  is a `blocker`, because it hides a question from the limit. Read the history
-  with `git log -p` on `DECISIONS.md`. A decision that went from `open` to
-  `assumed`, or an answer that changed with no person named, is a `blocker`.
+  is a `blocker`, because it hides a question from the limit. A decision that
+  asks for more than one choice is a `should-fix`: split it, and count each
+  part. Read the history with `git log -p` on `DECISIONS.md`. A decision that
+  went from `open` to `assumed`, or an answer that changed with no person
+  named, is a `blocker`.
 - **Assumptions.** Each `assumed` decision must give its evidence and say why
   a wrong guess is cheap enough not to ask. One that does not is a
   `should-fix`. An assumption that the repository contradicts, or that would be

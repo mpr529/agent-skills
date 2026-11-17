@@ -395,6 +395,33 @@ def test_a_reviewer_who_opened_the_pull_request_is_mentioned():
     assert "ask for review as [Delivery](delivery.md#when-a-cycle-ends) says" in planning
 
 
+def test_each_decision_asks_for_one_choice():
+    planning = _prose(SKILL_DIR / "playbooks/planning.md")
+    reviewer = _prose(SKILL_DIR / "agents/dart-to-ts-plan-reviewer.md")
+
+    assert "1. Which LaunchDarkly flag key selects this seam. 2. What exact boundary" in planning
+    assert "When the evidence for 4, 5, or 6 comes up empty, or 7 needs a shared API" in planning
+    assert "ask no more than one" in planning
+    assert "That check is a basic planning question, so it does not count." in planning
+    assert "A decision that asks for more than one choice is a `should-fix`" in reviewer
+
+
+def test_the_kickoff_is_described_the_same_way_everywhere():
+    """SKILL.md and the writing playbook defer to planning instead of restating it."""
+    planning = _prose(SKILL_DIR / "playbooks/planning.md")
+    skill = _prose(SKILL)
+    writing = _prose(SKILL_DIR / "playbooks/human-communication.md")
+
+    assert "\n0. Take the kickoff.\n" not in (SKILL_DIR / "playbooks/planning.md").read_text(
+        encoding="utf-8"
+    )
+    assert "carries the work of step 1 and the question of step 4" in planning
+    assert "ask for the candidate first, by itself" in planning
+    assert "planning.md#0-take-the-kickoff" in skill
+    assert "once you know the candidate" in skill
+    assert "Send another message only" not in writing
+
+
 def test_the_counting_rules_are_explained_once():
     """Every other document points at planning.md rather than restating them."""
     for relative, path in shipped_files(suffixes=(".md",)):

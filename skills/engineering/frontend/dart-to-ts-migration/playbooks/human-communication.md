@@ -61,24 +61,9 @@ Each question states:
 Never ask someone to answer in campaign vocabulary. Translate it for them, take
 their plain answer, and record the campaign term yourself.
 
-Write the question into `DECISIONS.md` before you ask it, and write the answer
-in when it arrives. A question that lives only in the conversation is lost at
-the next compaction, and the next session cannot tell it from one nobody asked.
-
 **Ask in as few messages as you can.** Several interruptions in ten minutes
-cost the person more than one longer reply.
-
-- Put every basic planning question in the kickoff message, each with the
-  answer you propose, so that the person can confirm all of them at once.
-- Put the architectural questions in one numbered list, the highest value
-  first. Say that "use your recommendation" is an answer.
-- Send another message only for a question that depends on an earlier answer,
-  or for a stop-the-line question that you find later.
-
-**Do not answer a question you asked.** Recording your own guess after you
-asked is the failure this format exists to prevent. A decision you choose not
-to ask about is different: record it as `assumed`, with your reasons, so the
-approver can see that it was yours.
+cost the person more than one longer reply. Planning says which questions share
+a message, and how to record each one in `DECISIONS.md`.
 
 ---
 
