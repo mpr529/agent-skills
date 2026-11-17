@@ -400,7 +400,7 @@ it is not a reason to stop and report.
 - `PROGRESSED` — one slice advanced and `RUN.md` names the next action.
 - `NEEDS_HUMAN` — a named gate or contract decision is required.
 - `BLOCKED` — focused diagnosis cannot resolve a technical/external blocker.
-  Missing or unrunnable oracle coverage is a plan-approval decision, not this.
+  Missing or unrunnable oracle coverage is a stop-the-line question, not this.
 - `COMPLETE` — and only when `RUN.md` records final approval, every ordered
   slice is satisfied, exact acceptance evidence is for `last_verified_sha`, the
   next action is `None.`, and no blocker, should-fix, unresolved finding, or

@@ -73,10 +73,10 @@ inputs, tested commit, and artifact or result URL. Do not require a local
 functional-test harness.
 
 If no case exercises the candidate's production routing, or no environment can
-run one, do not leave this table empty without a word. Name the gap here as an
-exception, state what acceptance becomes instead, and carry it to the approver
-as a plan-approval decision: waive the requirement, or add a slice that authors
-the case. This is a decision for a person, not a `BLOCKED` result.
+run one, that is a question for a person, not a `BLOCKED` result: ask it when
+you find it, as a `browser test` or `source proof` stop-the-line question, and
+record the answer in the plan. Name the gap here, and state what acceptance
+becomes instead.
 
 ## Target decisions
 

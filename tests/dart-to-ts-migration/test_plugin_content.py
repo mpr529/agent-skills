@@ -422,6 +422,24 @@ def test_the_kickoff_is_described_the_same_way_everywhere():
     assert "Send another message only" not in writing
 
 
+def test_a_missing_oracle_is_asked_when_it_is_found():
+    """Saving it for the approval request asks for a redesign at the gate."""
+    rule = (
+        "ask it when you find it, as a `browser test` or `source proof` "
+        "stop-the-line question, and record the answer in the plan"
+    )
+    for name in ("playbooks/source-contract-and-judge.md", "templates/campaign/MIGRATION.md"):
+        assert rule in _prose(SKILL_DIR / name), name
+    assert "oracle coverage is a stop-the-line question" in _prose(SKILL)
+
+
+def test_the_reviewer_defaults_say_who_approves():
+    text = _prose(SKILL_DIR / "reference/campaign-config.md")
+
+    assert "With null, the person who directs the campaign approves their own plan." in text
+    assert "**Change it when** your repo needs a second person to approve." in text
+
+
 def test_the_counting_rules_are_explained_once():
     """Every other document points at planning.md rather than restating them."""
     for relative, path in shipped_files(suffixes=(".md",)):

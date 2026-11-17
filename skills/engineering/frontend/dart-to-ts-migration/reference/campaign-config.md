@@ -129,10 +129,12 @@ plan, settling a review finding the agent cannot repair, and approving final
 readiness.
 
 **Default** `null`, which means the person who starts the campaign. The agent
-records that person's GitHub handle in `WORK.md` as `Directed by`.
+records that person's GitHub handle in `WORK.md` as `Directed by`. With null,
+the person who directs the campaign approves their own plan.
 
-**Change it when** one person or team must approve every campaign in this
-repo, whoever starts it.
+**Change it when** your repo needs a second person to approve. Set the handle
+of the person or team who must approve every campaign in this repo, whoever
+starts it.
 
 **In the campaign** when a cycle ends needing a human decision, the agent
 requests review from this handle on the campaign pull request and stops. Only a
@@ -143,7 +145,8 @@ technical blocker goes elsewhere, to `reviewers.blocked`.
 **Controls** who the agent escalates a blocker to.
 
 **Default** `null`, which means the person who starts the campaign, as
-recorded in `WORK.md`.
+recorded in `WORK.md`. With null, the person who directs the campaign handles
+its blockers too.
 
 **Change it when** blockers in this repo go to a named escalation contact,
 such as a platform team.
