@@ -1,26 +1,7 @@
 {
-  "campaignRoot": ".agents/work/items/dart-to-typescript",
-  "branches": {
-    "defaultBranch": "master",
-    "campaignPrefix": "integration/dart-to-ts/",
-    "prBase": "master"
-  },
-  "reviewers": {
-    "planApproval": null,
-    "blocked": null
-  },
-  "capabilities": {
-    "localApplicationRun": false
-  },
-  "thresholds": {
-    "continueMaxAttempts": 3,
-    "planReviewRounds": 3,
-    "maxArchitecturalQuestions": 10
-  },
   "commands": {
     "setup": "dart pub get",
     "analyze": "dart analyze",
-    "test": "dart run dart_dev test",
     "generate": "dart run build_runner build --delete-conflicting-outputs",
     "tsCheck": "pnpm -F @example/ui-ts run check"
   },
@@ -28,12 +9,7 @@
     "architecture": ["doc/wrapping_js_components.md"],
     "guidance": []
   },
-  "designSystem": {
-    "name": "Example Design System",
-    "package": "@example/design-system"
-  },
   "oracle": {
-    "kind": "puppeteer",
     "location": null
   }
 }

@@ -35,6 +35,7 @@ if str(SCRIPTS_DIR) not in sys.path:
 
 import campaign_config  # noqa: E402  (after sys.path edit)
 import campaign_review  # noqa: E402  (after sys.path edit)
+import check_campaign_contract  # noqa: E402  (after sys.path edit)
 import validate_dart_to_ts_campaign as validator  # noqa: E402  (after sys.path edit)
 
 WORK = """# Convert test
@@ -1466,6 +1467,48 @@ FIXTURE_CAMPAIGN = ".agents/work/items/dart-to-typescript/resize-sensor"
 FIXTURE_BASELINE = "3f1c2a9e8b7d6c5f4e3d2c1b0a9f8e7d6c5b4a39"
 
 
+def stage_fixture(root):
+    """Copy the fixture into a new repo at ``root`` whose history has the
+    plan's baseline, and return the campaign directory."""
+
+    def git(*args):
+        return subprocess.run(
+            ["git", *args], cwd=root, check=True, capture_output=True, text=True
+        ).stdout.strip()
+
+    git("init", "-q", "-b", "master")
+    git("config", "user.email", "fixture@example.com")
+    git("config", "user.name", "Fixture")
+    (root / "README.md").write_text("example_ui\n", encoding="utf-8")
+    git("add", "-A")
+    git("commit", "-q", "-m", "modernization baseline")
+    baseline = git("rev-parse", "HEAD")
+    git("switch", "-q", "-c", "integration/dart-to-ts/resize-sensor")
+    for source in FIXTURE.rglob("*"):
+        if source.is_file():
+            target = root / source.relative_to(FIXTURE)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
+    campaign = root / FIXTURE_CAMPAIGN
+    plan_path = campaign / "MIGRATION.md"
+    plan_path.write_text(
+        plan_path.read_text(encoding="utf-8").replace(FIXTURE_BASELINE, baseline),
+        encoding="utf-8",
+    )
+    review_path = campaign / "REVIEW.md"
+    review_path.write_text(
+        re.sub(
+            r"plan_digest: \w+",
+            "plan_digest: " + campaign_review.digest_of(campaign),
+            review_path.read_text(encoding="utf-8"),
+        ),
+        encoding="utf-8",
+    )
+    git("add", "-A")
+    git("commit", "-q", "-m", "campaign state")
+    return campaign
+
+
 class ApprovalRequestFixtureTest(unittest.TestCase):
     """The approval-request eval grades a message written from these files."""
 
@@ -1483,46 +1526,36 @@ class ApprovalRequestFixtureTest(unittest.TestCase):
         self.assertEqual(len(decisions.counted_questions), 3)
         self.assertEqual(decisions.guided_decisions, [])
 
+    def test_the_contract_repeats_no_default(self):
+        """An empty docs list is not a repeat, because an unset one makes the
+        contract check warn."""
+        defaults = dict(campaign_config._flatten(campaign_config.DEFAULTS))
+        contract = campaign_config._flatten(campaign_config.read_override(FIXTURE))
+
+        repeated = [
+            path
+            for path, value in contract
+            if value == defaults.get(path) and not path.startswith("docs.")
+        ]
+
+        self.assertEqual(repeated, [])
+
+    def test_the_contract_passes_the_check_resume_runs_first(self):
+        """Resume stops before the approval request when this check fails, and
+        without the fixture's contract its placeholders check fails."""
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            stage_fixture(root)
+
+            checks = check_campaign_contract.run_checks(root)
+
+            self.assertEqual([check.name for check in checks if not check.ok], [])
+
     def test_the_campaign_validates_in_a_repo_that_has_its_baseline(self):
         """The fixture holds state files only, so the test supplies the history."""
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-
-            def git(*args):
-                return subprocess.run(
-                    ["git", *args], cwd=root, check=True, capture_output=True, text=True
-                ).stdout.strip()
-
-            git("init", "-q", "-b", "master")
-            git("config", "user.email", "fixture@example.com")
-            git("config", "user.name", "Fixture")
-            (root / "README.md").write_text("example_ui\n", encoding="utf-8")
-            git("add", "-A")
-            git("commit", "-q", "-m", "modernization baseline")
-            baseline = git("rev-parse", "HEAD")
-            git("switch", "-q", "-c", "integration/dart-to-ts/resize-sensor")
-            for source in FIXTURE.rglob("*"):
-                if source.is_file():
-                    target = root / source.relative_to(FIXTURE)
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    target.write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
-            campaign = root / FIXTURE_CAMPAIGN
-            plan_path = campaign / "MIGRATION.md"
-            plan_path.write_text(
-                plan_path.read_text(encoding="utf-8").replace(FIXTURE_BASELINE, baseline),
-                encoding="utf-8",
-            )
-            review_path = campaign / "REVIEW.md"
-            review_path.write_text(
-                re.sub(
-                    r"plan_digest: \w+",
-                    "plan_digest: " + campaign_review.digest_of(campaign),
-                    review_path.read_text(encoding="utf-8"),
-                ),
-                encoding="utf-8",
-            )
-            git("add", "-A")
-            git("commit", "-q", "-m", "campaign state")
+            campaign = stage_fixture(root)
 
             run = validator.parse((campaign / "RUN.md").read_text(encoding="utf-8"), campaign)
             self.assertEqual(run.meta["phase"], "awaiting-plan-approval")
