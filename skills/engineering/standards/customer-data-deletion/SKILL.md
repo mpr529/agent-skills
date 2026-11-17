@@ -3,7 +3,7 @@ name: customer-data-deletion
 description: Adds Workiva customer data deletion (workspace deletion) to a service by wiring it into the Platform Lifecycle flow - consume `workiva.lifecycle.v1.lifecycle-domain-event`, delete or dry-run count the workspace's data, and publish a `LifecycleOperationEvent` result - using the Go `Workiva/lifecycle` library, the JVM `platform-lifecycle` library (Java and Kotlin), the Python `w-platform-lifecycle` library, or the TypeScript `@workiva/platform-lifecycle` library, then open a PR with manual testing steps. Use whenever a repo stores customer data and needs to comply with the Customer Data Deletion policy, or the user mentions workspace deletion, data deletion, tenant offboarding, shred, data retention, lifecycle domain events, LifecycleEventHandler, consumer.Handler, or reviewing an existing deletion implementation - even if they don't name the library.
 metadata:
   owner: macleodbroad-wf
-  version: "1.4.0"
+  version: "1.5.0"
 ---
 
 # Customer Data Deletion
@@ -83,7 +83,8 @@ A workspace can hold millions of rows, and deletion events arrive in bursts (an 
   - Find rows by the workspace's ownership key in one walk (for example every row `created_by` one of the workspace's saved users) instead of walking from each parent to its related rows. Subtypes stored in the same table (reviews, copies, drafts) come back from the same walk.
   - Question lookups copied from interactive code. Code that deletes one entity has to find that entity's children; deleting a whole workspace often reaches the same rows through the ownership walk. Delete order only matters where a real foreign key enforces it, so check the schema rather than copying the interactive path's order.
   - Otherwise use the parent's indexed foreign key, a primary key derived from the parent, or one scan per request saved in the request's progress.
-  - Add an index only when none of these works. Add it online, make the consumer refuse to start until it exists, and list it in the PR as a pre-enablement step. Confirm a data assumption (for example "every child row belongs to its parent's workspace") with a one-off query on the replica, off-peak, listed under "Before enabling", rather than with an index.
+  - Otherwise walk the whole table by primary key once per deletion: plain non-locking reads (on the replica when there is one), each statement bounded to a page of primary keys, filtered on the owner column, paced like the deletes, with the cursor saved in the request's progress. It's slower than an index but costs nothing outside deletion.
+  - Add an index only when the walk can't finish: there's no persisted cursor and one walk of the table doesn't fit the deletion's time budget. Add it online, make the consumer refuse to start until it exists, and list it in the PR as a pre-enablement step. Confirm a data assumption (for example "every child row belongs to its parent's workspace") with a one-off query on the replica, off-peak, listed under "Before enabling", rather than with an index.
 - **Delete in batches of 500-1,000 rows, each its own short transaction,** bounded by rows rather than parent entities, at READ COMMITTED where the binlog format allows. Write bulk `DELETE` statements, children first; ORM per-entity deletes and interactive shred code delete one row at a time.
 - **Pace and cap the work:** sleep between batches at least as long as the batch took, run one workspace deletion per service at a time (one per workspace), and set statement and lock timeouts so a stuck batch fails fast. Concurrency stays fixed as pods scale.
 - **Keep the Kafka handler fast:** slow work off the poll thread, new consumer groups starting at the latest offset.
@@ -158,7 +159,7 @@ Close with a short summary that links the PR and repeats the follow-ups.
 - [ ] Both workspace handler methods publish a terminal operation event on every code path, including errors and empty workspaces.
 - [ ] Organization handler methods log and return without deleting or publishing.
 - [ ] Dry runs never write.
-- [ ] Every delete uses an index (verified in the migrations), reached through existing indexes wherever possible: one walk by the workspace's ownership key, no lookups copied from interactive code that the walk already covers. Any new index is added online and called out as a pre-enablement step. Counts and one-off checks never get their own index.
+- [ ] Every delete-path lookup uses an existing index (verified in the migrations) or a bounded primary-key walk with a saved cursor: one walk by the workspace's ownership key, no lookups copied from interactive code that the walk already covers. A new index exists only where a walk can't finish, is added online, and is called out as a pre-enablement step. Counts and one-off checks never get their own index.
 - [ ] The deletion assumes no concurrent writes (no re-walks or locks against writers), and the PR states that assumption.
 - [ ] Code comments cover only safety constraints; no comments restating names or narrating code.
 - [ ] Deletes run in a recurring job (or a single capped worker) in bounded, paced, separately committed batches; keys come from the replica and rows are deleted by primary key; dry-run counts run on the replica; the consumer starts at the latest offset.
