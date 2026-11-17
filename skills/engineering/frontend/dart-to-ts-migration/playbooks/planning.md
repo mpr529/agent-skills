@@ -460,9 +460,9 @@ how uncertain you are. A decision that is expensive to get wrong and that the
 code cannot answer goes to the top. A decision that is cheap to reverse, or that
 the code answers with confidence, goes to the bottom.
 
-Ask from the top of the list, and ask no more than
-`thresholds.maxArchitecturalQuestions` questions. Ask fewer when fewer are
-worth asking. In `draft` mode, ask only what you cannot responsibly assume.
+Ask from the top of the list, and ask no more than the limit allows. Ask fewer
+when fewer are worth asking. In `draft` mode, ask only what you cannot
+responsibly assume.
 
 Record every other decision as `assumed`. Write the entry as fully as a
 question: the question, why it matters, and the options. In `Recommendation`,
