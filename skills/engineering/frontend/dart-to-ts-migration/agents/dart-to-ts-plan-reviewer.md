@@ -45,31 +45,29 @@ that asserts something is proven is not proof.
   that contradicts an answer a person gave, and any plan choice that no decision
   or repository evidence supports. An unanswered question the plan resolves
   anyway is a `blocker`: the agent decided something that was not its to decide.
-- **Questions.** Count the questions as the planning playbook's "What counts
-  toward the limit" says. More than the limit is a `blocker`: `question_limit`
-  in `DECISIONS.md`, or `thresholds.maxArchitecturalQuestions` when the log
-  sets none. Nothing counts once the log records `first_approved`. A `Stop the
-  line` name that does not match the decision is a `blocker`, because it hides
-  a question from the limit. A decision that asks for more than one choice is a
-  `should-fix`: split it, and count each part.
-- **Decision history.** Read `git log -p` on `DECISIONS.md`. Only the approval
-  command writes `first_approved` and `Reopened`, in commits titled
-  `dart-to-ts(<slug>): approve migration plan revision <N>` and
-  `dart-to-ts(<slug>): reopen <IDs>`. The exception is a plan approved before
-  0.7.0: another commit may add its `first_approved` when the history of
-  `MIGRATION.md` shows an approved revision at or before that commit. Each of
-  these is a `blocker`: either line added by another commit, a `Raised by` on a
-  decision first committed as `open`, a `question_limit` changed after the
-  log's first commit by a commit whose message does not name the person and
-  their reason, a decision that went from `open` to `assumed`, and an answer
-  that changed with no person named.
-- **Assumptions.** Each `assumed` decision must give its evidence and say why
-  a wrong guess is cheap enough not to ask. One that does not is a
-  `should-fix`. An assumption that the repository contradicts, or that would be
-  expensive to undo after approval, is a `should-fix` that names the evidence.
-  Do not report an assumption only because you would have asked about it. Never
-  make a new question the repair when the limit has no room left: the repair is
-  a better-supported assumption, listed first in the approval request.
+- **Questions.** Count them as the planning playbook's "What counts toward the
+  limit" says. Nothing counts once the log records `first_approved`. More than
+  the limit is a `blocker`, and so is a `Stop the line` name that does not fit
+  the decision, because it hides a question from the limit. A decision that
+  asks for more than one choice is a `should-fix`: split it.
+- **Decision history.** Read `git log -p` on `DECISIONS.md`. Each of these is a
+  `blocker`:
+  - `first_approved` or `Reopened` added by a commit not titled
+    `dart-to-ts(<slug>): approve migration plan revision <N>` or
+    `dart-to-ts(<slug>): reopen <IDs>`. For a plan approved before 0.7.0,
+    another commit may add `first_approved` when the history of `MIGRATION.md`
+    shows an approved revision at or before that commit.
+  - `Raised by` on a decision first committed as `open`.
+  - `question_limit` changed after the log's first commit, by a commit whose
+    message does not name the person and their reason.
+  - A decision moved from `open` to `assumed`, or an answer changed with no
+    person named.
+- **Assumptions.** An `assumed` decision that does not give its evidence and
+  why a wrong guess is cheap is a `should-fix`. So is one that the repository
+  contradicts, or that would be expensive to undo: name the evidence. Do not
+  report an assumption only because you would have asked about it. When the
+  limit is full, the repair is a better-supported assumption, never a new
+  question.
 - **Placeholders.** Report every `TODO(`, `TBD:`, and required table left empty.
   A plan reaching a human with an empty required table is a `blocker`.
 - **Source proof.** Every disposition row must cite a command that exists and
