@@ -18,6 +18,7 @@ and section checks, plan-revision monotonicity, semantic-SHA ancestry, and
 final-approval coherence.
 """
 
+import re
 import subprocess
 import sys
 import tempfile
@@ -1256,6 +1257,8 @@ class DirectedByTest(unittest.TestCase):
             "**Directed by:** `@octocat`",
             "**Directed by:** Kirk Richardson",
             "**Directed by:** pending",
+            "**Directed by:** TODO",
+            "**Directed by:** `todo`",
             "**Directed by:** octo--cat",
             "**Directed by:** " + "a" * 40,
         ):
@@ -1267,6 +1270,14 @@ class DirectedByTest(unittest.TestCase):
                         "started the campaign",
                     ):
                         self.validate(line, reviewers)
+
+    def test_the_example_in_the_error_does_not_pass(self):
+        """Copying the example out of the message must not satisfy the check."""
+        with self.assertRaises(validator.ValidationError) as caught:
+            self.validate("")
+        example = re.search(r"as (\*\*Directed by:\*\* `[^`]*`)", str(caught.exception))
+        with self.assertRaisesRegex(validator.ValidationError, "Directed by must give"):
+            self.validate(example.group(1))
 
     def test_no_handle_is_needed_when_the_contract_names_both_reviewers(self):
         self.validate("", {"planApproval": "lead-wk", "blocked": "platform-wk"})

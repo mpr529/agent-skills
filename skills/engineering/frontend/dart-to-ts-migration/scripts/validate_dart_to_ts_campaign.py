@@ -49,6 +49,8 @@ PLACEHOLDER = re.compile(r"\b(?:TODO\(|TBD:)")
 # characters. A bot's name[bot], a <placeholder>, an @mention, and a display
 # name all fail it.
 GITHUB_LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}")
+# Words that pass as a login but hold the place of a handle nobody wrote.
+UNFILLED_HANDLES = campaign_decisions.UNSET_VALUES | {"todo"}
 DIRECTED_BY = re.compile(
     r"^(?:-[ \t]+)?\*\*Directed by:\*\*[ \t]*(?P<handle>.*?)[ \t]*$", re.MULTILINE
 )
@@ -274,12 +276,12 @@ def validate_work(path: Path, config: dict[str, Any]) -> None:
         return
     line = DIRECTED_BY.search(body)
     handle = line.group("handle").strip().strip("`").strip() if line else ""
-    if GITHUB_LOGIN.fullmatch(handle) and handle.lower() not in campaign_decisions.UNSET_VALUES:
+    if GITHUB_LOGIN.fullmatch(handle) and handle.lower() not in UNFILLED_HANDLES:
         return
     holds = f"It holds {handle!r}." if handle else "It is missing or empty."
     raise ValidationError(
         f"{path}: Directed by must give the GitHub handle of the person who "
-        f"started the campaign, as **Directed by:** `octocat`. {holds} A "
+        f"started the campaign, as **Directed by:** `<their-handle>`. {holds} A "
         f"reviewer key in the contract is null, so this person approves the "
         f"plan or hears about blockers. If you do not have their handle, ask "
         f"them for it."
