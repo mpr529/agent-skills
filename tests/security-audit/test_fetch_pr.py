@@ -815,7 +815,7 @@ class SaveReportRestrictions(SaveReport):
 class EvalFixtures(unittest.TestCase):
     """The stub gh and fixtures drive the real script end to end."""
 
-    def run_eval(self, n, pr):
+    def run_case(self, n, pr):
         with tempfile.TemporaryDirectory() as td:
             env = dict(os.environ, PATH=EVALS + os.pathsep + os.environ["PATH"],
                        GH_FIXTURE=os.path.join(EVALS, f"eval{n}.json"), CALLS_LOG=os.path.join(td, "calls.log"))
@@ -828,16 +828,16 @@ class EvalFixtures(unittest.TestCase):
             return {n: json.loads(rd(os.path.join(td, "b", n))) for n in ("raven.json", "aviary.json", "meta.json")}
 
     def test_eval1(self):
-        b = self.run_eval(1, 101)
+        b = self.run_case(1, 101)
         self.assertEqual(b["raven.json"]["verdict"], "⚠️ 2 unresolved")
         self.assertFalse(b["aviary.json"]["checked"])
         self.assertEqual(b["meta.json"]["changedFiles"], 2)
 
     def test_eval2(self):
-        self.assertEqual(self.run_eval(2, 102)["raven.json"]["verdict"], "N/A")
+        self.assertEqual(self.run_case(2, 102)["raven.json"]["verdict"], "N/A")
 
     def test_eval3(self):
-        b = self.run_eval(3, 103)
+        b = self.run_case(3, 103)
         self.assertEqual(b["aviary.json"]["overly_broad"], ["^src/"])
         self.assertEqual(len(b["raven.json"]["items"]), 1)
 
