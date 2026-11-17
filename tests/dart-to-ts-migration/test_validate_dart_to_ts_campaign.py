@@ -1461,5 +1461,73 @@ class QuestionLimitTest(unittest.TestCase):
                     self.validate(questions(1), limit=value)
 
 
+FIXTURE = Path(validator.__file__).resolve().parents[1] / "evals/files/approval-request"
+FIXTURE_CAMPAIGN = ".agents/work/items/dart-to-typescript/resize-sensor"
+FIXTURE_BASELINE = "3f1c2a9e8b7d6c5f4e3d2c1b0a9f8e7d6c5b4a39"
+
+
+class ApprovalRequestFixtureTest(unittest.TestCase):
+    """The approval-request eval grades a message written from these files."""
+
+    def test_the_review_describes_the_plan_as_shipped(self):
+        campaign = FIXTURE / FIXTURE_CAMPAIGN
+        review = campaign_review.read_review(campaign)
+
+        self.assertTrue(review.is_fresh_for(campaign))
+
+    def test_the_log_has_what_the_eval_grades(self):
+        decisions = validator.campaign_decisions.read_decisions(FIXTURE / FIXTURE_CAMPAIGN)
+
+        self.assertEqual(decisions.mode, "together")
+        self.assertGreater(len(decisions.assumed_decisions), 3)
+        self.assertEqual(len(decisions.counted_questions), 3)
+        self.assertEqual(decisions.guided_decisions, [])
+
+    def test_the_campaign_validates_in_a_repo_that_has_its_baseline(self):
+        """The fixture holds state files only, so the test supplies the history."""
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+
+            def git(*args):
+                return subprocess.run(
+                    ["git", *args], cwd=root, check=True, capture_output=True, text=True
+                ).stdout.strip()
+
+            git("init", "-q", "-b", "master")
+            git("config", "user.email", "fixture@example.com")
+            git("config", "user.name", "Fixture")
+            (root / "README.md").write_text("example_ui\n", encoding="utf-8")
+            git("add", "-A")
+            git("commit", "-q", "-m", "modernization baseline")
+            baseline = git("rev-parse", "HEAD")
+            git("switch", "-q", "-c", "integration/dart-to-ts/resize-sensor")
+            for source in FIXTURE.rglob("*"):
+                if source.is_file():
+                    target = root / source.relative_to(FIXTURE)
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
+            campaign = root / FIXTURE_CAMPAIGN
+            plan_path = campaign / "MIGRATION.md"
+            plan_path.write_text(
+                plan_path.read_text(encoding="utf-8").replace(FIXTURE_BASELINE, baseline),
+                encoding="utf-8",
+            )
+            review_path = campaign / "REVIEW.md"
+            review_path.write_text(
+                re.sub(
+                    r"plan_digest: \w+",
+                    "plan_digest: " + campaign_review.digest_of(campaign),
+                    review_path.read_text(encoding="utf-8"),
+                ),
+                encoding="utf-8",
+            )
+            git("add", "-A")
+            git("commit", "-q", "-m", "campaign state")
+
+            run = validator.parse((campaign / "RUN.md").read_text(encoding="utf-8"), campaign)
+            self.assertEqual(run.meta["phase"], "awaiting-plan-approval")
+            validator.validate_campaign(campaign, root)
+
+
 if __name__ == "__main__":
     unittest.main()

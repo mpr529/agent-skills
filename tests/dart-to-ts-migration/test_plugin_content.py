@@ -519,6 +519,17 @@ def test_the_evals_stay_within_four_prompts():
         assert case["assertions"] and all(case["assertions"]), case["id"]
 
 
+def test_the_approval_request_eval_starts_from_its_fixture():
+    """Without campaign state, the eval graded a request the agent had no plan for."""
+    evals = json.loads((SKILL_DIR / "evals/evals.json").read_text(encoding="utf-8"))["evals"]
+
+    for case in evals:
+        for path in case["files"]:
+            assert (SKILL_DIR / path).is_dir(), path
+    approval = next(case for case in evals if "evals/files/approval-request" in case["files"])
+    assert "I opened the campaign pull request" in approval["prompt"]
+
+
 def test_the_counting_rules_are_explained_once():
     """Every other document points at planning.md rather than restating them."""
     for relative, path in shipped_files(suffixes=(".md",)):
