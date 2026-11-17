@@ -160,8 +160,8 @@ request on the campaign pull request, request review from
 **`BLOCKED`** — push the blocker and any recovery state, request review from
 `reviewers.blocked`, then stop.
 
-When either key is null, request review from the `Directed by` handle in
-`WORK.md`: the person who started the campaign.
+When that key is null, request review from the `Directed by` handle in
+`WORK.md` instead: the person who started the campaign.
 
 Whichever handle gets the request, check who opened the pull request first
 (`gh pr view --json author`). GitHub refuses a review request to the pull

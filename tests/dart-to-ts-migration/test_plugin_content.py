@@ -512,6 +512,24 @@ def test_planning_sends_stop_the_line_questions_with_the_others():
     assert "the moment you find" not in _prose(SKILL_DIR / "playbooks/delivery.md")
 
 
+def test_each_reviewer_key_routes_only_its_own_request():
+    """With one key null, the other key's reviewer still gets their request."""
+    delivery = _prose(SKILL_DIR / "playbooks/delivery.md")
+    planning = _prose(SKILL_DIR / "playbooks/planning.md")
+
+    assert "When that key is null, request review from the `Directed by` handle" in delivery
+    assert (
+        "A null `reviewers.planApproval` means that the person who started the campaign "
+        "approves the plan. A null `reviewers.blocked` means that they hear about blockers."
+    ) in planning
+    assert "nobody gets that key's request" in planning
+    assert "A reviewer key that is null means this person." in _prose(SKILL)
+    for name in ("SKILL.md", "playbooks/planning.md", "playbooks/delivery.md"):
+        text = _prose(SKILL_DIR / name)
+        for slip in ("either key", "approves the plan and hears about blockers"):
+            assert slip not in text, (name, slip)
+
+
 def test_the_reviewer_defaults_say_who_approves():
     text = _prose(SKILL_DIR / "reference/campaign-config.md")
 

@@ -67,9 +67,10 @@ and tedious to unwind.
 
 ### Who reviews
 
-Do not ask who should review the plan. A reviewer key that the contract leaves
-null means the person who started the campaign: they approve the plan, and they
-hear about blockers. Find that person's GitHub handle in this order:
+Do not ask who should review the plan. A null `reviewers.planApproval` means
+that the person who started the campaign approves the plan. A null
+`reviewers.blocked` means that they hear about blockers. Find that person's
+GitHub handle in this order:
 
 1. The kickoff names it: a handle in the request, or the GitHub user whose
    comment or assignment started the run.
@@ -182,7 +183,8 @@ and apply the two stops below to its result.
   later with a confusing shell error.
 - Nobody can be asked to review: a reviewer key is null, and you have no
   GitHub handle for the person who started the campaign. Without one, nobody
-  is asked to approve the plan and nobody is told when the campaign is stuck.
+  gets that key's request: to approve the plan, or to hear that the campaign
+  is stuck.
 
 Do not register the campaign while either one remains. Ask for those values in
 plain words. Say what each one does and what goes wrong without it. Do not ask
