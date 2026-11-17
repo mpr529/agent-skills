@@ -75,7 +75,6 @@ from campaign_text import (
 import validate_dart_to_ts_campaign as validator
 
 SHA = re.compile(r"^[0-9a-f]{40}$")
-PLACEHOLDER = re.compile(r"\b(?:TODO\(|TBD:)")
 
 
 class ApprovalError(RuntimeError):
@@ -348,7 +347,7 @@ def check_ready(campaign: Path, root: Path, overrides: Dict[str, str]) -> None:
             "this plan is already approved. To change an approved plan, edit it, "
             "have it reviewed again, and approve the new revision."
         )
-    if PLACEHOLDER.search(plan_text):
+    if validator.PLACEHOLDER.search(plan_text):
         raise ApprovalError(
             "the plan still contains TODO( or TBD:. An approved plan is frozen, "
             "so nothing in it may be undecided."

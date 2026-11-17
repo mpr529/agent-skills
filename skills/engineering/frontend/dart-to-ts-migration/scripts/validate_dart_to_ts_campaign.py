@@ -42,6 +42,9 @@ ACCEPTANCE_DIFF = re.compile(r"git diff --name-only\s+(?P<base>[^\s`|]+?)\.\.\."
 
 SHA = re.compile(r"^[0-9a-f]{40}$")
 SLICE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+# Something in the plan that nobody has decided yet. The approval command refuses
+# the same pattern.
+PLACEHOLDER = re.compile(r"\b(?:TODO\(|TBD:)")
 # A GitHub login: letters, digits, and single inner hyphens, at most 39
 # characters. A bot's name[bot], a <placeholder>, an @mention, and a display
 # name all fail it.
@@ -330,8 +333,8 @@ def validate_acceptance_base(
             f"`git diff --name-only {pr_base}...<last_verified_sha>`"
         )
     base = match.group("base")
-    # A new draft still holds the template's TODO(prBase). The plan reviewer
-    # and the approval command refuse any TODO( left in a plan.
+    # A new draft still holds the template's TODO(prBase). From
+    # awaiting-plan-approval on, validate_placeholders refuses it.
     if base.startswith("TODO(") and document.meta["plan_status"] == "draft":
         return
     if base not in {pr_base, f"origin/{pr_base}"}:
@@ -355,9 +358,19 @@ def validate_approved(document: Document, root: Path, commit: str) -> int:
         raise ValidationError(
             f"{document.path}: modernization baseline must precede plan approval"
         )
-    if re.search(r"\b(?:TODO\(|TBD:)", document.body):
+    if PLACEHOLDER.search(document.body):
         raise ValidationError(f"{document.path}: approved plan contains TODO sentinel")
     return revision
+
+
+def validate_placeholders(migration: Document, phase: str) -> None:
+    """Refuse a plan that waits for approval with something still undecided."""
+    if phase in campaign_decisions.DECIDED_PHASES and PLACEHOLDER.search(migration.body):
+        raise ValidationError(
+            f"{migration.path}: the plan still contains TODO( or TBD:, so it is "
+            f"not ready for approval. Settle each one, and have the plan reviewed "
+            f"again."
+        )
 
 
 def validate_migration(document: Document, root: Path, pr_base: str) -> None:
@@ -720,6 +733,7 @@ def validate_campaign(
     validate_migration(migration, root, pr_base)
     run = read(directory / "RUN.md")
     validate_run(run, migration, root)
+    validate_placeholders(migration, str(run.meta["phase"]))
     validate_attempts(run, config["thresholds"]["continueMaxAttempts"])
     validate_decisions(directory, str(run.meta["phase"]))
     validate_question_limit(directory, root, str(run.meta["phase"]), config)

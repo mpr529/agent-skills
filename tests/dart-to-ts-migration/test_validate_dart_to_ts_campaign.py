@@ -1132,6 +1132,43 @@ class ValidatorTest(unittest.TestCase):
             validator.validate_campaign(work_only, self.root)
 
 
+class UndecidedPlanTest(unittest.TestCase):
+    """A plan may hold TODO( while planning, but not once it waits for approval."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.campaign = self.root / ".agents/work/items/dart-to-typescript/test"
+        self.campaign.mkdir(parents=True)
+        (self.campaign / "WORK.md").write_text(WORK, encoding="utf-8")
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def validate(self, phase, placeholder="TODO(prBase)..."):
+        (self.campaign / "MIGRATION.md").write_text(
+            plan().replace("master...", placeholder), encoding="utf-8"
+        )
+        result = "PROGRESSED" if phase == "planning" else "NEEDS_HUMAN"
+        (self.campaign / "RUN.md").write_text(
+            run(phase=phase, result=result), encoding="utf-8"
+        )
+        validator.validate_campaign(self.campaign, self.root)
+
+    def test_a_plan_being_written_may_keep_the_template_base(self):
+        self.validate("planning")
+
+    def test_a_plan_waiting_for_approval_may_not(self):
+        for placeholder in ("TODO(prBase)...", "master... TBD: which base"):
+            with self.subTest(placeholder=placeholder):
+                with self.assertRaisesRegex(
+                    validator.ValidationError,
+                    r"MIGRATION\.md: the plan still contains TODO\( or TBD:, so it "
+                    r"is not ready for approval",
+                ):
+                    self.validate("awaiting-plan-approval", placeholder)
+
+
 TEMPLATES = Path(validator.__file__).resolve().parents[1] / "templates/campaign"
 
 
