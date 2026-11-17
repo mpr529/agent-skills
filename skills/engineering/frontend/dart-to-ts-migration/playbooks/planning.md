@@ -39,8 +39,8 @@ says how to choose them, and [What counts toward the limit](#what-counts-toward-
 says how to count them and where the limit comes from.
 
 **Stop-the-line questions** are discoveries that change what the campaign is,
-such as a feature that no browser test covers. Ask each one when you find it,
-whatever the limit says. They do not count toward the limit.
+such as a feature that no browser test covers. Ask each one whatever the limit
+says. They do not count toward the limit.
 [Stop the line](#stop-the-line) lists them.
 
 A limit of `0` means that you ask no architectural questions. You still ask
@@ -307,7 +307,7 @@ for anything that pulls the other way.
 that you did, which is still deciding. Record the conflict as an `open`
 decision marked `- **Stop the line:** guidance conflict`: what the guidance
 asks for, what the campaign rule requires, what each one costs, and what you
-recommend. Then raise it and wait.
+recommend. Ask it as [Stop the line](#stop-the-line) says.
 
 This is worth doing carefully. A conflict here is usually invisible to the
 person who wrote the guidance and to everyone who has read the rules, because
@@ -540,7 +540,8 @@ review the plan. Do not skip review because the plan came from a person.
 1. Write each question into `DECISIONS.md` as an `open` decision: the question,
    why it matters, the options, and your recommendation.
 2. Run the validator on the log, and commit it only when it passes.
-3. Send the questions in one message, numbered, the highest value first. Follow
+3. Send the questions in one message, numbered, the highest value first, with
+   each stop-the-line question you have found. Follow
    the format in [human-communication.md](human-communication.md#asking-a-question).
    Tell the person that "use your recommendation" is an answer.
 4. Wait.
@@ -556,9 +557,9 @@ not count twice. Silence is not an answer.
 
 ### Stop the line
 
-Some discoveries are not assumptions to record and move past. Stop drafting, ask
-immediately, and wait. Record each one as an `open` decision with a
-`Stop the line` field that gives the name in front of it:
+Some discoveries are not assumptions to record and move past. Record each one
+as an `open` decision with a `Stop the line` field that gives the name in front
+of it:
 
 - `browser test`: **No browser test covers the candidate's production
   routing**, or the plan needs a browser check that neither CI nor this
@@ -584,10 +585,12 @@ immediately, and wait. Record each one as an `open` decision with a
 These questions do not count toward the limit, because you must ask them. The
 validator refuses one that is `assumed` or `guided`.
 
-Each of these changes what the campaign is, not how it is written. Raising one
-at the approval gate asks a person to redesign the campaign while approving it.
-Raise it when you find it. When you also have questions waiting to be asked,
-send them in the same message.
+**When to ask.** One that you find before you send your questions goes in
+that message, unless its answer changes what you research next: then ask it
+by itself, at once, and wait. One that you find later, while drafting or after
+approval, you ask at once, and you wait for the answer. Never save one for the
+approval request. Each of these changes what the campaign is, so raising one
+there asks a person to redesign the campaign while approving it.
 
 **Guidance never settles one of these.** Whatever a guidance document says
 about browser coverage, the modernization baseline, subsystem boundaries, or

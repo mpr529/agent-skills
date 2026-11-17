@@ -31,8 +31,8 @@ Load while planning behavior or evaluating acceptance.
   cases as independent source evidence until their retirement is separately
   reviewed. Converting them to a different framework is out of campaign scope.
   If no such case exists, or no environment can run one, that is a question,
-  not a blocker: ask it when you find it, as a `browser test` or `source proof`
-  stop-the-line question, and record the answer in the plan.
+  not a blocker: ask it as a `browser test` or `source proof` stop-the-line
+  question, and record the answer in the plan.
 - Use deliberate mutations only when the frozen plan names a material-risk
   probe. Demonstrate the intended failure and restored-green result without
   weakening the oracle.

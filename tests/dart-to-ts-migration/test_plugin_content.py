@@ -436,15 +436,33 @@ def test_the_kickoff_is_described_the_same_way_everywhere():
     assert "Send another message only" not in writing
 
 
-def test_a_missing_oracle_is_asked_when_it_is_found():
+def test_a_missing_oracle_is_a_stop_the_line_question():
     """Saving it for the approval request asks for a redesign at the gate."""
     rule = (
-        "ask it when you find it, as a `browser test` or `source proof` "
+        "ask it as a `browser test` or `source proof` "
         "stop-the-line question, and record the answer in the plan"
     )
     for name in ("playbooks/source-contract-and-judge.md", "templates/campaign/MIGRATION.md"):
         assert rule in _prose(SKILL_DIR / name), name
     assert "oracle coverage is a stop-the-line question" in _prose(SKILL)
+    assert "never in the approval request" in _prose(SKILL_DIR / "playbooks/delivery.md")
+
+
+def test_planning_sends_stop_the_line_questions_with_the_others():
+    """In the dry run, each one found during planning cost the person a message."""
+    planning = _prose(SKILL_DIR / "playbooks/planning.md")
+
+    assert (
+        "One that you find before you send your questions goes in that message, unless "
+        "its answer changes what you research next"
+    ) in planning
+    assert "after approval, you ask at once" in planning
+    assert "Never save one for the approval request." in planning
+    assert "with each stop-the-line question you have found" in planning
+    for passage in ("ask immediately", "Then raise it and wait", "Raise it when you find it"):
+        assert passage not in planning, passage
+    assert "the moment you find" not in _prose(SKILL)
+    assert "the moment you find" not in _prose(SKILL_DIR / "playbooks/delivery.md")
 
 
 def test_the_reviewer_defaults_say_who_approves():

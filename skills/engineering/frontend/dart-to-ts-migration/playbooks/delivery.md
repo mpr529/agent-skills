@@ -168,9 +168,9 @@ them in the conversation. You may also assign the pull request to them.
 
 A missing or unrunnable application oracle is never `BLOCKED`. Return
 `NEEDS_HUMAN` and ask the person, as the CI note above requires. During
-planning, ask the moment you find the gap rather than saving it for the approval
-request. Do not weaken acceptance to fit what the environment can run, and do
-not stop the campaign over a decision a person owns.
+planning, ask it as [Stop the line](planning.md#stop-the-line) says, never in
+the approval request. Do not weaken acceptance to fit what the environment can
+run, and do not stop the campaign over a decision a person owns.
 
 **`COMPLETE`** — push the final verified state and stop, leaving the branch and
 the draft pull request intact for human review and later splitting into

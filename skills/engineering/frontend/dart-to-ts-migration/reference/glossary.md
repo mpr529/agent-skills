@@ -104,8 +104,8 @@ set another limit. It asks the ones that would cost the most if it guessed
 wrong.
 
 **Stop-the-line question** — a discovery that changes what the campaign is,
-such as a feature that no browser test covers. The agent asks it as soon as it
-finds it, whatever the limit, and it never counts toward the limit.
+such as a feature that no browser test covers. The agent always asks it, with
+its other questions when it can, and it never counts toward the limit.
 
 **Assumption** — a decision the agent made without asking you, recorded with the
 evidence and its reasons. Approving the plan makes each assumption yours.

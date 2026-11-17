@@ -73,10 +73,9 @@ inputs, tested commit, and artifact or result URL. Do not require a local
 functional-test harness.
 
 If no case exercises the candidate's production routing, or no environment can
-run one, that is a question for a person, not a `BLOCKED` result: ask it when
-you find it, as a `browser test` or `source proof` stop-the-line question, and
-record the answer in the plan. Name the gap here, and state what acceptance
-becomes instead.
+run one, that is a question for a person, not a `BLOCKED` result: ask it as a
+`browser test` or `source proof` stop-the-line question, and record the answer
+in the plan. Name the gap here, and state what acceptance becomes instead.
 
 ## Target decisions
 
