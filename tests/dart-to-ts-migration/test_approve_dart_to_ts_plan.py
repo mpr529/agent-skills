@@ -586,18 +586,51 @@ def test_approval_records_the_first_approval_in_the_decision_log(repo):
     assert "+first_approved: 2026-09-16" in shown
 
 
+def _amend(campaign, git):
+    """Return an approved plan to draft and review it again, as an amendment does."""
+    baseline = field(read(campaign, "MIGRATION.md"), "modernization_baseline_sha")
+    (campaign / "MIGRATION.md").write_text(
+        plan(baseline=baseline, extra="\nAn accepted amendment.\n"), encoding="utf-8"
+    )
+    (campaign / "REVIEW.md").write_text(
+        review(digest=campaign_review.digest_of(campaign)), encoding="utf-8"
+    )
+    (campaign / "RUN.md").write_text(run(), encoding="utf-8")
+    git("add", "-A")
+    git("commit", "-m", "amend and review")
+
+
 def test_a_later_approval_keeps_the_first_approval_date(repo):
     root, campaign, git = repo
+    assert approve_it(campaign) == 0
+    _amend(campaign, git)
+
+    assert approve.main(
+        [str(campaign), "--identity", "Kirk Richardson", "--date", "2026-09-20"]
+    ) == 0
+
+    assert field(read(campaign, "MIGRATION.md"), "plan_revision") == "2"
+    assert field(read(campaign, "DECISIONS.md"), "first_approved") == "2026-09-16"
+
+
+def test_a_first_approval_on_a_plan_never_approved_is_refused(repo, capsys):
+    """Written by anyone but this command, it would hide every question asked."""
+    root, campaign, git = repo
     text = read(campaign, "DECISIONS.md").replace(
-        "planning_mode: together\n", "planning_mode: together\nfirst_approved: 2026-01-02\n"
+        "planning_mode: together\n", "planning_mode: together\nfirst_approved: 2026-09-01\n"
     )
     (campaign / "DECISIONS.md").write_text(text, encoding="utf-8")
     git("add", "-A")
-    git("commit", "-m", "an earlier approval")
+    git("commit", "-m", "plan ready")
+    head = git("rev-parse", "HEAD")
 
-    assert approve_it(campaign) == 0
+    assert approve_it(campaign) == 1
 
-    assert field(read(campaign, "DECISIONS.md"), "first_approved") == "2026-01-02"
+    assert "records first_approved, but this plan has never been approved" in (
+        capsys.readouterr().err
+    )
+    assert git("rev-parse", "HEAD") == head
+    assert field(read(campaign, "MIGRATION.md"), "plan_status") == "draft"
 
 
 def test_an_amendment_is_not_counted_after_the_campaign_is_renamed(repo):

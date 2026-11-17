@@ -424,6 +424,14 @@ def approve(
     review_path = campaign / "REVIEW.md"
     relative = validator.relative(root, plan_path)
     revision = next_revision(root, relative)
+    decisions_text = (campaign / "DECISIONS.md").read_text(encoding="utf-8")
+    if revision == 1 and field(decisions_text, "first_approved") is not None:
+        raise ApprovalError(
+            "DECISIONS.md records first_approved, but this plan has never been "
+            "approved. Only this command writes that line, because it ends the "
+            "question limit. Delete it, have the agent validate the campaign, "
+            "and approve again."
+        )
 
     # The tree is clean at this point, so any failure from here on can be undone
     # by returning to this commit. Without that, a failed commit hook would
