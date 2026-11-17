@@ -99,6 +99,11 @@ FIELD = re.compile(
 ANSWERED_BY = re.compile(
     r"^(?P<identity>[^,]+),[ \t]*(?P<date>\d{4}-\d{2}-\d{2})[ \t]*(?P<note>.*)$"
 )
+# "Kirk Richardson, 2026-09-18 - not for the streaming case", exactly as the
+# approval command's --reopen writes it.
+REOPENED = re.compile(
+    r"^(?P<identity>.+?),[ \t]*(?P<date>\d{4}-\d{2}-\d{2})[ \t]+-[ \t]+(?P<reason>\S.*)$"
+)
 
 # "`guidance/interop.md`, "Transition to TS", at `a1b2c3d`" — the guidance file
 # that settled a decision, an optional section or line range, and the commit it
@@ -162,6 +167,10 @@ def _is_unset(value: str) -> bool:
     return value.strip().strip("`").rstrip(".").lower() in UNSET_VALUES
 
 
+def _person(value: str) -> str:
+    return " ".join(value.strip().strip("`").split()).casefold()
+
+
 def _valid_date(value: Any) -> bool:
     try:
         return datetime.date.fromisoformat(str(value)).isoformat() == str(value)
@@ -195,8 +204,9 @@ def parse_decisions(body: str) -> List[Decision]:
 
     Raises:
         DecisionError: A decision has an unknown status, a duplicate
-            identifier, an answer that does not match its status, or a
-            stop-the-line marker that is unknown or not answered by a person.
+            identifier, an answer that does not match its status, a
+            stop-the-line marker that is unknown or not answered by a person,
+            or a Raised by or Reopened value that cannot exempt it.
     """
     section = re.search(
         r"^## Decisions[ \t]*$\n(.*?)(?=^## |\Z)", body, re.MULTILINE | re.DOTALL
@@ -290,7 +300,31 @@ def parse_decisions(body: str) -> List[Decision]:
                 "sha": match.group("sha"),
             }
 
-        raised_by = fields.get("raised by", "").strip()
+        # Both fields take a decision out of the question count, so a value
+        # that only looks like one must not: "agent", "n/a", or "no" would
+        # otherwise exempt the question it was written on.
+        raised_by: Optional[str] = fields.get("raised by", "").strip()
+        if _is_unset(raised_by):
+            raised_by = None
+        elif answered_by is None or _person(raised_by) != _person(
+            answered_by["identity"]
+        ):
+            raise DecisionError(
+                "decision {0} is marked Raised by {1!r}. That field records a "
+                "decision a person made without being asked, so the decision "
+                "must be answered, and Answered by must name the same "
+                "person.".format(identifier, raised_by)
+            )
+        reopened = fields.get("reopened", "").strip()
+        if not _is_unset(reopened):
+            match = REOPENED.match(reopened)
+            if not match or not _valid_date(match.group("date")):
+                raise DecisionError(
+                    "decision {0} records Reopened as {1!r}. Only the approval "
+                    "command writes that field, as <name>, <YYYY-MM-DD> - "
+                    "<reason>. Delete it if nobody sent this decision "
+                    "back.".format(identifier, reopened)
+                )
         decisions.append(
             Decision(
                 identifier,
@@ -300,8 +334,8 @@ def parse_decisions(body: str) -> List[Decision]:
                 answered_by,
                 guidance,
                 _stop_the_line(identifier, status, fields.get("stop the line", "")),
-                None if _is_unset(raised_by) else raised_by,
-                not _is_unset(fields.get("reopened", "")),
+                raised_by,
+                not _is_unset(reopened),
             )
         )
     return decisions
@@ -467,11 +501,10 @@ def check_question_limit(decisions: Decisions, limit: int) -> None:
     raise DecisionError(
         "{0}: {1} architectural {2} toward the limit of {3} in "
         "thresholds.maxArchitecturalQuestions: {4}. Keep the questions that "
-        "would cost the most if you assumed wrong. If you have not asked the "
-        "others, record them as assumed, with your reasons. Do not mark a "
-        "question you already asked as assumed. A decision marked Stop the "
-        "line, Raised by, or Reopened does not count. Only the person can "
-        "raise the limit, in the campaign contract.".format(
+        "would cost the most if you assumed wrong. Remove the others, or record "
+        "them as assumed, with your reasons, before you commit. Do not mark a "
+        "question you already asked as assumed. Only the person can raise the "
+        "limit.".format(
             decisions.path,
             len(counted),
             "question counts" if len(counted) == 1 else "questions count",

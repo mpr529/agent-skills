@@ -465,11 +465,13 @@ def test_a_failed_commit_leaves_no_half_applied_approval(repo, capsys, monkeypat
     assert field(read(campaign, "MIGRATION.md"), "plan_status") == "draft"
 
 
-def test_invalid_date_is_refused(repo, capsys):
+@pytest.mark.parametrize("date", ["yesterday", "20260916"])
+def test_invalid_date_is_refused(repo, capsys, date):
+    """A date the decision log could not read back must never be written."""
     root, campaign, _ = repo
 
-    assert approve.main([str(campaign), "--identity", "Someone", "--date", "yesterday"]) == 1
-    assert "must be a date" in capsys.readouterr().err
+    assert approve.main([str(campaign), "--identity", "Someone", "--date", date]) == 1
+    assert "must be a date, as YYYY-MM-DD" in capsys.readouterr().err
 
 
 # --------------------------------------------------------------------------- #
@@ -602,6 +604,7 @@ def test_reopening_a_guided_decision_refuses_the_approval(repo, capsys):
     reopened = {item.identifier: item for item in log.decisions}["D4"]
     assert reopened.status == "open"
     assert reopened.answer == "pending"
+    assert reopened.reopened and not reopened.counts_toward_limit
     assert log.open_decisions
 
     text = read(campaign, "DECISIONS.md")

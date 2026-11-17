@@ -488,23 +488,24 @@ Until the plan is first approved, each `open` or `answered` decision in
 - A basic planning question does not count, and it does not go in the log.
 - A stop-the-line question does not count. Mark it
   `- **Stop the line:** <name>`, with a name from the list in step 6.
-- A decision that the person raised without being asked does not count, for
-  example a correction to one of your assumptions. Mark it
-  `- **Raised by:** <name>`.
-- A decision that the approver reopened does not count. The approval command
-  marks it `Reopened`.
+- A decision that the person made without being asked does not count, for
+  example a correction to one of your assumptions. Record it as `answered`,
+  add `- **Raised by:** <their name>`, and name the same person in
+  `Answered by`.
+- A decision that the approver sent back does not count. Only the approval
+  command writes its `- **Reopened:** <name>, <date> - <reason>` line.
 - An amendment after the plan was first approved is not counted. Ask what the
   change needs.
 
-While the plan has never been approved, the validator refuses a log that counts
-more questions than the limit. Write each question into the log, and run the
-validator, before you send the questions.
+The validator refuses any other value in those fields. While the plan has never
+been approved, it also refuses a log that counts more questions than the limit.
+Run it before you commit the log or send the questions.
 
 **Never mark a question you asked as `assumed`.** Never change an answer that
 the person gave, and never mark a decision `Raised by` to make room in the
 limit. The plan reviewer reads the log's history for each of these. When you
 need more questions than the limit allows, record the rest as assumptions. Only
-the person can raise the limit, in the contract.
+the person can raise the limit.
 
 ### When the guidance already answered it
 
@@ -553,7 +554,7 @@ review the plan. Do not skip review because the plan came from a person.
 
 1. Write each question into `DECISIONS.md` as an `open` decision: the question,
    why it matters, the options, and your recommendation.
-2. Commit the log, and run the validator.
+2. Run the validator on the log, and commit it only when it passes.
 3. Send the questions in one message, numbered, the highest value first. Follow
    the format in [human-communication.md](human-communication.md#asking-a-question).
    Tell the person that "use your recommendation" is an answer.
@@ -625,8 +626,9 @@ ask it if it outranks the decisions you assumed and the limit has room.
 **Show the draft once.** In `together` mode, send the person one message that
 summarizes the plan, a few lines for each section, with the assumptions that
 would cost the most if wrong first. Do not paste the plan itself. End with
-"Does this look right?" and wait. Record each correction as a decision marked
-`Raised by`. In `draft` mode, do not wait for the person here: the approval
+"Does this look right?" and wait. Record each correction as a decision the
+person made without being asked: `answered`, and `Raised by` them. In `draft`
+mode, do not wait for the person here: the approval
 request shows them every assumption.
 
 ---

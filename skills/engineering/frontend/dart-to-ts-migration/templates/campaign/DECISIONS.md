@@ -52,8 +52,9 @@ contract. A decision does not count when it has one of these fields:
 - `- **Stop the line:** <name>` — a question you must ask, named as in the
   planning playbook's stop-the-line list. A person answers it, so it is never
   `assumed` or `guided`.
-- `- **Raised by:** <name>` — the person raised it without being asked, for
-  example to correct one of your assumptions.
+- `- **Raised by:** <name>` — the person decided it without being asked, for
+  example to correct one of your assumptions. Mark it `answered`, with the
+  same name in `Answered by`.
 - `- **Reopened:** ...` — the approval command writes this when the approver
   sends a decision back.
 

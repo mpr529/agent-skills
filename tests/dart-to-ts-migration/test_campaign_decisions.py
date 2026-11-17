@@ -354,29 +354,80 @@ def test_open_and_answered_decisions_count_as_questions(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "field",
+    "status, field",
     [
-        "- **Stop the line:** scope\n",
-        "- **Raised by:** Kirk Richardson\n",
-        "- **Reopened:** Kirk Richardson, 2026-09-18 - not for the streaming case\n",
+        ("open", "- **Stop the line:** scope\n"),
+        ("answered", "- **Raised by:** Kirk Richardson\n"),
+        ("answered", "- **Raised by:** `kirk  richardson`\n"),
+        ("open", "- **Reopened:** Kirk Richardson, 2026-09-18 - not for the streaming case\n"),
     ],
 )
-def test_a_question_the_agent_did_not_choose_to_ask_does_not_count(tmp_path, field):
+def test_a_question_the_agent_did_not_choose_to_ask_does_not_count(tmp_path, status, field):
     log = campaign_decisions.read_decisions(
-        write(tmp_path, entries=question(1, extra=field))
+        write(tmp_path, entries=question(1, status=status, extra=field))
     )
 
     assert log.counted_questions == []
     campaign_decisions.check_question_limit(log, 0)
 
 
-def test_a_raised_by_left_pending_does_not_exempt_a_question(tmp_path):
+@pytest.mark.parametrize(
+    "field", ["- **Raised by:** pending\n", "- **Reopened:** none\n"]
+)
+def test_an_exemption_left_unset_does_not_exempt_a_question(tmp_path, field):
     log = campaign_decisions.read_decisions(
-        write(tmp_path, entries=question(1, extra="- **Raised by:** pending\n"))
+        write(tmp_path, entries=question(1, extra=field))
     )
 
     assert log.decisions[0].raised_by is None
+    assert not log.decisions[0].reopened
     assert [item.identifier for item in log.counted_questions] == ["D1"]
+
+
+@pytest.mark.parametrize(
+    "status, value",
+    [
+        ("answered", "agent"),
+        ("answered", "N/A"),
+        ("answered", "-"),
+        ("answered", "Pat Example"),
+        ("open", "Kirk Richardson"),
+        ("assumed", "Kirk Richardson"),
+    ],
+)
+def test_raised_by_needs_an_answer_from_the_person_it_names(tmp_path, status, value):
+    """Otherwise any text would take a question out of the count."""
+    entries = question(1, status=status, extra="- **Raised by:** {0}\n".format(value))
+
+    with pytest.raises(
+        campaign_decisions.DecisionError,
+        match="decision D1 is marked Raised by .* must be answered, and Answered "
+        "by must name the same person",
+    ):
+        campaign_decisions.read_decisions(write(tmp_path, entries=entries))
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "no",
+        "n/a",
+        "yes",
+        "Kirk Richardson",
+        "Kirk Richardson, 2026-09-18",
+        "Kirk Richardson, 2026-09-18 -",
+        "Kirk Richardson, 2026-13-01 - not a date",
+    ],
+)
+def test_reopened_needs_the_record_the_approval_command_writes(tmp_path, value):
+    entries = question(1, extra="- **Reopened:** {0}\n".format(value))
+
+    with pytest.raises(
+        campaign_decisions.DecisionError,
+        match="decision D1 records Reopened as .* Only the approval command "
+        "writes that field",
+    ):
+        campaign_decisions.read_decisions(write(tmp_path, entries=entries))
 
 
 def test_the_limit_allows_exactly_that_many_questions(tmp_path):
@@ -404,8 +455,14 @@ def test_an_over_limit_log_names_the_questions_and_the_repair(tmp_path):
     message = str(raised.value)
     assert "2 architectural questions count toward the limit of 1" in message
     assert ": D1, D2." in message
-    assert "record them as assumed, with your reasons" in message
+    assert (
+        "Remove the others, or record them as assumed, with your reasons, before "
+        "you commit." in message
+    )
     assert "Do not mark a question you already asked as assumed" in message
+    assert message.endswith("Only the person can raise the limit.")
+    for exemption in ("Stop the line", "Raised by", "Reopened"):
+        assert exemption not in message, exemption
 
 
 def test_a_limit_of_zero_leaves_only_assumptions_and_stop_the_line_questions(tmp_path):

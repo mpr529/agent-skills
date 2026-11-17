@@ -551,9 +551,11 @@ def main(argv: Optional[List[str]] = None) -> int:
         if not identity or identity.lower() == "pending":
             raise ApprovalError("--identity must be a real name")
         try:
-            datetime.date.fromisoformat(date)
+            valid = datetime.date.fromisoformat(date).isoformat() == date
         except ValueError:
-            raise ApprovalError("--date must be a date, as YYYY-MM-DD") from None
+            valid = False
+        if not valid:
+            raise ApprovalError("--date must be a date, as YYYY-MM-DD")
         overrides = parse_overrides(args.override)
         reopens = parse_reopens(args.reopen)
         if reopens:
