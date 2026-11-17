@@ -441,6 +441,19 @@ def test_the_kickoff_is_described_the_same_way_everywhere():
     assert "Send another message only" not in writing
 
 
+def test_the_mode_recommendation_is_one_rule():
+    """The dry run's two runs got opposite advice from two rules for one choice."""
+    planning = _prose(SKILL_DIR / "playbooks/planning.md")
+
+    assert (
+        "Recommend together when the scope, the definition of done, or the modernization "
+        "baseline is unsettled"
+    ) in planning
+    assert "Otherwise, recommend drafting on your own." in planning
+    assert "tilts" not in planning
+    assert planning.count("Recommend this when") == 0
+
+
 def test_a_missing_oracle_is_a_stop_the_line_question():
     """Saving it for the approval request asks for a redesign at the gate."""
     rule = (

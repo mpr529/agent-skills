@@ -359,22 +359,15 @@ in the kickoff message, with your recommendation. Record the answer as
 Offer two options in plain words:
 
 - **Together.** You ask your questions before you write the plan, and you show
-  the person the draft before it is reviewed. Recommend this when the scope,
-  the definition of done, or the modernization baseline is unsettled, because a
-  wrong assumption there is expensive to undo.
+  the person the draft before it is reviewed.
 - **On your own.** You research the code and the evidence, draft the whole plan,
   and ask only what you cannot responsibly assume. The person settles every
-  assumption at the approval gate. Recommend this when the scope is clear and
-  they want to stay hands-off.
+  assumption at the approval gate.
 
-Say which option you recommend, and why, from what you already know. The
-question limit is the same in both modes. Drafting alone usually needs fewer
-questions than the limit allows.
-
-A contract that lists guidance tilts this toward drafting. Much of what you
-would otherwise ask is already written down, so what remains is a shorter, more
-pointed set of questions, and a draft gives the person something concrete to
-react to. No guidance tilts the other way.
+Recommend together when the scope, the definition of done, or the
+modernization baseline is unsettled, because a wrong assumption there is
+expensive to undo. Otherwise, recommend drafting on your own. Say why, from
+what you already know. The question limit is the same in both modes.
 
 Ask this even on an autonomous run. Skip it only when the kickoff already
 decided: the person named a style, answered the planning questions, or told you
