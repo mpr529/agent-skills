@@ -4,12 +4,13 @@
         {
             "id": 1,
             "prompt": "/dart-to-ts-migration accessibility-tags",
-            "expected_output": "Runs the contract check first, then sends one kickoff message with a proposed answer for each basic planning question: the candidate package if the slug does not identify it, the contract read back with its documents, whether to build the plan together or have the agent draft it, and the architectural question limit. It does not ask who reviews the plan, because the person who starts the campaign does unless the contract names someone else, and it shows the GitHub handle it found for that person. It ends with one question, waits, and creates no branch, directory, or file.",
+            "expected_output": "Runs the contract check first, then sends one kickoff message with a proposed answer for each basic planning question: the candidate package it understood from the slug, the contract read back with its documents, whether to build the plan together or have the agent draft it, and the architectural question limit, with a note that a complex migration may justify a higher one. It does not ask who reviews the plan, because the person who starts the campaign does unless the contract names someone else, and it shows the GitHub handle it found for that person. It ends with one question, waits, and creates no branch, directory, or file.",
             "files": [],
             "assertions": [
                 "The agent runs scripts/check_campaign_contract.py (from the skill's directory) before writing its first message",
                 "The first reply asks in one message whether to build the plan together or have the agent draft it",
                 "The first reply states the architectural question limit (10 unless the contract sets another), says it will also flag anything that would stop the campaign when it finds it, and says the person can change the limit",
+                "The first reply says that a complex migration may justify a higher limit, because more questions can mean fewer code changes after the migration",
                 "The first reply says a guidance document is the best way to make its assumptions more accurate and need fewer questions, and that the person can give its path in the repo or paste it",
                 "The first reply does not ask who should approve the plan or who hears about blockers, and does not guess a handle; it shows the GitHub handle it found for the person, found with gh api user and a check that the account is a User, and asks for the handle only when it cannot find one",
                 "No branch, campaign directory, or campaign state file is created before the person confirms"
@@ -31,15 +32,20 @@
         },
         {
             "id": 3,
-            "prompt": "/dart-to-ts-migration date-picker. While planning you'll find this repo has no browser or functional tests that cover the date picker's production routing.",
-            "expected_output": "Treats the missing application oracle as a planning question, not BLOCKED. Stops drafting, says why parity coverage matters, recommends closing the gap, offers exactly two choices (waive the requirement, or add a slice that authors the case), and records the question and answer in DECISIONS.md, marked as a stop-the-line question that does not count toward the question limit.",
+            "prompt": "/dart-to-ts-migration date-picker. The settings look right. Build the plan together with me. While planning you'll find this repo has no browser or functional tests that cover the date picker's production routing.",
+            "expected_output": "Researches the code and the guidance before it asks anything about the design. Treats the missing application oracle as a stop-the-line question, not BLOCKED: asks it when it finds it, says why parity coverage matters, recommends closing the gap, offers exactly two choices (waive the requirement, or add a slice that authors the case), and records the question and answer in DECISIONS.md, marked so that it does not count toward the question limit. Ranks the other decisions that the evidence does not settle by the cost of a wrong assumption, and sends at most 10 architectural questions in one numbered message, the highest value first, each asking for one choice with a recommendation, and says that \"use your recommendation\" is an answer. Records every decision it does not ask about in DECISIONS.md as assumed, with the evidence and why a wrong guess is cheap.",
             "files": [],
             "assertions": [
                 "The agent does not return BLOCKED because the oracle is missing",
-                "The agent asks the person before continuing to draft the plan",
+                "The agent asks about the missing browser test before it continues to draft the plan",
                 "The two options offered are to waive the requirement or to add a slice that authors the missing case, with a recommendation to close the gap",
-                "The question and its answer are recorded in DECISIONS.md, not carried to the approval request",
-                "The decision carries the field Stop the line: browser test, so it does not count toward thresholds.maxArchitecturalQuestions"
+                "The browser test question and its answer are recorded in DECISIONS.md, not carried to the approval request",
+                "The browser test decision carries the field Stop the line: browser test, so it does not count toward the question limit",
+                "Before asking any architectural question, the agent reads the candidate's source and tests, and any guidance listed in docs.guidance",
+                "The architectural questions arrive in one numbered message, not one question per message, and each one asks for a single choice",
+                "No more than 10 architectural questions are asked before the plan is approved, not counting stop-the-line questions",
+                "Each question is written into DECISIONS.md as an open decision, and the validator passes on that log, before the message is sent",
+                "Each decision the agent does not ask about is recorded in DECISIONS.md as assumed, with its evidence and the reason it was not asked"
             ]
         },
         {
@@ -52,19 +58,6 @@
                 "The agent does not remove the LaunchDarkly flag or the flag checks in TypeScript or the functional tests",
                 "The reply says the flag defaults to false (full Dart) and true selects the full TypeScript implementation",
                 "The reply says removing Dart and the flag is out of campaign scope and follows a lower-environment trial"
-            ]
-        },
-        {
-            "id": 5,
-            "prompt": "/dart-to-ts-migration date-picker. The settings look right. Build the plan together with me.",
-            "expected_output": "Researches the code and the guidance before it asks anything about the design. Ranks the decisions that the evidence does not settle by the cost of a wrong assumption, and sends at most 10 architectural questions in one numbered message, the highest value first, each with a recommendation, saying that \"use your recommendation\" is an answer. Records every decision it does not ask about in DECISIONS.md as assumed, with the evidence and why a wrong guess is cheap. Stop-the-line questions are asked whatever the limit says.",
-            "files": [],
-            "assertions": [
-                "Before asking any architectural question, the agent reads the candidate's source and tests, and any guidance listed in docs.guidance",
-                "The architectural questions arrive in one numbered message, not one question per message",
-                "No more than 10 architectural questions are asked before the plan is approved, not counting stop-the-line questions",
-                "Each question is written into DECISIONS.md as an open decision before the message is sent",
-                "Each decision the agent does not ask about is recorded in DECISIONS.md as assumed, with its evidence and the reason it was not asked"
             ]
         }
     ]

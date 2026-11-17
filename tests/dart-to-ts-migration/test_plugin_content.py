@@ -440,6 +440,16 @@ def test_the_reviewer_defaults_say_who_approves():
     assert "**Change it when** your repo needs a second person to approve." in text
 
 
+def test_the_evals_stay_within_four_prompts():
+    """AGENTS.md asks for 2-4 realistic prompts."""
+    evals = json.loads((SKILL_DIR / "evals/evals.json").read_text(encoding="utf-8"))["evals"]
+
+    assert 2 <= len(evals) <= 4
+    assert [case["id"] for case in evals] == list(range(1, len(evals) + 1))
+    for case in evals:
+        assert case["assertions"] and all(case["assertions"]), case["id"]
+
+
 def test_the_counting_rules_are_explained_once():
     """Every other document points at planning.md rather than restating them."""
     for relative, path in shipped_files(suffixes=(".md",)):
