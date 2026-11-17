@@ -51,10 +51,9 @@ browser tests live. A campaign that starts with one of these fails later with a
 confusing shell error.
 
 **Nobody can be asked to review.** When a reviewer key is null, the agent asks
-the person who started the campaign. If it cannot find that person's GitHub
-handle, it asks for it once, in the kickoff message, and does not start until
-it has one. Without a handle, nobody can be asked to approve a plan or help
-with a blocker.
+the person who started the campaign, and it does not start until it has their
+GitHub handle. Without one, nobody can be asked to approve a plan or help with
+a blocker.
 
 ---
 

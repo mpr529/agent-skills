@@ -47,9 +47,8 @@ rather than "application oracle", and "needs your decision" rather than
 
 ## Asking a question
 
-[Planning](planning.md#three-kinds-of-question) defines the three kinds of
-question, the question limit, and how to choose what to ask. This section says
-how to write a question.
+[Planning](planning.md#three-kinds-of-question) says what to ask. This section
+says how to write a question.
 
 Each question states:
 
@@ -61,9 +60,8 @@ Each question states:
 Never ask someone to answer in campaign vocabulary. Translate it for them, take
 their plain answer, and record the campaign term yourself.
 
-**Ask in as few messages as you can.** Several interruptions in ten minutes
-cost the person more than one longer reply. Planning says which questions share
-a message, and how to record each one in `DECISIONS.md`.
+**Ask in as few messages as you can.** Planning says which questions share a
+message.
 
 ---
 

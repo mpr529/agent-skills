@@ -95,20 +95,19 @@ For `<slug>`, use `<campaignRoot>/<slug>/`:
 
 - `WORK.md`: durable portfolio interface. Registering a campaign commits
   `WORK.md` by itself, so PR splitting can land it on `defaultBranch` ahead of
-  any implementation. Its `Directed by` line holds the GitHub handle of the
-  person who started the campaign. That person approves the plan and hears
-  about blockers unless the contract names someone else.
+  any implementation. Its `Directed by` line gives the GitHub handle of the
+  person who approves the plan and hears about blockers, unless the contract
+  names someone else.
 - `DECISIONS.md`: every decision that shapes the plan: each question, with its
   answer and who gave it, and each assumption, with its reasons. Written while
   you plan, not afterwards. `planning_mode` records whether the person built
   the plan with you or left you to draft it. Statuses are `open`, `answered`,
   `assumed`, and `guided`, each legal in either mode. `assumed` records a
   decision you made without asking, and why; `guided` cites the repo guidance
-  that settled the question. Until the plan is first approved, the validator
-  refuses more architectural questions than the question limit allows, as
-  [Planning](playbooks/planning.md#what-counts-toward-the-limit) says. Required
-  from `awaiting-plan-approval` onward, with nothing `open` and nothing left in
-  `Still to ask`.
+  that settled the question. The validator enforces the
+  [question limit](playbooks/planning.md#what-counts-toward-the-limit).
+  Required from `awaiting-plan-approval` onward, with nothing `open` and
+  nothing left in `Still to ask`.
 - `MIGRATION.md`'s `Guidance` section: which documents from `docs.architecture`
   and `docs.guidance` the plan was built on, the commit each was read at, its
   role, and what reconciling them against the campaign rules found.

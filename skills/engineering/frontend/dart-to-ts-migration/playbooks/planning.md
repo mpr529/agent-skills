@@ -13,11 +13,9 @@ person. Do not trade the first half away to reach the second faster. A wrong
 assumption frozen into an approved plan costs more than the question that would
 have caught it.
 
-**The person's attention is the scarcest input planning has.** Every question
-spends some of it, and a person who gets fifty questions stops reading them.
-Ask only the questions whose answers change the plan the most. Settle the rest
-from the code and the guidance, and record each one as an assumption that the
-person can overturn at approval.
+**The person's attention is the scarcest input planning has.** Ask only the
+questions whose answers change the plan the most, and record the rest as
+assumptions that the person can overturn at approval.
 
 ## Three kinds of question
 
@@ -42,10 +40,9 @@ decision nobody made, go back to step 5.
 A kickoff carries a slug and nothing else. Policy comes from the contract or
 from the person, never from prompt text.
 
-**Ask the basic planning questions in one message.** It costs the person one
-reply, and it prevents several separate interruptions in the next ten minutes.
-Do the work of step 1 first: run the contract check, propose values, and find
-the documents. Then send one message that covers:
+**Ask the basic planning questions in one message.** Do the work of step 1
+first: run the contract check, propose values, and find the documents. Then
+send one message that covers:
 
 - what you understood: the campaign slug and the candidate package;
 - the contract, read back as step 1 describes, with its documents;
@@ -56,8 +53,8 @@ the documents. Then send one message that covers:
 - the GitHub handle you found for the person, or a request for it (see
   [Who reviews](#who-reviews)).
 
-Propose an answer for each one, so that the person can confirm all of them in
-one reply. Keep the message to about 350 words, and end it with one question:
+Propose an answer for each one, so that one reply can confirm them all. Keep
+the message to about 350 words, and end it with one question:
 "Does this look right?"
 
 When the kickoff names no candidate and the slug does not identify one, ask for
@@ -218,9 +215,8 @@ Create `<campaignRoot>/<slug>/` and copy `WORK.md`, `MIGRATION.md`, `RUN.md`,
 and `DECISIONS.md` from [`templates/campaign/`](../templates/campaign/). Delete
 the example decisions from `DECISIONS.md`. Add `REVIEW.md` when the review
 runs. Write the handle from [Who reviews](#who-reviews) into `WORK.md` as
-`Directed by`. A resumed session reads it there, so it never asks again. When
-the contract sets both reviewer keys and you do not have the handle, delete
-that line instead.
+`Directed by`. When the contract sets both reviewer keys and you do not have
+the handle, delete that line instead.
 
 **Commit `WORK.md` alone as the registration.** That commit is the portfolio
 view of this campaign. Keeping it separate lets PR splitting land it before any
@@ -386,9 +382,8 @@ see.
 ### What every plan settles
 
 The campaign outcome is fixed, so it is not a question. One LaunchDarkly flag,
-default false, selects the full TypeScript implementation of the seam. False
-keeps the full Dart implementation. Removing Dart, and deleting the flag checks,
-is later work and out of scope.
+default false, selects the full TypeScript or the full Dart implementation of
+the seam. Removing Dart and the flag checks is later work.
 
 Every plan settles the decisions below. Each one is a candidate question, not a
 question you must ask:
@@ -417,9 +412,7 @@ decision becomes a stop-the-line question. Ask it whatever the limit says.
 Rank every decision that the evidence does not settle. Rank first by the cost
 of a wrong assumption: how much of the plan, the code, or the acceptance must
 change if you guess wrong and somebody finds out after approval. Break a tie by
-how uncertain you are. A decision that is expensive to get wrong and that the
-code cannot answer goes to the top. A decision that is cheap to reverse, or that
-the code answers with confidence, goes to the bottom.
+how uncertain you are.
 
 Ask from the top of the list, and ask no more than the limit allows. Ask fewer
 when fewer are worth asking. In `draft` mode, ask only what you cannot
@@ -457,16 +450,14 @@ one question, however you phrased it:
   the change needs. The approval command records that approval as
   `first_approved` in the log. Never write it yourself.
 
-The validator checks the form of those fields, and the plan reviewer checks
-which commit wrote them. While the plan has never been approved, the validator
-also refuses a log that counts more questions than the limit. Run it before you
-commit the log or send the questions.
+The validator checks the form of those fields and refuses a log over the limit,
+and the plan reviewer checks which commit wrote them. Run the validator before
+you commit the log or send the questions.
 
 **Never mark a question you asked as `assumed`.** Never change an answer that
 the person gave, and never mark a decision `Raised by` to make room in the
-limit. The plan reviewer reads the log's history for each of these. When you
-need more questions than the limit allows, record the rest as assumptions. Only
-the person can raise the limit.
+limit. The plan reviewer reads the log's history for each of these. Only the
+person can raise the limit.
 
 ### When the guidance already answered it
 

@@ -54,10 +54,9 @@ must give a person's GitHub handle in `Directed by`.
 Keys you do set are deep-merged over the defaults; a malformed file is ignored
 with a warning and the defaults apply. The `campaignRoot` key tells the
 validator which directory to scan (default
-`.agents/work/items/dart-to-typescript`). Until the approval command records
-`first_approved` in a campaign's `DECISIONS.md`, the validator fails a log that
-counts more architectural questions than the limit: the log's own
-`question_limit`, or `thresholds.maxArchitecturalQuestions` when it sets none.
+`.agents/work/items/dart-to-typescript`). Until a plan is first approved, the
+validator also fails a log that asks more architectural questions than the
+limit.
 
 Replace `<skill-dir>` with the path to this skill's directory. See
 [Get the validator into CI](#3-get-the-validator-into-ci) for how that path is
