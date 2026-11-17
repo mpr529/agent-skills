@@ -70,7 +70,9 @@ Resume a campaign in this order:
    `python3 <skill-dir>/scripts/validate_dart_to_ts_campaign.py`. If it fails, fix
    the state before you do anything else. When it names `Directed by`, ask
    the person for their GitHub handle. If `RUN.md` records a
-   `last_verified_sha`, adding the line means verifying that slice again.
+   `last_verified_sha`, adding the line means verifying that slice again. For
+   a campaign started before plugin 0.7.0, follow
+   [From 0.6.0](reference/overview.md#from-060).
 
 The branch layout comes from the contract's `branches` block and from
 `campaignRoot`:

@@ -462,9 +462,28 @@ def test_an_over_limit_log_names_the_questions_and_the_repair(tmp_path):
         "you commit." in message
     )
     assert "Do not mark a question you already asked as assumed" in message
-    assert message.endswith("Only the person can raise the limit.")
+    assert "Only the person can raise the limit." in message
     for exemption in ("Stop the line", "Raised by", "Reopened"):
         assert exemption not in message, exemption
+
+
+def test_an_over_limit_log_points_a_plan_approved_under_0_6_0_to_its_repair(tmp_path):
+    """0.6.0 wrote no first_approved, so amending its plan counts every question."""
+    entries = question(1) + question(2, status="answered")
+    log = campaign_decisions.read_decisions(write(tmp_path, entries=entries))
+
+    with pytest.raises(campaign_decisions.DecisionError) as raised:
+        campaign_decisions.check_question_limit(log, 1)
+
+    assert str(raised.value).endswith(
+        'If this plan was approved before plugin 0.7.0, add first_approved as '
+        '"From 0.6.0" in reference/overview.md says.'
+    )
+    overview = (
+        Path(campaign_decisions.__file__).resolve().parents[1] / "reference/overview.md"
+    ).read_text(encoding="utf-8")
+    note = overview.split("### From 0.6.0", 1)[1].split("\n### ", 1)[0]
+    assert "first_approved: <YYYY-MM-DD>" in note
 
 
 def test_the_campaign_limit_wins_over_the_contract(tmp_path):

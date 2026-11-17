@@ -581,6 +581,22 @@ def test_the_plan_reviewer_checks_the_question_limit():
     assert "Do not report an assumption only because you would have asked about it." in text
 
 
+def test_a_plan_approved_under_0_6_0_may_add_first_approved():
+    """Planning forbade what the upgrade note and the plan reviewer allow."""
+    note = "(../reference/overview.md#from-060)"
+
+    assert (
+        "Never write it yourself, except as the [0.6.0 upgrade note]" + note + " says."
+    ) in _prose(SKILL_DIR / "playbooks/planning.md")
+    assert (
+        "For a campaign started before plugin 0.7.0, follow [From 0.6.0]"
+        "(reference/overview.md#from-060)."
+    ) in _prose(SKILL)
+    assert "For a plan approved before 0.7.0, another commit may add `first_approved`" in (
+        _prose(SKILL_DIR / "agents/dart-to-ts-plan-reviewer.md")
+    )
+
+
 def test_registration_commits_the_contract_then_work_md_alone():
     text = _prose(SKILL_DIR / "playbooks/planning.md")
 

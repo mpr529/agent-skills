@@ -543,7 +543,9 @@ def check_question_limit(decisions: Decisions, contract_limit: int) -> None:
         "the questions that would cost the most if you assumed wrong. Remove "
         "the others, or record them as assumed, with your reasons, before you "
         "commit. Do not mark a question you already asked as assumed. Only the "
-        "person can raise the limit.".format(
+        "person can raise the limit. If this plan was approved before plugin "
+        '0.7.0, add first_approved as "From 0.6.0" in reference/overview.md '
+        "says.".format(
             decisions.path,
             len(counted),
             "question counts" if len(counted) == 1 else "questions count",

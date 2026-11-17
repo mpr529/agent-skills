@@ -448,7 +448,8 @@ one question, however you phrased it:
   command writes its `- **Reopened:** <name>, <date> - <reason>` line.
 - Nothing counts once the plan is first approved, so an amendment asks what
   the change needs. The approval command records that approval as
-  `first_approved` in the log. Never write it yourself.
+  `first_approved` in the log. Never write it yourself, except as the
+  [0.6.0 upgrade note](../reference/overview.md#from-060) says.
 
 The validator checks the form of those fields and refuses a log over the limit,
 and the plan reviewer checks which commit wrote them. Run the validator before
