@@ -208,28 +208,14 @@ escalated to you instead of tried again.
 ### `thresholds.maxArchitecturalQuestions`
 
 **Controls** the repo's default for the most architectural questions the
-planner may ask you before a plan is first approved: questions about the code
-and the migration design, such as where the seam starts and ends.
+planner may ask you before a plan is first approved.
+
+**Default** `10`. The value must be a whole number of `0` or more.
+
+**In the campaign** the kickoff tells you the limit, and a number you choose
+there applies to that campaign only.
 [Planning](../playbooks/planning.md#what-counts-toward-the-limit) says what
 counts.
-
-**Default** `10`
-
-**Change it when** migrations in this repo are complex enough that a wrong
-assumption is expensive. A higher limit can mean more questions before the
-plan and fewer code changes after the migration. A lower limit keeps planning
-quiet, and `0` means the planner asks only the stop-the-line questions. A
-guidance document is the best way to improve accuracy and get fewer questions:
-write down how your team migrates code, and list it in `docs.guidance` or
-paste it into the kickoff.
-
-**In the campaign** the kickoff tells you the limit. A number you choose there
-applies to that campaign only, as `question_limit` in its `DECISIONS.md`. The
-planner researches first, ranks what it could not settle by the cost of a
-wrong assumption, and asks only the top questions, up to the limit. It records
-every other decision in `DECISIONS.md` as an assumption, with its reasons, and
-you can overturn any of them at plan approval. The validator enforces the
-limit. The value must be a whole number of `0` or more.
 
 ---
 
