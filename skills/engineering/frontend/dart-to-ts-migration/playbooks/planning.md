@@ -600,7 +600,7 @@ would cost the most if wrong first. Do not paste the plan itself. End with
 "Does this look right?" and wait. That check is a basic planning question, so
 it does not count. Record each correction as a decision the person raised:
 `answered`, with their name in both `Raised by` and `Answered by`. In `draft`
-mode, do not wait for the person here: the approval request shows them every
+mode, do not wait for the person here: the approval request lists every
 assumption.
 
 ---

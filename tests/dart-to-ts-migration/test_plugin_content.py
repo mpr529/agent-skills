@@ -434,6 +434,9 @@ def test_the_approval_request_puts_the_costliest_assumptions_first():
     assert "List the rest one line each, grouped by plan section" in section
     assert "--reopen" in section
     assert "What I need from you" not in text
+    planning = _prose(SKILL_DIR / "playbooks/planning.md")
+    assert "the approval request lists every assumption." in planning
+    assert "shows them every assumption" not in planning
 
 
 def test_the_approval_request_stays_short_and_copyable():
