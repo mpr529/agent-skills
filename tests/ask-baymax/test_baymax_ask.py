@@ -1,0 +1,518 @@
+"""Offline tests for ask-baymax's baymax_ask.py against an in-process mock server.
+
+Run: python3 -m unittest discover -s tests/ask-baymax   (from the repo root)
+"""
+import importlib.util
+import io
+import json
+import os
+import stat
+import sys
+import tempfile
+import threading
+import unittest
+from contextlib import redirect_stdout
+from unittest import mock
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(HERE))
+SKILL = os.path.join(ROOT, "skills", "devex", "local-development", "ask-baymax")
+
+
+def load(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+ba = load("baymax_ask", os.path.join(SKILL, "scripts", "baymax_ask.py"))
+mb = load("mock_baymax", os.path.join(SKILL, "evals", "files", "mock_baymax.py"))
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = self.tmp.name
+        self.token_file = os.path.join(self.dir, "token")
+        self.code_file = os.path.join(self.dir, "code.txt")
+        self.server = mb.make_server(0, code_file=self.code_file)
+        self.state = self.server.state
+        self.thread = threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True)
+        self.thread.start()
+        self.url = "http://127.0.0.1:%d" % self.server.server_address[1]
+        self.sleeps = []
+        p = mock.patch.object(ba, "sleep", lambda s: self.sleeps.append(s))
+        p.start()
+        self.addCleanup(p.stop)
+        env = mock.patch.dict(os.environ, {}, clear=False)
+        env.start()
+        self.addCleanup(env.stop)
+        for k in ("BAYMAX_BASE_URL", "BAYMAX_TOKEN_FILE", "BAYMAX_TIMEOUT"):
+            os.environ.pop(k, None)
+        git = mock.patch.object(ba, "_run", lambda cmd: "")
+        git.start()
+        self.addCleanup(git.stop)
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(5)
+        self.tmp.cleanup()
+
+    def run_cli(self, *argv, stdin=None):
+        full = list(argv)
+        sub = full[0]
+        full[1:1] = ["--base-url", self.url, "--token-file", self.token_file]
+        out = io.StringIO()
+        with redirect_stdout(out):
+            if stdin is not None:
+                with mock.patch.object(sys, "stdin", io.StringIO(stdin)):
+                    code = ba.main(full)
+            else:
+                code = ba.main(full)
+        text = out.getvalue()
+        self.assertEqual(text.count("\n"), 1, text)
+        return code, json.loads(text), text
+
+    def save_token(self, token=mb.TOKEN, mode=0o600):
+        with open(self.token_file, "w") as f:
+            f.write(token + "\n")
+        os.chmod(self.token_file, mode)
+
+    def asks(self):
+        return [r for r in self.state.requests if r["path"] == "/api/v1/ask"]
+
+
+class AuthTests(Base):
+    def test_missing_token_exits_3_without_request(self):
+        code, out, _ = self.run_cli("ask", "hi")
+        self.assertEqual(code, 3)
+        self.assertEqual((out["kind"], out["reason"]), ("auth_needed", "no_token"))
+        self.assertEqual(self.state.requests, [])
+        for k in ("email", "email_source", "next"):
+            self.assertIn(k, out)
+
+    def test_empty_token_file_is_no_token(self):
+        self.save_token("")
+        code, out, _ = self.run_cli("ask", "hi")
+        self.assertEqual((code, out["reason"]), (3, "no_token"))
+
+    def test_401_exits_3_and_keeps_token(self):
+        self.save_token("tok-stale")
+        code, out, text = self.run_cli("ask", "hi")
+        self.assertEqual((code, out["reason"]), (3, "unauthorized"))
+        self.assertTrue(os.path.exists(self.token_file))
+        self.assertNotIn("tok-stale", text)
+
+    def test_exit3_email_null_when_unresolved(self):
+        _, out, _ = self.run_cli("ask", "hi")
+        self.assertIsNone(out["email"])
+        self.assertEqual(out["email_source"], "none")
+
+    def test_verify_success_overwrites_stale_token(self):
+        self.save_token("tok-stale")
+        self.run_cli("initiate", "--email", "a@b.co")
+        code, out, text = self.run_cli("verify", "--code", "-", stdin=mb.CODE + "\n")
+        self.assertEqual(code, 0)
+        self.assertEqual(out["token_file"], self.token_file)
+        self.assertNotIn(mb.TOKEN, text)
+        self.assertEqual(open(self.token_file).read().strip(), mb.TOKEN)
+
+    def test_verify_code_file(self):
+        self.run_cli("initiate", "--email", "a@b.co")
+        code, _, _ = self.run_cli("verify", "--code-file", self.code_file)
+        self.assertEqual(code, 0)
+
+    def test_verify_wrong_code_exit_4_no_write(self):
+        code, out, _ = self.run_cli("verify", "--code", "-", stdin="WRNG-CODE-00000")
+        self.assertEqual((code, out["kind"]), (4, "verify_failed"))
+        self.assertFalse(os.path.exists(self.token_file))
+
+    def test_verify_4xx_exit_4(self):
+        self.state.canned("/api/v1/auth/verify", 400, {"error": "bad"})
+        code, _, _ = self.run_cli("verify", "--code", "-", stdin=mb.CODE)
+        self.assertEqual(code, 4)
+
+    def test_verify_requires_code_source(self):
+        code, _, _ = self.run_cli("verify")
+        self.assertEqual(code, 2)
+
+    def test_full_login_then_ask(self):
+        self.assertEqual(self.run_cli("initiate", "--email", "a@b.co")[0], 0)
+        self.assertEqual(self.run_cli("verify", "--code-file", self.code_file)[0], 0)
+        code, out, _ = self.run_cli("ask", "hello")
+        self.assertEqual(code, 0)
+        self.assertTrue(out["ok"])
+        self.assertIn("Mock answer", out["answer"])
+        for k in ("query_id", "model", "tools_used", "stop_reason", "warnings"):
+            self.assertIn(k, out)
+
+
+class InitiateTests(Base):
+    def test_sidecar_blocks_second_initiate_without_request(self):
+        self.assertEqual(self.run_cli("initiate", "--email", "a@b.co")[0], 0)
+        n = len(self.state.requests)
+        code, out, _ = self.run_cli("initiate", "--email", "other@b.co")
+        self.assertEqual((code, out["kind"]), (6, "initiate_rate_limited"))
+        self.assertEqual(len(self.state.requests), n)
+
+    def test_old_sidecar_allows_initiate(self):
+        with open(self.token_file + ".initiated", "w") as f:
+            f.write(str(int(ba.time.time()) - 120))
+        self.assertEqual(self.run_cli("initiate", "--email", "a@b.co")[0], 0)
+
+    def test_429_exits_6_and_sidecar_unchanged(self):
+        self.state.canned("/api/v1/auth/initiate", 429, {}, {"Retry-After": "30"})
+        code, out, _ = self.run_cli("initiate", "--email", "a@b.co")
+        self.assertEqual((code, out["retry_after_s"]), (6, 30))
+        self.assertFalse(os.path.exists(self.token_file + ".initiated"))
+
+    def test_initiate_and_verify_5xx_and_network_exit_9(self):
+        self.state.canned("/api/v1/auth/initiate", 500, "boom")
+        self.assertEqual(self.run_cli("initiate", "--email", "a@b.co")[0], 9)
+        self.assertFalse(os.path.exists(self.token_file + ".initiated"))
+        self.state.canned("/api/v1/auth/verify", 500, "boom")
+        self.assertEqual(self.run_cli("verify", "--code", "-", stdin=mb.CODE)[0], 9)
+        self.server.shutdown()
+        self.server.server_close()
+        self.assertEqual(self.run_cli("initiate", "--email", "a@b.co")[0], 9)
+        self.assertEqual(self.run_cli("verify", "--code", "-", stdin=mb.CODE)[0], 9)
+        self.server = mb.make_server(0)  # tearDown needs a live server object
+        threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
+
+    def test_verify_keeps_sidecar(self):
+        self.run_cli("initiate", "--email", "a@b.co")
+        self.run_cli("verify", "--code-file", self.code_file)
+        self.assertTrue(os.path.exists(self.token_file + ".initiated"))
+
+    def test_sidecar_refuses_symlink(self):
+        target = os.path.join(self.dir, "elsewhere")
+        open(target, "w").close()
+        os.symlink(target, self.token_file + ".initiated")
+        os.utime(target, None)
+        with open(target, "w") as f:
+            f.write("0")
+        code, out, _ = self.run_cli("initiate", "--email", "a@b.co")
+        self.assertEqual((code, out["kind"]), (2, "bad_input"))
+        with open(target) as f:
+            self.assertEqual(f.read(), "0")
+
+
+class EmailTests(Base):
+    def test_flag_wins(self):
+        with mock.patch.object(ba, "_run", lambda cmd: "git@x.co"):
+            self.assertEqual(ba.resolve_email("flag@x.co"), ("flag@x.co", "flag"))
+
+    def test_git(self):
+        with mock.patch.object(ba, "_run", lambda cmd: "git@x.co" if cmd[0] == "git" else "gh@x.co"):
+            self.assertEqual(ba.resolve_email(), ("git@x.co", "git"))
+
+    def test_gh_when_git_empty(self):
+        with mock.patch.object(ba, "_run", lambda cmd: "gh@x.co" if cmd[0] == "gh" else ""), \
+                mock.patch.object(ba.shutil, "which", lambda n: "/usr/bin/gh"):
+            self.assertEqual(ba.resolve_email(), ("gh@x.co", "gh"))
+
+    def test_gh_null_is_missing(self):
+        with mock.patch.object(ba, "_run", lambda cmd: "null" if cmd[0] == "gh" else ""), \
+                mock.patch.object(ba.shutil, "which", lambda n: "/usr/bin/gh"):
+            self.assertEqual(ba.resolve_email(), (None, "none"))
+
+    def test_none_exits_2_for_initiate_only(self):
+        with mock.patch.object(ba.shutil, "which", lambda n: None):
+            code, out, _ = self.run_cli("initiate")
+            self.assertEqual((code, out["field"]), (2, "email"))
+            code, out, _ = self.run_cli("ask", "hi")
+            self.assertEqual(code, 3)
+
+
+class TokenFileTests(Base):
+    def test_write_is_mode_600(self):
+        self.run_cli("initiate", "--email", "a@b.co")
+        self.run_cli("verify", "--code-file", self.code_file)
+        self.assertEqual(stat.S_IMODE(os.stat(self.token_file).st_mode), 0o600)
+        self.assertEqual([f for f in os.listdir(self.dir) if f.endswith(".tmp")], [])
+
+    def test_symlinked_token_file_refused(self):
+        target = os.path.join(self.dir, "real")
+        open(target, "w").close()
+        os.symlink(target, self.token_file)
+        self.run_cli("initiate", "--email", "a@b.co")
+        code, out, _ = self.run_cli("verify", "--code-file", self.code_file)
+        self.assertEqual((code, out["kind"]), (2, "bad_input"))
+        with open(target) as f:
+            self.assertEqual(f.read(), "")
+
+    def test_symlinked_parent_refused(self):
+        real = os.path.join(self.dir, "real")
+        os.mkdir(real)
+        link = os.path.join(self.dir, "link")
+        os.symlink(real, link)
+        self.token_file = os.path.join(link, "token")
+        self.run_cli("initiate", "--email", "a@b.co")
+        self.assertEqual(self.run_cli("verify", "--code-file", self.code_file)[0], 2)
+
+    def test_unwritable_dir_exits_2(self):
+        self.token_file = os.path.join(self.dir, "missing", "token")
+        self.run_cli("initiate", "--email", "a@b.co")
+        code, out, _ = self.run_cli("verify", "--code-file", self.code_file)
+        self.assertEqual((code, out["kind"]), (2, "bad_input"))
+
+    def test_wide_mode_is_fixed_with_warning(self):
+        self.save_token(mode=0o644)
+        _, out, _ = self.run_cli("ask", "hi")
+        self.assertEqual(stat.S_IMODE(os.stat(self.token_file).st_mode), 0o600)
+        self.assertTrue(any("600" in w for w in out["warnings"]))
+
+    def test_read_strips_crlf_and_whitespace(self):
+        with open(self.token_file, "wb") as f:
+            f.write(("  " + mb.TOKEN + "\r\n").encode())
+        os.chmod(self.token_file, 0o600)
+        self.assertEqual(self.run_cli("ask", "hi")[0], 0)
+
+
+class QueryTests(Base):
+    def setUp(self):
+        super().setUp()
+        self.save_token()
+
+    def body(self):
+        return self.asks()[-1]["body"]
+
+    def test_mention_stripped_and_prefix_prepended(self):
+        self.run_cli("ask", "<@U123ABC> what is up")
+        self.assertEqual(self.body()["query"], ba.PREFIX + "\n\nwhat is up")
+
+    def test_prefix_text_is_verbatim(self):
+        self.assertEqual(ba.PREFIX, "READ-ONLY TASK: do not post, create, edit or react to anything.")
+
+    def test_no_prefix_flag(self):
+        self.run_cli("ask", "plain", "--no-readonly-prefix")
+        self.assertEqual(self.body()["query"], "plain")
+
+    def test_limit_counts_prefix(self):
+        room = ba.QUERY_LIMIT - len(ba.PREFIX + "\n\n")
+        self.assertEqual(self.run_cli("ask", "x" * room)[0], 0)
+        code, out, _ = self.run_cli("ask", "x" * (room + 1))
+        self.assertEqual((code, out["limit"]), (2, 16000))
+
+    def test_stdin_and_file_query(self):
+        self.run_cli("ask", "--query", "-", stdin="from stdin")
+        self.assertTrue(self.body()["query"].endswith("from stdin"))
+        qf = os.path.join(self.dir, "q.txt")
+        open(qf, "w").write("from file")
+        self.run_cli("ask", "--query-file", qf)
+        self.assertTrue(self.body()["query"].endswith("from file"))
+
+    def test_query_source_required_once(self):
+        self.assertEqual(self.run_cli("ask")[0], 2)
+        self.assertEqual(self.run_cli("ask", "a", "--query", "b")[0], 2)
+
+    def test_followup_keeps_prefix_with_context(self):
+        ctx = os.path.join(self.dir, "ctx.json")
+        json.dump([{"role": "user", "content": "q1"}, {"role": "assistant", "content": "a1"}], open(ctx, "w"))
+        self.assertEqual(self.run_cli("ask", "and then?", "--thread-context", ctx)[0], 0)
+        b = self.body()
+        self.assertTrue(b["query"].startswith(ba.PREFIX))
+        self.assertEqual(len(b["thread_context"]), 2)
+
+    def _ctx(self, data):
+        p = os.path.join(self.dir, "ctx.json")
+        with open(p, "w") as f:
+            f.write(data if isinstance(data, str) else json.dumps(data))
+        return self.run_cli("ask", "q", "--thread-context", p)[0]
+
+    def test_thread_context_validation(self):
+        item = {"role": "user", "content": "x"}
+        self.assertEqual(self._ctx([item] * 50), 0)
+        self.assertEqual(self._ctx([item] * 51), 2)
+        self.assertEqual(self._ctx([{"role": "user", "content": "x" * 48000}]), 0)
+        self.assertEqual(self._ctx([{"role": "user", "content": "x" * 48001}]), 2)
+        self.assertEqual(self._ctx([{"role": "system", "content": "x"}]), 2)
+        self.assertEqual(self._ctx([{"role": "user", "content": 5}]), 2)
+        self.assertEqual(self._ctx("{not json"), 2)
+        self.assertEqual(self.run_cli("ask", "q", "--thread-context", os.path.join(self.dir, "none"))[0], 2)
+
+    def test_body_limit_checked(self):
+        items = [{"role": "user", "content": "é" * 960}] * 50  # 48,000 chars but > 64 KB encoded
+        p = os.path.join(self.dir, "ctx.json")
+        json.dump(items, open(p, "w"), ensure_ascii=False)
+        code, out, _ = self.run_cli("ask", "q", "--thread-context", p)
+        self.assertEqual((code, out["field"]), (2, "body"))
+
+
+class RetryTests(Base):
+    def setUp(self):
+        super().setUp()
+        self.save_token()
+
+    def test_429_then_200(self):
+        self.state.canned("/api/v1/ask", 429, "{}", {"Retry-After": "3"})
+        self.assertEqual(self.run_cli("ask", "hi")[0], 0)
+        self.assertEqual(self.sleeps, [3.0])
+
+    def test_retry_after_http_date(self):
+        date = ba.time.strftime("%a, %d %b %Y %H:%M:%S GMT", ba.time.gmtime(ba.time.time() + 10))
+        self.state.canned("/api/v1/ask", 503, "{}", {"Retry-After": date})
+        self.assertEqual(self.run_cli("ask", "hi")[0], 0)
+        self.assertTrue(8 <= self.sleeps[0] <= 11, self.sleeps)
+
+    def test_wait_capped(self):
+        self.state.canned("/api/v1/ask", 429, "{}", {"Retry-After": "999"})
+        self.run_cli("ask", "hi")
+        self.assertEqual(self.sleeps, [20.0])
+
+    def test_exponential_without_header_then_exhausted(self):
+        for _ in range(4):
+            self.state.canned("/api/v1/ask", 503, "{}")
+        code, out, _ = self.run_cli("ask", "hi")
+        self.assertEqual((code, out["kind"], out["attempts"]), (8, "busy", 4))
+        self.assertEqual(self.sleeps, [2.0, 4.0, 8.0])
+
+    def test_wait_past_deadline_exits_8(self):
+        self.state.canned("/api/v1/ask", 429, "{}", {"Retry-After": "20"})
+        code, out, _ = self.run_cli("ask", "hi", "--timeout", "0.01")
+        # deadline = timeout + 60s, so a 20s wait fits; shrink the deadline slack to force the case
+        self.assertEqual(code, 0)
+        self.state.canned("/api/v1/ask", 429, "{}", {"Retry-After": "20"})
+        with mock.patch.object(ba, "DEADLINE_SLACK", 5.0):
+            code, out, _ = self.run_cli("ask", "hi", "--timeout", "0.01")
+        self.assertEqual((code, out["kind"]), (8, "busy"))
+
+    def test_timeout_exits_7_and_is_not_retried(self):
+        self.state.canned("/api/v1/ask", 200, "{}", delay=1.5)
+        code, out, _ = self.run_cli("ask", "hi", "--timeout", "0.5")
+        self.assertEqual((code, out["kind"]), (7, "timeout"))
+        self.assertEqual(len(self.asks()), 1)
+        self.assertEqual(self.sleeps, [])
+
+
+class ErrorTests(Base):
+    def setUp(self):
+        super().setUp()
+        self.save_token()
+
+    def test_403_exits_5_once(self):
+        self.state.canned("/api/v1/ask", 403, "{}")
+        code, out, _ = self.run_cli("ask", "hi")
+        self.assertEqual((code, out["kind"], len(self.asks())), (5, "forbidden", 1))
+
+    def test_500_and_422_exit_9_with_detail(self):
+        self.state.canned("/api/v1/ask", 500, "server exploded")
+        code, out, _ = self.run_cli("ask", "hi")
+        self.assertEqual((code, out["status"]), (9, 500))
+        self.state.canned("/api/v1/ask", 422, '{"error":"bad body"}')
+        code, out, _ = self.run_cli("ask", "hi")
+        self.assertEqual(code, 9)
+        self.assertIn("bad body", out["detail"])
+
+    def test_non_json_and_empty_answer_exit_9(self):
+        self.state.canned("/api/v1/ask", 200, "<html>nope</html>")
+        self.assertEqual(self.run_cli("ask", "hi")[0], 9)
+        self.state.canned("/api/v1/ask", 200, {"response": {"text": "  "}})
+        self.assertEqual(self.run_cli("ask", "hi")[0], 9)
+        self.state.canned("/api/v1/ask", 200, {"response": {}})
+        self.assertEqual(self.run_cli("ask", "hi")[0], 9)
+
+    def test_deadline_stop_reason_warns(self):
+        self.state.canned("/api/v1/ask", 200, {"query_id": "q", "response": {"text": "partial"}, "stop_reason": "deadline"})
+        _, out, _ = self.run_cli("ask", "hi")
+        self.assertTrue(any("240s" in w for w in out["warnings"]))
+
+    def test_redirect_exits_9_without_resending_token(self):
+        self.state.canned("/api/v1/ask", 302, "", {"Location": self.url + "/elsewhere"})
+        code, out, _ = self.run_cli("ask", "hi")
+        self.assertEqual((code, out["status"]), (9, 302))
+        self.assertEqual(len(self.state.requests), 1)
+
+    def test_redaction_of_token_header_and_code(self):
+        body = "echo Authorization: Bearer %s code %s" % (mb.TOKEN, mb.CODE)
+        self.state.canned("/api/v1/ask", 500, body)
+        code, out, text = self.run_cli("ask", "hi")
+        self.assertEqual(code, 9)
+        for secret in (mb.TOKEN, mb.CODE):
+            self.assertNotIn(secret, text)
+        self.state.canned("/api/v1/auth/verify", 500, "code was " + mb.CODE)
+        _, _, text = self.run_cli("verify", "--code", "-", stdin=mb.CODE)
+        self.assertNotIn(mb.CODE, text)
+
+    def test_token_never_in_any_success_output(self):
+        _, _, text = self.run_cli("ask", "hi")
+        self.assertNotIn(mb.TOKEN, text)
+
+
+class BaseUrlTests(Base):
+    def test_plain_http_non_loopback_exits_2(self):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = ba.main(["initiate", "--base-url", "http://example.com", "--token-file", self.token_file, "--email", "a@b.co"])
+        self.assertEqual(code, 2)
+        self.assertEqual(json.loads(out.getvalue())["field"], "base_url")
+
+    def test_https_and_loopback_accepted(self):
+        for url in ("https://example.com/s/baymax/", "http://localhost:9", "http://127.0.0.1:9"):
+            args = mock.Mock(base_url=url)
+            self.assertTrue(ba.base_url(args).startswith(url.rstrip("/")))
+
+    def test_env_overrides(self):
+        os.environ["BAYMAX_BASE_URL"] = self.url
+        os.environ["BAYMAX_TOKEN_FILE"] = self.token_file
+        os.environ["BAYMAX_TIMEOUT"] = "5"
+        self.run_cli_env = io.StringIO()
+        with redirect_stdout(self.run_cli_env):
+            code = ba.main(["initiate", "--email", "a@b.co"])
+        self.assertEqual(code, 0)
+        self.assertTrue(os.path.exists(self.token_file + ".initiated"))
+        os.environ["BAYMAX_TIMEOUT"] = "abc"
+        self.save_token()
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(ba.main(["ask", "hi"]), 2)
+
+
+class LogoutTests(Base):
+    def test_no_file_exits_0_without_request(self):
+        code, out, _ = self.run_cli("logout")
+        self.assertEqual(code, 0)
+        self.assertEqual(self.state.requests, [])
+
+    def test_statuses_all_remove_file(self):
+        for status in (None, 401, 403, 500):
+            self.save_token()
+            open(self.token_file + ".initiated", "w").write("1")
+            if status:
+                self.state.canned("/api/v1/auth/logout", status, "{}")
+            code, out, _ = self.run_cli("logout")
+            self.assertEqual(code, 0)
+            self.assertIn("removed", out["note"])
+            self.assertFalse(os.path.exists(self.token_file))
+            self.assertFalse(os.path.exists(self.token_file + ".initiated"))
+            if status in (403, 500):
+                self.assertTrue(out["warnings"])
+
+    def test_network_error_still_removes_file(self):
+        self.save_token()
+        self.server.shutdown()
+        self.server.server_close()
+        code, out, _ = self.run_cli("logout")
+        self.assertEqual(code, 0)
+        self.assertFalse(os.path.exists(self.token_file))
+        self.assertTrue(out["warnings"])
+        self.server = mb.make_server(0)
+        threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
+
+
+class SkillFilesTests(unittest.TestCase):
+    def test_canvas_id_only_in_api_md_origin_note(self):
+        cid = "F0CH9S95RT3"
+        for dirpath, dirs, names in os.walk(SKILL):
+            dirs[:] = [d for d in dirs if d != "__pycache__"]
+            for n in names:
+                p = os.path.join(dirpath, n)
+                with open(p, encoding="utf-8", errors="ignore") as f:
+                    text = f.read()
+                if cid in text:
+                    self.assertEqual(os.path.relpath(p, SKILL), os.path.join("references", "api.md"))
+
+
+if __name__ == "__main__":
+    unittest.main()

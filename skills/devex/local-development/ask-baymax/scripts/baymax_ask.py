@@ -1,0 +1,482 @@
+#!/usr/bin/env python3
+"""Ask Baymax questions from a terminal (stdlib only).
+
+Subcommands: ask, initiate, verify, logout. Every run prints exactly one JSON
+object on stdout and exits with a code from the table in SKILL.md. The token is
+read from and written to a mode-600 file and never appears in output or argv.
+"""
+import argparse
+import json
+import math
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from email.utils import parsedate_to_datetime
+
+DEFAULT_BASE_URL = "https://h.wk-dev.wdesk.org/s/baymax"
+DEFAULT_TOKEN_FILE = "~/.baymax_token"
+DEFAULT_TIMEOUT = 270.0
+DEADLINE_SLACK = 60.0
+WAIT_CAP = 20.0
+BACKOFF = (2.0, 4.0, 8.0)
+MAX_RETRIES = 3
+INITIATE_COOLDOWN = 60.0
+AUTH_TIMEOUT = 30.0
+QUERY_LIMIT = 16000
+BODY_LIMIT = 64 * 1024
+CONTEXT_ITEMS = 50
+CONTEXT_CHARS = 48000
+DETAIL_LIMIT = 500
+PREFIX = "READ-ONLY TASK: do not post, create, edit or react to anything."
+LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "::1")
+CODE_RE = re.compile(r"\b[A-Za-z0-9]{4}-[A-Za-z0-9]{4}-[A-Za-z0-9]{5}\b")
+BEARER_RE = re.compile(r"(?i)\bBearer\s+[^\s\"',;]+")
+AUTH_HDR_RE = re.compile(r"(?i)(authorization\"?\s*[:=]\s*)[^\r\n,}]*")
+MENTION_RE = re.compile(r"^\s*<@U[A-Z0-9]+(\|[^>]*)?> ?")
+
+
+def sleep(seconds):
+    time.sleep(seconds)
+
+
+class Fail(Exception):
+    def __init__(self, code, kind, error, **extra):
+        super().__init__(error)
+        self.code, self.kind, self.error, self.extra = code, kind, error, extra
+
+
+class Run:
+    """Per-invocation state: secrets to redact and warnings to report."""
+
+    def __init__(self):
+        self.secrets = []
+        self.warnings = []
+
+    def secret(self, value):
+        if value and value not in self.secrets:
+            self.secrets.append(value)
+
+    def redact_secrets(self, text):
+        for s in self.secrets:
+            text = text.replace(s, "[redacted]")
+        return text
+
+    def redact(self, text):
+        text = self.redact_secrets(text if isinstance(text, str) else str(text))
+        text = AUTH_HDR_RE.sub(lambda m: m.group(1) + "[redacted]", text)
+        text = BEARER_RE.sub("Bearer [redacted]", text)
+        return CODE_RE.sub("[redacted]", text)
+
+
+def emit(run, payload, code):
+    out = run.redact_secrets(json.dumps(payload, ensure_ascii=False))
+    sys.stdout.write(out + "\n")
+    sys.stdout.flush()
+    return code
+
+
+# ---------- token file ----------
+
+def token_path(args):
+    return os.path.expanduser(args.token_file or os.environ.get("BAYMAX_TOKEN_FILE") or DEFAULT_TOKEN_FILE)
+
+
+def sidecar_path(path):
+    return path + ".initiated"
+
+
+def read_token(run, path):
+    try:
+        st = os.stat(path)
+    except FileNotFoundError:
+        return None
+    except OSError as e:
+        raise Fail(2, "bad_input", "cannot read token file", detail=e.strerror)
+    if st.st_mode & 0o077:
+        try:
+            os.chmod(path, 0o600)
+            run.warnings.append("token file mode was wider than 600; changed to 600")
+        except OSError:
+            run.warnings.append("token file mode is wider than 600 and could not be changed")
+    try:
+        with open(path, encoding="utf-8") as f:
+            token = f.read().strip()
+    except (OSError, UnicodeDecodeError) as e:
+        raise Fail(2, "bad_input", "cannot read token file", detail=str(e))
+    run.secret(token)
+    return token or None
+
+
+def safe_write(path, data):
+    """Atomic 0o600 write; refuses a symlinked file or parent dir."""
+    parent = os.path.dirname(os.path.abspath(path))
+    if os.path.islink(path) or os.path.islink(parent):
+        raise Fail(2, "bad_input", "refusing to write through a symlink", field="token_file")
+    tmp = os.path.join(parent, ".%s.%d.tmp" % (os.path.basename(path), os.getpid()))
+    try:
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        try:
+            os.fchmod(fd, 0o600)
+            os.write(fd, data.encode("utf-8"))
+        finally:
+            os.close(fd)
+        os.replace(tmp, path)
+    except OSError as e:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise Fail(2, "bad_input", "cannot write file", detail=e.strerror, field="token_file")
+
+
+# ---------- email ----------
+
+def _run(cmd):
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return r.stdout.strip() if r.returncode == 0 else ""
+
+
+def _valid(email):
+    return bool(email) and email.strip().lower() != "null"
+
+
+def resolve_email(flag=None):
+    """Return (email, source); (None, "none") when nothing resolves."""
+    if _valid(flag):
+        return flag.strip(), "flag"
+    git = _run(["git", "config", "user.email"])
+    if _valid(git):
+        return git, "git"
+    if shutil.which("gh"):
+        gh = _run(["gh", "api", "user", "--jq", ".email"])
+        if _valid(gh):
+            return gh, "gh"
+    return None, "none"
+
+
+# ---------- HTTP ----------
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):
+        return None
+
+
+def base_url(args):
+    url = (args.base_url or os.environ.get("BAYMAX_BASE_URL") or DEFAULT_BASE_URL).rstrip("/")
+    p = urllib.parse.urlparse(url)
+    if p.scheme == "https" and p.hostname:
+        return url
+    if p.scheme == "http" and p.hostname in LOOPBACK_HOSTS:
+        return url
+    raise Fail(2, "bad_input", "base URL must be https (http only for a loopback host)", field="base_url")
+
+
+def http(run, method, url, body=None, token=None, timeout=AUTH_TIMEOUT):
+    """One request. Returns (status, headers, text). Raises Fail for timeouts and network errors."""
+    data = json.dumps(body).encode("utf-8") if body is not None else None
+    req = urllib.request.Request(url, data=data, method=method)
+    req.add_header("Accept", "application/json")
+    if data is not None:
+        req.add_header("Content-Type", "application/json")
+    if token:
+        req.add_header("Authorization", "Bearer " + token)
+    opener = urllib.request.build_opener(NoRedirect)
+    try:
+        with opener.open(req, timeout=max(timeout, 0.1)) as resp:
+            return resp.status, resp.headers, resp.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as e:
+        try:
+            text = e.read().decode("utf-8", "replace")
+        except Exception:
+            text = ""
+        return e.code, e.headers, text
+    except (socket.timeout, TimeoutError):
+        raise Fail(7, "timeout", "request timed out", timeout_s=timeout)
+    except urllib.error.URLError as e:
+        if isinstance(e.reason, (socket.timeout, TimeoutError)):
+            raise Fail(7, "timeout", "request timed out", timeout_s=timeout)
+        raise Fail(9, "http_error", "network error", status=None, detail=run.redact(str(e.reason))[:DETAIL_LIMIT])
+    except (OSError, ValueError) as e:
+        raise Fail(9, "http_error", "network error", status=None, detail=run.redact(str(e))[:DETAIL_LIMIT])
+
+
+def http_fail(run, status, text, what):
+    """Exit 9 for an unexpected status."""
+    detail = run.redact(text)[:DETAIL_LIMIT]
+    if 300 <= status < 400:
+        err = "%s: redirect not followed (HTTP %d)" % (what, status)
+    else:
+        err = "%s: unexpected HTTP %d" % (what, status)
+    return Fail(9, "http_error", err, status=status, detail=detail)
+
+
+def parse_json(text):
+    try:
+        return json.loads(text)
+    except ValueError:
+        return None
+
+
+def retry_after(headers):
+    raw = headers.get("Retry-After") if headers else None
+    if not raw:
+        return None
+    raw = raw.strip()
+    try:
+        return max(0.0, float(raw))
+    except ValueError:
+        pass
+    try:
+        dt = parsedate_to_datetime(raw)
+        return max(0.0, dt.timestamp() - time.time())
+    except (TypeError, ValueError):
+        return None
+
+
+# ---------- commands ----------
+
+def get_timeout(args):
+    raw = args.timeout if args.timeout is not None else os.environ.get("BAYMAX_TIMEOUT")
+    if raw in (None, ""):
+        return DEFAULT_TIMEOUT
+    try:
+        value = float(raw)
+    except ValueError:
+        value = 0
+    if value <= 0:
+        raise Fail(2, "bad_input", "timeout must be a positive number of seconds", field="timeout")
+    return value
+
+
+def read_query(args):
+    sources = [s for s in (args.query, args.query_file, args.query_pos) if s is not None]
+    if len(sources) != 1:
+        raise Fail(2, "bad_input", "give the query exactly once: positional, --query, or --query-file", field="query")
+    if args.query_file is not None:
+        try:
+            with open(args.query_file, encoding="utf-8") as f:
+                return f.read()
+        except (OSError, UnicodeDecodeError) as e:
+            raise Fail(2, "bad_input", "cannot read query file", detail=str(e), field="query_file")
+    q = sources[0]
+    return sys.stdin.read() if q == "-" else q
+
+
+def load_context(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            items = json.load(f)
+    except (OSError, UnicodeDecodeError, ValueError) as e:
+        raise Fail(2, "bad_input", "thread_context file is missing or not valid JSON", detail=str(e), field="thread_context")
+    if not isinstance(items, list):
+        raise Fail(2, "bad_input", "thread_context must be a JSON array", field="thread_context")
+    if len(items) > CONTEXT_ITEMS:
+        raise Fail(2, "bad_input", "thread_context exceeds %d items" % CONTEXT_ITEMS, field="thread_context", limit=CONTEXT_ITEMS)
+    total = 0
+    for i, it in enumerate(items):
+        if not isinstance(it, dict) or it.get("role") not in ("user", "assistant") or not isinstance(it.get("content"), str):
+            raise Fail(2, "bad_input", "thread_context item %d needs role user|assistant and string content" % i, field="thread_context")
+        total += len(it["content"])
+    if total > CONTEXT_CHARS:
+        raise Fail(2, "bad_input", "thread_context exceeds %d characters" % CONTEXT_CHARS, field="thread_context", limit=CONTEXT_CHARS)
+    return [{"role": it["role"], "content": it["content"]} for it in items]
+
+
+def auth_needed(reason, why):
+    email, source = resolve_email()
+    return Fail(3, "auth_needed", why, reason=reason, email=email, email_source=source,
+                next="confirm email with user, run initiate --email <addr>, then verify")
+
+
+def cmd_ask(run, args):
+    api = base_url(args) + "/api/v1"
+    timeout = get_timeout(args)
+    query = MENTION_RE.sub("", read_query(args), count=1)
+    if not args.no_readonly_prefix:
+        query = PREFIX + "\n\n" + query
+    if len(query) > QUERY_LIMIT:
+        raise Fail(2, "bad_input", "query exceeds %d characters (prefix included)" % QUERY_LIMIT, field="query", limit=QUERY_LIMIT)
+    body = {"query": query}
+    if args.thread_context:
+        body["thread_context"] = load_context(args.thread_context)
+    if len(json.dumps(body).encode("utf-8")) > BODY_LIMIT:
+        raise Fail(2, "bad_input", "request body exceeds 64 KB", field="body", limit=BODY_LIMIT)
+    token = read_token(run, token_path(args))
+    if not token:
+        raise auth_needed("no_token", "no token; log in first")
+
+    start = time.time()
+    deadline = start + timeout + DEADLINE_SLACK
+    attempts = 0
+    while True:
+        attempts += 1
+        status, headers, text = http(run, "POST", api + "/ask", body, token, min(timeout, max(deadline - time.time(), 0.1)))
+        if status in (429, 503):
+            if attempts > MAX_RETRIES:
+                raise Fail(8, "busy", "Baymax is busy (HTTP %d) after %d retries" % (status, MAX_RETRIES), status=status, attempts=attempts)
+            wait = retry_after(headers)
+            wait = BACKOFF[attempts - 1] if wait is None else wait
+            wait = min(wait, WAIT_CAP)
+            if time.time() + wait >= deadline:
+                raise Fail(8, "busy", "retry wait would pass the deadline (HTTP %d)" % status, status=status, attempts=attempts)
+            sleep(wait)
+            continue
+        break
+    if status == 401:
+        raise auth_needed("unauthorized", "token rejected (401)")
+    if status == 403:
+        raise Fail(5, "forbidden", "token has no linked Slack identity (403)", next="use a session token from initiate + verify")
+    if not 200 <= status < 300:
+        raise http_fail(run, status, text, "ask")
+    data = parse_json(text)
+    resp = data.get("response") if isinstance(data, dict) else None
+    answer = resp.get("text") if isinstance(resp, dict) else None
+    if not isinstance(answer, str) or not answer.strip():
+        raise Fail(9, "http_error", "ask: response had no response.text", status=status, detail=run.redact(text)[:DETAIL_LIMIT])
+    warnings = list(run.warnings)
+    if data.get("stop_reason") == "deadline":
+        warnings.append("server hit its 240s cutoff; the answer may be partial. Split the question.")
+    return {"ok": True, "answer": answer, "query_id": data.get("query_id"), "model": data.get("model"),
+            "tools_used": data.get("tools_used"), "stop_reason": data.get("stop_reason"), "warnings": warnings}
+
+
+def cmd_initiate(run, args):
+    api = base_url(args) + "/api/v1"
+    path = token_path(args)
+    side = sidecar_path(path)
+    try:
+        with open(side, encoding="utf-8") as f:
+            age = time.time() - float(f.read().strip())
+        if 0 <= age < INITIATE_COOLDOWN:
+            raise Fail(6, "initiate_rate_limited", "initiate was sent less than a minute ago; wait ~1 min",
+                       retry_after_s=int(math.ceil(INITIATE_COOLDOWN - age)))
+    except (OSError, ValueError):
+        pass
+    email, source = resolve_email(args.email)
+    if not email:
+        raise Fail(2, "bad_input", "no email found; pass --email", field="email")
+    status, headers, text = http(run, "POST", api + "/auth/initiate", {"email": email})
+    if status == 429:
+        ra = retry_after(headers)
+        raise Fail(6, "initiate_rate_limited", "initiate rate limited (429); wait ~1 min",
+                   retry_after_s=int(math.ceil(ra)) if ra is not None else 60)
+    if not 200 <= status < 300:
+        raise http_fail(run, status, text, "initiate")
+    safe_write(side, str(int(time.time())))
+    return {"ok": True, "email": email, "email_source": source,
+            "note": "check Slack DM for the pairing code, then run verify (no DM means the email is probably wrong)"}
+
+
+def read_code(args):
+    if args.code_file:
+        try:
+            with open(args.code_file, encoding="utf-8") as f:
+                raw = f.read()
+        except (OSError, UnicodeDecodeError) as e:
+            raise Fail(2, "bad_input", "cannot read code file", detail=str(e), field="code_file")
+    elif args.code == "-":
+        raw = sys.stdin.read()
+    else:
+        raise Fail(2, "bad_input", "pass the code with --code - (stdin) or --code-file", field="code")
+    code = re.sub(r"\s+", "", raw)
+    if not code:
+        raise Fail(2, "bad_input", "pairing code is empty", field="code")
+    return code
+
+
+def cmd_verify(run, args):
+    api = base_url(args) + "/api/v1"
+    code = read_code(args)
+    run.secret(code)
+    status, headers, text = http(run, "POST", api + "/auth/verify", {"code": code})
+    if 400 <= status < 500:
+        raise Fail(4, "verify_failed", "verify rejected (HTTP %d); code wrong or already used" % status, next="re-run initiate")
+    if not 200 <= status < 300:
+        raise http_fail(run, status, text, "verify")
+    data = parse_json(text)
+    token = data.get("token") if isinstance(data, dict) else None
+    if not isinstance(token, str) or not token.strip():
+        raise Fail(4, "verify_failed", "verify returned an empty token; code wrong or already used", next="re-run initiate")
+    token = token.strip()
+    run.secret(token)
+    path = token_path(args)
+    safe_write(path, token + "\n")
+    return {"ok": True, "token_file": path, "warnings": list(run.warnings)}
+
+
+def cmd_logout(run, args):
+    api = base_url(args) + "/api/v1"
+    path = token_path(args)
+    token = read_token(run, path)
+    if token is None and not os.path.lexists(path):
+        return {"ok": True, "note": "no token file; nothing to do", "warnings": list(run.warnings)}
+    if token:
+        try:
+            status, _, _ = http(run, "DELETE", api + "/auth/logout", None, token)
+            if not (200 <= status < 300 or status == 401):
+                run.warnings.append("server logout returned HTTP %d; token may still be valid server-side" % status)
+        except Fail as f:
+            run.warnings.append("server logout failed (%s); token may still be valid server-side" % f.error)
+    for p in (path, sidecar_path(path)):
+        try:
+            os.unlink(p)
+        except FileNotFoundError:
+            pass
+        except OSError as e:
+            raise Fail(2, "bad_input", "cannot remove %s" % p, detail=e.strerror)
+    return {"ok": True, "note": "local token file was removed", "warnings": list(run.warnings)}
+
+
+# ---------- main ----------
+
+def build_parser():
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--base-url")
+    common.add_argument("--token-file")
+    ap = argparse.ArgumentParser(prog="baymax_ask.py", description="Ask Baymax questions from a terminal.")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    a = sub.add_parser("ask", parents=[common])
+    a.add_argument("query_pos", nargs="?", metavar="QUERY")
+    a.add_argument("--query")
+    a.add_argument("--query-file")
+    a.add_argument("--thread-context")
+    a.add_argument("--timeout", type=str)
+    a.add_argument("--no-readonly-prefix", action="store_true")
+    i = sub.add_parser("initiate", parents=[common])
+    i.add_argument("--email")
+    v = sub.add_parser("verify", parents=[common])
+    v.add_argument("--code")
+    v.add_argument("--code-file")
+    sub.add_parser("logout", parents=[common])
+    return ap
+
+
+def main(argv=None):
+    run = Run()
+    try:
+        try:
+            args = build_parser().parse_args(argv)
+        except SystemExit as e:
+            if e.code in (0, None):
+                return 0
+            return emit(run, {"ok": False, "kind": "bad_input", "error": "usage error; see --help"}, 2)
+        handler = {"ask": cmd_ask, "initiate": cmd_initiate, "verify": cmd_verify, "logout": cmd_logout}[args.cmd]
+        return emit(run, handler(run, args), 0)
+    except Fail as f:
+        payload = {"ok": False, "kind": f.kind, "error": f.error}
+        payload.update(f.extra)
+        return emit(run, payload, f.code)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
