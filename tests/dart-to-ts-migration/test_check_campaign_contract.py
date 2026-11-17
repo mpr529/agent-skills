@@ -12,7 +12,7 @@ The ten checks are:
 3. ``thresholds.maxArchitecturalQuestions`` is a whole number of 0 or more,
 4. ``branches.defaultBranch`` resolves as a ref,
 5. ``branches.prBase`` resolves as a ref,
-6. ``campaignRoot`` exists, or its parent does,
+6. ``campaignRoot`` exists, or is only noted as created at registration,
 7. ``oracle.location`` exists, or is null for a repo with no browser tests,
 8. both document lists are set, and every architecture document exists,
 9. every ``docs.guidance`` entry can be read, and
@@ -243,17 +243,17 @@ def test_remote_tracking_branch_counts_as_resolvable(tmp_path):
 # 6 and 7. Paths
 # --------------------------------------------------------------------------- #
 
-def test_missing_campaign_root_parent_fails(tmp_path):
+def test_a_missing_campaign_root_is_a_note(tmp_path):
+    """Planning creates the folder at registration, after the kickoff."""
     root = _repo(tmp_path, _merge({"campaignRoot": "nowhere/near/here"}))
-    failure = next(c for c in _failures(root) if c.name == "campaignRoot")
+    check = next(
+        c for c in check_campaign_contract.run_checks(root) if c.name == "campaignRoot"
+    )
 
-    assert "nowhere/near/here" in failure.detail
-
-
-def test_campaign_root_passes_when_only_the_parent_exists(tmp_path):
-    """A first campaign has not created the slug directory yet."""
-    root = _repo(tmp_path, _merge({"campaignRoot": ".agents/work/items/other"}))
-    assert [c.name for c in _failures(root)] == []
+    assert check.ok and not check.warn
+    assert "nowhere/near/here" in check.detail
+    assert "created at registration" in check.detail
+    assert _failures(root) == []
 
 
 def test_missing_oracle_location_fails(tmp_path):

@@ -180,15 +180,15 @@ def _check_ref(root: Path, name: str, key: str, ref: Any) -> Check:
 
 def _check_campaign_root(root: Path, config: dict) -> Check:
     relative = str(config["campaignRoot"])
-    directory = root / relative
-    if directory.is_dir() or directory.parent.is_dir():
+    if (root / relative).is_dir():
         return Check("campaignRoot", True, "campaignRoot is {0}".format(relative))
+    # Planning creates nothing before the person confirms the kickoff, so a
+    # repo's first campaign always finds the folder missing.
     return Check(
         "campaignRoot",
-        False,
-        "campaignRoot is set to {0}, which does not exist".format(relative),
-        "Create the directory, or set campaignRoot to where campaign state "
-        "should live.",
+        True,
+        "campaignRoot is {0}. The folder does not exist yet, and is created at "
+        "registration.".format(relative),
     )
 
 
