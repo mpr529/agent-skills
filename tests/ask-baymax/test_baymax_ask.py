@@ -61,9 +61,7 @@ class Base(unittest.TestCase):
         self.tmp.cleanup()
 
     def run_cli(self, *argv, stdin=None):
-        full = list(argv)
-        sub = full[0]
-        full[1:1] = ["--base-url", self.url, "--token-file", self.token_file]
+        full = [argv[0], "--base-url", self.url, "--token-file", self.token_file, *argv[1:]]
         out = io.StringIO()
         with redirect_stdout(out):
             if stdin is not None:
@@ -117,7 +115,8 @@ class AuthTests(Base):
         self.assertEqual(code, 0)
         self.assertEqual(out["token_file"], self.token_file)
         self.assertNotIn(mb.TOKEN, text)
-        self.assertEqual(open(self.token_file).read().strip(), mb.TOKEN)
+        with open(self.token_file) as f:
+            self.assertEqual(f.read().strip(), mb.TOKEN)
 
     def test_verify_code_file(self):
         self.run_cli("initiate", "--email", "a@b.co")
@@ -188,9 +187,7 @@ class InitiateTests(Base):
 
     def test_sidecar_refuses_symlink(self):
         target = os.path.join(self.dir, "elsewhere")
-        open(target, "w").close()
         os.symlink(target, self.token_file + ".initiated")
-        os.utime(target, None)
         with open(target, "w") as f:
             f.write("0")
         code, out, _ = self.run_cli("initiate", "--email", "a@b.co")
@@ -300,7 +297,8 @@ class QueryTests(Base):
         self.run_cli("ask", "--query", "-", stdin="from stdin")
         self.assertTrue(self.body()["query"].endswith("from stdin"))
         qf = os.path.join(self.dir, "q.txt")
-        open(qf, "w").write("from file")
+        with open(qf, "w") as f:
+            f.write("from file")
         self.run_cli("ask", "--query-file", qf)
         self.assertTrue(self.body()["query"].endswith("from file"))
 
@@ -310,7 +308,8 @@ class QueryTests(Base):
 
     def test_followup_keeps_prefix_with_context(self):
         ctx = os.path.join(self.dir, "ctx.json")
-        json.dump([{"role": "user", "content": "q1"}, {"role": "assistant", "content": "a1"}], open(ctx, "w"))
+        with open(ctx, "w") as f:
+            json.dump([{"role": "user", "content": "q1"}, {"role": "assistant", "content": "a1"}], f)
         self.assertEqual(self.run_cli("ask", "and then?", "--thread-context", ctx)[0], 0)
         b = self.body()
         self.assertTrue(b["query"].startswith(ba.PREFIX))
@@ -336,7 +335,8 @@ class QueryTests(Base):
     def test_body_limit_checked(self):
         items = [{"role": "user", "content": "é" * 960}] * 50  # 48,000 chars but > 64 KB encoded
         p = os.path.join(self.dir, "ctx.json")
-        json.dump(items, open(p, "w"), ensure_ascii=False)
+        with open(p, "w") as f:
+            json.dump(items, f, ensure_ascii=False)
         code, out, _ = self.run_cli("ask", "q", "--thread-context", p)
         self.assertEqual((code, out["field"]), (2, "body"))
 
@@ -370,10 +370,7 @@ class RetryTests(Base):
         self.assertEqual(self.sleeps, [2.0, 4.0, 8.0])
 
     def test_wait_past_deadline_exits_8(self):
-        self.state.canned("/api/v1/ask", 429, "{}", {"Retry-After": "20"})
-        code, out, _ = self.run_cli("ask", "hi", "--timeout", "0.01")
-        # deadline = timeout + 60s, so a 20s wait fits; shrink the deadline slack to force the case
-        self.assertEqual(code, 0)
+        # deadline = timeout + slack; shrink the slack so a 20s Retry-After no longer fits
         self.state.canned("/api/v1/ask", 429, "{}", {"Retry-After": "20"})
         with mock.patch.object(ba, "DEADLINE_SLACK", 5.0):
             code, out, _ = self.run_cli("ask", "hi", "--timeout", "0.01")
@@ -478,7 +475,8 @@ class LogoutTests(Base):
     def test_statuses_all_remove_file(self):
         for status in (None, 401, 403, 500):
             self.save_token()
-            open(self.token_file + ".initiated", "w").write("1")
+            with open(self.token_file + ".initiated", "w") as f:
+                f.write("1")
             if status:
                 self.state.canned("/api/v1/auth/logout", status, "{}")
             code, out, _ = self.run_cli("logout")

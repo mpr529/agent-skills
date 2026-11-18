@@ -450,7 +450,7 @@ def build_parser():
     a.add_argument("--query")
     a.add_argument("--query-file")
     a.add_argument("--thread-context")
-    a.add_argument("--timeout", type=str)
+    a.add_argument("--timeout")
     a.add_argument("--no-readonly-prefix", action="store_true")
     i = sub.add_parser("initiate", parents=[common])
     i.add_argument("--email")
