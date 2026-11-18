@@ -55,6 +55,8 @@ The query can also come from stdin (`--query -`) or a file (`--query-file path`)
 
 ## READ-ONLY by default
 
+This is an instruction to Baymax, not an enforced permission: it lowers the risk but does not guarantee Baymax takes no action.
+
 The script prepends `READ-ONLY TASK: do not post, create, edit or react to anything.` plus a blank line to every query, including follow-ups. Use `--no-readonly-prefix` only when the user explicitly wants Baymax to take an action. A leading Slack mention like `<@U123ABC>` is stripped.
 
 ## Exit codes
@@ -68,7 +70,8 @@ The script prepends `READ-ONLY TASK: do not post, create, edit or react to anyth
 | 5 | `forbidden` | 403: the token has no Slack identity; log in with `initiate` + `verify` |
 | 6 | `initiate_rate_limited` | wait about a minute |
 | 7 | `timeout` | the attempt hit the timeout (likely the 240 s server cutoff); wait about 60 s and retry once, or split the question |
-| 8 | `busy` | 429/503 after 3 retries; wait about 60 s and retry once |
+| 1 | `internal` | unexpected script error; report it |
+| 8 | `busy` | 429/503 after 3 retries, or a 429 on `verify` (the code is still unused); wait about 60 s and retry once |
 | 9 | `http_error` | other server error, bad response, redirect or network error; see `status` and `detail` |
 
 If `stop_reason` is `deadline`, the 240 s cutoff hit and the answer may be partial; suggest splitting the question.

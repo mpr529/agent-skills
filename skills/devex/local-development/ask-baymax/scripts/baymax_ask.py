@@ -13,6 +13,7 @@ import re
 import shutil
 import socket
 import subprocess
+import tempfile
 import sys
 import time
 import urllib.error
@@ -60,7 +61,7 @@ class Run:
         self.warnings = []
 
     def secret(self, value):
-        if value and value not in self.secrets:
+        if value and len(value) >= 6 and value not in self.secrets:
             self.secrets.append(value)
 
     def redact_secrets(self, text):
@@ -114,14 +115,24 @@ def read_token(run, path):
     return token or None
 
 
+def preflight_token_dir(path):
+    """Create the token file's parent (0700) if missing and check it is a writable, non-symlink directory."""
+    parent = os.path.dirname(os.path.abspath(path))
+    try:
+        if not os.path.lexists(parent):
+            os.makedirs(parent, mode=0o700)
+    except OSError as e:
+        raise Fail(2, "bad_input", "cannot create token directory", detail=e.strerror, field="token_file")
+    if os.path.islink(path) or os.path.islink(parent) or not os.path.isdir(parent) or not os.access(parent, os.W_OK):
+        raise Fail(2, "bad_input", "token file location is not a writable, non-symlink directory", field="token_file")
+
+
 def safe_write(path, data):
     """Atomic 0o600 write; refuses a symlinked file or parent dir."""
+    preflight_token_dir(path)
     parent = os.path.dirname(os.path.abspath(path))
-    if os.path.islink(path) or os.path.islink(parent):
-        raise Fail(2, "bad_input", "refusing to write through a symlink", field="token_file")
-    tmp = os.path.join(parent, ".%s.%d.tmp" % (os.path.basename(path), os.getpid()))
+    fd, tmp = tempfile.mkstemp(dir=parent, prefix=".%s." % os.path.basename(path), suffix=".tmp")
     try:
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         try:
             os.fchmod(fd, 0o600)
             os.write(fd, data.encode("utf-8"))
@@ -253,9 +264,16 @@ def get_timeout(args):
         value = float(raw)
     except ValueError:
         value = 0
-    if value <= 0:
+    if not math.isfinite(value) or value <= 0:
         raise Fail(2, "bad_input", "timeout must be a positive number of seconds", field="timeout")
     return value
+
+
+def read_stdin(field):
+    try:
+        return sys.stdin.read()
+    except UnicodeDecodeError as e:
+        raise Fail(2, "bad_input", "stdin is not valid UTF-8", detail=str(e), field=field)
 
 
 def read_query(args):
@@ -269,7 +287,7 @@ def read_query(args):
         except (OSError, UnicodeDecodeError) as e:
             raise Fail(2, "bad_input", "cannot read query file", detail=str(e), field="query_file")
     q = sources[0]
-    return sys.stdin.read() if q == "-" else q
+    return read_stdin("query") if q == "-" else q
 
 
 def load_context(path):
@@ -302,6 +320,8 @@ def cmd_ask(run, args):
     api = base_url(args) + "/api/v1"
     timeout = get_timeout(args)
     query = MENTION_RE.sub("", read_query(args), count=1)
+    if not query.strip():
+        raise Fail(2, "bad_input", "query is empty", field="query")
     if not args.no_readonly_prefix:
         query = PREFIX + "\n\n" + query
     if len(query) > QUERY_LIMIT:
@@ -372,8 +392,11 @@ def cmd_initiate(run, args):
                    retry_after_s=int(math.ceil(ra)) if ra is not None else 60)
     if not 200 <= status < 300:
         raise http_fail(run, status, text, "initiate")
-    safe_write(side, str(int(time.time())))
-    return {"ok": True, "email": email, "email_source": source,
+    try:
+        safe_write(side, str(int(time.time())))
+    except Fail:
+        run.warnings.append("could not record the initiate time; the 1-minute cooldown is not enforced locally")
+    return {"ok": True, "email": email, "email_source": source, "warnings": list(run.warnings),
             "note": "check Slack DM for the pairing code, then run verify (no DM means the email is probably wrong)"}
 
 
@@ -385,7 +408,7 @@ def read_code(args):
         except (OSError, UnicodeDecodeError) as e:
             raise Fail(2, "bad_input", "cannot read code file", detail=str(e), field="code_file")
     elif args.code == "-":
-        raw = sys.stdin.read()
+        raw = read_stdin("code")
     else:
         raise Fail(2, "bad_input", "pass the code with --code - (stdin) or --code-file", field="code")
     code = re.sub(r"\s+", "", raw)
@@ -398,8 +421,14 @@ def cmd_verify(run, args):
     api = base_url(args) + "/api/v1"
     code = read_code(args)
     run.secret(code)
+    path = token_path(args)
+    preflight_token_dir(path)  # the pairing code is single-use: fail before the server consumes it
     status, headers, text = http(run, "POST", api + "/auth/verify", {"code": code})
-    if 400 <= status < 500:
+    if status == 429:
+        ra = retry_after(headers)
+        raise Fail(8, "busy", "verify rate limited (429); the code is still unused, retry shortly",
+                   retry_after_s=int(math.ceil(ra)) if ra is not None else 60)
+    if status in (400, 401, 403, 410, 422):
         raise Fail(4, "verify_failed", "verify rejected (HTTP %d); code wrong or already used" % status, next="re-run initiate")
     if not 200 <= status < 300:
         raise http_fail(run, status, text, "verify")
@@ -409,7 +438,6 @@ def cmd_verify(run, args):
         raise Fail(4, "verify_failed", "verify returned an empty token; code wrong or already used", next="re-run initiate")
     token = token.strip()
     run.secret(token)
-    path = token_path(args)
     safe_write(path, token + "\n")
     return {"ok": True, "token_file": path, "warnings": list(run.warnings)}
 
@@ -417,7 +445,11 @@ def cmd_verify(run, args):
 def cmd_logout(run, args):
     api = base_url(args) + "/api/v1"
     path = token_path(args)
-    token = read_token(run, path)
+    try:
+        token = read_token(run, path)
+    except Fail:
+        token = None
+        run.warnings.append("token file unreadable; removing it without a server logout")
     if token is None and not os.path.lexists(path):
         return {"ok": True, "note": "no token file; nothing to do", "warnings": list(run.warnings)}
     if token:
@@ -476,6 +508,8 @@ def main(argv=None):
         payload = {"ok": False, "kind": f.kind, "error": f.error}
         payload.update(f.extra)
         return emit(run, payload, f.code)
+    except Exception as e:  # keep the one-JSON-object contract even on an unexpected bug
+        return emit(run, {"ok": False, "kind": "internal", "error": run.redact("unexpected %s" % type(e).__name__)}, 1)
 
 
 if __name__ == "__main__":

@@ -191,7 +191,8 @@ class InitiateTests(Base):
         with open(target, "w") as f:
             f.write("0")
         code, out, _ = self.run_cli("initiate", "--email", "a@b.co")
-        self.assertEqual((code, out["kind"]), (2, "bad_input"))
+        self.assertEqual(code, 0)  # the DM was sent; a sidecar failure is only a warning
+        self.assertTrue(any("cooldown" in w for w in out["warnings"]))
         with open(target) as f:
             self.assertEqual(f.read(), "0")
 
@@ -249,11 +250,63 @@ class TokenFileTests(Base):
         self.run_cli("initiate", "--email", "a@b.co")
         self.assertEqual(self.run_cli("verify", "--code-file", self.code_file)[0], 2)
 
-    def test_unwritable_dir_exits_2(self):
+    def test_missing_dir_is_created_0700(self):
         self.token_file = os.path.join(self.dir, "missing", "token")
         self.run_cli("initiate", "--email", "a@b.co")
         code, out, _ = self.run_cli("verify", "--code-file", self.code_file)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(stat.S_IMODE(os.stat(os.path.dirname(self.token_file)).st_mode), 0o700)
+
+    def test_verify_preflight_fails_before_the_code_is_used(self):
+        blocker = os.path.join(self.dir, "blocker")
+        with open(blocker, "w") as f:
+            f.write("x")
+        self.token_file = os.path.join(blocker, "token")  # parent is a file
+        self.run_cli("initiate", "--email", "a@b.co")
+        code, out, _ = self.run_cli("verify", "--code-file", self.code_file)
         self.assertEqual((code, out["kind"]), (2, "bad_input"))
+        self.assertFalse(self.state.code_used)
+
+    def test_verify_429_is_busy_not_wrong_code(self):
+        self.run_cli("initiate", "--email", "a@b.co")
+        self.state.canned("/api/v1/auth/verify", 429, "{}", {"Retry-After": "7"})
+        code, out, _ = self.run_cli("verify", "--code-file", self.code_file)
+        self.assertEqual((code, out["kind"], out["retry_after_s"]), (8, "busy", 7))
+
+    def test_verify_404_is_http_error(self):
+        self.run_cli("initiate", "--email", "a@b.co")
+        self.state.canned("/api/v1/auth/verify", 404, "{}")
+        code, out, _ = self.run_cli("verify", "--code-file", self.code_file)
+        self.assertEqual((code, out["kind"]), (9, "http_error"))
+
+    def test_logout_removes_unreadable_token_file(self):
+        with open(self.token_file, "wb") as f:
+            f.write(b"\xff\xfe")
+        code, out, _ = self.run_cli("logout")
+        self.assertEqual(code, 0)
+        self.assertFalse(os.path.exists(self.token_file))
+
+    def test_non_finite_timeout_rejected(self):
+        for bad in ("inf", "nan"):
+            code, out, _ = self.run_cli("ask", "hi", "--timeout", bad)
+            self.assertEqual((code, out["kind"]), (2, "bad_input"), bad)
+
+    def test_empty_query_rejected(self):
+        code, out, _ = self.run_cli("ask", "   ")
+        self.assertEqual((code, out["kind"]), (2, "bad_input"))
+
+    def test_non_utf8_stdin_is_bad_input(self):
+        class BadStdin:
+            def read(self):
+                raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")
+        with mock.patch.object(sys, "stdin", BadStdin()):
+            code, out, _ = self.run_cli("ask", "--query", "-")
+        self.assertEqual((code, out["kind"]), (2, "bad_input"))
+
+    def test_unexpected_error_still_emits_one_json_object(self):
+        with mock.patch.object(ba, "cmd_ask", side_effect=RuntimeError("boom")):
+            code, out, _ = self.run_cli("ask", "hi")
+        self.assertEqual((code, out["kind"]), (1, "internal"))
 
     def test_wide_mode_is_fixed_with_warning(self):
         self.save_token(mode=0o644)
