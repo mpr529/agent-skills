@@ -1,0 +1,39 @@
+{
+  "number": 61,
+  "title": "Add date range filter to the Activity log",
+  "state": "OPEN",
+  "isDraft": false,
+  "url": "https://github.com/acme/workbench/pull/61",
+  "author": {
+    "login": "qa-runner"
+  },
+  "baseRefName": "main",
+  "headRefName": "feat/activity-date-filter",
+  "headRefOid": "7f1a3c5e7b9d2f4a6c8e0a2b4d6f8a1c3e5b7d92",
+  "body": "Adds a date range filter (Last 7 days, Last 30 days, Custom) to the Activity log, persisted in the URL.\n\n## Test plan\n- [x] Unit tests\n- [ ] Browser QA\n",
+  "labels": [
+    {
+      "name": "frontend"
+    }
+  ],
+  "files": [
+    {
+      "path": "src/activity/DateRangeFilter.tsx",
+      "additions": 74,
+      "deletions": 0
+    },
+    {
+      "path": "src/activity/ActivityLog.tsx",
+      "additions": 18,
+      "deletions": 4
+    },
+    {
+      "path": "src/activity/DateRangeFilter.test.tsx",
+      "additions": 41,
+      "deletions": 0
+    }
+  ],
+  "changedFiles": 3,
+  "additions": 133,
+  "deletions": 4
+}

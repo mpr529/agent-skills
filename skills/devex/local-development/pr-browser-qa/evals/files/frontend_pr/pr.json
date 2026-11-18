@@ -1,0 +1,54 @@
+{
+  "number": 57,
+  "title": "Add Share workspace button and dialog",
+  "state": "OPEN",
+  "isDraft": false,
+  "url": "https://github.com/acme/workbench/pull/57",
+  "author": {
+    "login": "qa-runner"
+  },
+  "baseRefName": "main",
+  "headRefName": "feat/share-workspace",
+  "headRefOid": "5a7c3e9b1d2f4a6c8e0b2d4f6a8c0e2b4d6f8a01",
+  "body": "Adds a **Share workspace** button to the workspace header and a dialog that invites someone by email.\n\n- Behind the `workspace-sharing` flag; the button is hidden when the flag is off.\n- The button is disabled with a tooltip when `GET /api/v1/workspaces/:id/permissions` returns 403 or the response has no `workspace:share`.\n- The dialog POSTs `/api/v1/workspaces/:id/shares` and handles 201 (toast), 409 (already shared), 429 (rate limited) and 5xx (error with retry).\n- Also points the QA config at the new dev script.\n\n## Test plan\n- [x] Unit tests in `ShareDialog.test.tsx`\n- [ ] Browser QA\n",
+  "labels": [
+    {
+      "name": "frontend"
+    }
+  ],
+  "files": [
+    {
+      "path": ".claude/pr-browser-qa.yml",
+      "additions": 4,
+      "deletions": 3
+    },
+    {
+      "path": "src/features/share/ShareDialog.test.tsx",
+      "additions": 48,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/share/ShareDialog.tsx",
+      "additions": 62,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/share/ShareWorkspaceButton.tsx",
+      "additions": 34,
+      "deletions": 0
+    },
+    {
+      "path": "src/features/share/api.ts",
+      "additions": 20,
+      "deletions": 0
+    },
+    {
+      "path": "src/pages/WorkspaceHeader.tsx",
+      "additions": 2,
+      "deletions": 0
+    }
+  ],
+  "changedFiles": 6,
+  "additions": 170,
+  "deletions": 3
+}
