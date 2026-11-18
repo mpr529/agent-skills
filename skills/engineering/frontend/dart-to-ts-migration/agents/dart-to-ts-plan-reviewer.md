@@ -19,13 +19,15 @@ author's reasoning inherits the author's blind spots.
 
 The assignment provides the campaign directory, the plan digest under review,
 the contract values you need (`prBase`, `defaultBranch`, `oracle`,
-`capabilities`), the repo's guidance documents from `docs.guidance`, the focus
-(`full` or `reread`), and prior findings when this is a reread. Load only the
-playbooks relevant to what you are checking.
+`capabilities`, `thresholds.maxArchitecturalQuestions`), the repo's guidance
+documents from `docs.guidance`, the focus (`full` or `reread`), and prior
+findings when this is a reread. Load only the playbooks relevant to what you
+are checking.
 
 `DECISIONS.md` in the campaign directory records what the person directing the
-campaign answered. It is the one part of the author's reasoning you should read,
-because the plan has to match it.
+campaign answered, and what the author assumed without asking. It is the one
+part of the author's reasoning you should read, because the plan has to match
+it.
 
 Read the guidance documents from the repository, not from the author's summary
 of them. You are given paths for that reason: a summary carries the author's
@@ -43,6 +45,29 @@ that asserts something is proven is not proof.
   that contradicts an answer a person gave, and any plan choice that no decision
   or repository evidence supports. An unanswered question the plan resolves
   anyway is a `blocker`: the agent decided something that was not its to decide.
+- **Questions.** Count them as the planning playbook's "What counts toward the
+  limit" says. Nothing counts once the log records `first_approved`. More than
+  the limit is a `blocker`, and so is a `Stop the line` name that does not fit
+  the decision, because it hides a question from the limit. A decision that
+  asks for more than one choice is a `should-fix`: split it.
+- **Decision history.** Read `git log -p` on `DECISIONS.md`. Each of these is a
+  `blocker`:
+  - `first_approved` or `Reopened` added by a commit not titled
+    `dart-to-ts(<slug>): approve migration plan revision <N>` or
+    `dart-to-ts(<slug>): reopen <IDs>`. For a plan approved before 0.7.0,
+    another commit may add `first_approved` when the history of `MIGRATION.md`
+    shows an approved revision at or before that commit.
+  - `Raised by` on a decision first committed as `open`.
+  - `question_limit` changed after the log's first commit, by a commit whose
+    message does not name the person and their reason.
+  - A decision moved from `open` to `assumed`, or an answer changed with no
+    person named.
+- **Assumptions.** An `assumed` decision that does not give its evidence and
+  why it was not asked is a `should-fix`. So is one that the repository
+  contradicts, or that would be expensive to undo: name the evidence. Do not
+  report an assumption only because you would have asked about it. When the
+  limit is full, the repair is a better-supported assumption, never a new
+  question.
 - **Placeholders.** Report every `TODO(`, `TBD:`, and required table left empty.
   A plan reaching a human with an empty required table is a `blocker`.
 - **Source proof.** Every disposition row must cite a command that exists and

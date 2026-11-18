@@ -1,0 +1,14 @@
+# Known violations: reported by check.py, but not failing the run.
+#
+# This is a debt ledger, not an allowlist. Every line here is something to fix
+# and then delete. `check.py` reports a line that no longer fires as STALE, so
+# the file cannot rot in the other direction.
+#
+# Format: the invariant id, then the check's stable key -- NOT the line number.
+# A4's key is the file pair, so an edit that shifts line numbers does not turn a
+# known violation into a fresh failure. The printed report still shows the line.
+
+# The ledger is currently empty, which is the state it is meant to be in. The
+# last four entries were the A4 links out of aspect-contract.md and
+# aspect-blocks.md into SKILL.md and re-review.md, cleared by removing the links
+# and keeping their words in the prose.

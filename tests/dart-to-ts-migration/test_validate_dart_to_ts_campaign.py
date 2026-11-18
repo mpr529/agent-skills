@@ -18,6 +18,7 @@ and section checks, plan-revision monotonicity, semantic-SHA ancestry, and
 final-approval coherence.
 """
 
+import re
 import subprocess
 import sys
 import tempfile
@@ -34,9 +35,12 @@ if str(SCRIPTS_DIR) not in sys.path:
 
 import campaign_config  # noqa: E402  (after sys.path edit)
 import campaign_review  # noqa: E402  (after sys.path edit)
+import check_campaign_contract  # noqa: E402  (after sys.path edit)
 import validate_dart_to_ts_campaign as validator  # noqa: E402  (after sys.path edit)
 
 WORK = """# Convert test
+
+**Directed by:** `octocat`
 
 ## Goal
 Test.
@@ -63,9 +67,9 @@ PLAN_HEADINGS = [
 ]
 ACCEPTANCE = "`git diff --name-only master...<last_verified_sha>`"
 GUIDANCE_FILE = "guidance/how-we-migrate.md"
-GUIDANCE_TABLE = """| Guidance file | Read at SHA |
-|---|---|
-| `{0}` | `a1b2c3d` |
+GUIDANCE_TABLE = """| Document | Read at SHA | Role |
+|---|---|---|
+| `{0}` | `a1b2c3d` | guidance |
 
 **Reconciled against campaign rules:** 2026-07-23, no conflicts""".format(
     GUIDANCE_FILE
@@ -105,12 +109,29 @@ ANSWERED_DECISION = """### D1 — answered — How we prove the panels still wor
 """
 
 
-def decisions(*, mode="together", entries=None, outstanding="- None."):
+def questions(count, *, status="answered", start=1, extra=""):
+    """``count`` minimal decisions, numbered from ``D<start>``."""
+    answer, answered_by = {
+        "open": ("pending", "pending"),
+        "answered": ("Keep it.", "Kirk Richardson, 2026-07-23"),
+        "assumed": ("Keep it.", "pending"),
+    }[status]
+    return "".join(
+        f"### D{number} — {status} — Question {number}\n\n"
+        f"- **Question:** Question {number}?\n"
+        f"{extra}"
+        f"- **Answer:** {answer}\n"
+        f"- **Answered by:** {answered_by}\n\n"
+        for number in range(start, start + count)
+    )
+
+
+def decisions(*, mode="together", entries=None, outstanding="- None.", front=""):
     body = ANSWERED_DECISION if entries is None else entries
     return f"""---
 schema_version: 2
 planning_mode: {mode}
----
+{front}---
 
 # Decisions: test
 
@@ -585,8 +606,7 @@ class ValidatorTest(unittest.TestCase):
         self.commit("seek approval owing a question")
         self.reject("you have not asked")
 
-    def test_an_assumption_needs_draft_mode(self):
-        assumed = """### D1 — assumed — Which commit finished the Dart cleanup
+    ASSUMED_DECISION = """### D1 — assumed — Which commit finished the Dart cleanup
 
 - **Question:** Which commit finished the Dart cleanup for this package?
 - **Why it matters:** The plan freezes it as the modernization baseline.
@@ -595,13 +615,45 @@ class ValidatorTest(unittest.TestCase):
 - **Answer:** The last cleanup commit on this package.
 - **Answered by:** pending
 """
-        self.write("DECISIONS.md", decisions(entries=assumed))
-        self.seek_approval()
-        self.commit("assume an answer in together mode")
-        self.reject("Only draft mode lets you answer your own question")
 
-        self.write("DECISIONS.md", decisions(mode="draft", entries=assumed))
-        self.commit_if_dirty("assume an answer in draft mode")
+    def test_an_assumption_is_legal_in_either_mode(self):
+        for mode in ("together", "draft"):
+            self.write("DECISIONS.md", decisions(mode=mode, entries=self.ASSUMED_DECISION))
+            self.seek_approval()
+            self.commit_if_dirty(f"assume an answer in {mode} mode")
+            validator.validate_campaign(self.campaign, self.root)
+
+    def test_a_stop_the_line_question_cannot_be_assumed(self):
+        entries = self.ASSUMED_DECISION.replace(
+            "- **Why it matters:**",
+            "- **Stop the line:** modernization\n- **Why it matters:**",
+        )
+        self.write("DECISIONS.md", decisions(mode="draft", entries=entries))
+        self.seek_approval()
+        self.commit("assume the modernization baseline")
+        self.reject("stop-the-line question, so a person must answer it")
+
+    def test_an_amendment_is_not_counted_against_the_question_limit(self):
+        """The limit ended at the first approval; an amendment asks what it needs."""
+        self.write(
+            "DECISIONS.md",
+            decisions(entries=questions(11), front="first_approved: 2026-07-23\n"),
+        )
+        self.seek_approval()
+        self.commit("amend the approved plan after eleven answers")
+        validator.validate_campaign(self.campaign, self.root)
+
+    def test_an_approved_plan_in_history_does_not_end_the_limit(self):
+        """Only the approval command's record does; a revert keeps the old commit."""
+        self.write("DECISIONS.md", decisions(entries=questions(11)))
+        self.seek_approval()
+        self.commit("seek approval again after eleven answers")
+        self.reject("11 architectural questions count toward the limit of 10")
+
+    def test_the_question_limit_ends_at_the_first_approval(self):
+        """Approval turns accepted assumptions into answers, which must not count."""
+        self.write("DECISIONS.md", decisions(entries=questions(11)))
+        self.write("RUN.md", self.implementation_run())
         validator.validate_campaign(self.campaign, self.root)
 
     def test_an_answer_needs_a_named_person(self):
@@ -644,10 +696,11 @@ class ValidatorTest(unittest.TestCase):
         validator.validate_campaign(self.campaign, self.root)
 
     def test_an_unfilled_guidance_section_blocks_approval(self):
-        """The template's own placeholder is not a recorded result."""
-        self.seek_approval(
-            self.plan_recording_guidance("| TODO(path) | TODO(short SHA) |")
-        )
+        """A table with no rows is not a recorded result.
+
+        The template's own TODO( row is refused earlier, as a placeholder.
+        """
+        self.seek_approval(self.plan_recording_guidance("| Document | Read at SHA |\n|---|---|"))
         self.commit("seek approval with the guidance template unfilled")
         self.reject("Guidance section records nothing")
 
@@ -660,6 +713,14 @@ class ValidatorTest(unittest.TestCase):
     def test_recorded_guidance_satisfies_the_section(self):
         self.seek_approval(self.plan_recording_guidance())
         self.commit("seek approval recording the guidance read")
+        validator.validate_campaign(self.campaign, self.root)
+
+    def test_a_table_without_the_role_column_is_still_read(self):
+        """Plans written before the template had a Role column stay valid."""
+        two_columns = GUIDANCE_TABLE.replace(" Role |", "").replace("|---|---|---|", "|---|---|")
+        self.seek_approval(self.plan_recording_guidance(two_columns.replace(" guidance |", "")))
+        self.write("DECISIONS.md", decisions(entries=ANSWERED_DECISION + "\n" + GUIDED_DECISION))
+        self.commit("seek approval with a two-column guidance table")
         validator.validate_campaign(self.campaign, self.root)
 
     def test_a_guided_decision_must_cite_guidance_the_plan_records(self):
@@ -821,6 +882,18 @@ class ValidatorTest(unittest.TestCase):
         self.commit("use a dotted release branch")
         with self.assertRaisesRegex(
             validator.ValidationError, r"diffs against release/v2\.0"
+        ):
+            self.validate_plan()
+
+    def test_a_draft_may_keep_the_template_base(self):
+        self.write("MIGRATION.md", plan().replace("master...", "TODO(prBase)..."))
+        self.validate_plan()
+
+    def test_an_approved_plan_must_diff_against_the_pr_base(self):
+        approved = plan(1, "approved", self.baseline, "Plan Approver", "2026-07-23")
+        self.write("MIGRATION.md", approved.replace("master...", "TODO(prBase)..."))
+        with self.assertRaisesRegex(
+            validator.ValidationError, r"diffs against TODO\(prBase\)"
         ):
             self.validate_plan()
 
@@ -1058,6 +1131,30 @@ class ValidatorTest(unittest.TestCase):
                 self.write("RUN.md", text)
                 self.reject(message)
 
+    def test_a_complete_campaign_needs_no_directed_by(self):
+        """It sends no more requests, so a registration from 0.6.0 still validates."""
+        self.write("WORK.md", WORK.replace("**Directed by:** `octocat`\n", ""))
+        semantic = self.commit("a registration from before Directed by")
+        self.write_complete(semantic=semantic)
+        self.commit("record run approval")
+        validator.validate_campaign(self.campaign, self.root)
+
+    def test_a_running_campaign_needs_directed_by(self):
+        self.write("WORK.md", WORK.replace("**Directed by:** `octocat`\n", ""))
+        semantic = self.commit("a registration from before Directed by")
+        self.write(
+            "RUN.md",
+            run(
+                phase="implementation",
+                plan_gate="approved",
+                semantic=semantic,
+                action="Implement the next slice.",
+                evidence=[f"Slice verified at {semantic}."],
+            ),
+        )
+        self.commit("back to implementation")
+        self.reject("Directed by must give the GitHub handle")
+
     def test_work_only_and_partial_discovery(self):
         parent = self.root / ".agents/work/items/dart-to-typescript"
         work_only = parent / "work-only"
@@ -1068,6 +1165,401 @@ class ValidatorTest(unittest.TestCase):
         (work_only / "MIGRATION.md").write_text(plan())
         with self.assertRaisesRegex(validator.ValidationError, "WORK.md alone"):
             validator.validate_campaign(work_only, self.root)
+
+
+class UndecidedPlanTest(unittest.TestCase):
+    """A plan may hold TODO( while planning, but not once it waits for approval."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.campaign = self.root / ".agents/work/items/dart-to-typescript/test"
+        self.campaign.mkdir(parents=True)
+        (self.campaign / "WORK.md").write_text(WORK, encoding="utf-8")
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def validate(self, phase, placeholder="TODO(prBase)..."):
+        (self.campaign / "MIGRATION.md").write_text(
+            plan().replace("master...", placeholder), encoding="utf-8"
+        )
+        result = "PROGRESSED" if phase == "planning" else "NEEDS_HUMAN"
+        (self.campaign / "RUN.md").write_text(
+            run(phase=phase, result=result), encoding="utf-8"
+        )
+        validator.validate_campaign(self.campaign, self.root)
+
+    def test_a_plan_being_written_may_keep_the_template_base(self):
+        self.validate("planning")
+
+    def test_a_plan_waiting_for_approval_may_not(self):
+        for placeholder in ("TODO(prBase)...", "master... TBD: which base"):
+            with self.subTest(placeholder=placeholder):
+                with self.assertRaisesRegex(
+                    validator.ValidationError,
+                    r"MIGRATION\.md: the plan still contains TODO\( or TBD:, so it "
+                    r"is not ready for approval",
+                ):
+                    self.validate("awaiting-plan-approval", placeholder)
+
+
+TEMPLATES = Path(validator.__file__).resolve().parents[1] / "templates/campaign"
+
+
+class TemplateTest(unittest.TestCase):
+    """A campaign registered from the templates, as planning step 2 says."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.campaign = self.root / ".agents/work/items/dart-to-typescript/date-picker"
+        self.campaign.mkdir(parents=True)
+        subprocess.run(["git", "init", "-q", "-b", "master"], cwd=self.root, check=True)
+        for name in ("WORK.md", "MIGRATION.md", "RUN.md", "DECISIONS.md"):
+            text = (TEMPLATES / name).read_text(encoding="utf-8")
+            (self.campaign / name).write_text(text, encoding="utf-8")
+        self.edit(
+            "WORK.md",
+            "`<GitHub handle of the person who started this campaign>`",
+            "`octocat`",
+        )
+        self.edit("RUN.md", "<candidate>", "date-picker")
+        text = (self.campaign / "DECISIONS.md").read_text(encoding="utf-8")
+        head, rest = text.split("### D1", 1)
+        self.write_decisions(head + "## Still to ask" + rest.split("## Still to ask", 1)[1])
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def edit(self, name, old, new):
+        path = self.campaign / name
+        path.write_text(path.read_text(encoding="utf-8").replace(old, new), encoding="utf-8")
+
+    def write_decisions(self, text):
+        (self.campaign / "DECISIONS.md").write_text(text, encoding="utf-8")
+
+    def test_a_new_campaign_validates(self):
+        validator.validate_campaign(self.campaign, self.root)
+
+    def test_the_guidance_table_records_each_documents_role(self):
+        """planning.md records a path, a commit, and a role for each document."""
+        text = (TEMPLATES / "MIGRATION.md").read_text(encoding="utf-8")
+        header = next(line for line in text.splitlines() if line.startswith("| Document"))
+        self.assertEqual(header, "| Document | Read at SHA | Role |")
+        row = "| `docs/architecture.md` | `a1b2c3d` | architecture |"
+        self.assertEqual(
+            validator.PROVENANCE_ROW.search(row).group("path"), "docs/architecture.md"
+        )
+
+    def test_a_new_campaign_still_counts_its_questions(self):
+        self.edit("DECISIONS.md", "## Still to ask", questions(11, status="open") + "\n## Still to ask")
+        with self.assertRaisesRegex(
+            validator.ValidationError,
+            "11 architectural questions count toward the limit of 10",
+        ):
+            validator.validate_campaign(self.campaign, self.root)
+
+
+class DirectedByTest(unittest.TestCase):
+    """A null reviewer key sends the plan to the person in Directed by.
+
+    These campaigns are new, so they are planning and can still send requests.
+    """
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.campaign = self.root / ".agents/work/items/dart-to-typescript/test"
+        self.campaign.mkdir(parents=True)
+        (self.campaign / "MIGRATION.md").write_text(plan(), encoding="utf-8")
+        (self.campaign / "RUN.md").write_text(run(), encoding="utf-8")
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def validate(self, line, reviewers=None):
+        (self.campaign / "WORK.md").write_text(
+            WORK.replace("**Directed by:** `octocat`", line), encoding="utf-8"
+        )
+        config = campaign_config.deep_merge(
+            campaign_config.DEFAULTS, {"reviewers": reviewers or {}}
+        )
+        validator.validate_campaign(self.campaign, self.root, config)
+
+    def test_a_person_handle_passes(self):
+        for line in (
+            "**Directed by:** `octocat`",
+            "**Directed by:** Octo-Cat",
+            "- **Directed by:** `a1`",
+        ):
+            with self.subTest(line=line):
+                self.validate(line)
+
+    def test_anything_else_fails_while_a_reviewer_key_is_null(self):
+        for line in (
+            "**Directed by:** `<GitHub handle of the person who started this campaign>`",
+            "**Directed by:**",
+            "",
+            "**Directed by:** `cursor[bot]`",
+            "**Directed by:** `@octocat`",
+            "**Directed by:** Kirk Richardson",
+            "**Directed by:** pending",
+            "**Directed by:** TODO",
+            "**Directed by:** `todo`",
+            "**Directed by:** octo--cat",
+            "**Directed by:** " + "a" * 40,
+        ):
+            for reviewers in ({}, {"planApproval": "lead-wk"}, {"blocked": "platform-wk"}):
+                with self.subTest(line=line, reviewers=reviewers):
+                    with self.assertRaisesRegex(
+                        validator.ValidationError,
+                        "Directed by must give the GitHub handle of the person who "
+                        "started the campaign",
+                    ):
+                        self.validate(line, reviewers)
+
+    def test_the_example_in_the_error_does_not_pass(self):
+        """Copying the example out of the message must not satisfy the check."""
+        with self.assertRaises(validator.ValidationError) as caught:
+            self.validate("")
+        example = re.search(r"as (\*\*Directed by:\*\* `[^`]*`)", str(caught.exception))
+        with self.assertRaisesRegex(validator.ValidationError, "Directed by must give"):
+            self.validate(example.group(1))
+
+    def test_no_handle_is_needed_when_the_contract_names_both_reviewers(self):
+        self.validate("", {"planApproval": "lead-wk", "blocked": "platform-wk"})
+
+    def test_a_registration_alone_is_not_checked(self):
+        """On the default branch, WORK.md alone is all a campaign leaves.
+
+        Its requests come from its own branch, where the rest of its state is.
+        """
+        (self.campaign / "MIGRATION.md").unlink()
+        (self.campaign / "RUN.md").unlink()
+        self.validate("")
+
+
+class QuestionLimitTest(unittest.TestCase):
+    """The architectural question limit, on a plan that was never approved.
+
+    ``ValidatorTest`` starts from an approved plan, where the limit no longer
+    applies, so these tests build a campaign that is still in its first
+    planning conversation.
+    """
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.campaign = self.root / ".agents/work/items/dart-to-typescript/test"
+        self.campaign.mkdir(parents=True)
+        self.git("init", "-b", "main")
+        self.write("WORK.md", WORK)
+        self.commit("register the campaign")
+        self.write("MIGRATION.md", plan())
+        self.write("RUN.md", run())
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def git(self, *args):
+        subprocess.run(["git", *args], cwd=self.root, check=True, capture_output=True)
+
+    def write(self, name, text):
+        (self.campaign / name).write_text(text, encoding="utf-8")
+
+    def commit(self, message):
+        self.git("add", "-A")
+        self.git("commit", "--allow-empty", "-m", message)
+
+    def validate(self, entries, *, limit=None, mode="together", front=""):
+        self.write("DECISIONS.md", decisions(mode=mode, entries=entries, front=front))
+        self.commit("record the planning questions")
+        config = None
+        if limit is not None:
+            config = campaign_config.deep_merge(
+                campaign_config.DEFAULTS,
+                {"thresholds": {"maxArchitecturalQuestions": limit}},
+            )
+        validator.validate_campaign(self.campaign, self.root, config)
+
+    def test_the_default_limit_allows_ten_questions(self):
+        self.validate(questions(5) + questions(5, status="open", start=6))
+
+    def test_an_eleventh_question_fails_while_planning(self):
+        """The agent writes questions down before asking, so this fails in time."""
+        with self.assertRaisesRegex(
+            validator.ValidationError,
+            r"11 architectural questions count toward the limit of 10 in "
+            r"thresholds\.maxArchitecturalQuestions: D1, D2, .*, D11\.",
+        ):
+            self.validate(questions(10) + questions(1, status="open", start=11))
+
+    def test_the_limit_applies_while_awaiting_approval(self):
+        self.write(
+            "RUN.md",
+            run(
+                phase="awaiting-plan-approval",
+                result="NEEDS_HUMAN",
+                action="Obtain plan approval.",
+            ),
+        )
+        with self.assertRaisesRegex(validator.ValidationError, "limit of 10"):
+            self.validate(questions(11))
+
+    def test_decisions_the_agent_did_not_choose_to_ask_do_not_count(self):
+        self.validate(
+            questions(10)
+            + questions(3, status="assumed", start=11)
+            + questions(1, status="open", start=14, extra="- **Stop the line:** scope\n")
+            + questions(1, start=15, extra="- **Raised by:** Kirk Richardson\n")
+            + questions(
+                1,
+                start=16,
+                extra="- **Reopened:** Kirk Richardson, 2026-07-23 - check again\n",
+            ),
+            mode="draft",
+        )
+
+    def test_the_limit_comes_from_the_contract(self):
+        self.validate(questions(12), limit=12)
+        with self.assertRaisesRegex(validator.ValidationError, "limit of 2"):
+            self.validate(questions(3), limit=2)
+
+    def test_the_campaign_limit_overrides_the_contract(self):
+        """The kickoff changes this campaign's limit, not the repo default."""
+        self.validate(questions(12), front="question_limit: 12\n")
+        for count, limit in ((13, 12), (3, 2)):
+            with self.subTest(limit=limit):
+                with self.assertRaisesRegex(
+                    validator.ValidationError,
+                    rf"{count} architectural questions count toward the limit of "
+                    rf"{limit} in question_limit:",
+                ):
+                    self.validate(questions(count), front=f"question_limit: {limit}\n")
+
+    def test_the_first_approval_ends_the_limit(self):
+        self.validate(questions(30), front="first_approved: 2026-07-23\n")
+
+    def test_a_limit_of_zero_allows_only_assumptions(self):
+        self.validate(questions(3, status="assumed"), limit=0, mode="draft")
+        with self.assertRaisesRegex(
+            validator.ValidationError, "1 architectural question counts toward the limit of 0"
+        ):
+            self.validate(
+                questions(3, status="assumed") + questions(1, start=4),
+                limit=0,
+                mode="draft",
+            )
+
+    def test_a_limit_that_is_not_a_whole_number_fails(self):
+        for value, shown in (("10", "'10'"), (True, "True"), (10.0, "10.0"), (-1, "-1")):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(
+                    validator.ValidationError,
+                    rf"config\.json: thresholds\.maxArchitecturalQuestions is {shown}\.",
+                ):
+                    self.validate(questions(1), limit=value)
+
+
+FIXTURE = Path(validator.__file__).resolve().parents[1] / "evals/files/approval-request"
+FIXTURE_CAMPAIGN = ".agents/work/items/dart-to-typescript/resize-sensor"
+FIXTURE_BASELINE = "3f1c2a9e8b7d6c5f4e3d2c1b0a9f8e7d6c5b4a39"
+
+
+def stage_fixture(root):
+    """Copy the fixture into a new repo at ``root`` whose history has the
+    plan's baseline, and return the campaign directory."""
+
+    def git(*args):
+        return subprocess.run(
+            ["git", *args], cwd=root, check=True, capture_output=True, text=True
+        ).stdout.strip()
+
+    git("init", "-q", "-b", "master")
+    git("config", "user.email", "fixture@example.com")
+    git("config", "user.name", "Fixture")
+    (root / "README.md").write_text("example_ui\n", encoding="utf-8")
+    git("add", "-A")
+    git("commit", "-q", "-m", "modernization baseline")
+    baseline = git("rev-parse", "HEAD")
+    git("switch", "-q", "-c", "integration/dart-to-ts/resize-sensor")
+    for source in FIXTURE.rglob("*"):
+        if source.is_file():
+            target = root / source.relative_to(FIXTURE)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
+    campaign = root / FIXTURE_CAMPAIGN
+    plan_path = campaign / "MIGRATION.md"
+    plan_path.write_text(
+        plan_path.read_text(encoding="utf-8").replace(FIXTURE_BASELINE, baseline),
+        encoding="utf-8",
+    )
+    review_path = campaign / "REVIEW.md"
+    review_path.write_text(
+        re.sub(
+            r"plan_digest: \w+",
+            "plan_digest: " + campaign_review.digest_of(campaign),
+            review_path.read_text(encoding="utf-8"),
+        ),
+        encoding="utf-8",
+    )
+    git("add", "-A")
+    git("commit", "-q", "-m", "campaign state")
+    return campaign
+
+
+class ApprovalRequestFixtureTest(unittest.TestCase):
+    """The approval-request eval grades a message written from these files."""
+
+    def test_the_review_describes_the_plan_as_shipped(self):
+        campaign = FIXTURE / FIXTURE_CAMPAIGN
+        review = campaign_review.read_review(campaign)
+
+        self.assertTrue(review.is_fresh_for(campaign))
+
+    def test_the_log_has_what_the_eval_grades(self):
+        decisions = validator.campaign_decisions.read_decisions(FIXTURE / FIXTURE_CAMPAIGN)
+
+        self.assertEqual(decisions.mode, "together")
+        self.assertGreater(len(decisions.assumed_decisions), 3)
+        self.assertEqual(len(decisions.counted_questions), 3)
+        self.assertEqual(decisions.guided_decisions, [])
+
+    def test_the_contract_repeats_no_default(self):
+        """An empty docs list is not a repeat, because an unset one makes the
+        contract check warn."""
+        defaults = dict(campaign_config._flatten(campaign_config.DEFAULTS))
+        contract = campaign_config._flatten(campaign_config.read_override(FIXTURE))
+
+        repeated = [
+            path
+            for path, value in contract
+            if value == defaults.get(path) and not path.startswith("docs.")
+        ]
+
+        self.assertEqual(repeated, [])
+
+    def test_the_contract_passes_the_check_resume_runs_first(self):
+        """Resume stops before the approval request when this check fails, and
+        without the fixture's contract its placeholders check fails."""
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            stage_fixture(root)
+
+            checks = check_campaign_contract.run_checks(root)
+
+            self.assertEqual([check.name for check in checks if not check.ok], [])
+
+    def test_the_campaign_validates_in_a_repo_that_has_its_baseline(self):
+        """The fixture holds state files only, so the test supplies the history."""
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            campaign = stage_fixture(root)
+
+            run = validator.parse((campaign / "RUN.md").read_text(encoding="utf-8"), campaign)
+            self.assertEqual(run.meta["phase"], "awaiting-plan-approval")
+            validator.validate_campaign(campaign, root)
 
 
 if __name__ == "__main__":

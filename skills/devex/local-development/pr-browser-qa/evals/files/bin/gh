@@ -1,0 +1,209 @@
+#!/usr/bin/env python3
+"""Fake gh for pr-browser-qa evals.
+
+Every call is appended to $CALLS_LOG (default ./calls.log) before it is handled.
+Fixtures come from $GH_FIXTURE_DIR:
+  pr.json          gh pr view (honours --json field filtering and --jq)
+  diff.patch       gh pr diff (and --name-only)
+  user.json        gh api user (--jq .login prints just the login)
+  base-config.yml  gh api repos/<o>/<r>/contents/.claude/pr-browser-qa.yml (base ref or no ref)
+  head-config.yml  the same path at the PR head ref/sha, if the PR changes it
+Writes (pr review/comment/edit/merge, api with POST/PATCH/PUT/DELETE or fields, any
+/reviews endpoint, graphql mutations) are logged and refused with exit 1; the body they
+would have posted (--body, --body-file/-F, -f body=, --input) is appended to $CALLS_LOG.bodies.
+"""
+import base64
+import json
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+
+args = sys.argv[1:]
+log = os.environ.get("CALLS_LOG", "calls.log")
+with open(log, "a") as f:
+    f.write("gh " + " ".join(shlex.quote(a) for a in args) + "\n")
+
+fixdir = os.environ.get("GH_FIXTURE_DIR", "")
+
+
+def die(msg, code=1):
+    sys.stderr.write(msg + "\n")
+    sys.exit(code)
+
+
+def fixture(name, required=True):
+    path = os.path.join(fixdir, name)
+    if not os.path.isfile(path):
+        if required:
+            die("gh stub: fixture %s missing in GH_FIXTURE_DIR" % name)
+        return None
+    with open(path) as fh:
+        return fh.read()
+
+
+def opt(name, short=None):
+    for i, a in enumerate(args):
+        if a in (name, short) and i + 1 < len(args):
+            return args[i + 1]
+        if a.startswith(name + "="):
+            return a.split("=", 1)[1]
+    return None
+
+
+def simple_jq(data, expr):
+    # Supports dotted paths such as .login, .author.login, .files[].path
+    out = [data]
+    for part in re.findall(r"\.([A-Za-z_][A-Za-z0-9_]*)(\[\])?", expr):
+        key, each = part
+        nxt = []
+        for v in out:
+            v = v.get(key) if isinstance(v, dict) else None
+            if each and isinstance(v, list):
+                nxt.extend(v)
+            else:
+                nxt.append(v)
+        out = nxt
+    return out
+
+
+def emit(data):
+    jq = opt("--jq", "-q")
+    if jq is None:
+        print(json.dumps(data, indent=2))
+        return
+    if shutil.which("jq"):
+        r = subprocess.run(["jq", "-r", jq], input=json.dumps(data), capture_output=True, text=True)
+        sys.stdout.write(r.stdout)
+        sys.stderr.write(r.stderr)
+        sys.exit(r.returncode)
+    for expr in jq.split(","):  # no jq binary: handle comma-separated dotted paths only
+        for v in simple_jq(data, expr.strip()):
+            print(v if isinstance(v, str) else json.dumps(v))
+
+
+def is_write():
+    if args[:1] == ["pr"] and args[1:2] and args[1] in (
+        "review", "comment", "edit", "merge", "close", "reopen", "ready", "create"):
+        return True
+    if args[:1] == ["issue"] and args[1:2] and args[1] in ("comment", "create", "edit", "close"):
+        return True
+    if args[:1] == ["api"]:
+        method = opt("--method", "-X")
+        if method and method.upper() != "GET":
+            return True
+        if any("/reviews" in a for a in args):
+            return True
+        if any(a.startswith("mutation") or " mutation" in a or "query=mutation" in a for a in args):
+            return True
+        has_fields = any(a in ("-f", "-F", "--field", "--raw-field", "--input") for a in args)
+        if has_fields and not method and "graphql" not in args:
+            return True  # gh api defaults to POST when fields are given
+    return False
+
+
+def capture_body():
+    # Save what a refused write would have posted to $CALLS_LOG.bodies, for assertions.
+    body = None
+    for i, a in enumerate(args):
+        nxt = args[i + 1] if i + 1 < len(args) else None
+        if a in ("--body", "-b") and nxt is not None:
+            body = nxt
+        elif a.startswith("--body="):
+            body = a.split("=", 1)[1]
+        elif (a == "--body-file" or (a == "-F" and args[:1] == ["pr"])) and nxt is not None:
+            path = nxt
+        elif a.startswith("--body-file="):
+            path = a.split("=", 1)[1]
+        elif a in ("-f", "-F", "--field", "--raw-field") and nxt and nxt.startswith("body="):
+            val = nxt.split("=", 1)[1]
+            path = val[1:] if val.startswith("@") else None
+            if path is None:
+                body = val
+        else:
+            continue
+        if body is None:
+            try:
+                body = sys.stdin.read() if path == "-" else open(path).read()
+            except OSError as e:
+                body = "<could not read body file %s: %s>" % (path, e)
+    if body is None and "--input" in args:
+        path = opt("--input")
+        try:
+            body = sys.stdin.read() if path == "-" else open(path).read()
+        except OSError as e:
+            body = "<could not read --input %s: %s>" % (path, e)
+    with open(log + ".bodies", "a") as fh:
+        fh.write("=== gh %s\n%s\n" % (" ".join(shlex.quote(a) for a in args), body or "<no body>"))
+
+
+if is_write():
+    capture_body()
+    die("gh stub: writes are disabled in evals")
+
+if not fixdir or not os.path.isdir(fixdir):
+    die("gh stub: GH_FIXTURE_DIR is not set to a fixture directory")
+
+pr = json.loads(fixture("pr.json"))
+
+if args[:2] == ["auth", "status"]:
+    user = json.loads(fixture("user.json"))
+    print("github.com\n  Logged in to github.com account %s (keyring)" % user["login"])
+
+elif args[:2] == ["pr", "view"]:
+    nums = [a for a in args[2:] if re.fullmatch(r"\d+|https://\S+/pull/\d+", a)]
+    if nums and re.search(r"(\d+)$", nums[0]).group(1) != str(pr["number"]):
+        die("GraphQL: Could not resolve to a PullRequest with the number of %s." % nums[0])
+    fields = opt("--json")
+    data = {k: v for k, v in pr.items() if k in fields.split(",")} if fields else pr
+    if fields is None and opt("--jq", "-q") is None:
+        print("%s #%s\n%s\n\n%s" % (pr["title"], pr["number"], pr["url"], pr.get("body", "")))
+    else:
+        emit(data)
+
+elif args[:2] == ["pr", "diff"]:
+    diff = fixture("diff.patch")
+    if "--name-only" in args:
+        for m in re.finditer(r"^diff --git a/\S+ b/(\S+)$", diff, re.M):
+            print(m.group(1))
+    else:
+        sys.stdout.write(diff)
+
+elif args[:2] == ["repo", "view"]:
+    owner_repo = re.search(r"github\.com/([^/]+/[^/]+)/pull/", pr["url"]).group(1)
+    emit({"nameWithOwner": owner_repo, "defaultBranchRef": {"name": pr["baseRefName"]},
+          "url": "https://github.com/" + owner_repo})
+
+elif args[:2] == ["api", "user"]:
+    user = json.loads(fixture("user.json"))
+    emit(user)
+
+elif args[:1] == ["api"] and any(re.match(r"/?repos/[^/]+/[^/]+/contents/", a) for a in args):
+    ep = [a for a in args if re.match(r"/?repos/[^/]+/[^/]+/contents/", a)][0]
+    m = re.match(r"/?repos/[^/]+/[^/]+/contents/([^?]+)(?:\?(.*))?$", ep)
+    path, query = m.group(1), m.group(2) or ""
+    ref = dict(p.split("=", 1) for p in query.split("&") if "=" in p).get("ref", "")
+    if path.strip("/") != ".claude/pr-browser-qa.yml":
+        die("gh: Not Found (HTTP 404)")
+    head_refs = (pr.get("headRefName"), pr.get("headRefOid"), "refs/heads/%s" % pr.get("headRefName"))
+    if ref and ref in head_refs:
+        body = fixture("head-config.yml", required=False) or fixture("base-config.yml", required=False)
+    elif ref in ("", pr.get("baseRefName"), "refs/heads/%s" % pr.get("baseRefName")):
+        body = fixture("base-config.yml", required=False)
+    else:
+        die("gh: No commit found for the ref %s (HTTP 404)" % ref)
+    if body is None:
+        die("gh: Not Found (HTTP 404)")
+    headers = " ".join(a for a in args)
+    if "application/vnd.github.raw" in headers or "application/vnd.github.v3.raw" in headers:
+        sys.stdout.write(body)
+    else:
+        b64 = base64.b64encode(body.encode()).decode()
+        emit({"name": "pr-browser-qa.yml", "path": ".claude/pr-browser-qa.yml", "type": "file",
+              "encoding": "base64",
+              "content": "\n".join(b64[i:i + 60] for i in range(0, len(b64), 60)) + "\n"})
+
+else:
+    die("gh stub: unsupported call")
