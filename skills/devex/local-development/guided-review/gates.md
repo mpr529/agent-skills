@@ -649,6 +649,10 @@ checkbox is then absent, the preview's first line reads `Posts as REQUEST_CHANGE
 **Post the review** grants nothing for code. A request typed at this gate is not remembered
 across the submit -- say so, ask the separate prompt, and show the gate again with the
 changed preview.
+**The QA and security boxes are absent under `REQUEST_CHANGES` too**: `verify` rejects a grant
+of either, because Raven never reads a marker in that event's body, so a ticked box would STOP
+the post after this gate said it would not ask again. The preview's Sign-offs table reads
+WITHHELD for every aspect.
 
 **Do not post a review.** The option **ends the pass**. It is not a hold for follow-up
 questions — use **Ask or discuss — keep this gate open** and return here. It posts

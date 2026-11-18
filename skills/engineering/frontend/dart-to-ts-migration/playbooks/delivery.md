@@ -11,7 +11,7 @@ to run, and is invisible to the validator. This file is versioned and testable.
 ## Keep going
 
 **This starts at named plan approval.** Before that gate, the campaign is a
-conversation: you ask one question, you wait, and waiting is the correct
+conversation: you ask your questions, you wait, and waiting is the correct
 behavior. See [planning.md](planning.md). Nothing in this section licenses
 drafting past an unanswered question.
 
@@ -160,11 +160,22 @@ request on the campaign pull request, request review from
 **`BLOCKED`** — push the blocker and any recovery state, request review from
 `reviewers.blocked`, then stop.
 
+When that key is null, request review from the `Directed by` handle in
+`WORK.md` instead: the person who started the campaign.
+
+Whichever handle gets the request, check who opened the pull request first
+(`gh pr view --json author`). GitHub refuses a review request to the pull
+request's author, so when that is the reviewer, @-mention them in your comment
+instead, and tell them in the conversation. You may also assign the pull
+request to them. When you cannot write to GitHub, for example because `gh` is
+read-only, give the request in the conversation instead, with the pull request
+link and the reviewer's handle.
+
 A missing or unrunnable application oracle is never `BLOCKED`. Return
 `NEEDS_HUMAN` and ask the person, as the CI note above requires. During
-planning, ask the moment you find the gap rather than saving it for the approval
-request. Do not weaken acceptance to fit what the environment can run, and do
-not stop the campaign over a decision a person owns.
+planning, ask it as [Stop the line](planning.md#stop-the-line) says, never in
+the approval request. Do not weaken acceptance to fit what the environment can
+run, and do not stop the campaign over a decision a person owns.
 
 **`COMPLETE`** — push the final verified state and stop, leaving the branch and
 the draft pull request intact for human review and later splitting into
