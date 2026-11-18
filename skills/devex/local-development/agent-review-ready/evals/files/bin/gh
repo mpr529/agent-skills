@@ -4,7 +4,8 @@ appended to $GH_STUB_STATE.calls.jsonl. Supports only the `gh api` forms watch.p
 
 State: {"user": "reviewer", "page_size": 100, "prs": {"o/r#1": {"state","merged","draft","title","author",
 "base_ref","head_sha","head_repo","diff","comments":[{id,user,body,created_at}],"reviews":[...]}},
-"post_failures": 0, "post_422": false, "lose_response": false}
+"post_failures": 0, "post_422": ""|"line"|"commit"|"other", "lose_response": false}
+"line" fails only when the payload has inline comments; "commit" fails once (then clears) naming commit_id.
 """
 import json
 import os
@@ -102,8 +103,15 @@ elif kind == "pulls" and sub == "reviews" and method == "POST":
         state["post_failures"] -= 1
         save()
         fail(500, "server error")
-    if state.get("post_422") and payload.get("comments"):
-        fail(422, "Unprocessable Entity: line not in diff")
+    mode = state.get("post_422")
+    if mode == "line" and payload.get("comments"):
+        fail(422, "Unprocessable Entity: Line could not be resolved: line not in the diff")
+    if mode == "commit":
+        state["post_422"] = ""
+        save()
+        fail(422, "Unprocessable Entity: commit_id is not part of the pull request")
+    if mode == "other":
+        fail(422, "Unprocessable Entity: Validation Failed")
     rid = len(pr.get("reviews", [])) + 1
     review = {"id": rid, "user": {"login": state["user"]}, "commit_id": payload["commit_id"],
               "state": "COMMENTED", "body": payload["body"],

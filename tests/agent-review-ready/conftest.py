@@ -1,6 +1,6 @@
 """Shared fixtures for the agent-review-ready tests.
 
-Its presence makes CI run this directory with pytest (see .github/workflows/ci.yml). No network: Slack is the
+Its presence makes CI run this directory with pytest (see .github/workflows/ci.yml). No network: Baymax is the
 local stub from the skill's evals/files, and `gh` is the PATH stub in evals/files/bin.
 """
 import importlib.util
@@ -18,7 +18,7 @@ FILES = os.path.join(SKILL, "evals", "files")
 SCRIPT = os.path.join(SKILL, "scripts", "watch.py")
 sys.path.insert(0, FILES)
 
-from slack_stub import SlackStub  # noqa: E402
+from slack_stub import BaymaxStub, BOT  # noqa: E402
 
 DIFF = ("diff --git a/src/a.py b/src/a.py\n--- a/src/a.py\n+++ b/src/a.py\n@@ -1,2 +1,3 @@\n x = 1\n"
         "+# TODO: handle errors\n y = 2\n")
@@ -39,8 +39,7 @@ class Env:
         self.tmp = tmp_path
         self.mp = monkeypatch
         self.watch = load_watch()
-        self.stub = SlackStub(users={"rev": "UREV", "rev2": "UREV2", "auth": "UAUTH", "x": "UX"},
-                              members=["UREV", "UREV2", "UAUTH"])
+        self.stub = BaymaxStub(users={"rev": "UREV", "rev2": "UREV2"})
         self.stub.start()
         self.stub.counter = 1000
         self.gh_path = str(tmp_path / "gh-state.json")
@@ -49,10 +48,14 @@ class Env:
         self.write_gh({"user": "rev-gh", "prs": {}})
         monkeypatch.setenv("PATH", os.pathsep.join([os.path.join(FILES, "bin"), os.environ["PATH"]]))
         monkeypatch.setenv("GH_STUB_STATE", self.gh_path)
-        monkeypatch.setenv("AGENT_REVIEW_READY_SLACK_BASE", self.stub.base_url)
+        monkeypatch.setenv("AGENT_REVIEW_READY_BAYMAX_BASE", self.stub.base_url)
         monkeypatch.setenv("AGENT_REVIEW_READY_TIME_SCALE", "0")
+        monkeypatch.setenv("OSASCRIPT_LOG", str(tmp_path / "osascript.log"))
+        monkeypatch.setenv("OSASCRIPT_RESULT", "Post")
+        monkeypatch.setenv("AGENT_REVIEW_READY_GATE_WAIT", "20")
         monkeypatch.setattr(self.watch, "now", lambda: time.time() + self.offset)
         monkeypatch.setattr(self.watch, "sleep", self._sleep)
+        monkeypatch.setattr(self.watch, "platform", lambda: "darwin")
         self.pr(1)
 
     def _sleep(self, seconds):
@@ -100,13 +103,12 @@ class Env:
     # -- config / watchers
     def config(self, name="rev", **over):
         tok = self.tmp / ("token-" + name)
-        tok.write_text("xoxp-%s\n" % name)
+        tok.write_text("bx-%s\n" % name)
         tok.chmod(0o600)
-        uid = {"rev": "UREV", "rev2": "UREV2"}[name]
-        cfg = {"slack_token_file": str(tok), "slack_user_id": uid, "github_login": name + "-gh",
+        cfg = {"baymax_token_file": str(tok), "github_login": name + "-gh",
                "channel_id": self.CHANNEL, "claim_emoji": "eyes", "repo_allowlist": ["Workiva/*"],
                "review_skills": ["stub-review"], "launch_mode": "iterm", "notify": False,
-               "state_dir": str(self.tmp / ("state-" + name)), "settle_seconds": 20, "gate_timeout_hours": 24}
+               "state_dir": str(self.tmp / ("state-" + name)), "settle_seconds": 20, "gate_timeout_hours": 24, "human_gate": True}
         cfg.update(over)
         path = self.tmp / ("config-%s.json" % name)
         path.write_text(json.dumps(cfg))
@@ -127,8 +129,27 @@ class Env:
     def claim_replies(self, msg):
         return [r for r in self.replies(msg) if r["text"].startswith("claiming:")]
 
+    def bot_claim(self, msg, login="other-gh", n=1, attempt=1, sha=None, ts=None, via="iterm", skills="none"):
+        """A valid claim reply by the shared bot, as if another reviewer's watcher had posted it."""
+        key = "%s-%s-%d-%d" % (login, msg["ts"], n, attempt)
+        text = "claiming: %s via %s, skills: %s sha=%s key=%s" % (login, via, skills, sha or "c" * 40, key)
+        return self.stub.post(self.CHANNEL, BOT, text, thread_ts=msg["ts"], ts=ts)
+
+    def osascript_calls(self):
+        p = str(self.tmp / "osascript.log")
+        return [json.loads(l) for l in open(p)] if os.path.exists(p) else []
+
     def cycle(self, w):
         return w.run_cycle()
+
+    def run_cli(self, *args, name="rev", **over):
+        """Run the real CLI entrypoint in-process; returns (exit code, stdout, stderr)."""
+        import contextlib
+        import io
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = self.watch.main(list(args) + ["--config", self.config(name, **over)])
+        return code, out.getvalue(), err.getvalue()
 
     def state(self, name="rev"):
         return self.watch.Store(str(self.tmp / ("state-" + name))).state()

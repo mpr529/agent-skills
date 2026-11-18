@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
-"""Stub review skill: reads ONLY <bundle>/pr.diff and <bundle>/meta.json, writes a findings file."""
+"""Stub review skill: fetches the diff via `gh api compare` and writes a findings file."""
 import json
-import os
 import re
+import subprocess
 import sys
 
-bundle, out = sys.argv[1], sys.argv[2]
-meta = json.load(open(os.path.join(bundle, "meta.json")))
-diff = open(os.path.join(bundle, "pr.diff")).read()
+pr_url, sha, base_ref, out = sys.argv[1:5]
+m = re.match(r"https://github\.com/([^/]+)/([^/]+)/pull/(\d+)", pr_url)
+owner, repo = m.group(1), m.group(2)
+diff = subprocess.run(["gh", "api", "-H", "Accept: application/vnd.github.v3.diff",
+                       "repos/%s/%s/compare/%s...%s" % (owner, repo, base_ref, sha)],
+                      capture_output=True, text=True, check=True).stdout
 findings, path, line = [], None, 0
 for raw in diff.splitlines():
     if raw.startswith("+++ b/"):
@@ -21,6 +24,6 @@ for raw in diff.splitlines():
                              "text": "Unresolved TODO: %s" % raw[1:].strip()})
     elif not raw.startswith("-"):
         line += 1
-body = "stub-review of %s at %s: %d finding(s)." % (meta["pr_url"], meta["head_sha"], len(findings))
+body = "stub-review of %s at %s: %d finding(s)." % (pr_url, sha, len(findings))
 json.dump({"body": body, "findings": findings}, open(out, "w"), indent=1)
 print(out)
