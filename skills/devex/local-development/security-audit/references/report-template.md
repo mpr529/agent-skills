@@ -11,10 +11,12 @@
 📦 Aviary Exclusions: ✅ Appropriately scoped / ⚠️ Overly broad / N/A
 ⚙️ Infrastructure/IAM: ✅ No concerns / ⚠️ Findings / N/A
 🔗 Supply Chain: ✅ No new risks / ⚠️ Findings / N/A
-📄 GHA Workflows: ✅ No concerns / ⚠️ Findings / N/A
+📄 CI Scripts & Workflows: ✅ No concerns / ⚠️ Findings / N/A
 
 Detailed findings:
-[Detailed findings with file + line references for any ⚠️ items]
+[One entry per ⚠️: `[low|medium|high] <domain> file:line: finding`.
+One `Checked:` line per ✅ or N/A domain, saying what was reviewed (for example "Checked: no auth files touched").
+A domain is ✅ only when it has no ⚠️ entry.]
 
 ⚠️ This is automated pre-analysis to assist the InfoSec reviewer.
 It does not replace a human security +1.

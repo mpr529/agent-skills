@@ -7,7 +7,7 @@ Usage:
 
 `fetch` collects a PR into a bundle directory and prints only the bundle path on stdout:
   meta.json, diff.patch, files.json, comments.json (no comment bodies), raven.json,
-  aviary.json, aviary-base.yaml / aviary-head.yaml (only when present at that ref).
+  sinks.json, aviary.json, aviary-base.yaml / aviary-head.yaml (only when present at that ref).
 `save-report` writes the finished report to FILE (inside the current directory only).
 
 Every GitHub call goes through _gh(), which accepts only three read-only forms:
@@ -619,6 +619,56 @@ def diff_file_names(diff):
     return names
 
 
+SINK_CAP = 200  # candidates kept in sinks.json
+# Split so this file's own scan patterns are not mistaken for calls.
+_EV, _EX, _SH = "ev" + "al", "ex" + "ec", "shell" + r"\s*=\s*True"
+SINK_PATTERNS = (
+    ("log_output", re.compile(
+        r"sys\.std(?:err|out)\.write|\bprint\(f|\becho\b(?![^|]*\|)|::(?:error|warning|notice|debug|set-output|add-mask"
+        r"|stop-commands|group|save-state)|GITHUB_(?:STEP_SUMMARY|OUTPUT|ENV|PATH)\b"
+        r"|\b(?:logger|logging|log)\.(?:debug|info|warning|error|exception|critical)\(f|\bconsole\.(?:log|error|warn)\(")),
+    ("shell_exec", re.compile(rf"{_SH}|\bos\.(?:system|popen)\(|\b{_EV}\(|\b{_EX}\(|\b(?:ba|z)?sh\s+-c\b")),
+    ("dynamic_subprocess", re.compile(r"subprocess\.\w+\(.*(?:\bf[\"']|\+\s*\w|%\s*\()")),
+    ("workflow_expression", re.compile(
+        r"\$\{\{\s*(?:github\.event\.(?:issue|pull_request|comment|review|head_commit|pages)\b|github\.head_ref\b)")),
+)
+HUNK_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
+
+
+def scan_sinks(diff):
+    """Added lines that write, run or log something: candidates for the log/command-injection check.
+
+    Returns {"count", "truncated", "candidates": [{file, line, kind, text}]}; line is the new-file line.
+    A hit is only a candidate: the audit decides whether PR- or model-controlled data reaches it."""
+    found, name, new_ln, in_hunk = [], None, 0, False
+    for raw in diff.split("\n"):
+        if raw.startswith("diff --git "):
+            in_hunk, name = False, None
+            continue
+        if not in_hunk:
+            if raw.startswith("+++ "):
+                name = None if raw[4:] == "/dev/null" else raw[4:].removeprefix("b/")
+            m = HUNK_RE.match(raw)
+            if m:
+                in_hunk, new_ln = True, int(m.group(1))
+            continue
+        m = HUNK_RE.match(raw)
+        if m:
+            new_ln = int(m.group(1))
+            continue
+        if raw.startswith("+"):
+            if name is not None:
+                text = raw[1:]
+                for kind, rx in SINK_PATTERNS:
+                    if rx.search(text):
+                        found.append({"file": name, "line": new_ln, "kind": kind,
+                                      "text": CTRL_RE.sub(" ", text.strip())[:LINE_CAP]})
+            new_ln += 1
+        elif raw.startswith(" "):
+            new_ln += 1
+    return {"count": len(found), "truncated": len(found) > SINK_CAP, "candidates": found[:SINK_CAP]}
+
+
 def prepare_out_dir(out_dir):
     """Return (dir, created): created is True only for a directory this call made."""
     if out_dir is None:
@@ -631,7 +681,7 @@ def prepare_out_dir(out_dir):
     return out_dir, True
 
 
-BUNDLE_FILES = ("meta.json", "diff.patch", "files.json", "comments.json", "raven.json", "aviary.json",
+BUNDLE_FILES = ("meta.json", "diff.patch", "files.json", "comments.json", "raven.json", "sinks.json", "aviary.json",
                 "aviary-base.yaml", "aviary-head.yaml")
 
 
@@ -662,6 +712,23 @@ def fetch(ref, repo=None, out_dir=None):
                 except OSError:
                     pass
         raise
+
+
+RAVEN_CHECK_NAME = "gha-security"
+
+
+def raven_check_run(repo, head_oid):
+    """(check_run, error): the Raven check's conclusion at the head commit; metadata only, no output text."""
+    try:
+        data = gh_json(["api", "--method", "GET", f"repos/{repo}/commits/{head_oid}/check-runs?per_page=100"])
+    except GhFailure as e:
+        return None, str(e)[:LINE_CAP]
+    runs = [r for r in (data.get("check_runs") or []) if r.get("name") == RAVEN_CHECK_NAME]
+    if not runs:
+        return None, None
+    r = max(runs, key=lambda r: r.get("started_at") or "")
+    return {"name": r["name"], "status": r.get("status"), "conclusion": r.get("conclusion"),
+            "url": r.get("html_url") or ""}, None
 
 
 def _fetch_into(out_dir, repo, number):
@@ -695,6 +762,7 @@ def _fetch_into(out_dir, repo, number):
         diff_source = "files_api"
         diff_fallback_reason = (e.stderr or str(e)).strip()[:LINE_CAP]
     unreviewed = sorted(set(unreviewed) | set(binary_diff_files(diff)))
+    sink_diff = diff
     diff, wrapped_lines = wrap_long_lines(diff)  # before the cap so the cap bounds the final size
     diff_truncated = False
     raw = diff.encode("utf-8")
@@ -711,7 +779,7 @@ def _fetch_into(out_dir, repo, number):
     diff_lines = diff.count("\n") + (1 if diff and not diff.endswith("\n") else 0)
     files_missing = max(meta["changedFiles"] - len(files), 0)
 
-    comments = []
+    comments, approvals = [], []
     for kind, path, ts in (("issue", f"repos/{repo}/issues/{n}/comments", "updated_at"),
                            ("review_comment", f"repos/{repo}/pulls/{n}/comments", "updated_at"),
                            ("review", f"repos/{repo}/pulls/{n}/reviews", "submitted_at")):
@@ -720,7 +788,13 @@ def _fetch_into(out_dir, repo, number):
                              "author": (c.get("user") or {}).get("login") or "",
                              "url": c.get("html_url") or "", "updated_at": c.get(ts) or "",
                              "body": c.get("body") or ""})
+            if kind == "review" and c.get("state") == "APPROVED":
+                approvals.append({"login": (c.get("user") or {}).get("login") or "",
+                                  "commit_id": c.get("commit_id") or "", "url": c.get("html_url") or ""})
     raven, public_comments = analyze_raven(comments)
+    raven["approvals"] = [{"login": a["login"], "commit_id": a["commit_id"], "current": a["commit_id"] == head_oid,
+                           "url": a["url"]} for a in approvals]
+    raven["check_run"], raven["check_run_error"] = raven_check_run(repo, head_oid)
 
     base_text = head_text = base_sha = None
     aviary_name = AVIARY_NAMES[0]
@@ -761,6 +835,7 @@ def _fetch_into(out_dir, repo, number):
     _write_json(out_dir, "files.json", files)
     _write_json(out_dir, "comments.json", public_comments)
     _write_json(out_dir, "raven.json", raven)
+    _write_json(out_dir, "sinks.json", scan_sinks(sink_diff))
     _write_json(out_dir, "aviary.json", aviary)
     if base_text is not None:
         _write_text(out_dir, "aviary-base.yaml", base_text)
@@ -771,10 +846,32 @@ def _fetch_into(out_dir, repo, number):
 
 # ---------------------------------------------------------------- save-report
 
+DOMAIN_LABELS = ("Raven Findings", "Cryptographic Hashing", "Secrets & Credentials", "Auth & Access Control",
+                 "HTTP Security Headers", "Aviary Exclusions", "Infrastructure/IAM", "Supply Chain",
+                 "CI Scripts & Workflows")
+
+
+def lint_report(text):
+    """Raise UsageError unless every domain has one verdict line (no parentheticals) and Detailed findings exists."""
+    lines = text.splitlines()
+    for label in DOMAIN_LABELS:
+        hits = [ln for ln in lines if re.match(rf"^\S+\s+{re.escape(label)}:\s", ln)]
+        if len(hits) != 1:
+            raise UsageError(f"report needs exactly one '{label}:' verdict line, found {len(hits)}")
+        verdict = hits[0].split(":", 1)[1].strip()
+        if not re.match(r"(✅|⚠️|N/A)", verdict):
+            raise UsageError(f"'{label}' verdict must start with ✅, ⚠️ or N/A: {verdict[:60]!r}")
+        if "(" in verdict or ")" in verdict:
+            raise UsageError(f"'{label}' verdict line may not have a parenthetical; put detail under Detailed findings")
+    if not any(ln.strip() == "Detailed findings:" for ln in lines):
+        raise UsageError("report needs a 'Detailed findings:' line")
+
+
 def save_report(out, text, force=False):
     """Write the report to out. Raises UsageError (exit 2) when refused."""
     if not text.lstrip().startswith(REPORT_PREFIX):
         raise UsageError(f"report must start with {REPORT_PREFIX!r}")
+    lint_report(text)
     path = os.path.abspath(out)
     base = os.path.basename(path)
     if os.path.splitext(base)[1].lower() not in (".md", ".txt"):

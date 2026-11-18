@@ -135,7 +135,7 @@ class FakeGh:
     """Stands in for _gh: validates the args like the real wrapper, then answers from a fixture."""
 
     def __init__(self, files=(), issue=(), review_comments=(), reviews=(), contents=None, diff="diff --git a/a b/a\n",
-                 diff_fails=False, meta=None, head_after=None, changed_files=None, fork=False):
+                 diff_fails=False, meta=None, head_after=None, changed_files=None, fork=False, check_runs=None):
         self.files, self.issue, self.rc, self.reviews = list(files), list(issue), list(review_comments), list(reviews)
         self.contents = contents or {}
         self.diff, self.diff_fails = diff, diff_fails
@@ -146,6 +146,7 @@ class FakeGh:
         if meta:
             self.meta.update(meta)
         self.head_after = head_after
+        self.check_runs = check_runs  # None: the check-runs call fails (e.g. 403)
         self.calls = []
         self.view_n = 0
 
@@ -165,6 +166,10 @@ class FakeGh:
             return self.diff
         ep = [a for a in args if a.startswith("repos/")][0]
         path, _, query = ep.partition("?")
+        if "/check-runs" in path:
+            if self.check_runs is None:
+                raise fp.GhFailure("gh failed: HTTP 403", "HTTP 403")
+            return json.dumps({"check_runs": self.check_runs})
         if re.search(r"/pulls/\d+$", path):
             return json.dumps({"base": {"sha": BASE}})
         if "/compare/" in path:
@@ -490,7 +495,7 @@ class Fetch(unittest.TestCase):
     def test_bundle_files_and_meta(self):
         fake = FakeGh(files=[pfile("a.py"), pfile("b.py")])
         b = fetch_bundle(fake)
-        self.assertEqual(sorted(b), ["aviary.json", "comments.json", "diff.patch", "files.json", "meta.json", "raven.json"])
+        self.assertEqual(sorted(b), ["aviary.json", "comments.json", "diff.patch", "files.json", "meta.json", "raven.json", "sinks.json"])
         m = b["meta.json"]
         self.assertEqual((m["changedFiles"], m["diff_source"], m["head_moved"], m["repo"]), (2, "pr_diff", False, "o/r"))
 
@@ -577,6 +582,120 @@ class Fetch(unittest.TestCase):
             fp.check_gh_args(args)
 
 
+SINK_DIFF = (
+    "diff --git a/scripts/post.sh b/scripts/post.sh\n--- a/scripts/post.sh\n+++ b/scripts/post.sh\n"
+    "@@ -1,2 +10,4 @@\n keep\n-old\n+echo \"Dropped $file:$line\" >&2\n+safe = 1\n+sys.stderr.write(f\"Unplaced {f}\")\n"
+    "diff --git a/.github/workflows/w.yml b/.github/workflows/w.yml\n--- a/.github/workflows/w.yml\n"
+    "+++ b/.github/workflows/w.yml\n@@ -0,0 +1,2 @@\n+run: echo ${{ github.event.pull_request.title }}\n"
+    "+subprocess.run(\"x \" + name)\n"
+    "diff --git a/gone.py b/gone.py\n--- a/gone.py\n+++ /dev/null\n@@ -1 +0,0 @@\n-sys.stderr.write(1)\n")
+
+
+class Sinks(unittest.TestCase):
+    def kinds(self, diff):
+        return [(c["file"], c["line"], c["kind"]) for c in fp.scan_sinks(diff)["candidates"]]
+
+    def test_added_lines_get_new_file_line_numbers(self):
+        got = self.kinds(SINK_DIFF)
+        self.assertIn(("scripts/post.sh", 11, "log_output"), got)   # context line is 10, removed line is skipped
+        self.assertIn(("scripts/post.sh", 13, "log_output"), got)
+        self.assertNotIn(("scripts/post.sh", 12, "log_output"), got)
+
+    def test_workflow_expression_and_dynamic_subprocess(self):
+        got = self.kinds(SINK_DIFF)
+        self.assertIn((".github/workflows/w.yml", 1, "workflow_expression"), got)
+        self.assertIn((".github/workflows/w.yml", 2, "dynamic_subprocess"), got)
+
+    def test_removed_lines_and_deleted_files_are_ignored(self):
+        self.assertFalse([c for c in self.kinds(SINK_DIFF) if c[0] == "gone.py"])
+
+    def test_shell_exec_patterns(self):
+        d = ("diff --git a/a.py b/a.py\n+++ b/a.py\n@@ -0,0 +1,3 @@\n+subprocess.run(c, shell=True)\n"
+             "+os.system(c)\n+bash -c \"$x\"\n")
+        self.assertEqual([c[2] for c in self.kinds(d)].count("shell_exec"), 3)
+
+    def test_plain_lines_are_not_candidates(self):
+        d = "diff --git a/a.py b/a.py\n+++ b/a.py\n@@ -0,0 +1,2 @@\n+x = compute(1)\n+return x\n"
+        self.assertEqual(fp.scan_sinks(d), {"count": 0, "truncated": False, "candidates": []})
+
+    def test_cap_and_control_chars(self):
+        body = "".join("+echo hi\x1b[31m\n" for _ in range(fp.SINK_CAP + 5))
+        r = fp.scan_sinks(f"diff --git a/a.sh b/a.sh\n+++ b/a.sh\n@@ -0,0 +1,{fp.SINK_CAP + 5} @@\n" + body)
+        self.assertEqual((r["count"], r["truncated"], len(r["candidates"])), (fp.SINK_CAP + 5, True, fp.SINK_CAP))
+        self.assertNotIn("\x1b", r["candidates"][0]["text"])
+
+    def test_bundle_has_sinks_json(self):
+        b = fetch_bundle(FakeGh(files=[pfile("scripts/post.sh")], diff=SINK_DIFF))
+        self.assertGreaterEqual(b["sinks.json"]["count"], 4)
+
+
+class RavenState(unittest.TestCase):
+    def run_state(self, runs, reviews=()):
+        return fetch_bundle(FakeGh(files=[pfile("a")], check_runs=runs, reviews=list(reviews)))["raven.json"]
+
+    def test_check_run_conclusion(self):
+        r = self.run_state([{"name": "gha-security", "status": "completed", "conclusion": "failure",
+                             "html_url": "https://x/run", "started_at": "2026-11-01T00:00:00Z"},
+                            {"name": "other", "conclusion": "success"}])
+        self.assertEqual((r["check_run"]["conclusion"], r["check_run_error"]), ("failure", None))
+
+    def test_newest_check_run_wins(self):
+        r = self.run_state([{"name": "gha-security", "conclusion": "failure", "started_at": "2026-11-01T00:00:00Z"},
+                            {"name": "gha-security", "conclusion": "success", "started_at": "2026-11-02T00:00:00Z"}])
+        self.assertEqual(r["check_run"]["conclusion"], "success")
+
+    def test_no_check_run_found(self):
+        self.assertEqual(self.run_state([])["check_run"], None)
+
+    def test_check_run_failure_is_recorded_not_fatal(self):
+        r = self.run_state(None)
+        self.assertEqual(r["check_run"], None)
+        self.assertIn("403", r["check_run_error"])
+
+    def test_approvals_mark_current_head_only(self):
+        def review(id_, login, state, sha):
+            c = comment(id_, "review", "", author=login)
+            c.update(state=state, commit_id=sha)
+            return c
+        r = self.run_state([], [review(1, "sec", "APPROVED", SHA), review(2, "old", "APPROVED", "f" * 40),
+                                review(3, "no", "COMMENTED", SHA)])
+        self.assertEqual([(a["login"], a["current"]) for a in r["approvals"]], [("sec", True), ("old", False)])
+        self.assertNotIn("body", json.dumps(r["approvals"]))
+
+
+class ReportLint(unittest.TestCase):
+    def test_template_shape_passes(self):
+        fp.lint_report(report_text())
+
+    def test_parenthetical_is_rejected(self):
+        with self.assertRaises(fp.UsageError):
+            fp.lint_report(report_text(**{"Supply Chain": "✅ No new risks (none added)"}))
+
+    def test_missing_or_duplicate_domain_is_rejected(self):
+        with self.assertRaises(fp.UsageError):
+            fp.lint_report(report_text().replace("x CI Scripts & Workflows: ✅ ok\n", ""))
+        with self.assertRaises(fp.UsageError):
+            fp.lint_report(report_text() + "x Supply Chain: ✅ ok\n")
+
+    def test_verdict_must_start_with_marker(self):
+        with self.assertRaises(fp.UsageError):
+            fp.lint_report(report_text(**{"Raven Findings": "looks fine"}))
+
+    def test_missing_detailed_findings_is_rejected(self):
+        with self.assertRaises(fp.UsageError):
+            fp.lint_report(report_text().replace("Detailed findings:", "Details:"))
+
+    def test_real_variant_verdicts_pass(self):
+        fp.lint_report(report_text(**{"Raven Findings": "⚠️ [1] unresolved", "Aviary Exclusions":
+                                      "⚠️ exclude_rules changed — InfoSec approval required",
+                                      "Auth & Access Control": "N/A"}))
+
+    def test_save_report_runs_the_lint(self):
+        with tempfile.TemporaryDirectory() as td, contextlib.chdir(td):
+            with self.assertRaises(fp.UsageError):
+                fp.save_report("r.md", report_text().replace("Detailed findings:", "Details:"))
+
+
 class Cli(unittest.TestCase):
     def run_main(self, argv, stdin=""):
         out, err = io.StringIO(), io.StringIO()
@@ -629,7 +748,16 @@ class Cli(unittest.TestCase):
         self.assertEqual((rc, out), (0, target + "\n"))
 
 
-REPORT = "\U0001F916 Automated InfoSec Pre-Analysis — [o/r#7](https://github.com/o/r/pull/7)\n\nbody\n"
+def report_text(**over):
+    """A report in the template's shape; over maps a domain label to its verdict text."""
+    verdicts = {label: "✅ ok" for label in fp.DOMAIN_LABELS}
+    verdicts.update(over)
+    rows = "".join(f"x {label}: {v}\n" for label, v in verdicts.items())
+    return ("\U0001F916 Automated InfoSec Pre-Analysis — [o/r#7](https://github.com/o/r/pull/7)\n\n"
+            + rows + "\nDetailed findings:\nChecked: nothing\n")
+
+
+REPORT = report_text()
 
 
 class SaveReport(unittest.TestCase):

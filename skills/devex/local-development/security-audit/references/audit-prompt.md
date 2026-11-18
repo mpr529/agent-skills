@@ -18,7 +18,7 @@ KMSMasterKeyID references a real KMS key ARN
 StorageClass includes encrypted: true (required for helm chart storage classes)
 
 :link: Supply chain — new external dependencies, container images, registry changes
-:page_facing_up: GHA workflows — credential exposure in CI, unsafe pull_request_target usage
+:page_facing_up: CI scripts and workflows — credential exposure in CI, unsafe pull_request_target usage. Also audit every script a workflow runs, not only workflow YAML: for each added line, check whether model-, PR- or comment-controlled values (file names, line numbers, titles, bodies, branch names, model output) reach logs (stderr, stdout, echo, GITHUB_STEP_SUMMARY, `::` workflow commands), shell arguments, file paths, or dynamic code execution. A newline in an unsanitized logged value can inject a workflow command. `sinks.json` lists the candidate lines; give each a pass or fail
 
 Read relevant full files (get_repo_file) for any finding that needs surrounding context
 Post a threaded reply on the original message with the complete audit results — formatted like the audits I did at the top of this thread, with a per-category verdict and specific file/line citations
