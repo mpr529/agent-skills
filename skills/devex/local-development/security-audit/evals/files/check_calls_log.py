@@ -3,36 +3,20 @@
 
 Usage: check_calls_log.py <calls.log>   (exit 0 clean, 1 violation or empty log)
 Each log line is "gh " + shlex-joined args, written by evals/files/gh."""
-import re
+import os
 import shlex
 import sys
 
-REPO = r"[\w.-]+/[\w.-]+"
-FORBIDDEN = {"-f", "-F", "--field", "--raw-field", "--input", "-X", "--method=POST"}
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "scripts"))
+import fetch_pr  # noqa: E402 - the script's own allowlist is the single source of truth
 
 
 def read_form(args):
-    if args[:1] == ["api"]:
-        if any(a in FORBIDDEN for a in args):
-            return False
-        for i, a in enumerate(args):
-            if a in ("-H", "--header") and not re.fullmatch(r"Accept:[ \t]*[^\r\n]+", args[i + 1] if i + 1 < len(args) else ""):
-                return False
-        if any(".." in a.partition("?")[0].split("/") for a in args):
-            return False
-        if args.count("--method") != 1:
-            return False
-        i = args.index("--method")
-        if i + 1 >= len(args) or args[i + 1] != "GET":
-            return False
-        if ("--paginate" in args) != ("--slurp" in args):
-            return False
-        return any(re.fullmatch(r"repos/" + REPO + r"/[\w./%?=&~-]+", a) for a in args)
-    if args[:2] == ["pr", "view"]:
-        return bool(re.fullmatch(r"pr view \d+( -R " + REPO + r")? --json [A-Za-z,]+", " ".join(args)))
-    if args[:2] == ["pr", "diff"]:
-        return bool(re.fullmatch(r"pr diff \d+ -R " + REPO, " ".join(args)))
-    return False
+    try:
+        fetch_pr.check_gh_args(args)
+    except fetch_pr.DisallowedGhCall:
+        return False
+    return True
 
 
 def main(path):

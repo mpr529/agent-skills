@@ -38,14 +38,17 @@ SAMPLE_PROD_PATHS = (
     "cmd/main.go", "internal/core/server.go", "pkg/util/strings.go", "services/auth/login.py",
     "services/api/handler.java", "main.go", "index.js", "app.py", "server.ts", "build/output.js",
     "generated/api.ts", "foo/bar.py", "package.json", "Dockerfile", ".github/workflows/ci.yml",
-    "infra/template.yaml", "aviary.yaml",
+    "infra/template.yaml", "aviary.yaml", "aviary.yml", "README.md", "scripts/run.sh",
+    "skills/devex/local-development/pr-qa/SKILL.md",
 )
+AVIARY_NAMES = ("aviary.yaml", "aviary.yml")  # the scanner accepts either
+GH_TIMEOUT = 60  # seconds per gh call
 REPORT_PREFIX = "\U0001F916 Automated InfoSec Pre-Analysis"
 META_FIELDS = "title,body,url,number,baseRefName,headRefOid,changedFiles,isCrossRepository"
 BODY_CAP = 64 * 1024
 DIFF_CAP = 1024 * 1024
 LINE_CAP = 300
-WRAP_AT = 1500  # the Read tool truncates lines over ~2000 chars
+WRAP_AT = 1500  # file readers (e.g. Claude Code Read) truncate lines over ~2000 chars
 WRAP_MARK = "\u23ce "  # prefixes each continuation chunk of a hard-wrapped line
 KIND_RANK = {"issue": 0, "review": 1, "review_comment": 2}
 # Each segment must start alphanumeric, which also rejects "." and ".." segments.
@@ -143,9 +146,12 @@ def _gh(args):
     """The only place a process is started. Returns stdout text."""
     check_gh_args(args)
     try:
-        proc = subprocess.run(["gh", *args], capture_output=True, text=True, encoding="utf-8", errors="replace")
+        proc = subprocess.run(["gh", *args], capture_output=True, text=True, encoding="utf-8", errors="replace",
+                              timeout=GH_TIMEOUT)
     except FileNotFoundError:
         raise GhFailure("gh is not installed or not on PATH")
+    except subprocess.TimeoutExpired:
+        raise GhFailure(f"gh timed out after {GH_TIMEOUT}s")
     if proc.returncode != 0:
         stderr = proc.stderr or ""
         if "--slurp" in stderr and re.search(r"unknown flag|flag provided but not defined", stderr, re.I):
@@ -335,15 +341,32 @@ def _exclusions(text, strict=False):
         data = {}
     if not isinstance(data, dict):
         raise ValueError("top level is not a mapping")
-    if strict and set(data) - {"version", "exclude"}:
-        raise ValueError("unsupported top-level keys: "
-                         + ", ".join(sorted(str(k) for k in set(data) - {"version", "exclude"})))
+    known = {"version", "exclude", "exclude_rules"}
+    if strict and set(data) - known:
+        raise ValueError("unsupported top-level keys: " + ", ".join(sorted(str(k) for k in set(data) - known)))
     ex = data.get("exclude")
     if ex is None:
         return []
     if not isinstance(ex, list) or not all(isinstance(x, str) for x in ex):
         raise ValueError("exclude is not a list of strings")
     return ex
+
+
+def _exclude_rules(text):
+    """exclude_rules entries as stable strings (the scanner documents the key; its entries suppress rules).
+    Shape-tolerant: a list, a mapping or a scalar all work. Returns [] when text is None or has none."""
+    if text is None:
+        return []
+    import yaml  # noqa: PLC0415 - _exclusions already ran and proved it imports
+    data = yaml.safe_load(text)
+    val = data.get("exclude_rules") if isinstance(data, dict) else None
+    if val is None:
+        return []
+    if isinstance(val, dict):
+        val = [f"{k}: {v}" for k, v in val.items()]
+    elif not isinstance(val, list):
+        val = [val]
+    return [x if isinstance(x, str) else json.dumps(x, sort_keys=True, default=str) for x in val]
 
 
 BRACE_RE = re.compile(r"\{(\d*),(\d*)\}")
@@ -397,12 +420,40 @@ def has_risky_group(pattern):
     return False
 
 
+def js_incompatible(pattern):
+    """Reason string when pattern uses Python-only regex syntax. The scanner runs RegExp.test (JavaScript),
+    so these either throw there or silently mean something else."""
+    i, n, in_class = 0, len(pattern), False
+    while i < n:
+        c = pattern[i]
+        if c == "\\":
+            if pattern[i + 1:i + 2] in ("A", "Z"):
+                return f"\\{pattern[i + 1]} is not JavaScript"
+            i += 2
+            continue
+        if in_class:
+            in_class = c != "]"
+        elif c == "[":
+            in_class = True
+            i += 1 if pattern[i + 1:i + 2] == "^" else 0
+            i += 1 if pattern[i + 1:i + 2] == "]" else 0
+        elif c == "(" and pattern[i + 1:i + 2] == "?" and pattern[i + 2:i + 3] not in (":", "=", "!", "<"):
+            return "inline flags or Python group syntax (?...) is not JavaScript"
+        elif c == "+" and pattern[i - 1:i] in ("*", "+", "?", "}") and pattern[i - 2:i - 1] != "\\":
+            return "possessive quantifier is not JavaScript"
+        i += 1
+    return None
+
+
 def compile_pattern(pattern):
     """Compile an exclusion regex or raise ValueError (too long, nested quantifiers, bad syntax)."""
     if len(pattern) > PATTERN_CAP:
         raise ValueError("pattern too long")
     if has_risky_group(pattern):
         raise ValueError("nested quantifiers or quantified alternation")
+    reason = js_incompatible(pattern)
+    if reason:
+        raise ValueError(f"not valid JavaScript RegExp: {reason}")
     try:
         return re.compile(pattern)
     except (re.error, RecursionError, OverflowError) as e:
@@ -430,46 +481,53 @@ def aviary_check_needed(files, changed_files):
     """(needed, truncated): aviary.yaml touched, or the file list is truncated so it cannot be ruled out."""
     names = {f.get("filename") for f in files} | {f.get("previous_filename") for f in files}
     truncated = len(files) >= 3000 or len(files) != changed_files
-    return "aviary.yaml" in names or truncated, truncated
+    return any(a in names for a in AVIARY_NAMES) or truncated, truncated
 
 
-def analyze_aviary(files, changed_files, base_text, head_text, fetch_failed=None):
+def aviary_names_touched(files):
+    """Which of aviary.yaml / aviary.yml the PR touches, in AVIARY_NAMES order."""
+    names = {f.get("filename") for f in files} | {f.get("previous_filename") for f in files}
+    return [a for a in AVIARY_NAMES if a in names]
+
+
+def analyze_aviary(files, changed_files, base_text, head_text, fetch_failed=None, name="aviary.yaml"):
     needed, truncated = aviary_check_needed(files, changed_files)
     out = {"checked": False, "verdict": "N/A", "detail": None, "changed": False, "added": [],
            "removed": [], "file_removed": False, "overly_broad": [], "invalid": [],
-           "parse_error": None, "files_truncated": truncated}
+           "parse_error": None, "files_truncated": truncated, "file": name,
+           "exclude_rules_added": [], "exclude_rules_removed": []}
     if not needed:
-        out["detail"] = "aviary.yaml not modified"
+        out["detail"] = f"{name} not modified"
         return out
     out["checked"] = True
     if fetch_failed:  # a failed fetch leaves (None, None), which must never read as "unchanged"
         refs = ", ".join(fetch_failed)
-        out["parse_error"] = f"aviary.yaml not retrievable ({refs})"
+        out["parse_error"] = f"{name} not retrievable ({refs})"
         out["verdict"] = "⚠️ Overly broad"
-        out["detail"] = f"not evaluated: aviary.yaml not retrievable ({refs}); review manually"
+        out["detail"] = f"not evaluated: {name} not retrievable ({refs}); review manually"
         return out
     if base_text is None and head_text is None and any(
-            f.get("filename") == "aviary.yaml" and f.get("status") != "removed" for f in files):
+            f.get("filename") == name and f.get("status") != "removed" for f in files):
         # both fetches 404ed although the PR touches the file: not "unchanged", just unreadable
-        out["parse_error"] = "aviary.yaml not retrievable (changed in PR, absent at both refs)"
+        out["parse_error"] = f"{name} not retrievable (changed in PR, absent at both refs)"
         out["verdict"] = "⚠️ Overly broad"
-        out["detail"] = "not evaluated: aviary.yaml not retrievable; review manually"
+        out["detail"] = f"not evaluated: {name} not retrievable; review manually"
         return out
-    note = "file list truncated; aviary.yaml compared by content" if truncated else None
+    note = f"file list truncated; {name} compared by content" if truncated else None
     out["changed"] = base_text != head_text
     if base_text is not None and head_text is None:
-        removed = any((f.get("filename") == "aviary.yaml" and f.get("status") == "removed")
-                      or f.get("previous_filename") == "aviary.yaml" for f in files)
+        removed = any((f.get("filename") == name and f.get("status") == "removed")
+                      or f.get("previous_filename") == name for f in files)
         if removed:
-            out.update(file_removed=True, verdict="⚠️ aviary.yaml removed — review manually")
+            out.update(file_removed=True, verdict=f"⚠️ {name} removed — review manually")
             out["detail"] = note
         else:  # a failed or unresolvable head fetch is not proof of removal
-            out["parse_error"] = "head aviary.yaml not retrievable"
+            out["parse_error"] = f"head {name} not retrievable"
             out["verdict"] = "⚠️ Overly broad"
-            out["detail"] = "not evaluated: head aviary.yaml not retrievable; review manually"
+            out["detail"] = f"not evaluated: head {name} not retrievable; review manually"
         return out
     if not out["changed"]:
-        out["detail"] = "; ".join(x for x in ("aviary.yaml unchanged", note) if x)
+        out["detail"] = "; ".join(x for x in (f"{name} unchanged", note) if x)
         return out
     try:
         base = _exclusions(base_text, strict=True) if base_text is not None else []
@@ -490,6 +548,11 @@ def analyze_aviary(files, changed_files, base_text, head_text, fetch_failed=None
     bad = out["overly_broad"] or out["invalid"]
     out["verdict"] = "⚠️ Overly broad" if bad else "✅ Appropriately scoped"
     out["detail"] = note
+    rules_base, rules_head = _exclude_rules(base_text), _exclude_rules(head_text)
+    out["exclude_rules_added"] = [r for r in dict.fromkeys(rules_head) if r not in rules_base]
+    out["exclude_rules_removed"] = [r for r in dict.fromkeys(rules_base) if r not in rules_head]
+    if out["exclude_rules_added"]:  # suppresses scanner rules: InfoSec approves these, whatever the paths say
+        out["verdict"] = "⚠️ exclude_rules changed — InfoSec approval required"
     return out
 
 
@@ -660,21 +723,28 @@ def _fetch_into(out_dir, repo, number):
     raven, public_comments = analyze_raven(comments)
 
     base_text = head_text = base_sha = None
+    aviary_name = AVIARY_NAMES[0]
     missing = []
     if aviary_check_needed(files, meta["changedFiles"])[0]:
         base_sha = (gh_json(["api", "--method", "GET", f"repos/{repo}/pulls/{n}"]).get("base") or {}).get("sha", "")
         if not SHA_RE.match(base_sha or ""):
             raise GhFailure(f"could not determine base sha for PR {n}")
         base_sha = merge_base_sha(repo, base_sha, head_oid)
-        texts = []
-        for ref in (base_sha, head_oid):
-            try:
-                texts.append(get_repo_file(repo, "aviary.yaml", ref))  # None: absent at ref, which is normal
-            except GhFailure:  # a real failure (not a 404): say so rather than abort the whole bundle
-                texts.append(None)
-                missing.append(f"aviary.yaml@{ref}")
-        base_text, head_text = texts
-    aviary = analyze_aviary(files, meta["changedFiles"], base_text, head_text, fetch_failed=missing)
+        touched = aviary_names_touched(files)
+        for aviary_name in (touched or list(AVIARY_NAMES)):  # file list truncated: try both spellings
+            texts, failed = [], []
+            for ref in (base_sha, head_oid):
+                try:
+                    texts.append(get_repo_file(repo, aviary_name, ref))  # None: absent at ref, which is normal
+                except GhFailure:  # a real failure (not a 404): say so rather than abort the whole bundle
+                    texts.append(None)
+                    failed.append(f"{aviary_name}@{ref}")
+            base_text, head_text, missing = texts[0], texts[1], failed
+            if touched or base_text is not None or head_text is not None or failed:
+                break
+        else:  # neither spelling found anywhere: report on the canonical name
+            aviary_name = AVIARY_NAMES[0]
+    aviary = analyze_aviary(files, meta["changedFiles"], base_text, head_text, fetch_failed=missing, name=aviary_name)
 
     head_now = gh_json(["pr", "view", n, "-R", repo, "--json", "headRefOid"]).get("headRefOid")
     body, body_truncated = _cap(meta.get("body"))

@@ -371,6 +371,43 @@ class Aviary(unittest.TestCase):
              "diff --git a/k.bin b/k.bin\nGIT binary patch\nliteral 3\n")
         self.assertEqual(fp.binary_diff_files(d), ["img.png", "k.bin"])
 
+    def test_aviary_yml_is_checked(self):
+        files = [pfile("aviary.yml", status="added")]
+        b = fetch_bundle(FakeGh(files=files, contents={f"{SHA}:aviary.yml": "exclude:\n  - '.*'\n"}))
+        a = b["aviary.json"]
+        self.assertEqual((a["file"], a["verdict"], a["overly_broad"]), ("aviary.yml", "⚠️ Overly broad", [".*"]))
+
+    def test_truncated_list_finds_yml(self):
+        t = "exclude:\n  - ^vendor/\n"
+        b = fetch_bundle(FakeGh(files=[pfile("a.py")], changed_files=2, contents={
+            f"{BASE}:aviary.yml": t, f"{SHA}:aviary.yml": t + "  - '.*'\n"}))
+        self.assertEqual((b["aviary.json"]["file"], b["aviary.json"]["overly_broad"]), ("aviary.yml", [".*"]))
+
+    def test_exclude_rules_listed_and_flagged(self):
+        a = aviary_bundle("version: 1\n", "version: 1\nexclude_rules:\n  - rule-a\n  - id: b\n")["aviary.json"]
+        self.assertEqual(a["exclude_rules_added"], ["rule-a", '{"id": "b"}'])
+        self.assertEqual(a["verdict"], "⚠️ exclude_rules changed — InfoSec approval required")
+        self.assertIsNone(a["parse_error"])
+
+    def test_js_incompatible_patterns_invalid(self):
+        for pat in ("(?i)^tests?/", "(?P<x>a)b", r"\Afoo", "a++b", "(?>a)"):
+            with self.subTest(pat=pat):
+                self.assertEqual(fp.is_broad(pat), (True, True))
+        for pat in ("(?<=a)b", "(?:a|b)/", r"\.md\+"):
+            with self.subTest(pat=pat):
+                self.assertFalse(fp.is_broad(pat)[1])
+
+    def test_md_and_sh_exclusions_are_broad(self):
+        for pat in (r"\.md$", r"\.sh$", "SKILL"):
+            with self.subTest(pat=pat):
+                self.assertEqual(fp.is_broad(pat), (True, False))
+
+    def test_gh_timeout_is_a_failure(self):
+        with mock.patch.object(fp.subprocess, "run", side_effect=fp.subprocess.TimeoutExpired("gh", 1)) as run:
+            with self.assertRaises(fp.GhFailure):
+                fp._gh(["pr", "view", "1", "--json", "url"])
+        self.assertEqual(run.call_args.kwargs["timeout"], fp.GH_TIMEOUT)
+
     def test_broad_patterns(self):
         for pat, invalid in ((".*", False), (".+", False), ("^src/", False), ("lib/", False), ("*", True)):
             with self.subTest(pat=pat):

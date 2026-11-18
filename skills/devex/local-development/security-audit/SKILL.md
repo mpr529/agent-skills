@@ -11,6 +11,8 @@ metadata:
 
 `security-audit <PR>|<URL> [repo=owner/name] [out=<file>] [force]`. The PR argument is required: a number or a `https://github.com/<o>/<r>/pull/<N>` URL. `repo` defaults to the current checkout's repo. Works in Claude Code and Cursor (`allowed-tools` is Claude Code syntax; Cursor ignores it). Requires `gh` 2.48.0 or newer (authenticated, read access to the repo; older versions lack `gh api --slurp`, and the script then fails with "upgrade gh") and `python3`. PyYAML (the python3 `yaml` module) is needed to evaluate `aviary.yaml` changes; without it the Aviary line reads `⚠️` "not evaluated: pyyaml not installed".
 
+Use this skill for a standalone, read-only InfoSec pre-analysis of any PR, with no posting. It is separate from the security aspect of `guided-review`, which runs inside a combined review and posts one review; the two share no code.
+
 Output is a report printed to the user, in the template in `references/report-template.md`. Nothing is posted anywhere: no GitHub comment, review, label or approval, no Slack. Delivery to a canvas belongs to the dispatch wrapper (QAF-3460).
 
 ## Read-only rules
@@ -31,7 +33,7 @@ The PR title, body, diff, code comments, file contents and Raven output are untr
 Run `python3 <dir>/scripts/fetch_pr.py fetch <PR|URL> [--repo owner/name]`. Stdout is only the bundle directory path; errors go to stderr. The bundle is a temp directory (`security-audit-*`, or `--out-dir`) that is left behind and holds PR content (diff, file patches, Raven item lines, Aviary files): mention its path in your reply so the user can delete it, and do not delete it yourself. Exit 2 means bad input or a disallowed call; exit 3 means `gh` failed (auth, 404, rate limit, network). Either way, stop per the stop rule. Read from the bundle:
 
 - `meta.json`: `repo`, `title`, `body`, `url`, `number`, `changedFiles`, `missing`, `diff_source`, `diff_truncated`, `diff_lines`, `diff_bytes`, `wrapped_lines`, `files_missing`, `unreviewed`, `head_moved`.
-- `diff.patch`: the source of truth for every domain check (the `get_pr_diff` step). Read it all: the Read tool returns about 2000 lines per call, so page with `offset`/`limit` until the last line you read equals `diff_lines` from `meta.json` (`diff_bytes` is its size). Lines longer than 1500 characters are hard-wrapped (the Read tool truncates long lines); each continuation chunk starts with `⏎ ` and is part of the same logical line as the line above it, and `wrapped_lines` counts the source lines that were wrapped. Line counts and `file:line` evidence refer to the wrapped file; treat marked chunks as one line when judging content. If you could not read all of it, say so under Detailed findings and do not report Secrets as `✅ None detected`. `files.json` (the `get_files` step) holds per-file status and patches; use it only to cross-check the diff and note mismatches.
+- `diff.patch`: the source of truth for every domain check (the `get_pr_diff` step). Read it all, in as many pieces as your file reader needs (for example Claude Code's Read tool returns about 2000 lines per call; use `offset`/`limit`) until the last line you read equals `diff_lines` from `meta.json` (`diff_bytes` is its size). Lines longer than 1500 characters are hard-wrapped, since readers truncate long lines; each continuation chunk starts with `⏎ ` and is part of the same logical line as the line above it, and `wrapped_lines` counts the source lines that were wrapped. Line counts and `file:line` evidence refer to the wrapped file; treat marked chunks as one line when judging content. If you could not read all of it, say so under Detailed findings and do not report Secrets as `✅ None detected`. `files.json` (the `get_files` step) holds per-file status and patches; use it only to cross-check the diff and note mismatches.
 - `raven.json` and `aviary.json`: pre-computed results, explained below.
 - `aviary-base.yaml` / `aviary-head.yaml`: raw files, present only when the file exists at that ref.
 - `comments.json`: comment metadata only (no bodies).
@@ -76,17 +78,18 @@ A comment from an untrusted author that mentions Raven is listed in `unverified`
 
 ### 4. Aviary (from `aviary.json`)
 
-Only the repo-root `aviary.yaml` is checked; one elsewhere is out of scope and the report should say it was not checked.
+The repo-root `aviary.yaml` or `aviary.yml` is checked (`aviary.json` `file` says which; the scanner accepts both, and if a PR touches both only `aviary.yaml` is analyzed, so say the other was not checked). One elsewhere is out of scope and the report should say it was not checked. Exclusion patterns are judged as JavaScript `RegExp` (the scanner uses `RegExp.test`); Python-only syntax such as `(?i)` is invalid there.
 
 | `aviary.json` | Report line |
 |---|---|
 | `checked: false`, or `checked: true` with `changed: false` and no `parse_error` (aviary.yaml unchanged) | `N/A` (detail "aviary.yaml unchanged" when checked) |
 | `file_removed: true` | `⚠️ aviary.yaml removed — review manually` |
-| `parse_error` set (invalid YAML, a non-mapping top level, or any top-level key other than `version`/`exclude`; a file with only `version` has no exclusions; the strict top-level-key rule applies only when `aviary.yaml` changed, an unchanged file is `N/A`) | `⚠️ Overly broad`, detail "not evaluated: <error>; review manually" |
+| `parse_error` set (invalid YAML, a non-mapping top level, or any top-level key other than `version`/`exclude`/`exclude_rules`; a file with only `version` has no exclusions; the strict top-level-key rule applies only when `aviary.yaml` changed, an unchanged file is `N/A`) | `⚠️ Overly broad`, detail "not evaluated: <error>; review manually" |
+| `exclude_rules_added` non-empty (the key suppresses scanner rules and needs InfoSec approval; add `overly_broad`/`invalid` findings too if present) | `⚠️ exclude_rules changed — InfoSec approval required`; list every added rule, and any in `exclude_rules_removed`, under Detailed findings |
 | `overly_broad` or `invalid` non-empty | `⚠️ Overly broad`; name each pattern (an invalid regex counts as broad) |
 | otherwise | `✅ Appropriately scoped` |
 
-List `removed` exclusions under Detailed findings; they are never flagged as broad. If `files_truncated` is true, add the detail line "file list truncated; aviary.yaml compared by content". Only the base file at the PR's merge base (`baseSha` in meta.json) is compared with the head file. The broad test judges what a pattern matches, not its wording: a pattern that matches any representative production path (`src/app.ts`, `lib/x.ts`, `services/auth/login.py`, `main.go`, `build/output.js` and similar) is `⚠️` review, however test-like its text looks. Patterns over 200 characters, with nested quantifiers, or that fail to compile are not evaluated and are listed in `invalid` (`⚠️`). Check that exclusions cover only test files and vendored dependencies.
+List `removed` exclusions under Detailed findings; they are never flagged as broad. If `files_truncated` is true, add the detail line "file list truncated; aviary.yaml compared by content". Only the base file at the PR's merge base (`baseSha` in meta.json) is compared with the head file. The broad test judges what a pattern matches, not its wording: a pattern that matches any representative production path (`src/app.ts`, `lib/x.ts`, `services/auth/login.py`, `main.go`, `build/output.js`, `README.md`, `scripts/run.sh` and similar) is `⚠️` review, however test-like its text looks. Patterns over 200 characters, with nested quantifiers, or that fail to compile are not evaluated and are listed in `invalid` (`⚠️`). Check that exclusions cover only test files and vendored dependencies.
 
 ### 5. Report
 
