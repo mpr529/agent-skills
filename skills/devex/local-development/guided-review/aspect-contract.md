@@ -275,8 +275,8 @@ you mean X?"* -- offering it (a pre-existing gap, context, something the author 
 simply know), and cosmetic nits. It sits at the bottom because no action is necessarily
 wanted, not because it is unimportant. **A comment that asks for a change that matters --
 behavior, a missing test, a design the author should reconsider -- is 🟡 at least,** however
-small the edit: 🔵 is where the author learns they can skip it, and that must be true of
-everything in it.
+small the edit: 🔵 is where the author learns no change is required, and that must be true
+of everything in it.
 
 **Propose, do not inflate.** The orchestrator normalizes, and three aspects each
 inflating mildly produces a slate where the top tier means nothing. A 🔴 whose `blocks`

@@ -315,7 +315,7 @@ offering it, like a pre-existing gap the author should know about, and cosmetic 
 **A comment that asks for a change that matters -- behavior, a missing test, a design to
 reconsider -- is 🟡 at least.** The distinction the author reads off the icon is *do I have
 to do something*, and 🔵 is the tier where the answer is not necessarily yes, so nothing in
-it may need an answer.
+it may need a change.
 
 ### Finding identifiers
 

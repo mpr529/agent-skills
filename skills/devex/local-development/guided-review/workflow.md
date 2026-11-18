@@ -299,7 +299,9 @@ still sum** -- nothing in them knows about the total. So:
   one. The author's attention is fixed; the number of aspects that noticed something
   does not increase it.
 - **Aim for a slate the human will finish** -- roughly a dozen rows. Past that, keep
-  cutting from the bottom.
+  cutting from the bottom. **Once only 🟡s remain, cut by the ask:** keep the ones you
+  would push for, and cut first the ones the author could as easily take as a follow-up.
+  Every cut 🟡 lands in the dismissed block, below.
 - **Everything cut lands in [the dismissed block](posting.md#the-considered-and-dismissed-block)
   with a folded count**, so the reduction is visible and reversible.
 - **Report the pre-prune count.** *"31 findings across two aspects, showing 12."* That

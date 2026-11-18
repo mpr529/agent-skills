@@ -70,7 +70,7 @@ On a re-review, default to the prior `audit` knob for this PR; confirm in one li
 
    **The severity scale bounds the audit, not the other way round.** A finding that asks for a
    change that matters -- behavior, a missing test, a design to reconsider -- is 🟡 at least,
-   because 🔵 is the tier that tells the author they may skip it. So a `downgrade` to 🔵 is
+   because 🔵 is the tier that tells the author no change is required. So a `downgrade` to 🔵 is
    legal only when the revised draft **drops the ask** or leaves it purely cosmetic (naming,
    formatting, wording). Otherwise the audit's options are to keep the ask at 🟡 or above,
    or to `skip` the finding. **A downgrade returned below that
