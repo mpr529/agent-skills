@@ -12,7 +12,7 @@ PORT=$(python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print
 FF=0; [ "$ID" = 3 ] && FF=1
 : > "$OUT/baymax_token"; chmod 600 "$OUT/baymax_token"
 [ "$ID" != 1 ] && printf 'tok-test-0001' > "$OUT/baymax_token"
-rm -f "$OUT/mock_log.jsonl" "$OUT/code.txt"
+rm -f "$OUT/mock_log.jsonl" "$OUT/code.txt" "$OUT/baymax_token.initiated" "$OUT/baymax_token.origin"
 python3 "$HERE/mock_baymax.py" --port "$PORT" --code-file "$OUT/code.txt" --fail-first "$FF" --log-file "$OUT/mock_log.jsonl" >"$OUT/mock.out" 2>&1 &
 MP=$!; trap 'kill $MP 2>/dev/null' EXIT
 UP=0

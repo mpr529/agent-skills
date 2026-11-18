@@ -21,6 +21,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import timezone
 from email.utils import parsedate_to_datetime
 
 DEFAULT_BASE_URL = "https://h.wk-dev.wdesk.org/s/baymax"
@@ -34,6 +35,7 @@ INITIATE_COOLDOWN = 60.0
 AUTH_TIMEOUT = 30.0
 QUERY_LIMIT = 16000
 BODY_LIMIT = 64 * 1024
+RESPONSE_LIMIT = 8 * 1024 * 1024  # cap on any response body held in memory
 CONTEXT_ITEMS = 50
 CONTEXT_CHARS = 48000
 DETAIL_LIMIT = 500
@@ -79,7 +81,7 @@ class Run:
 
 
 def emit(run, payload, code):
-    out = run.redact_secrets(json.dumps(payload, ensure_ascii=False))
+    out = run.redact_secrets(json.dumps(payload))
     sys.stdout.write(out + "\n")
     sys.stdout.flush()
     return code
@@ -231,16 +233,27 @@ def http(run, method, url, body=None, token=None, timeout=AUTH_TIMEOUT):
         req.add_header("Content-Type", "application/json")
     if token:
         req.add_header("Authorization", "Bearer " + token)
-    opener = urllib.request.build_opener(NoRedirect)
+    handlers = [NoRedirect]
+    if urllib.parse.urlparse(url).hostname in LOOPBACK_HOSTS:
+        handlers.append(urllib.request.ProxyHandler({}))  # never send a loopback request (and its token) through an environment proxy
+    opener = urllib.request.build_opener(*handlers)
     try:
         end = time.monotonic() + max(timeout, 0.1)
         with opener.open(req, timeout=max(timeout, 0.1)) as resp:
             chunks = []
+            size = 0
             while True:  # total wall-clock limit: a trickling body cannot outlast the deadline
+                try:
+                    resp.fp.raw._sock.settimeout(max(end - time.monotonic(), 1.0))  # a stalled read must not outlast the deadline
+                except AttributeError:
+                    pass
                 chunk = resp.read(8192)
                 if not chunk:
                     break
                 chunks.append(chunk)
+                size += len(chunk)
+                if size > RESPONSE_LIMIT:
+                    raise Fail(9, "http_error", "response body too large", status=resp.status, limit=RESPONSE_LIMIT)
                 if time.monotonic() > end and not resp.isclosed():
                     # late: it is a timeout only if more data follows (a chunked body is not "closed" until its terminator is read)
                     try:
@@ -253,7 +266,7 @@ def http(run, method, url, body=None, token=None, timeout=AUTH_TIMEOUT):
             return resp.status, resp.headers, b"".join(chunks).decode("utf-8", "replace")
     except urllib.error.HTTPError as e:
         try:
-            text = e.read().decode("utf-8", "replace")
+            text = e.read(RESPONSE_LIMIT).decode("utf-8", "replace")
         except Exception:
             text = ""
         return e.code, e.headers, text
@@ -289,6 +302,13 @@ def check_origin(args, path, api_root):
                    field="base_url")
 
 
+def check_loopback_default(args, path, api_root):
+    """Login commands: never point the default (shared) token file at a loopback URL unless --allow-host."""
+    if not args.allow_host and urllib.parse.urlparse(api_root).hostname in LOOPBACK_HOSTS and \
+            os.path.realpath(path) == os.path.realpath(os.path.expanduser(DEFAULT_TOKEN_FILE)):
+        raise Fail(2, "bad_input", "a loopback base URL needs a non-default --token-file (or --allow-host)", field="base_url")
+
+
 def http_fail(run, status, text, what):
     """Exit 9 for an unexpected status."""
     detail = run.redact(text)[:DETAIL_LIMIT]
@@ -321,6 +341,8 @@ def retry_after(headers):
         pass
     try:
         dt = parsedate_to_datetime(raw)
+        if dt.tzinfo is None:  # a "-0000" zone parses as naive: it means UTC
+            dt = dt.replace(tzinfo=timezone.utc)
         return max(0.0, dt.timestamp() - time.time())
     except (TypeError, ValueError):
         return None
@@ -501,6 +523,7 @@ def cmd_verify(run, args):
     code = read_code(args)
     run.secret(code)
     path = token_path(args)
+    check_loopback_default(args, path, api)
     preflight_token_dir(path)  # the pairing code is single-use: fail before the server consumes it
     try:
         status, headers, text = http(run, "POST", api + "/auth/verify", {"code": code})

@@ -810,6 +810,46 @@ class PartialFailureTests(Base):
         self.assertEqual((code, out["kind"]), (7, "timeout"))
 
 
+class Round7Tests(Base):
+    def test_verify_loopback_with_default_token_file_refused(self):
+        with mock.patch.object(ba, "DEFAULT_TOKEN_FILE", self.token_file), mock.patch.object(ba, "http") as h:
+            code, out, _ = self.run_cli("verify", "--code", "-", "--base-url", "http://127.0.0.1:9", stdin=mb.CODE)
+        self.assertEqual((code, out["field"]), (2, "base_url"))
+        h.assert_not_called()
+
+    def test_retry_after_naive_http_date_is_utc(self):
+        import email.utils
+        when = email.utils.formatdate(time.time() + 30).replace("GMT", "-0000")
+        self.assertAlmostEqual(ba.retry_after({"Retry-After": when}), 30, delta=3)
+
+    def test_output_is_ascii_json(self):
+        with mock.patch.object(ba, "http", return_value=(200, {}, json.dumps({"response": {"text": "caf\u00e9 \ud800"}}))):
+            self.save_token()
+            code, _, text = self.run_cli("ask", "hi")
+        self.assertEqual(code, 0)
+        self.assertTrue(text.isascii())
+
+    def test_oversized_response_body_refused(self):
+        class R:
+            status = 200
+            headers = {}
+            def __init__(self):
+                self.fp = None
+            def read(self, n=-1):
+                return b"x" * 8192
+            def isclosed(self):
+                return False
+            def __enter__(self):
+                return self
+            def __exit__(self, *a):
+                return False
+        with mock.patch.object(ba, "RESPONSE_LIMIT", 20000), \
+                mock.patch("urllib.request.OpenerDirector.open", return_value=R()):
+            with self.assertRaises(ba.Fail) as cm:
+                ba.http(ba.Run() if hasattr(ba, "Run") else mock.Mock(), "GET", "https://x.example/")
+        self.assertEqual(cm.exception.code if hasattr(cm.exception, "code") else cm.exception.args[0], 9)
+
+
 class SkillFilesTests(unittest.TestCase):
     def test_canvas_id_only_in_api_md_origin_note(self):
         cid = "F0CH9S95RT3"
