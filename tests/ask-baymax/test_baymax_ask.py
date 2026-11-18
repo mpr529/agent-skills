@@ -241,14 +241,43 @@ class TokenFileTests(Base):
         with open(target) as f:
             self.assertEqual(f.read(), "")
 
-    def test_symlinked_parent_refused(self):
+    def test_symlinked_parent_is_followed(self):
         real = os.path.join(self.dir, "real")
         os.mkdir(real)
         link = os.path.join(self.dir, "link")
         os.symlink(real, link)
         self.token_file = os.path.join(link, "token")
         self.run_cli("initiate", "--email", "a@b.co")
-        self.assertEqual(self.run_cli("verify", "--code-file", self.code_file)[0], 2)
+        self.assertEqual(self.run_cli("verify", "--code-file", self.code_file)[0], 0)
+        self.assertTrue(os.path.exists(os.path.join(real, "token")))
+
+    def test_token_path_that_is_a_directory_is_not_chmodded(self):
+        d = os.path.join(self.dir, "adir")
+        os.mkdir(d, 0o755)
+        self.token_file = d
+        code, out, _ = self.run_cli("ask", "hi")
+        self.assertEqual((code, out["kind"]), (2, "bad_input"))
+        self.assertEqual(stat.S_IMODE(os.stat(d).st_mode), 0o755)
+
+    def test_huge_timeout_rejected(self):
+        code, out, _ = self.run_cli("ask", "hi", "--timeout", "1e300")
+        self.assertEqual((code, out["kind"]), (2, "bad_input"))
+
+    def test_incomplete_read_is_http_error(self):
+        import http.client
+        with mock.patch.object(ba.urllib.request.OpenerDirector, "open", side_effect=http.client.IncompleteRead(b"")):
+            self.save_token()
+            code, out, _ = self.run_cli("ask", "hi")
+        self.assertEqual((code, out["kind"]), (9, "http_error"))
+
+    def test_empty_thread_context_path_is_an_error(self):
+        self.save_token()
+        code, out, _ = self.run_cli("ask", "hi", "--thread-context", "")
+        self.assertEqual((code, out["kind"]), (2, "bad_input"))
+
+    def test_code_and_code_file_together_rejected(self):
+        code, out, _ = self.run_cli("verify", "--code", "-", "--code-file", self.code_file, stdin="X")
+        self.assertEqual((code, out["kind"]), (2, "bad_input"))
 
     def test_missing_dir_is_created_0700(self):
         self.token_file = os.path.join(self.dir, "missing", "token")

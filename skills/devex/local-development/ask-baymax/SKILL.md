@@ -20,7 +20,7 @@ python3 scripts/baymax_ask.py ask "What did the team decide about X?"
 
 Run it with the Bash tool timeout set to **420000 ms**: a question can take up to 330 s counting retries.
 
-Every run prints one JSON object. On success: `{"ok": true, "answer": "<Markdown>", "query_id", "model", "tools_used", "stop_reason", "warnings"}`. Show the `answer` to the user. On failure: `{"ok": false, "kind", "error", ...}` and a non-zero exit code.
+Every run prints one JSON object (except `--help`, which prints plain text). On success: `{"ok": true, "answer": "<Markdown>", "query_id", "model", "tools_used", "stop_reason", "warnings"}`. Show the `answer` to the user. On failure: `{"ok": false, "kind", "error", ...}` and a non-zero exit code.
 
 Settings (flag, else environment, else default):
 

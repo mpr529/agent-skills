@@ -6,12 +6,14 @@ object on stdout and exits with a code from the table in SKILL.md. The token is
 read from and written to a mode-600 file and never appears in output or argv.
 """
 import argparse
+from http.client import HTTPException
 import json
 import math
 import os
 import re
 import shutil
 import socket
+import stat
 import subprocess
 import tempfile
 import sys
@@ -95,12 +97,14 @@ def sidecar_path(path):
 
 def read_token(run, path):
     try:
-        st = os.stat(path)
+        st = os.lstat(path)
     except FileNotFoundError:
         return None
     except OSError as e:
         raise Fail(2, "bad_input", "cannot read token file", detail=e.strerror)
-    if st.st_mode & 0o077:
+    if stat.S_ISDIR(st.st_mode):
+        raise Fail(2, "bad_input", "token file path is a directory", field="token_file")
+    if stat.S_ISREG(st.st_mode) and st.st_mode & 0o077:  # never chmod through a symlink
         try:
             os.chmod(path, 0o600)
             run.warnings.append("token file mode was wider than 600; changed to 600")
@@ -117,20 +121,20 @@ def read_token(run, path):
 
 def preflight_token_dir(path):
     """Create the token file's parent (0700) if missing and check it is a writable, non-symlink directory."""
-    parent = os.path.dirname(os.path.abspath(path))
+    parent = os.path.dirname(os.path.realpath(path))  # a symlinked parent (macOS /tmp, managed home) is fine
     try:
         if not os.path.lexists(parent):
             os.makedirs(parent, mode=0o700)
     except OSError as e:
         raise Fail(2, "bad_input", "cannot create token directory", detail=e.strerror, field="token_file")
-    if os.path.islink(path) or os.path.islink(parent) or not os.path.isdir(parent) or not os.access(parent, os.W_OK):
-        raise Fail(2, "bad_input", "token file location is not a writable, non-symlink directory", field="token_file")
+    if os.path.islink(path) or not os.path.isdir(parent) or not os.access(parent, os.W_OK):
+        raise Fail(2, "bad_input", "token file is a symlink, or its directory is missing or not writable", field="token_file")
 
 
 def safe_write(path, data):
-    """Atomic 0o600 write; refuses a symlinked file or parent dir."""
+    """Atomic 0o600 write; refuses a symlinked target file."""
     preflight_token_dir(path)
-    parent = os.path.dirname(os.path.abspath(path))
+    parent = os.path.dirname(os.path.realpath(path))
     fd, tmp = tempfile.mkstemp(dir=parent, prefix=".%s." % os.path.basename(path), suffix=".tmp")
     try:
         try:
@@ -217,7 +221,7 @@ def http(run, method, url, body=None, token=None, timeout=AUTH_TIMEOUT):
         if isinstance(e.reason, (socket.timeout, TimeoutError)):
             raise Fail(7, "timeout", "request timed out", timeout_s=timeout)
         raise Fail(9, "http_error", "network error", status=None, detail=run.redact(str(e.reason))[:DETAIL_LIMIT])
-    except (OSError, ValueError) as e:
+    except (OSError, ValueError, HTTPException) as e:
         raise Fail(9, "http_error", "network error", status=None, detail=run.redact(str(e))[:DETAIL_LIMIT])
 
 
@@ -238,13 +242,17 @@ def parse_json(text):
         return None
 
 
+MAX_TIMEOUT = 3600
+
+
 def retry_after(headers):
     raw = headers.get("Retry-After") if headers else None
     if not raw:
         return None
     raw = raw.strip()
     try:
-        return max(0.0, float(raw))
+        value = float(raw)
+        return max(0.0, value) if math.isfinite(value) else None
     except ValueError:
         pass
     try:
@@ -264,8 +272,8 @@ def get_timeout(args):
         value = float(raw)
     except ValueError:
         value = 0
-    if not math.isfinite(value) or value <= 0:
-        raise Fail(2, "bad_input", "timeout must be a positive number of seconds", field="timeout")
+    if not math.isfinite(value) or not 0 < value <= MAX_TIMEOUT:
+        raise Fail(2, "bad_input", "timeout must be between 0 and %d seconds" % MAX_TIMEOUT, field="timeout")
     return value
 
 
@@ -327,7 +335,7 @@ def cmd_ask(run, args):
     if len(query) > QUERY_LIMIT:
         raise Fail(2, "bad_input", "query exceeds %d characters (prefix included)" % QUERY_LIMIT, field="query", limit=QUERY_LIMIT)
     body = {"query": query}
-    if args.thread_context:
+    if args.thread_context is not None:
         body["thread_context"] = load_context(args.thread_context)
     if len(json.dumps(body).encode("utf-8")) > BODY_LIMIT:
         raise Fail(2, "bad_input", "request body exceeds 64 KB", field="body", limit=BODY_LIMIT)
@@ -401,7 +409,9 @@ def cmd_initiate(run, args):
 
 
 def read_code(args):
-    if args.code_file:
+    if args.code_file is not None and args.code is not None:
+        raise Fail(2, "bad_input", "give the code once: --code - or --code-file", field="code")
+    if args.code_file is not None:
         try:
             with open(args.code_file, encoding="utf-8") as f:
                 raw = f.read()
