@@ -884,3 +884,87 @@ def test_wrong_shape_state_is_a_logged_error_not_a_traceback(env):
     (sd / "state.json").write_text(json.dumps({"version": 1, "claims": {"workiva/widgets#1": 5}}))
     code, _, err = env.run_cli("--once")
     assert code == 1 and "Traceback" not in err and "unexpected data" in err
+
+
+# ----------------------------------------------------------------------------- code-review round 6
+
+def test_post_on_released_claim_exits_6_and_keeps_entry(env):
+    _, job = claim_job(env, human_gate=False)
+    env.run_cli("release", "https://github.com/Workiva/widgets/pull/1", human_gate=False)
+    code, _, _ = env.run_cli("post", "--job", job["job_id"], "--findings", env.findings(), human_gate=False)
+    assert code == 6 and env.reviews_posted() == []
+    assert env.state()["claims"]["workiva/widgets#1"]["status"] == "released"
+
+
+def test_resolve_sets_won_and_job_in_one_update(env, monkeypatch):
+    env.link(1)
+    w = env.watcher(mode="loop")
+    seen = []
+    real = env.watch.Store.update
+
+    def spy(self, fn):
+        def wrapped(state, jobs, out):
+            r = fn(state, jobs, out)
+            c = state["claims"].get("workiva/widgets#1")
+            seen.append((c["status"] if c else None, bool(out)))
+            return r
+        return real(self, wrapped)
+    monkeypatch.setattr(env.watch.Store, "update", spy)
+    assert len(w.run_cycle()) == 1
+    assert ("won", False) not in seen
+
+
+def test_lost_watch_lock_aborts_cycle(env):
+    link = env.link(1)
+
+    class Lost:
+        def refresh(self):
+            return False
+    w = env.watcher()
+    w.api.before_call = w._check_lock
+    w.watch_lock = Lost()
+    with pytest.raises(env.watch.LockLost):
+        w.run_cycle()
+    assert env.reviews_posted() == [] and env.claim_replies(link) == []
+
+
+def test_run_once_lost_lock_exits_3(env, monkeypatch):
+    env.link(1)
+    monkeypatch.setattr(env.watch.FileLock, "refresh", lambda self: False)
+    assert env.watch.main(["--once", "--config", env.config()]) == 3
+
+
+def test_altered_detection_uses_exact_key_boundaries(env):
+    w = env.watcher()
+    key = "me-1.000001-5-1"
+    for other_text, expect in (("claiming: x via iterm, skills: none sha=%s key=me-1.000001-5-10" % ("a" * 40), False),
+                               ("claiming: x via iterm, skills: none sha=%s key=you-me-1.000001-5-1" % ("a" * 40), False),
+                               ("released: %s (edited)" % key, True)):
+        w.read_thread = lambda *a, **k: [{"ts": "9.000001", "user": env.cfg_bot_id if hasattr(env, "cfg_bot_id") else BOT,
+                                           "text": other_text}]
+        w.api.ask = lambda q: {"tools_used": env.watch.ASK_TOOLS}
+        w.cfg.bot_id = BOT
+        _, altered = w.post_reply("C", "1.000000", "released: %s" % key)
+        assert altered is expect
+
+
+def test_build_bodies_fallback_keeps_brackets_in_text(env):
+    data = {"body": "b", "findings": [{"path": "a.py", "line": 3, "severity": "minor", "text": "uses x[0] and ] oddly"}]}
+    _, inline, fallback = env.watch.Watcher.build_bodies(data, "", "")
+    assert "- a.py:3 [minor] uses x[0] and ] oddly" in fallback and inline[0]["body"] == "[minor] uses x[0] and ] oddly"
+
+
+def test_pages_stops_on_repeated_cursor_and_caps(env):
+    watch = env.watch
+    api = watch.Baymax.__new__(watch.Baymax)
+    calls = []
+
+    def tool(name, inp):
+        calls.append(inp)
+        return {"messages": [{"ts": "1"}], "has_more": True, "next_cursor": "same"}
+    api.tool = tool
+    assert len(list(api.pages({"channel_id": "C"}))) == 2 and len(calls) == 2
+    calls.clear()
+    api.tool = lambda name, inp: calls.append(1) or {"messages": [], "has_more": True, "next_cursor": str(len(calls))}
+    list(api.pages({"channel_id": "C"}))
+    assert len(calls) == watch.MAX_PAGES

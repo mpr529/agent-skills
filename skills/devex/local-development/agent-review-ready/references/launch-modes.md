@@ -13,7 +13,8 @@ worker session, for example a Zellij tab that runs Claude with the job JSON and 
 Run `watch.py --loop` in a pane. It polls every `poll_interval_seconds` (at most 600), re-emits an un-acked job each
 cycle, and with `notify: true` shows a macOS notification once per new job through `osascript`. A Claude session in
 another pane calls `next-job` to take the oldest queued job; an empty stdout means nothing is queued. On a 429 the
-loop sleeps for Retry-After (capped at 300 s) and continues; other Baymax or network failure exits 4.
+loop sleeps for Retry-After (capped at 300 s) and continues; other Baymax or network failure is logged, backed off (up to 10 minutes) and the loop continues. Only `--once`
+exits 4 on those failures.
 
 ## Smoke test against Baymax
 

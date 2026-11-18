@@ -75,6 +75,13 @@ BASE_DEFAULTS = {
 
 # ----------------------------------------------------------------------------- errors / time
 
+MAX_PAGES = 50
+
+
+class LockLost(Exception):
+    """The watch lock was taken over; the cycle must stop before it posts anything else."""
+
+
 class Exit(Exception):
     def __init__(self, code, msg=""):
         Exception.__init__(self, msg)
@@ -634,14 +641,19 @@ class Baymax:
 
     def pages(self, inp):
         """read_slack_messages, following next_cursor; every page counts against the budget."""
-        cursor = None
-        while True:
+        cursor, seen = None, set()
+        for _ in range(MAX_PAGES):
             res = self.tool("read_slack_messages", dict(inp, cursor=cursor) if cursor else inp)
             for m in res.get("messages", []):
                 yield m
             cursor = res.get("next_cursor") if (res.get("has_more") or res.get("truncated")) else None
             if not cursor:
                 return
+            if cursor in seen:
+                log("read_slack_messages returned a repeated cursor; stopping pagination")
+                return
+            seen.add(cursor)
+        log("read_slack_messages hit the %d-page cap; stopping pagination" % MAX_PAGES)
 
 
 class GH:
@@ -807,7 +819,7 @@ class Watcher:
         self.mode = mode
         self.watch_lock = watch_lock
         self.api = api or Baymax(cfg.base_url, cfg.token,
-                                 before_call=(lambda: self.watch_lock.refresh() if self.watch_lock else None))
+                                 before_call=self._check_lock)
         self.gh = gh or GH()
         self.store = store or Store(cfg.state_dir)
         self.new_jobs = []
@@ -815,6 +827,10 @@ class Watcher:
         self._threads = {}
         self._login = cfg.github_login
         self._strays = set()
+
+    def _check_lock(self):
+        if self.watch_lock and not self.watch_lock.refresh():
+            raise LockLost("the watch lock was taken over by another process")
 
     # -- small utilities
     @property
@@ -887,7 +903,8 @@ class Watcher:
             pass
 
     def post_reply(self, channel, thread_ts, text):
-        """Post through /ask, then verify by re-reading the thread. Returns (ts or None, altered)."""
+        """Post through /ask, then verify by re-reading the thread. Returns (ts or None, altered).
+        altered is True when a bot message carries this claim/release key with different text."""
         query = ask_query(channel, thread_ts, text)
         try:
             resp = self.api.ask(query)
@@ -903,7 +920,8 @@ class Watcher:
         if len(exact) > 1:
             log("/ask fault: the same reply was posted %d times; the earliest counts" % len(exact))
         key = text.rsplit("key=", 1)[-1] if text.startswith("claiming:") else text.split(": ", 1)[-1]
-        altered = any(m.get("text") != text and key in (m.get("text") or "") for m in bot)
+        key_re = re.compile(r"(?<![A-Za-z0-9._#-])%s(?![A-Za-z0-9._#-])" % re.escape(key))
+        altered = any(m.get("text") != text and key_re.search(m.get("text") or "") for m in bot)
         if altered:
             log("/ask fault: the reply text was altered; it never counts")
         return (exact[0]["ts"] if exact else None), altered
@@ -1292,7 +1310,6 @@ class Watcher:
             self.set_claim(key, claim_key=first["key"] if self.is_mine(first["login"]) else c["claim_key"],
                            claim_ts=first["ts"] if self.is_mine(first["login"]) else c["claim_ts"])
             self.ensure_emoji(key)
-            self.set_claim(key, status="won")
             self.create_job(key, "review")
             return
         log("lost the claim race for %s to %s" % (key, first["login"]))
@@ -1617,6 +1634,8 @@ class Watcher:
         owner, repo, number = parse_key(key)
         data, digest = load_findings(findings_path)
         claim = self.claims()[key]
+        if not claim or claim.get("status") not in ("won", "reviewing", "gated", "post_failed", "done"):
+            raise Exit(6, "claim for %s is %s; stop work on this job" % (key, (claim or {}).get("status") or "gone"))
         if not self.still_winner(key, claim):
             return self.yield_claim(key)
         done = next((r for r in claim["rounds"] if r.get("job_id") == job_id and r.get("outcome") == "posted"), None)
@@ -1647,20 +1666,20 @@ class Watcher:
     @staticmethod
     def build_bodies(data, footer, note):
         body = data.get("body", "") + note
-        inline, extra, seen = [], [], set()
+        inline, extra, seen, flat = [], [], set(), []
         for f in data.get("findings", []):
             sev, text = f.get("severity", "info"), f.get("text", "")
             if f.get("path") and isinstance(f.get("line"), int):
                 sig = (f["path"], f["line"], text)
                 if sig not in seen:
                     seen.add(sig)
+                    flat.append((f["path"], f["line"], sev, text))
                     inline.append({"path": f["path"], "line": f["line"], "side": f.get("side") or "RIGHT",
                                    "body": "[%s] %s" % (sev, text)})
             elif "- [%s] %s" % (sev, text) not in extra:
                 extra.append("- [%s] %s" % (sev, text))
         full = body + ("\n\n" + "\n".join(extra) if extra else "") + footer
-        lines = ["- %s:%s [%s] %s" % (f["path"], f["line"], f["severity"], f["text"]) for f in
-                 [dict(i, severity=i["body"].split("]")[0][1:], text=i["body"].split("] ", 1)[1]) for i in inline]]
+        lines = ["- %s:%s [%s] %s" % t for t in flat]
         fallback = body + "\n\n" + "\n".join(lines + extra) + footer
         return full, inline, fallback
 
@@ -1719,6 +1738,8 @@ def run_once(cfg, **kw):
     lock = acquire_watch_lock(cfg)
     try:
         Watcher(cfg, mode="once", watch_lock=lock, **kw).run_cycle()
+    except LockLost as exc:
+        raise Exit(3, "%s; stopping" % exc)
     finally:
         lock.release()
     return 0
@@ -1735,6 +1756,8 @@ def run_loop(cfg, max_cycles=None, **kw):
             try:
                 w.run_cycle()
                 failures = failures + 1 if w.cycle_errors else 0
+            except LockLost as exc:
+                raise Exit(3, "%s; stopping" % exc)
             except RateLimited as exc:
                 pause = min(exc.retry_after, RETRY_AFTER_CAP)
                 log("rate limited; sleeping %ss" % pause)
