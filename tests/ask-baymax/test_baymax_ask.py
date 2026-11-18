@@ -665,6 +665,22 @@ class OriginTests(Base):
         self.assertEqual(code, 0)
         self.assertEqual(h.call_args[0][2], "https://h.wk-dev.wdesk.org:443/s/baymax/api/v1/ask")
 
+    def test_loopback_refused_for_a_real_token_with_a_record(self):
+        self.save_token()
+        with open(self.token_file + ".origin", "w") as f:
+            f.write(ba.bound_url(ba.DEFAULT_BASE_URL) + "\n")
+        code, out, _ = self.run_cli("ask", "hi")
+        self.assertEqual((code, out["field"]), (2, "base_url"))
+        self.assertEqual(self.state.requests, [])
+
+    def test_default_token_file_compared_by_realpath(self):
+        self.save_token()
+        link = os.path.join(self.dir, "link")
+        os.symlink(self.token_file, link)
+        with mock.patch.object(ba, "DEFAULT_TOKEN_FILE", link):
+            code, out, _ = self.run_cli("ask", "hi")
+        self.assertEqual((code, out["field"]), (2, "base_url"))
+
     def test_loopback_refused_for_the_default_token_file(self):
         self.save_token()
         with mock.patch.object(ba, "DEFAULT_TOKEN_FILE", self.token_file):
@@ -727,6 +743,11 @@ class PartialFailureTests(Base):
         self.assertEqual((code, out["kind"]), (7, "timeout"))
         self.assertIn("initiate again", out["next"])
 
+    def test_hint_only_for_ask_usage_errors(self):
+        code, out, _ = self.run_cli("verify", "--bogus")
+        self.assertEqual(code, 2)
+        self.assertNotIn("hint", out)
+
     def test_dash_query_usage_error_has_hint(self):
         code, out, _ = self.run_cli("ask", "--query", "--why")
         self.assertEqual(code, 2)
@@ -739,7 +760,7 @@ class PartialFailureTests(Base):
             n = 0
             def __enter__(self): return self
             def __exit__(self, *a): return False
-            def isclosed(self): return self.n > 0
+            def isclosed(self): return False  # chunked: closed only after the terminator is read
             def read(self, n):
                 time.sleep(0.3)
                 self.n += 1

@@ -241,8 +241,15 @@ def http(run, method, url, body=None, token=None, timeout=AUTH_TIMEOUT):
                 if not chunk:
                     break
                 chunks.append(chunk)
-                if time.monotonic() > end and not resp.isclosed():  # a fully received body is never a timeout
-                    raise Fail(7, "timeout", "request timed out", timeout_s=timeout)
+                if time.monotonic() > end and not resp.isclosed():
+                    # late: it is a timeout only if more data follows (a chunked body is not "closed" until its terminator is read)
+                    try:
+                        resp.fp.raw._sock.settimeout(1.0)
+                    except AttributeError:
+                        pass
+                    if resp.read(8192):
+                        raise Fail(7, "timeout", "request timed out", timeout_s=timeout)
+                    break
             return resp.status, resp.headers, b"".join(chunks).decode("utf-8", "replace")
     except urllib.error.HTTPError as e:
         try:
@@ -261,13 +268,10 @@ def http(run, method, url, body=None, token=None, timeout=AUTH_TIMEOUT):
 
 
 def check_origin(args, path, api_root):
-    """Refuse to send the token to a base URL other than the one that issued it (loopback is allowed for a non-default token file)."""
+    """Refuse to send the token to a base URL other than the one that issued it (loopback is allowed for a mock token with no record)."""
     if args.allow_host:
         return
     origin = bound_url(api_root)
-    if urllib.parse.urlparse(api_root).hostname in LOOPBACK_HOSTS and \
-            os.path.abspath(path) != os.path.abspath(os.path.expanduser(DEFAULT_TOKEN_FILE)):
-        return  # a local mock with its own token file; the shared default token is never sent to loopback unasked
     try:
         with open(origin_path(path), encoding="utf-8") as f:
             issued = f.read().strip()
@@ -276,6 +280,9 @@ def check_origin(args, path, api_root):
             issued = ""
     except (OSError, UnicodeDecodeError):
         issued = ""
+    if urllib.parse.urlparse(api_root).hostname in LOOPBACK_HOSTS and not issued and \
+            os.path.realpath(path) != os.path.realpath(os.path.expanduser(DEFAULT_TOKEN_FILE)):
+        return  # a seeded mock token with no record; a token with a record, or the default file, is never sent to loopback unasked
     issued = issued or bound_url(DEFAULT_BASE_URL)  # no usable record: assume the default URL
     if origin != issued:
         raise Fail(2, "bad_input", "token was issued by %s, not %s; pass --allow-host to send it there anyway" % (issued, origin),
@@ -599,8 +606,10 @@ def main(argv=None):
         except SystemExit as e:
             if e.code in (0, None):
                 return 0
-            return emit(run, {"ok": False, "kind": "bad_input", "error": "usage error; see --help",
-                              "hint": "a query starting with '-' must be passed as --query=<text>, --query-file or --query -"}, 2)
+            payload = {"ok": False, "kind": "bad_input", "error": "usage error; see --help"}
+            if (argv if argv is not None else sys.argv[1:])[:1] == ["ask"]:
+                payload["hint"] = "a query starting with '-' must be passed as --query=<text>, --query-file or --query -"
+            return emit(run, payload, 2)
         handler = {"ask": cmd_ask, "initiate": cmd_initiate, "verify": cmd_verify, "logout": cmd_logout}[args.cmd]
         return emit(run, handler(run, args), 0)
     except Fail as f:
