@@ -94,7 +94,9 @@ Under `--loop` a job that has not been acked is printed again every cycle while 
 consumer must dedupe by `job_id` (a stalled job returns once more as `<job_id>#2`).
 
 1. `next-job` confirms you still hold the claim (exit 6 means an earlier claim won: stop) and prints the job with the
-   PR's current `head_sha`.
+   PR's `head_sha`, pinned at the first `next-job` for that job: later calls print the same sha and `post` reviews it.
+   Under `--once` (zellij) jobs are created `reviewing`, so a bare `next-job` returns nothing: a zellij worker must
+   call `next-job --job <job_id>` with the id from its job line.
 2. Review the PR at `head_sha` with each listed skill. The diff is available as
    `gh api repos/<o>/<r>/compare/<base_ref>...<head_sha>` for the review skill's own tooling. Run `heartbeat <job_id>`
    during long steps; a job with no heartbeat for 2 hours is re-emitted once (`#2`), then released.
@@ -117,8 +119,8 @@ Skills that need a checkout or write to the repo (for example `pr-prepare`) cann
 ## Exit codes
 
 0 ok, 1 config or usage, 2 Baymax 401/403, 3 another watcher holds the lock, 4 Baymax or network failure (5xx, 429; `--loop` logs these, backs off and keeps going),
-5 post refused (gate not passed), 6 yielded to an earlier claim or the claim is no longer active (`gate-wait` on a
-released, done or missing claim), 7 post failed (the findings file is kept),
+5 post refused (gate not passed), 6 yielded to an earlier claim or the claim is no longer active (`gate-wait`,
+`gate-status` or `post` on a released, done or missing claim, or with a job id that is no longer the claim's current job), 7 post failed (the findings file is kept),
 8 `state.json` corrupt or of an unknown version (copied to `state.json.bad-<ts>`, never reset).
 
 ## Tests

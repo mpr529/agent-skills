@@ -157,8 +157,12 @@ def platform():
 
 
 def tskey(ts):
+    """(seconds, micros) of a Slack ts; (0, 0) when it is missing or malformed."""
     parts = str(ts).split(".")
-    return (int(parts[0]), int(parts[1]) if len(parts) > 1 and parts[1] else 0)
+    try:
+        return (int(parts[0]), int(parts[1]) if len(parts) > 1 and parts[1] else 0)
+    except ValueError:
+        return (0, 0)
 
 
 def parse_iso(value):
@@ -274,6 +278,9 @@ def load_config(path):
               "poll_interval_seconds", "max_calls_per_cycle", "max_asks_per_cycle"):
         if not isinstance(data[k], (int, float)) or isinstance(data[k], bool) or data[k] < 0:
             _bad("config key %s must be a non-negative number" % k)
+    for k in ("max_calls_per_cycle", "max_asks_per_cycle"):
+        if data[k] < 1:
+            _bad("config key %s must be at least 1" % k)
     if not 60 <= data["poll_interval_seconds"] <= 600:
         _bad("poll_interval_seconds %s must be 60-600 (it stays below the 15-minute lock TTL)"
              % data["poll_interval_seconds"])
@@ -316,6 +323,21 @@ def pid_alive(pid):
     except (PermissionError, ValueError, TypeError):
         return True
     return True
+
+
+def proc_start(pid):
+    """The start time `ps` reports for a pid, or None; recorded with a pid so a reused pid is never mistaken for it."""
+    try:
+        out = subprocess.run(["ps", "-o", "lstart=", "-p", str(int(pid))], capture_output=True, text=True).stdout
+    except (OSError, ValueError, TypeError):
+        return None
+    return out.strip() or None
+
+
+def gate_alive(pg):
+    """True only for a live process that is the one recorded for this gate (same pid and same start time)."""
+    return bool(pg.get("pid") and pg.get("pid_start") and pid_alive(pg["pid"])
+                and proc_start(pg["pid"]) == pg["pid_start"])
 
 
 class FileLock:
@@ -875,6 +897,8 @@ class Watcher:
             if parts[1] != number:
                 continue
             if is_claim:
+                if self.is_mine(hit.group(1)) and m["text"] != self.claim_text(hit.group(5), hit.group(4)):
+                    continue  # an altered copy of my claim (different mode or skills) never counts
                 live.append({"ts": m["ts"], "login": hit.group(1), "key": hit.group(5), "text": m["text"]})
             else:
                 live = []  # a release voids every earlier claim reply for this PR
@@ -937,8 +961,7 @@ class Watcher:
                 sleep(self.cfg.settle_seconds)
             self.guard(self.resolve)
         except BaseException:
-            if self.mode == "once":
-                self.emit()
+            self.emit(rescan=False)  # this cycle's jobs are already recorded; print and notify before re-raising
             raise
         finally:
             self.api.end_cycle()
@@ -973,7 +996,7 @@ class Watcher:
         for key, c in list(self.claims().items()):
             try:
                 self.maintain_one(key, c)
-            except (GhError, BaymaxError, KeyError) as exc:
+            except (GhError, BaymaxError, KeyError, ValueError, TypeError) as exc:
                 log("maintenance for %s failed: %s %s" % (key, type(exc).__name__, exc))
 
     def maintain_one(self, key, c):
@@ -1024,7 +1047,7 @@ class Watcher:
             return c
         if now() - pg["started_at"] <= self.cfg.gate_timeout_hours * 3600:
             return c
-        if pg.get("pid") and pid_alive(pg["pid"]):
+        if gate_alive(pg):
             try:
                 os.kill(int(pg["pid"]), signal.SIGTERM)
             except OSError:
@@ -1036,8 +1059,8 @@ class Watcher:
     def finish_round(self, key, job_id, outcome, **extra):
         def fn(state, jobs, out):
             c = state["claims"].get(key)
-            if not c:
-                return
+            if not c or (c.get("current_job_id") or "").split("#")[0] != job_id.split("#")[0]:
+                return  # the entry moved on to a newer job; this round must not touch it
             pg = c.get("pending_gate")
             if pg and pg.get("job_id") == job_id and not pg.get("outcome"):
                 pg["outcome"] = outcome
@@ -1048,35 +1071,55 @@ class Watcher:
             c["updated_at"] = now()
         self.store.update(fn)
 
+    @staticmethod
+    def stalled(c, old):
+        """The claim, as it stands now, is still reviewing job `old` with no activity for STALL_SECONDS."""
+        return bool(c) and c.get("status") == "reviewing" and c.get("current_job_id") == old \
+            and now() - c["updated_at"] > STALL_SECONDS
+
     def stall_check(self, key, c):
-        """True when it changed the claim (re-emitted or released)."""
-        if c["status"] != "reviewing" or now() - c["updated_at"] <= STALL_SECONDS:
+        """True when it changed the claim (re-emitted or released). Acts only if the stored claim is still stalled."""
+        old = c.get("current_job_id")
+        if not self.stalled(c, old):
             return False
-        if (c.get("current_job_id") or "").endswith("#2"):
+        if (old or "").endswith("#2"):
+            def mark(state, jobs, out):
+                cc = state["claims"].get(key)
+                if not self.stalled(cc, old):
+                    return False
+                cc.update(status="releasing", updated_at=now())
+                return True
+            if not self.store.update(mark):
+                return False
             log("second stall for %s: releasing" % key)
-            self.release_claim(key)
-        else:
-            self.reemit_stalled(key, c)
-        return True
+            self.finish_release(key)
+            return True
+        return self.reemit_stalled(key, c)
 
     def reemit_stalled(self, key, c):
+        """True when it re-emitted or dropped the claim; False when the claim had moved on."""
         old = c.get("current_job_id")
         entry = job_index(self.store.jobs()).get(old)
         if not entry:
             log("job %s for %s is missing from jobs.jsonl; dropping the claim so the next scan rebuilds it" % (old, key))
-            self.drop_claim(key)
-            return
+            self.store.update(lambda s, j, o: s["claims"].pop(key) if self.stalled(s["claims"].get(key), old) else None)
+            return True
         job = dict(entry["job"], job_id=old + "#2")
 
         def fn(state, jobs, out):
-            cc = state["claims"][key]
+            cc = state["claims"].get(key)
+            if not self.stalled(cc, old):
+                return False
             cc.update(current_job_id=job["job_id"], status="reviewing" if self.mode == "once" else "won",
                       updated_at=now())
             out.append({"rec": "supersede", "job_id": old, "by": job["job_id"], "at": now()})
             if job["job_id"] not in job_index(jobs):
                 out.append({"rec": "job", "job_id": job["job_id"], "job": job, "at": now()})
-        self.store.update(fn)
+            return True
+        if not self.store.update(fn):
+            return False
         self.new_jobs.append(job)
+        return True
 
     def check_pr(self, key, claim):
         owner, repo, number = parse_key(key)
@@ -1366,8 +1409,12 @@ class Watcher:
 
     def finish_release(self, key):
         c = self.claims()[key]
+        text = "released: %s" % c["claim_key"]
+        # An earlier attempt's note may have landed without being verified; never post a second one.
+        landed = [m for m in self.read_thread(c["channel"], c["thread_ts"], fresh=True)
+                  if m.get("user") == self.cfg.bot_id and m["ts"] != c["thread_ts"] and m.get("text") == text]
         try:
-            ts, _ = self.post_reply(c["channel"], c["thread_ts"], "released: %s" % c["claim_key"])
+            ts = landed[0]["ts"] if landed else self.post_reply(c["channel"], c["thread_ts"], text)[0]
         except AskBudgetExhausted:
             log("max_asks_per_cycle reached; release of %s retries next cycle" % key)
             return False
@@ -1384,12 +1431,18 @@ class Watcher:
         holder = {}
 
         def fn(state, jobs, out):
-            c = state["claims"][key]
-            c["round"] += 1
+            c = state["claims"].get(key)
+            if not c or c["status"] not in (("done", "post_failed") if kind == "rereview" else ("claiming",)):
+                return  # a released or busy claim is never revived
             c["handled_comment_ids"].extend(i for i in handled_ids if i not in c["handled_comment_ids"])
-            job_id = "%s-%s-%d-%s-r%d" % (owner, repo, number, c["claim_ts"], c["round"])
-            if kind == "rereview":
-                job_id += "-c%s" % trigger_id
+            idx = job_index(jobs)
+            while True:  # a new entry restarts `round` at 0; never reuse the id of an earlier (acked) job
+                c["round"] += 1
+                job_id = "%s-%s-%d-%s-r%d" % (owner, repo, number, c["claim_ts"], c["round"])
+                if kind == "rereview":
+                    job_id += "-c%s" % trigger_id
+                if job_id not in idx:
+                    break
             job = {"schema": SCHEMA, "job_id": job_id, "kind": kind,
                    "pr_url": "https://github.com/%s/%s/pull/%d" % (owner, repo, number),
                    "repo": "%s/%s" % (owner, repo), "number": number, "head_sha": head_sha or c["head_sha"],
@@ -1402,12 +1455,15 @@ class Watcher:
                 out.append({"rec": "job", "job_id": job_id, "job": job, "at": now()})
             holder["job"] = job
         self.store.update(fn)
+        if "job" not in holder:
+            log("%s is not in a state that takes a %s job; nothing created" % (key, kind))
+            return None
         self.new_jobs.append(holder["job"])
         return holder["job"]
 
-    def emit(self):
+    def emit(self, rescan=True):
         printed = list(self.new_jobs)
-        if self.mode == "loop":
+        if self.mode == "loop" and rescan:
             state, records = self.store.load()
             seen = {j["job_id"] for j in printed}
             for jid, e in job_index(records).items():
@@ -1463,15 +1519,18 @@ class Watcher:
             if pr.get("state") != "open" or pr.get("merged"):
                 self.drop_claim(key)
                 continue
-            sha = pr["head"]["sha"]
+            fresh = (pr["head"]["sha"], pr["base"]["ref"])
 
             def fn(state, jobs, out, key=key):
                 c = state["claims"][key]
-                c.update(head_sha=sha, base_ref=pr["base"]["ref"], updated_at=now())
+                if c.get("pinned_job_id") != jid:  # the first next-job pins the head; later calls never move it
+                    c.update(head_sha=fresh[0], base_ref=fresh[1], pinned_job_id=jid)
+                c["updated_at"] = now()
                 if c["status"] == "won":
                     c["status"] = "reviewing"
-            self.store.update(fn)
-            print(json.dumps(dict(e["job"], head_sha=sha, base_ref=pr["base"]["ref"], human_gate=self.cfg.human_gate),
+                return c["head_sha"], c["base_ref"]
+            sha, base_ref = self.store.update(fn)
+            print(json.dumps(dict(e["job"], head_sha=sha, base_ref=base_ref, human_gate=self.cfg.human_gate),
                              sort_keys=True))
             return 0
         if job_id:
@@ -1525,8 +1584,12 @@ class Watcher:
     def gate_claim(self, job_id):
         entry = self.require_job(job_id)
         key = self.job_key(entry)
-        if key not in self.claims():
-            raise Exit(1, "no claim for %s" % key)
+        claim = self.claims().get(key)
+        if not claim:
+            raise Exit(6, "no claim for %s; stop work on this job" % key)
+        if (claim.get("current_job_id") or "").split("#")[0] != job_id.split("#")[0]:
+            raise Exit(6, "job %s is not the current job for %s (%s); stop work on it"
+                       % (job_id, key, claim.get("current_job_id")))
         return entry, key
 
     @staticmethod
@@ -1556,15 +1619,24 @@ class Watcher:
                     raise Exit(1, "findings differ from the file recorded for this gate")
                 return dict(pg)
             c["pending_gate"] = {"job_id": job_id, "outcome": None, "findings_path": path,
-                                 "findings_sha256": digest, "started_at": now(), "pid": None, "error": None}
+                                 "findings_sha256": digest, "started_at": now(), "pid": None, "pid_start": None,
+                                 "error": None}
             c.update(status="gated", updated_at=now())
             return dict(c["pending_gate"])
         pg = self.store.update(begin)
-        if not pg["outcome"] and not (pg.get("pid") and pid_alive(pg["pid"])):
+        if not pg["outcome"] and not gate_alive(pg):
             proc = subprocess.Popen([sys.executable, os.path.abspath(__file__), "gate-run", "--job", job_id,
                                      "--config", self.cfg.path], stdin=subprocess.DEVNULL,
                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-            self.update_gate(key, job_id, lambda g: g.get("outcome") or g.update(pid=proc.pid, error=None))
+            start = proc_start(proc.pid)
+
+            def record(g):
+                if g.get("outcome"):
+                    return
+                if g.get("pid") != proc.pid or not g.get("pid_start"):
+                    g.update(pid=proc.pid, pid_start=start)
+                g["error"] = None
+            self.update_gate(key, job_id, record)
         print(self.wait_gate(key, job_id))
         return 0
 
@@ -1586,12 +1658,12 @@ class Watcher:
                 return pg["outcome"]
             if pg.get("error"):
                 err = pg["error"]
-                self.update_gate(key, job_id, lambda g: g.update(error=None, pid=None))
+                self.update_gate(key, job_id, lambda g: g.update(error=None, pid=None, pid_start=None))
                 raise Exit(1, "gate dialog failed: %s (pending_gate kept; rerun gate-wait)" % err)
-            if pg.get("pid") and not pid_alive(pg["pid"]):
+            if pg.get("pid") and not gate_alive(pg):
                 pg2 = (self.claims().get(key) or {}).get("pending_gate") or {}
                 if not pg2.get("outcome") and not pg2.get("error"):
-                    self.update_gate(key, job_id, lambda g: g.update(pid=None))
+                    self.update_gate(key, job_id, lambda g: g.update(pid=None, pid_start=None))
                     raise Exit(1, "gate process exited without an outcome; rerun gate-wait")
                 continue
             if time.monotonic() >= deadline:
@@ -1611,7 +1683,8 @@ class Watcher:
         """Detached gate process: record the pid, show the dialog, record the outcome."""
         entry, key = self.gate_claim(job_id)
         pg = self.claims()[key].get("pending_gate") or {}
-        self.update_gate(key, job_id, lambda g: g.update(pid=os.getpid()))
+        start = proc_start(os.getpid())
+        self.update_gate(key, job_id, lambda g: g.update(pid=os.getpid(), pid_start=start))
         try:
             data, digest = load_findings(pg["findings_path"])
             if digest != pg["findings_sha256"]:
@@ -1638,7 +1711,9 @@ class Watcher:
             raise Exit(6, "claim for %s is %s; stop work on this job" % (key, (claim or {}).get("status") or "gone"))
         if not self.still_winner(key, claim):
             return self.yield_claim(key)
-        done = next((r for r in claim["rounds"] if r.get("job_id") == job_id and r.get("outcome") == "posted"), None)
+        base = job_id.split("#")[0]
+        done = next((r for r in claim["rounds"] if r.get("job_id", "").split("#")[0] == base
+                     and r.get("outcome") == "posted"), None)
         if done and done.get("review_url"):
             print(done["review_url"])
             return 0
@@ -1648,7 +1723,6 @@ class Watcher:
                 log("post refused: the human gate has not passed for %s" % job_id)
                 return 5
         head = claim["head_sha"] if claim.get("current_job_id") == job_id else job["head_sha"]
-        self.store.update(lambda s, j, o: s["claims"][key].update(post_started=job_id))
         try:
             url = self.post_review(owner, repo, number, job_id, head, data)
         except PostRejected as exc:
@@ -1685,9 +1759,13 @@ class Watcher:
 
     def post_review(self, owner, repo, number, job_id, head, data):
         api = "repos/%s/%s/pulls/%d" % (owner, repo, number)
-        marker = review_marker(job_id)
+        marker = review_marker(job_id.split("#")[0])  # X and X#2 are one review
         footer = review_footer(self.cfg.human_gate, marker)
-        current = self.gh.api(api)["head"]["sha"]
+        try:
+            current = self.gh.api(api)["head"]["sha"]
+        except GhError as exc:
+            log("could not read the PR head before posting: %s" % exc)
+            return None
         note = "\n\nreviewed %s" % head if current != head else ""
         full, inline, fallback = self.build_bodies(data, footer, note)
         payload = {"commit_id": head, "event": "COMMENT", "body": full}
@@ -1696,10 +1774,17 @@ class Watcher:
         fell_back = refreshed = False
         attempts = 0
         while attempts < 3:
-            for r in self.gh.api(api + "/reviews", paginate=True):  # a crashed or lost-response POST may have landed
-                if marker in (r.get("body") or "") and r.get("state") != "PENDING" \
-                        and self.is_mine((r.get("user") or {}).get("login", "")):
-                    return r["html_url"]
+            try:
+                for r in self.gh.api(api + "/reviews", paginate=True):  # a crashed or lost-response POST may have landed
+                    if marker in (r.get("body") or "") and r.get("state") != "PENDING" \
+                            and self.is_mine((r.get("user") or {}).get("login", "")):
+                        return r["html_url"]
+            except GhError as exc:  # cannot rule out a duplicate, so do not POST this attempt
+                log("review list failed (attempt %d): %s" % (attempts + 1, exc))
+                attempts += 1
+                if attempts < 3:
+                    sleep(2 ** (attempts - 1))
+                continue
             try:
                 return self.gh.post(api + "/reviews", payload).get("html_url")
             except GhError as exc:
@@ -1708,17 +1793,22 @@ class Watcher:
                 if exc.status == 422:
                     if "commit_id" in low and not refreshed:
                         refreshed = True
-                        new = self.gh.api(api)["head"]["sha"]
-                        full, inline, fallback = self.build_bodies(data, footer, "\n\nreviewed %s" % head)
-                        payload = {"commit_id": new, "event": "COMMENT", "body": fallback if fell_back else full}
-                        if inline and not fell_back:
-                            payload["comments"] = inline
-                        continue
-                    if ("line" in low or "diff" in low) and not fell_back:
+                        try:
+                            new = self.gh.api(api)["head"]["sha"]
+                        except GhError as exc2:
+                            log("could not re-read the PR head: %s" % exc2)
+                        else:
+                            full, inline, fallback = self.build_bodies(data, footer, "\n\nreviewed %s" % head)
+                            payload = {"commit_id": new, "event": "COMMENT", "body": fallback if fell_back else full}
+                            if inline and not fell_back:
+                                payload["comments"] = inline
+                            continue
+                    elif ("line" in low or "diff" in low) and not fell_back:
                         fell_back = True
                         payload = {"commit_id": payload["commit_id"], "event": "COMMENT", "body": fallback}
                         continue
-                    raise PostRejected(str(exc))
+                    else:
+                        raise PostRejected(str(exc))
             attempts += 1
             if attempts < 3:
                 sleep(2 ** (attempts - 1))

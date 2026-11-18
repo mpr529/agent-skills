@@ -968,3 +968,198 @@ def test_pages_stops_on_repeated_cursor_and_caps(env):
     api.tool = lambda name, inp: calls.append(1) or {"messages": [], "has_more": True, "next_cursor": str(len(calls))}
     list(api.pages({"channel_id": "C"}))
     assert len(calls) == watch.MAX_PAGES
+
+
+# ----------------------------------------------------------------------------- skeptic-review-deep round 7
+
+KEY1 = "workiva/widgets#1"
+
+
+def test_release_retry_skips_ask_when_note_already_landed(env):
+    link, job = claim_job(env)
+    claim_key = env.state()["claims"][KEY1]["claim_key"]
+    env.stub.post(env.CHANNEL, BOT, "released: %s" % claim_key, thread_ts=link["ts"])  # landed, never verified
+    w = env.watcher()
+    w.set_claim(KEY1, status="releasing")
+    asks = len(env.stub.asks())
+    assert w.finish_release(KEY1) is True
+    assert len(env.stub.asks()) == asks and env.state()["claims"][KEY1]["status"] == "released"
+    assert len([r for r in env.replies(link) if r["text"].startswith("released: ")]) == 1
+
+
+def test_finish_round_never_touches_a_newer_entry(env):
+    _, job = claim_job(env)
+    w = env.watcher()
+    w.set_claim(KEY1, current_job_id="workiva-widgets-1-other-r9")
+    w.finish_round(KEY1, job["job_id"], "discard")
+    c = env.state()["claims"][KEY1]
+    assert c["status"] == "reviewing" and c["rounds"] == []
+
+
+def test_tskey_tolerates_none_and_maintain_survives_bad_entry(env):
+    assert env.watch.tskey(None) == (0, 0) and env.watch.tskey("x.y") == (0, 0)
+    _, job = claim_job(env)
+    w = env.watcher()
+    w.set_claim(KEY1, updated_at=None)  # `now() - None` raises TypeError in the stall check
+    w.run_cycle()
+    assert KEY1 in env.state()["claims"]
+
+
+def test_expire_gate_never_kills_a_reused_pid(env, monkeypatch):
+    _, job = claim_job(env)
+    env.run_cli("next-job", "--job", job["job_id"])
+    f = env.findings()
+    kills = []
+    monkeypatch.setattr(os, "kill", lambda pid, sig: kills.append(sig))
+
+    def gate(start):
+        def fn(s, j, o):
+            c = s["claims"][KEY1]
+            c["status"] = "gated"
+            c["pending_gate"] = {"job_id": job["job_id"], "outcome": None, "findings_path": f, "findings_sha256": "0",
+                                 "started_at": env.watch.now() - 99999, "pid": os.getpid(), "pid_start": start,
+                                 "error": None}
+        env.watch.Store(env.watch.load_config(env.config()).state_dir).update(fn)
+    gate("Mon Jan  1 00:00:00 1990")  # same pid, different process
+    env.watcher().run_cycle()
+    assert 15 not in kills and env.state()["claims"][KEY1]["pending_gate"]["outcome"] == "expired"
+    gate(env.watch.proc_start(os.getpid()))  # the recorded process: it is terminated
+    env.watcher().run_cycle()
+    assert 15 in kills
+
+
+def test_gate_wait_respawns_when_recorded_pid_is_not_the_gate(env, monkeypatch):
+    _, job = claim_job(env)
+    env.hang_gate = True
+    monkeypatch.setattr(env.watch, "GATE_WAIT", 0.2)
+    f = env.findings()
+    env.run_cli("gate-wait", "--job", job["job_id"], "--findings", f)
+    env.run_cli("gate-wait", "--job", job["job_id"], "--findings", f)
+    assert len(env.gate_cmds) == 1  # fingerprint matches: reattached
+    env.watch.Watcher(env.watch.load_config(env.config())).update_gate(
+        KEY1, job["job_id"], lambda g: g.update(pid_start="Mon Jan  1 00:00:00 1990"))
+    env.run_cli("gate-wait", "--job", job["job_id"], "--findings", f)
+    assert len(env.gate_cmds) == 2
+
+
+def test_stall_acts_only_on_a_still_stalled_claim(env):
+    link, job = claim_job(env)
+    env.advance(3 * 3600)
+    w = env.watcher()
+    snap = dict(w.claims()[KEY1])
+    w.cmd_heartbeat(job["job_id"])  # activity after the snapshot was taken
+    assert w.stall_check(KEY1, snap) is False
+    assert w.stall_check(KEY1, dict(snap, current_job_id=job["job_id"] + "#2")) is False
+    c = env.state()["claims"][KEY1]
+    assert c["status"] == "reviewing" and c["current_job_id"] == job["job_id"] and w.new_jobs == []
+    assert [r["rec"] for r in env.jobs()] == ["job"] and not [r for r in env.replies(link) if "released" in r["text"]]
+
+
+def test_review_marker_is_one_per_base_job(env):
+    _, job = claim_job(env, human_gate=False)
+    env.advance(3 * 3600)
+    job2 = env.watcher(human_gate=False).run_cycle()[0]
+    assert job2["job_id"] == job["job_id"] + "#2"
+    f = env.findings()
+    assert env.run_cli("post", "--job", job2["job_id"], "--findings", f, human_gate=False)[0] == 0
+    assert "job=%s -->" % job["job_id"] in env.reviews_posted()[0]["input"]["body"]
+    code, out, _ = env.run_cli("post", "--job", job["job_id"], "--findings", f, human_gate=False)
+    assert code == 0 and "pullrequestreview" in out and len(env.reviews_posted()) == 1
+
+
+def test_create_job_never_revives_released_or_busy_claims(env):
+    _, job = claim_job(env)
+    w = env.watcher()
+    assert w.create_job(KEY1, "review") is None  # reviewing, not claiming
+    assert env.run_cli("release", "https://github.com/Workiva/widgets/pull/1")[0] == 0
+    assert w.create_job(KEY1, "rereview", trigger_id=5) is None
+    assert env.state()["claims"][KEY1]["status"] == "released" and len(env.jobs()) == 1 and w.new_jobs == []
+
+
+def test_reopened_entry_never_reuses_an_acked_job_id(env):
+    job = finish_round_one(env)
+    env.watcher().drop_claim(KEY1)  # the entry is gone; the old claim reply is adopted again with round 0
+    jobs = env.watcher(human_gate=False).run_cycle()
+    assert len(jobs) == 1 and jobs[0]["job_id"] != job["job_id"] and jobs[0]["job_id"].endswith("-r2")
+    code, out, _ = env.run_cli("next-job", "--job", jobs[0]["job_id"], human_gate=False)
+    assert code == 0 and json.loads(out)["job_id"] == jobs[0]["job_id"]
+
+
+def test_missing_claim_exits_6_for_gate_and_post_commands(env):
+    _, job = claim_job(env)
+    env.watcher().drop_claim(KEY1)
+    f = env.findings()
+    assert env.run_cli("gate-wait", "--job", job["job_id"], "--findings", f)[0] == 6
+    assert env.run_cli("gate-status", "--job", job["job_id"])[0] == 6
+    assert env.run_cli("post", "--job", job["job_id"], "--findings", f)[0] == 6
+
+
+def test_next_job_pins_head_sha_at_first_call(env):
+    _, job = claim_job(env)
+    assert json.loads(env.run_cli("next-job", "--job", job["job_id"])[1])["head_sha"] == "a" * 40
+    env.pr(1, head_sha="b" * 40)
+    again = json.loads(env.run_cli("next-job", "--job", job["job_id"])[1])
+    assert again["head_sha"] == "a" * 40 and env.state()["claims"][KEY1]["head_sha"] == "a" * 40
+
+
+def test_stale_job_id_exits_6_for_gate_wait_and_post(env):
+    finish_round_one(env)
+    job1 = env.jobs()[0]["job_id"]
+    st = env.gh()
+    st["prs"]["Workiva/widgets#1"]["comments"].append(
+        {"id": 77, "user": "author-gh", "body": "/agent-review-local", "created_at": "2099-01-01T00:00:00Z"})
+    env.write_gh(st)
+    job2 = env.watcher(human_gate=False).run_cycle()[0]
+    assert job2["job_id"] != job1
+    f = env.findings()
+    assert env.run_cli("gate-wait", "--job", job1, "--findings", f, human_gate=False)[0] == 6
+    code, _, err = env.run_cli("post", "--job", job1, "--findings", f, human_gate=False)
+    assert code == 6 and "not the current job" in err and len(env.reviews_posted()) == 1
+
+
+def test_review_list_failure_falls_through_to_post_failed(env, monkeypatch):
+    _, job = claim_job(env, human_gate=False)
+    real = env.watch.GH.api
+
+    def api(self, path, paginate=False):
+        if path.endswith("/reviews"):
+            raise env.watch.GhError(500, "boom")
+        return real(self, path, paginate)
+    monkeypatch.setattr(env.watch.GH, "api", api)
+    code, out, _ = env.run_cli("post", "--job", job["job_id"], "--findings", env.findings(), human_gate=False)
+    assert code == 7 and out.strip() == "post_failed" and env.reviews_posted() == []
+    assert env.state()["claims"][KEY1]["status"] == "post_failed"
+
+
+def test_loop_prints_and_notifies_new_jobs_before_an_escaping_exception(env, capsys):
+    env.link(1)
+    w = env.watcher(mode="loop")
+    notes = []
+    w.notify = notes.append
+    real = w.resolve
+
+    def boom():
+        real()
+        raise env.watch.RateLimited(5)
+    w.resolve = boom
+    with pytest.raises(env.watch.RateLimited):
+        w.run_cycle()
+    lines = [l for l in capsys.readouterr().out.splitlines() if l.strip()]
+    assert len(lines) == 1 and json.loads(lines[0])["kind"] == "review" and len(notes) == 1
+
+
+def test_altered_copy_of_my_claim_does_not_count(env):
+    link = env.link(1)
+    key = "rev-gh-%s-1-1" % link["ts"]
+    env.stub.post(env.CHANNEL, BOT, "claiming: rev-gh via zellij, skills: other sha=%s key=%s" % ("a" * 40, key),
+                  thread_ts=link["ts"])
+    jobs = env.watcher().run_cycle()
+    assert len(jobs) == 1 and len(env.stub.asks()) == 1  # not adopted: my real claim text was posted
+
+
+@pytest.mark.parametrize("over", [{"max_calls_per_cycle": 0}, {"max_asks_per_cycle": 0}])
+def test_config_rejects_zero_budgets(env, over, monkeypatch):
+    monkeypatch.delenv("AGENT_REVIEW_READY_BAYMAX_BASE")
+    with pytest.raises(env.watch.Exit) as e:
+        env.watch.load_config(env.config(**over))
+    assert e.value.code == 1 and "at least 1" in e.value.msg
