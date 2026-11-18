@@ -1,42 +1,50 @@
 ---
 name: agent-review-ready
 description: >-
-  Watches a team Slack channel for PR links, claims a PR for you (thread reply
-  plus a team emoji), reviews its diff with your own review skills, sends you
-  the findings in a Slack DM for approval, posts one GitHub review, and
-  re-reviews when the PR author comments /agent-review-local. Use when the user
-  says agent-review-ready, wants to auto-claim and review PRs posted in a Slack
-  review channel, set up the review watcher, run the watcher in Zellij or an
-  iTerm pane, or handle an agent-review-local re-review request.
+  Watches a team Slack channel through Baymax for PR links, claims a PR for you
+  (a bot thread reply plus a team emoji), hands you a review job, gates the
+  findings behind a local macOS dialog, posts one GitHub review, and re-reviews
+  when the PR author comments /agent-review-local. Use when the user says
+  agent-review-ready, wants to auto-claim and review PRs posted in a Slack
+  review channel, set up the review watcher, run it in Zellij or an iTerm pane,
+  or handle an agent-review-local re-review request.
 metadata:
   owner: jeffrudnick-wk
-  version: "0.1.0"
+  version: "0.2.0"
 ---
 
 # agent-review-ready
 
 A stdlib-only Python watcher (`scripts/watch.py`) does all Slack and GitHub plumbing. You (the agent) only
-review diffs and call its subcommands. The watcher never runs Claude and never runs PR code.
+review the PR and call its subcommands. The watcher never runs Claude and never runs PR code.
+
+Slack goes through the Baymax dev REST API with your own Baymax session; there is no Slack token. Reads and
+reactions use `POST /api/v1/tools/call`; claim and release replies are posted by the Baymax bot through
+`POST /api/v1/ask` with a fixed prompt, and every post is verified by re-reading the thread.
 
 ## Setup
 
-1. Create a Slack user token (`xoxp-`, scopes `channels:history`, `channels:read`, `chat:write`, `reactions:read`,
-   `reactions:write`, `im:write`, `im:history`; use the `groups:*`/`mpim:*` variants for private channels). Put it in a
-   file readable only by you (`chmod 600`; the watcher warns otherwise). Bot tokens are rejected at config load
-   (exit 1).
-   **Required hardening:** the review agent reads untrusted diffs and has a shell, so the human gate is only as
-   strong as its session permissions. Add this to the settings of the session that runs the review agent (replace
-   the token path with yours; `state_dir` defaults to the directory in your config):
+1. Run `/connect-baymax` (or `ask-baymax`) to create `~/.baymax_token`, then `chmod 600 ~/.baymax_token`. A token
+   with any group or other permission bit makes the watcher exit 1. When Baymax answers 401 the watcher exits 2
+   with "Baymax session expired or missing; run /connect-baymax or ask-baymax". The Baymax bot must be in the channel.
+2. Copy `agent-review-ready.example.json` to `~/.config/agent-review-ready/config.json` and fill it in.
+   `github_login` defaults to `gh api user`. Review skill names match `[a-z0-9-]+` or `plugin:skill`.
+   Old keys (`slack_token_file`, `slack_user_id`, `slack_api_base`, `review_skill_labels`, `max_messages_per_cycle`)
+   exit 1 with the replacement named. `AGENT_REVIEW_READY_BAYMAX_BASE` overrides `baymax_base_url` (https only;
+   plain http only on loopback).
+3. **Required hardening.** The review agent reads untrusted PR content and has a shell, so the human gate is only
+   as strong as its session permissions. Add this to the review session's settings (use your own paths):
 
    ```json
    {
      "permissions": {
        "deny": [
          "Bash(gh:*)",
+         "Bash(osascript:*)",
          "Read(~/.config/agent-review-ready/**)",
          "Edit(~/.config/agent-review-ready/**)",
          "Write(~/.config/agent-review-ready/**)",
-         "Read(<path to your token file>)",
+         "Read(~/.baymax_token)",
          "Read(<your state_dir>/**)",
          "Edit(<your state_dir>/**)",
          "Write(<your state_dir>/**)"
@@ -45,61 +53,58 @@ review diffs and call its subcommands. The watcher never runs Claude and never r
    }
    ```
 
-   `watch.py` runs `gh` itself, so the agent needs no `gh` access of its own. Denying `Bash(gh:*)` outright is
-   deliberate: `gh api` write calls can be written in forms a pattern cannot match (`--method`, or `-f`, which
-   implies POST). The agent posts only through `watch.py post`. Without these rules a prompt injection in a PR
-   could flip `human_gate` or post a review directly.
-2. Copy `agent-review-ready.example.json` to `~/.config/agent-review-ready/config.json` and fill it in. Review
-   skills are plain names (`[a-z0-9-]+`); a plugin skill `plugin:skill` needs a `review_skill_labels` entry giving
-   a `[a-z0-9-]+` label. `gh` must be logged in.
-3. Start it per `references/launch-modes.md` (Zellij cron with `--once`, or an iTerm pane with `--loop`).
+   `watch.py` runs `gh` and `osascript` itself. Without these rules a prompt injection in a PR could flip
+   `human_gate`, click the dialog, or post a review directly. `human_gate` comes from the config file only.
+4. Start it per `references/launch-modes.md` (Zellij cron with `--once`, or an iTerm pane with `--loop`).
 
 ## Scope
 
-macOS only (it uses `osascript` notifications), launched from Zellij or iTerm. Every reviewer in the channel must run
-the same version, because claim replies must match the format exactly. The gate DM and thread notes are sent from
-your own Slack user, so they do not notify you. With `notify` on, the watcher raises a macOS notification when a
-new job is ready and when a gate DM is posted (also in `--once` mode); a gate expires after 24 h.
-Posted reviews end with an agent-generated notice and a hidden per-job marker used to recognise the watcher's own review.
+macOS only for the gate (`human_gate: true` needs `osascript` and a GUI session; elsewhere `gate-wait` exits 1).
+Every reviewer in the channel must run the same version, because claim replies must match the format exactly.
 
-## What the watcher does
+## How claiming works
 
-- Claims a top-level message's PR links (allowlisted repos, open, non-draft, not a fork, not yours) by replying
-  `claiming: <@YOU> via (zellij|iterm), skills: (none|a,b)` and adding the emoji. The earliest valid reply wins; a
-  20 s settle window and a re-read decide. A loser deletes its own reply.
-- Writes a job (`agent-review-ready/job/v1`) as one JSON line on stdout (`--once`/`--loop`) or via `next-job`.
-- After a review it DMs you the findings. Only an exact `post` or `discard` from you counts; anything else is
-  re-asked. Posting is refused (exit 5) unless the gate passed for the same findings file.
-- Posts one GitHub review (`event=COMMENT` pinned to the job's `head_sha`) and re-reviews when the PR author
-  comments exactly `/agent-review-local` on the first line.
+A claim is a bot reply in the PR message's thread:
+`claiming: <github_login> via <zellij|iterm>, skills: <names|none> sha=<head sha> key=<login>-<message ts>-<pr>-<attempt>`.
+It counts only if posted by the Baymax bot user and matching exactly. The earliest-ts valid claim after the latest
+`released: <key>` note wins. The watcher reads the thread first (adopting its own key, or recording `other` and
+posting nothing when an earlier claim exists), posts, re-reads to verify, waits one settle window, re-reads again,
+then adds the emoji only if the bot has not already. A human emoji with no claim reply means someone claimed it by
+hand, so the watcher skips it. A lost race leaves the emoji and everything else alone.
 
 ## Handling a job
 
-For each job line (fields: `job_id`, `kind` review|rereview, `pr_url`, `repo`, `number`, `head_sha`,
-`review_skills`, `bundle_dir`, `human_gate`):
+Job lines (`agent-review-ready/job/v1`) come from `--once`/`--loop` stdout or `next-job [--job ID]`. Fields:
+`job_id`, `kind` review|rereview, `pr_url`, `repo`, `number`, `head_sha`, `base_ref`, `channel`, `thread_ts`,
+`claim_ts`, `review_skills`, `human_gate`, `trigger_comment_id`.
 
-1. `python3 scripts/watch.py prepare-diff --job <job_id>` prints the bundle dir with `pr.diff` (pinned to
-   `head_sha`) and `meta.json`. Do not check out the PR or read the working tree.
-2. Run each listed review skill against the bundle only. Pass the bundle dir; skills must read `pr.diff` and
-   `meta.json` and nothing else. Run `heartbeat <job_id>` during long steps (a job without a heartbeat for 2 hours
-   is re-emitted once, then released).
-3. Merge results into one findings file, `{"body": str, "findings": [{"path", "line", "side", "severity", "text"}]}`.
+1. `next-job` confirms you still hold the claim (exit 6 means an earlier claim won: stop) and prints the job with the
+   PR's current `head_sha`.
+2. Review the PR at `head_sha` with each listed skill. The diff is available as
+   `gh api repos/<o>/<r>/compare/<base_ref>...<head_sha>` for the review skill's own tooling. Run `heartbeat <job_id>`
+   during long steps; a job with no heartbeat for 2 hours is re-emitted once (`#2`), then released.
+3. Merge results into one findings file `{"body": str, "findings": [{"path","line","side","severity","text"}]}`.
    Findings without a path and integer line go in the review body.
 4. No findings: `ack <job_id> --outcome no-findings`. Every skill failed: `ack <job_id> --outcome all-skills-failed`.
-   Neither posts a review; each writes a thread note.
-5. Otherwise, when the job's `human_gate` is true, `gate-wait --job <id> --findings <file>`; the last stdout line is `post`, `discard` or `timeout`.
-   With `human_gate` false skip `gate-wait` and go straight to `post`. On `post`, run `post --job <id> --findings <file>`; it prints the review URL. Then `ack <job_id>`.
-6. `release <pr_url>` abandons a claim (deletes your reply, removes the emoji you added).
+5. Otherwise, when `human_gate` is true run `gate-wait --job <id> --findings <file>`. It opens a detached local
+   dialog (Discard / Post, with the job id, PR URL, finding counts and the first 1000 characters of the body) and
+   returns within 60 s with `post`, `discard`, `timeout` or `pending`. On `pending` rerun the same command with the
+   same file; it reattaches. `gate-status --job <id>` prints the outcome immediately (`pending`, `post`, `discard`,
+   `timeout`, `expired`). A dialog nobody answers within `gate_timeout_hours` ends as `timeout`.
+6. On `post` run `post --job <id> --findings <file>`: one GitHub review (`event=COMMENT`, pinned to the job's
+   `head_sha`, hidden marker so reruns never double-post). It prints the review URL. Then `ack <job_id>`.
+7. `release <pr_url>` abandons a claim: it posts `released: <key>` and removes the emoji unless another live claim
+   exists. A released PR is not reclaimed until its author posts a new top-level link message.
 
-Unsupported review skills: skills that need a checkout or write to the repo (for example `pr-prepare`) cannot run
-here because the review is diff-only. Leave them out of `review_skills`.
+Skills that need a checkout or write to the repo (for example `pr-prepare`) cannot be used in `review_skills`.
 
 ## Exit codes
 
-0 ok, 1 config or usage, 2 Slack auth or scope, 3 another watcher holds the lock (quiet), 4 Slack or network
-failure, 5 post refused by the gate, 6 yielded to an earlier claim (stop work on that job), 7 post retries
-exhausted (the findings file is kept).
+0 ok, 1 config or usage, 2 Baymax 401/403, 3 another watcher holds the lock, 4 Baymax or network failure (5xx, 429),
+5 post refused (gate not passed), 6 yielded to an earlier claim, 7 post failed (the findings file is kept),
+8 `state.json` corrupt or of an unknown version (copied to `state.json.bad-<ts>`, never reset).
 
 ## Tests
 
-`python3 -m pytest tests/agent-review-ready -q` runs offline against a local Slack stub and a fake `gh`.
+`python3 -m pytest tests/agent-review-ready -q` runs offline against a local Baymax stub, a fake `gh` and a fake
+`osascript`.

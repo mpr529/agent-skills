@@ -13,12 +13,16 @@ worker session, for example a Zellij tab that runs Claude with the job JSON and 
 Run `watch.py --loop` in a pane. It polls every `poll_interval_seconds` (at most 600), re-emits an un-acked job each
 cycle, and with `notify: true` shows a macOS notification once per new job through `osascript`. A Claude session in
 another pane calls `next-job` to take the oldest queued job; an empty stdout means nothing is queued. On a 429 the
-loop sleeps for Retry-After (capped at 300 s) and continues; other Slack or network failure exits 4.
+loop sleeps for Retry-After (capped at 300 s) and continues; other Baymax or network failure exits 4.
 
-## Smoke test against a real channel
+## Smoke test against Baymax
 
-1. Use a private test channel and a second account to post a link to a small open PR.
-2. `watch.py --once` should print one job line, add a `claiming:` thread reply and the emoji.
-3. `prepare-diff`, review, then `gate-wait`; reply `post` in the DM thread; run `post`.
+Run these once against a private test channel before relying on the watcher. Use a second account to post links.
+
+1. Run `/connect-baymax` so `~/.baymax_token` exists, then `chmod 600 ~/.baymax_token`. Point `channel_id` at the test
+   channel and make sure the Baymax bot is a member.
+2. Post a link to a small open PR as the second account. `watch.py --once` should print one job line, add one
+   `claiming:` bot thread reply (via `/api/v1/ask`) and the emoji. Re-run it: no second reply.
+3. Run `next-job`, review, `gate-wait --job <id> --findings <file>` (click Post in the dialog), then `post`, then `ack`.
 4. Comment `/agent-review-local` as the PR author and run `--once` again for a round 2 job.
-5. `release <pr_url>` to clean up.
+5. `release <pr_url>` to clean up: a `released:` reply appears and the emoji goes away.
