@@ -104,6 +104,24 @@ def origin_path(path):
 API_SUFFIX = "/api/v1"
 
 
+def api_root(args):
+    return base_url(args) + API_SUFFIX
+
+
+def is_loopback(url):
+    return urllib.parse.urlparse(url).hostname in LOOPBACK_HOSTS
+
+
+def is_default_token(path):
+    return os.path.realpath(path) == os.path.realpath(os.path.expanduser(DEFAULT_TOKEN_FILE))
+
+
+def retry_after_s(headers):
+    """Whole seconds to wait after a 429 (the Retry-After header, else 60)."""
+    ra = retry_after(headers)
+    return int(math.ceil(ra)) if ra is not None else 60
+
+
 def bound_url(url):
     """Normalised base URL (scheme, host, port, path) a token is bound to; the shared gateway hosts other services under /s/."""
     if url.endswith(API_SUFFIX):
@@ -219,14 +237,19 @@ def base_url(args):
     p = urllib.parse.urlparse(url)
     if p.scheme == "https" and p.hostname:
         return url
-    if p.scheme == "http" and p.hostname in LOOPBACK_HOSTS:
+    if p.scheme == "http" and is_loopback(url):
         return url
     raise Fail(2, "bad_input", "base URL must be https (http only for a loopback host)", field="base_url")
 
 
+def encode_body(body):
+    """The one JSON encoding used for both the size check and the wire (UTF-8, not \\uXXXX escapes)."""
+    return json.dumps(body, ensure_ascii=False).encode("utf-8")
+
+
 def http(run, method, url, body=None, token=None, timeout=AUTH_TIMEOUT):
     """One request. Returns (status, headers, text). Raises Fail for timeouts and network errors."""
-    data = json.dumps(body).encode("utf-8") if body is not None else None
+    data = encode_body(body) if body is not None else None
     req = urllib.request.Request(url, data=data, method=method)
     req.add_header("Accept", "application/json")
     if data is not None:
@@ -234,7 +257,7 @@ def http(run, method, url, body=None, token=None, timeout=AUTH_TIMEOUT):
     if token:
         req.add_header("Authorization", "Bearer " + token)
     handlers = [NoRedirect]
-    if urllib.parse.urlparse(url).hostname in LOOPBACK_HOSTS:
+    if is_loopback(url):
         handlers.append(urllib.request.ProxyHandler({}))  # never send a loopback request (and its token) through an environment proxy
     opener = urllib.request.build_opener(*handlers)
     try:
@@ -243,26 +266,19 @@ def http(run, method, url, body=None, token=None, timeout=AUTH_TIMEOUT):
             chunks = []
             size = 0
             while True:  # total wall-clock limit: a trickling body cannot outlast the deadline
+                if time.monotonic() > end and not resp.isclosed():
+                    raise Fail(7, "timeout", "request timed out", timeout_s=timeout)  # body still incomplete at the deadline
                 try:
                     resp.fp.raw._sock.settimeout(max(end - time.monotonic(), 1.0))  # a stalled read must not outlast the deadline
                 except AttributeError:
                     pass
-                chunk = resp.read(8192)
+                chunk = resp.read1(8192)  # one recv, so the per-recv timeout above and the check at the top bound the total time
                 if not chunk:
                     break
                 chunks.append(chunk)
                 size += len(chunk)
                 if size > RESPONSE_LIMIT:
                     raise Fail(9, "http_error", "response body too large", status=resp.status, limit=RESPONSE_LIMIT)
-                if time.monotonic() > end and not resp.isclosed():
-                    # late: it is a timeout only if more data follows (a chunked body is not "closed" until its terminator is read)
-                    try:
-                        resp.fp.raw._sock.settimeout(1.0)
-                    except AttributeError:
-                        pass
-                    if resp.read(8192):
-                        raise Fail(7, "timeout", "request timed out", timeout_s=timeout)
-                    break
             return resp.status, resp.headers, b"".join(chunks).decode("utf-8", "replace")
     except urllib.error.HTTPError as e:
         try:
@@ -293,8 +309,7 @@ def check_origin(args, path, api_root):
             issued = ""
     except (OSError, UnicodeDecodeError):
         issued = ""
-    if urllib.parse.urlparse(api_root).hostname in LOOPBACK_HOSTS and not issued and \
-            os.path.realpath(path) != os.path.realpath(os.path.expanduser(DEFAULT_TOKEN_FILE)):
+    if is_loopback(api_root) and not issued and not is_default_token(path):
         return  # a seeded mock token with no record; a token with a record, or the default file, is never sent to loopback unasked
     issued = issued or bound_url(DEFAULT_BASE_URL)  # no usable record: assume the default URL
     if origin != issued:
@@ -304,8 +319,7 @@ def check_origin(args, path, api_root):
 
 def check_loopback_default(args, path, api_root):
     """Login commands: never point the default (shared) token file at a loopback URL unless --allow-host."""
-    if not args.allow_host and urllib.parse.urlparse(api_root).hostname in LOOPBACK_HOSTS and \
-            os.path.realpath(path) == os.path.realpath(os.path.expanduser(DEFAULT_TOKEN_FILE)):
+    if not args.allow_host and is_loopback(api_root) and is_default_token(path):
         raise Fail(2, "bad_input", "a loopback base URL needs a non-default --token-file (or --allow-host)", field="base_url")
 
 
@@ -411,7 +425,7 @@ def auth_needed(reason, why):
 
 
 def cmd_ask(run, args):
-    api = base_url(args) + "/api/v1"
+    api = api_root(args)
     timeout = get_timeout(args)
     query = MENTION_RE.sub("", read_query(args), count=1)
     if not query.strip():
@@ -423,7 +437,7 @@ def cmd_ask(run, args):
     body = {"query": query}
     if args.thread_context is not None:
         body["thread_context"] = load_context(args.thread_context)
-    if len(json.dumps(body).encode("utf-8")) > BODY_LIMIT:
+    if len(encode_body(body)) > BODY_LIMIT:
         raise Fail(2, "bad_input", "request body exceeds 64 KB", field="body", limit=BODY_LIMIT)
     token = read_token(run, token_path(args))
     if not token:
@@ -453,7 +467,7 @@ def cmd_ask(run, args):
     if status == 401:
         raise auth_needed("unauthorized", "token rejected (401)")
     if status == 403:
-        raise Fail(5, "forbidden", "token has no linked Slack identity (403)", next="use a session token from initiate + verify")
+        raise Fail(5, "forbidden", "403: the token likely has no linked Slack identity", next="use a session token from initiate + verify; if you just did, the 403 may come from a gateway (see detail)", detail=run.redact(text)[:DETAIL_LIMIT])
     if not 200 <= status < 300:
         raise http_fail(run, status, text, "ask")
     data = parse_json(text)
@@ -461,16 +475,16 @@ def cmd_ask(run, args):
     answer = resp.get("text") if isinstance(resp, dict) else None
     if not isinstance(answer, str) or not answer.strip():
         raise Fail(9, "http_error", "ask: response had no response.text", status=status, detail=run.redact(text)[:DETAIL_LIMIT])
-    warnings = list(run.warnings)
     if data.get("stop_reason") == "deadline":
-        warnings.append("server hit its 240s cutoff; the answer may be partial. Split the question.")
+        run.warnings.append("server hit its 240s cutoff; the answer may be partial. Split the question.")
     return {"ok": True, "answer": answer, "query_id": data.get("query_id"), "model": data.get("model"),
-            "tools_used": data.get("tools_used"), "stop_reason": data.get("stop_reason"), "warnings": warnings}
+            "tools_used": data.get("tools_used"), "stop_reason": data.get("stop_reason")}
 
 
 def cmd_initiate(run, args):
-    api = base_url(args) + "/api/v1"
+    api = api_root(args)
     path = token_path(args)
+    check_loopback_default(args, path, api)
     side = sidecar_path(path)
     try:
         with open(side, encoding="utf-8") as f:
@@ -486,16 +500,14 @@ def cmd_initiate(run, args):
         raise Fail(2, "bad_input", "no email found; pass --email", field="email")
     status, headers, text = http(run, "POST", api + "/auth/initiate", {"email": email})
     if status == 429:
-        ra = retry_after(headers)
-        raise Fail(6, "initiate_rate_limited", "initiate rate limited (429); wait ~1 min",
-                   retry_after_s=int(math.ceil(ra)) if ra is not None else 60)
+        raise Fail(6, "initiate_rate_limited", "initiate rate limited (429); wait ~1 min", retry_after_s=retry_after_s(headers))
     if not 200 <= status < 300:
         raise http_fail(run, status, text, "initiate")
     try:
         safe_write(side, str(int(time.time())))
     except Fail:
         run.warnings.append("could not record the initiate time; the 1-minute cooldown is not enforced locally")
-    return {"ok": True, "email": email, "email_source": source, "warnings": list(run.warnings),
+    return {"ok": True, "email": email, "email_source": source,
             "note": "check Slack DM for the pairing code, then run verify (no DM means the email is probably wrong)"}
 
 
@@ -519,7 +531,7 @@ def read_code(args):
 
 
 def cmd_verify(run, args):
-    api = base_url(args) + "/api/v1"
+    api = api_root(args)
     code = read_code(args)
     run.secret(code)
     path = token_path(args)
@@ -531,9 +543,7 @@ def cmd_verify(run, args):
         f.extra["next"] = "the single-use pairing code may already be consumed: run initiate again, then verify"
         raise
     if status == 429:
-        ra = retry_after(headers)
-        raise Fail(8, "busy", "verify rate limited (429); the code is still unused, retry shortly",
-                   retry_after_s=int(math.ceil(ra)) if ra is not None else 60)
+        raise Fail(8, "busy", "verify rate limited (429); the code is still unused, retry shortly", retry_after_s=retry_after_s(headers))
     if status in (400, 401, 403, 410, 422):
         raise Fail(4, "verify_failed", "verify rejected (HTTP %d); code wrong or already used" % status, next="re-run initiate")
     if not 200 <= status < 300:
@@ -565,7 +575,7 @@ def cmd_verify(run, args):
         safe_write(origin_path(path), bound_url(api) + "\n")
     except Fail:
         run.warnings.append("could not record the token's host; later asks to a non-default host will need --allow-host")
-    return {"ok": True, "token_file": path, "warnings": list(run.warnings)}
+    return {"ok": True, "token_file": path}
 
 
 def cmd_logout(run, args):
@@ -576,10 +586,10 @@ def cmd_logout(run, args):
         token = None
         run.warnings.append("token file unreadable; removing it without a server logout")
     if token is None and not os.path.lexists(path):
-        return {"ok": True, "note": "no token file; nothing to do", "warnings": list(run.warnings)}
+        return {"ok": True, "note": "no token file; nothing to do"}
     if token:
         try:
-            api = base_url(args) + "/api/v1"
+            api = api_root(args)
             check_origin(args, path, api)
             status, _, _ = http(run, "DELETE", api + "/auth/logout", None, token)
             if not (200 <= status < 300 or status == 401):
@@ -593,7 +603,7 @@ def cmd_logout(run, args):
             pass
         except OSError as e:
             raise Fail(2, "bad_input", "cannot remove %s" % p, detail=e.strerror)
-    return {"ok": True, "note": "local token file was removed", "warnings": list(run.warnings)}
+    return {"ok": True, "note": "local token file was removed"}
 
 
 # ---------- main ----------
@@ -634,7 +644,9 @@ def main(argv=None):
                 payload["hint"] = "a query starting with '-' must be passed as --query=<text>, --query-file or --query -"
             return emit(run, payload, 2)
         handler = {"ask": cmd_ask, "initiate": cmd_initiate, "verify": cmd_verify, "logout": cmd_logout}[args.cmd]
-        return emit(run, handler(run, args), 0)
+        result = handler(run, args)
+        result["warnings"] = list(run.warnings)
+        return emit(run, result, 0)
     except Fail as f:
         payload = {"ok": False, "kind": f.kind, "error": f.error}
         payload.update(f.extra)

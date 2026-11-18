@@ -760,8 +760,8 @@ class PartialFailureTests(Base):
             n = 0
             def __enter__(self): return self
             def __exit__(self, *a): return False
-            def isclosed(self): return False  # chunked: closed only after the terminator is read
-            def read(self, n):
+            def isclosed(self): return self.n >= 1  # Content-Length body: closed after its last byte
+            def read1(self, n):
                 time.sleep(0.3)
                 self.n += 1
                 return b'{"response": {"text": "late but whole"}}' if self.n == 1 else b""
@@ -802,12 +802,38 @@ class PartialFailureTests(Base):
             def __enter__(self): return self
             def __exit__(self, *a): return False
             def isclosed(self): return False
-            def read(self, n):
+            def read1(self, n):
                 time.sleep(0.2)
                 return b"x"
         with mock.patch.object(ba.urllib.request.OpenerDirector, "open", return_value=Slow()):
             code, out, _ = self.run_cli("ask", "hi", "--timeout", "0.5")
         self.assertEqual((code, out["kind"]), (7, "timeout"))
+
+    def test_large_buffered_answer_is_kept(self):
+        self.save_token()
+        body = json.dumps({"response": {"text": "a" * 30000}}).encode()
+        class Buf:
+            status, headers = 200, {}
+            def __init__(self): self.b = io.BytesIO(body)
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def isclosed(self): return False
+            def read1(self, n): return self.b.read(min(n, 8192))
+        with mock.patch.object(ba.urllib.request.OpenerDirector, "open", return_value=Buf()):
+            code, out, _ = self.run_cli("ask", "hi")
+        self.assertEqual((code, len(out["answer"])), (0, 30000))
+
+    def test_non_ascii_query_within_limit_is_sent(self):
+        self.save_token()
+        code, out, _ = self.run_cli("ask", "日" * 12000)
+        self.assertEqual(code, 0)
+        self.assertEqual(len(self.state.requests[-1]["body"]["query"]) > 12000, True)
+
+    def test_initiate_loopback_with_default_token_file_refused(self):
+        with mock.patch.object(ba, "DEFAULT_TOKEN_FILE", self.token_file), mock.patch.object(ba, "http") as h:
+            code, out, _ = self.run_cli("initiate", "--email", "a@b.co", "--base-url", "http://127.0.0.1:9")
+        self.assertEqual((code, out["field"]), (2, "base_url"))
+        h.assert_not_called()
 
 
 class Round7Tests(Base):
@@ -835,7 +861,7 @@ class Round7Tests(Base):
             headers = {}
             def __init__(self):
                 self.fp = None
-            def read(self, n=-1):
+            def read1(self, n=-1):
                 return b"x" * 8192
             def isclosed(self):
                 return False

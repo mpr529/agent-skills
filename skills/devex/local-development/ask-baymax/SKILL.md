@@ -83,7 +83,7 @@ The script prepends `READ-ONLY TASK: do not post, create, edit or react to anyth
 | 7 | `timeout` | the attempt hit the timeout (likely the 240 s server cutoff); wait about 60 s and retry once, or split the question. With `--no-readonly-prefix` the action may have run: check before retrying |
 | 1 | `internal` | unexpected script error; report it |
 | 8 | `busy` | 429/503 after 3 retries, a `Retry-After` over 20 s, a 429 on `verify` (the code is still unused), or a 503 with `--no-readonly-prefix` (never retried: the action may already have run); wait about 60 s and retry once, checking first that the action did not happen |
-| 9 | `http_error` | other server error, bad response, redirect or network error; see `status` and `detail`. For 502/504 (gateway) wait about 60 s and retry once |
+| 9 | `http_error` | other server error, bad response, redirect or network error; see `status` and `detail`. For 502/504 (gateway) wait about 60 s and retry once; with `--no-readonly-prefix` the action may have run, so check before retrying |
 
 If `stop_reason` is `deadline`, the 240 s cutoff hit and the answer may be partial; suggest splitting the question.
 
