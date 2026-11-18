@@ -10,7 +10,7 @@ Auth is the user's Baymax session token (~/.baymax_token, mode 600); no Slack to
 Modes:   watch.py --once | --loop [--max-cycles N]
 Agent:   next-job [--job ID] | heartbeat ID | ack ID [--outcome X] | gate-wait --job ID --findings F
          gate-status --job ID | post --job ID --findings F | release PR_URL
-Every command takes --config PATH (default ~/.config/agent-review-ready/config.json).
+Every command takes --config PATH (default ~/.agent-review-ready/config.json).
 stdout carries only job JSON lines (--once/--loop) or zero/one result line (commands); logs go to stderr.
 
 Exit codes: 0 ok, 1 config/usage, 2 Baymax 401/403, 3 lock held, 4 Baymax network/5xx/429,
@@ -36,7 +36,7 @@ from datetime import datetime
 
 SCHEMA = "agent-review-ready/job/v1"
 EXAMPLE = "agent-review-ready.example.json"
-DEFAULT_CONFIG = "~/.config/agent-review-ready/config.json"
+DEFAULT_CONFIG = "~/.agent-review-ready/config.json"
 DEFAULT_BASE = "https://h.wk-dev.wdesk.org/s/baymax"
 DEFAULT_BOT = "U0AQFC46WBT"
 STATE_VERSION = 1

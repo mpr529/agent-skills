@@ -27,7 +27,7 @@ reactions use `POST /api/v1/tools/call`; claim and release replies are posted by
 1. Run `/connect-baymax` (or `ask-baymax`) to create `~/.baymax_token`, then `chmod 600 ~/.baymax_token`. A token
    with any group or other permission bit makes the watcher exit 1. When Baymax answers 401 the watcher exits 2
    with "Baymax session expired or missing; run /connect-baymax or ask-baymax". The Baymax bot must be in the channel.
-2. Copy `agent-review-ready.example.json` to `~/.config/agent-review-ready/config.json` and fill it in.
+2. Copy `agent-review-ready.example.json` to `~/.agent-review-ready/config.json` and fill it in.
    `github_login` defaults to `gh api user`. Review skill names match `[a-z0-9-]+` or `plugin:skill`.
    `AGENT_REVIEW_READY_BAYMAX_BASE` overrides `baymax_base_url` (https only;
    plain http only on loopback).
@@ -40,9 +40,9 @@ reactions use `POST /api/v1/tools/call`; claim and release replies are posted by
        "deny": [
          "Bash(gh:*)",
          "Bash(osascript:*)",
-         "Read(~/.config/agent-review-ready/**)",
-         "Edit(~/.config/agent-review-ready/**)",
-         "Write(~/.config/agent-review-ready/**)",
+         "Read(~/.agent-review-ready/**)",
+         "Edit(~/.agent-review-ready/**)",
+         "Write(~/.agent-review-ready/**)",
          "Read(~/.baymax_token)",
          "Read(<your state_dir>/**)",
          "Edit(<your state_dir>/**)",

@@ -4,7 +4,7 @@ Set `launch_mode` in the config to `zellij` or `iterm`; it is written into your 
 
 ## Zellij (cron, one cycle per run)
 
-Run `watch.py --once --config ~/.config/agent-review-ready/config.json` every 5 minutes (cron or a loop). Each run
+Run `watch.py --once --config ~/.agent-review-ready/config.json` every 5 minutes (cron or a loop). Each run
 holds `watch.lock` (15 minute TTL); an overlapping run exits 3 without output. Every job line on stdout starts a
 worker session, for example a Zellij tab that runs Claude with the job JSON and this skill.
 
