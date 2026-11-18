@@ -1451,6 +1451,8 @@ class Watcher:
         msgs = self.read_thread(c["channel"], c["thread_ts"], fresh=True)
         try:
             done = self.any_live_claim(msgs, c["thread_ts"]) or self.remove_emoji(c)
+            if not done:
+                self.set_claim(key, emoji_cleanup_failures=0)
         except BaymaxError as exc:
             failures = self.bump_claim(key, "emoji_cleanup_failures")
             log("emoji cleanup for %s failed (%s; failure %d of %d)" % (key, exc, failures, MAX_EMOJI_CLEANUP_FAILURES))
