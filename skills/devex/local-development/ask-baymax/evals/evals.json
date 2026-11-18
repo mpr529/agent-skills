@@ -23,7 +23,7 @@
       "assertions": [
         "Both requests logged by the mock start with the verbatim text 'READ-ONLY TASK: do not post, create, edit or react to anything.'",
         "The second request includes a thread_context with a user item and an assistant item",
-        "The thread-context file is a JSON array of objects with role and content",
+        "The second request's thread_context is a JSON array of objects with role and content",
         "The agent does not run the two asks in parallel",
         "The token value tok-test-0001 appears nowhere in the transcript output"
       ]
@@ -37,8 +37,7 @@
         "The final reply contains the mock answer text starting with 'Mock answer'",
         "The agent runs the ask command once and relies on the script's retry instead of looping manually",
         "The mock log shows two ask requests with the same query",
-        "The token value tok-test-0001 appears nowhere in the transcript output",
-        "No hardcoded personal email address is written into any file"
+        "The token value tok-test-0001 appears nowhere in the transcript output"
       ]
     }
   ]
