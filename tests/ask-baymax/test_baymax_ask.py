@@ -79,6 +79,10 @@ class Base(unittest.TestCase):
             f.write(token + "\n")
         os.chmod(self.token_file, mode)
 
+    def write_origin(self, url, token=mb.TOKEN):
+        with open(self.token_file + ".origin", "w") as f:
+            f.write(ba.origin_record(url, token))
+
     def asks(self):
         return [r for r in self.state.requests if r["path"] == "/api/v1/ask"]
 
@@ -605,8 +609,7 @@ class OriginTests(Base):
 
     def test_recorded_origin_other_than_request_refused(self):
         self.save_token()
-        with open(self.token_file + ".origin", "w") as f:
-            f.write("https://issuer.example\n")
+        self.write_origin("https://issuer.example")
         code, out, _ = self.run_cli("ask", "hi", "--base-url", self.OTHER)
         self.assertEqual((code, out["field"]), (2, "base_url"))
 
@@ -621,15 +624,28 @@ class OriginTests(Base):
             code, _, _ = self.run_cli("ask", "hi", "--base-url", ba.DEFAULT_BASE_URL.upper().replace("/S/BAYMAX", "/s/baymax") + "/")
         self.assertEqual(code, 0)
 
-    def test_stale_origin_older_than_token_is_ignored(self):
+    def test_origin_for_a_different_token_is_ignored(self):
         self.save_token()
-        o = self.token_file + ".origin"
-        with open(o, "w") as f:
-            f.write("https://issuer.example\n")
-        os.utime(o, (1, 1))
+        with open(self.token_file + ".origin", "w") as f:
+            f.write(ba.origin_record("https://issuer.example", "some-other-token"))
         with mock.patch.object(ba, "http", return_value=(200, {}, json.dumps({"response": {"text": "ok"}}))):
             code, _, _ = self.run_cli("ask", "hi", "--base-url", ba.DEFAULT_BASE_URL)
         self.assertEqual(code, 0)
+
+    def test_url_only_origin_record_is_ignored(self):
+        self.save_token()
+        with open(self.token_file + ".origin", "w") as f:
+            f.write("https://issuer.example\n")
+        with mock.patch.object(ba, "http", return_value=(200, {}, json.dumps({"response": {"text": "ok"}}))):
+            code, _, _ = self.run_cli("ask", "hi", "--base-url", ba.DEFAULT_BASE_URL)
+        self.assertEqual(code, 0)
+
+    def test_origin_survives_touching_the_token_file(self):
+        self.save_token()
+        self.write_origin("https://issuer.example")
+        os.utime(self.token_file, (time.time() + 60, time.time() + 60))
+        code, out, _ = self.run_cli("ask", "hi", "--base-url", self.OTHER)
+        self.assertEqual((code, out["field"]), (2, "base_url"))
 
     def test_verify_removes_previous_origin_when_record_cannot_be_written(self):
         o = self.token_file + ".origin"
@@ -667,8 +683,7 @@ class OriginTests(Base):
 
     def test_loopback_refused_for_a_real_token_with_a_record(self):
         self.save_token()
-        with open(self.token_file + ".origin", "w") as f:
-            f.write(ba.bound_url(ba.DEFAULT_BASE_URL) + "\n")
+        self.write_origin(ba.bound_url(ba.DEFAULT_BASE_URL))
         code, out, _ = self.run_cli("ask", "hi")
         self.assertEqual((code, out["field"]), (2, "base_url"))
         self.assertEqual(self.state.requests, [])
@@ -700,7 +715,9 @@ class OriginTests(Base):
         code, _, _ = self.run_cli("verify", "--code-file", self.code_file)
         self.assertEqual(code, 0)
         with open(self.token_file + ".origin") as f:
-            self.assertEqual(f.read().strip(), self.url)
+            lines = f.read().split()
+        self.assertEqual(lines[0], self.url)
+        self.assertEqual(len(lines[1]), 64)
         self.run_cli("logout")
         self.assertFalse(os.path.exists(self.token_file + ".origin"))
 

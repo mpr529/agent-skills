@@ -7,6 +7,7 @@ read from and written to a mode-600 file and never appears in output or argv.
 """
 import argparse
 from http.client import HTTPException
+import hashlib
 import json
 import math
 import os
@@ -99,6 +100,11 @@ def sidecar_path(path):
 
 def origin_path(path):
     return path + ".origin"
+
+
+def origin_record(url, token):
+    """`.origin` content: the issuing base URL, then a SHA-256 of the token it belongs to."""
+    return "%s\n%s\n" % (url, hashlib.sha256(token.encode("utf-8")).hexdigest())
 
 
 API_SUFFIX = "/api/v1"
@@ -296,17 +302,16 @@ def http(run, method, url, body=None, token=None, timeout=AUTH_TIMEOUT):
         raise Fail(9, "http_error", "network error", status=None, detail=run.redact(str(e))[:DETAIL_LIMIT])
 
 
-def check_origin(args, path, api_root):
+def check_origin(args, path, api_root, token):
     """Refuse to send the token to a base URL other than the one that issued it (loopback is allowed for a mock token with no record)."""
     if args.allow_host:
         return
     origin = bound_url(api_root)
     try:
         with open(origin_path(path), encoding="utf-8") as f:
-            issued = f.read().strip()
-        # a record older than the token file belongs to a previous login (for example through connect-baymax)
-        if os.stat(origin_path(path)).st_mtime + 2 < os.stat(path).st_mtime:
-            issued = ""
+            lines = f.read().split("\n")
+        # a record for a different token (a later login, for example through connect-baymax) or an old url-only record is not usable
+        issued = lines[0].strip() if len(lines) > 1 and lines[1].strip() == hashlib.sha256(token.encode("utf-8")).hexdigest() else ""
     except (OSError, UnicodeDecodeError):
         issued = ""
     if is_loopback(api_root) and not issued and not is_default_token(path):
@@ -442,7 +447,7 @@ def cmd_ask(run, args):
     token = read_token(run, token_path(args))
     if not token:
         raise auth_needed("no_token", "no token; log in first")
-    check_origin(args, token_path(args), api)
+    check_origin(args, token_path(args), api, token)
 
     start = time.time()
     deadline = start + timeout + DEADLINE_SLACK
@@ -572,7 +577,7 @@ def cmd_verify(run, args):
         raise Fail(2, "bad_input", "the code was consumed but the token could not be saved (%s); run initiate again" % f.extra.get("detail", f.error),
                    field="token_file", next="re-run initiate, then verify; the unsaved session expires on its own")
     try:
-        safe_write(origin_path(path), bound_url(api) + "\n")
+        safe_write(origin_path(path), origin_record(bound_url(api), token))
     except Fail:
         run.warnings.append("could not record the token's host; later asks to a non-default host will need --allow-host")
     return {"ok": True, "token_file": path}
@@ -590,7 +595,7 @@ def cmd_logout(run, args):
     if token:
         try:
             api = api_root(args)
-            check_origin(args, path, api)
+            check_origin(args, path, api, token)
             status, _, _ = http(run, "DELETE", api + "/auth/logout", None, token)
             if not (200 <= status < 300 or status == 401):
                 run.warnings.append("server logout returned HTTP %d; token may still be valid server-side" % status)
