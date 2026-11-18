@@ -107,7 +107,12 @@ def bound_url(url):
     if url.endswith(API_SUFFIX):
         url = url[:-len(API_SUFFIX)]
     p = urllib.parse.urlparse(url)
-    return "%s://%s%s" % (p.scheme, p.netloc.lower(), p.path.rstrip("/"))
+    host = (p.hostname or "").lower()
+    if ":" in host:
+        host = "[%s]" % host
+    if p.port and p.port != {"https": 443, "http": 80}.get(p.scheme):
+        host += ":%d" % p.port
+    return "%s://%s%s" % (p.scheme, host, p.path.rstrip("/"))
 
 
 def read_token(run, path):
@@ -207,6 +212,8 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 def base_url(args):
     url = (args.base_url or os.environ.get("BAYMAX_BASE_URL") or DEFAULT_BASE_URL).rstrip("/")
+    if url.endswith(API_SUFFIX):  # tolerate a base URL that already includes the API prefix
+        url = url[:-len(API_SUFFIX)].rstrip("/")
     p = urllib.parse.urlparse(url)
     if p.scheme == "https" and p.hostname:
         return url
@@ -234,7 +241,7 @@ def http(run, method, url, body=None, token=None, timeout=AUTH_TIMEOUT):
                 if not chunk:
                     break
                 chunks.append(chunk)
-                if time.monotonic() > end:
+                if time.monotonic() > end and not resp.isclosed():  # a fully received body is never a timeout
                     raise Fail(7, "timeout", "request timed out", timeout_s=timeout)
             return resp.status, resp.headers, b"".join(chunks).decode("utf-8", "replace")
     except urllib.error.HTTPError as e:
@@ -254,12 +261,13 @@ def http(run, method, url, body=None, token=None, timeout=AUTH_TIMEOUT):
 
 
 def check_origin(args, path, api_root):
-    """Refuse to send the token to a base URL other than the one that issued it (loopback is always allowed)."""
+    """Refuse to send the token to a base URL other than the one that issued it (loopback is allowed for a non-default token file)."""
     if args.allow_host:
         return
     origin = bound_url(api_root)
-    if urllib.parse.urlparse(api_root).hostname in LOOPBACK_HOSTS:
-        return
+    if urllib.parse.urlparse(api_root).hostname in LOOPBACK_HOSTS and \
+            os.path.abspath(path) != os.path.abspath(os.path.expanduser(DEFAULT_TOKEN_FILE)):
+        return  # a local mock with its own token file; the shared default token is never sent to loopback unasked
     try:
         with open(origin_path(path), encoding="utf-8") as f:
             issued = f.read().strip()
@@ -487,7 +495,11 @@ def cmd_verify(run, args):
     run.secret(code)
     path = token_path(args)
     preflight_token_dir(path)  # the pairing code is single-use: fail before the server consumes it
-    status, headers, text = http(run, "POST", api + "/auth/verify", {"code": code})
+    try:
+        status, headers, text = http(run, "POST", api + "/auth/verify", {"code": code})
+    except Fail as f:
+        f.extra["next"] = "the single-use pairing code may already be consumed: run initiate again, then verify"
+        raise
     if status == 429:
         ra = retry_after(headers)
         raise Fail(8, "busy", "verify rate limited (429); the code is still unused, retry shortly",
@@ -502,13 +514,21 @@ def cmd_verify(run, args):
         raise Fail(4, "verify_failed", "verify returned an empty token; code wrong or already used", next="re-run initiate")
     token = token.strip()
     run.secret(token)
+    old_origin = None
     try:
+        with open(origin_path(path), encoding="utf-8") as f:
+            old_origin = f.read()
         os.unlink(origin_path(path))  # never leave a previous login's host bound to the new token
-    except OSError:
+    except (OSError, UnicodeDecodeError):
         pass
     try:
         safe_write(path, token + "\n")
     except Fail as f:
+        if old_origin:  # the old token is still on disk: keep its binding
+            try:
+                safe_write(origin_path(path), old_origin)
+            except Fail:
+                pass
         raise Fail(2, "bad_input", "the code was consumed but the token could not be saved (%s); run initiate again" % f.extra.get("detail", f.error),
                    field="token_file", next="re-run initiate, then verify; the unsaved session expires on its own")
     try:
@@ -579,7 +599,8 @@ def main(argv=None):
         except SystemExit as e:
             if e.code in (0, None):
                 return 0
-            return emit(run, {"ok": False, "kind": "bad_input", "error": "usage error; see --help"}, 2)
+            return emit(run, {"ok": False, "kind": "bad_input", "error": "usage error; see --help",
+                              "hint": "a query starting with '-' must be passed as --query=<text>, --query-file or --query -"}, 2)
         handler = {"ask": cmd_ask, "initiate": cmd_initiate, "verify": cmd_verify, "logout": cmd_logout}[args.cmd]
         return emit(run, handler(run, args), 0)
     except Fail as f:

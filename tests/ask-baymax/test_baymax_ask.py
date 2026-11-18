@@ -656,6 +656,22 @@ class OriginTests(Base):
         self.assertIn("symlink", out["error"])
         self.assertNotIn("writable", out["error"])
 
+    def test_default_port_and_api_prefix_normalised(self):
+        self.assertEqual(ba.bound_url("https://H.example:443/s/baymax/api/v1"), "https://h.example/s/baymax")
+        self.assertEqual(ba.bound_url("https://h.example:8443/s/baymax/"), "https://h.example:8443/s/baymax")
+        self.save_token()
+        with mock.patch.object(ba, "http", return_value=(200, {}, json.dumps({"response": {"text": "ok"}}))) as h:
+            code, _, _ = self.run_cli("ask", "hi", "--base-url", "https://h.wk-dev.wdesk.org:443/s/baymax/api/v1")
+        self.assertEqual(code, 0)
+        self.assertEqual(h.call_args[0][2], "https://h.wk-dev.wdesk.org:443/s/baymax/api/v1/ask")
+
+    def test_loopback_refused_for_the_default_token_file(self):
+        self.save_token()
+        with mock.patch.object(ba, "DEFAULT_TOKEN_FILE", self.token_file):
+            code, out, _ = self.run_cli("ask", "hi")
+        self.assertEqual((code, out["field"]), (2, "base_url"))
+        self.assertEqual(self.state.requests, [])
+
     def test_allow_host_overrides(self):
         self.save_token()
         with mock.patch.object(ba, "http", return_value=(200, {}, json.dumps({"response": {"text": "ok"}}))) as h:
@@ -688,6 +704,50 @@ class OriginTests(Base):
 
 
 class PartialFailureTests(Base):
+    def test_verify_token_write_failure_restores_old_origin(self):
+        o = self.token_file + ".origin"
+        with open(o, "w") as f:
+            f.write("https://old.example\n")
+        self.run_cli("initiate", "--email", "a@b.co")
+        real = ba.safe_write
+        def pick(path, data):
+            if path == self.token_file:
+                raise ba.Fail(2, "bad_input", "cannot write file", detail="disk full")
+            return real(path, data)
+        with mock.patch.object(ba, "safe_write", pick):
+            code, _, _ = self.run_cli("verify", "--code-file", self.code_file)
+        self.assertEqual(code, 2)
+        with open(o) as f:
+            self.assertEqual(f.read(), "https://old.example\n")
+
+    def test_verify_timeout_says_run_initiate_again(self):
+        self.run_cli("initiate", "--email", "a@b.co")
+        with mock.patch.object(ba, "http", side_effect=ba.Fail(7, "timeout", "request timed out")):
+            code, out, _ = self.run_cli("verify", "--code-file", self.code_file)
+        self.assertEqual((code, out["kind"]), (7, "timeout"))
+        self.assertIn("initiate again", out["next"])
+
+    def test_dash_query_usage_error_has_hint(self):
+        code, out, _ = self.run_cli("ask", "--query", "--why")
+        self.assertEqual(code, 2)
+        self.assertIn("--query=", out["hint"])
+
+    def test_complete_body_after_deadline_is_not_a_timeout(self):
+        self.save_token()
+        class Done:
+            status, headers = 200, {}
+            n = 0
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def isclosed(self): return self.n > 0
+            def read(self, n):
+                time.sleep(0.3)
+                self.n += 1
+                return b'{"response": {"text": "late but whole"}}' if self.n == 1 else b""
+        with mock.patch.object(ba.urllib.request.OpenerDirector, "open", return_value=Done()):
+            code, out, _ = self.run_cli("ask", "hi", "--timeout", "0.1")
+        self.assertEqual((code, out.get("answer")), (0, "late but whole"))
+
     def test_verify_save_failure_says_rerun_initiate(self):
         self.run_cli("initiate", "--email", "a@b.co")
         real = ba.safe_write
@@ -720,6 +780,7 @@ class PartialFailureTests(Base):
             status, headers = 200, {}
             def __enter__(self): return self
             def __exit__(self, *a): return False
+            def isclosed(self): return False
             def read(self, n):
                 time.sleep(0.2)
                 return b"x"
