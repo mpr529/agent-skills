@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
-"""agent-review-ready watcher: polls a Slack channel for PR links, claims PRs with a
-thread reply plus a team emoji, queues review jobs, gates posting behind a Slack DM,
-and posts one GitHub review. Stdlib only. It never runs Claude or any PR code.
+"""agent-review-ready watcher: polls a Slack channel through Baymax for PR links, claims PRs with a bot
+thread reply, queues review jobs, gates posting behind a local osascript dialog, and posts one GitHub
+review. Stdlib only. It never runs Claude or any PR code.
+
+Reads and reactions go through Baymax POST /api/v1/tools/call; claim and release replies go through
+POST /api/v1/ask with a fixed post-exactly-this-text prompt and are verified by re-reading the thread.
+Auth is the user's Baymax session token (~/.baymax_token, mode 600); no Slack token is used.
 
 Modes:   watch.py --once | --loop [--max-cycles N]
-Agent:   next-job | prepare-diff --job ID | heartbeat ID | ack ID [--outcome X]
-         gate-wait --job ID --findings F | post --job ID --findings F | release PR_URL
+Agent:   next-job [--job ID] | heartbeat ID | ack ID [--outcome X] | gate-wait --job ID --findings F
+         gate-status --job ID | post --job ID --findings F | release PR_URL
 Every command takes --config PATH (default ~/.config/agent-review-ready/config.json).
-stdout carries only job JSON lines (--once/--loop) or zero/one result line (commands);
-all logs go to stderr. The Slack token is read from a file and never logged.
+stdout carries only job JSON lines (--once/--loop) or zero/one result line (commands); logs go to stderr.
 
-Exit codes: 0 ok, 1 config/usage, 2 auth or scope, 3 lock held, 4 Slack/network/429,
-5 post refused (human gate), 6 yielded to an earlier claim, 7 post retries exhausted.
+Exit codes: 0 ok, 1 config/usage, 2 Baymax 401/403, 3 lock held, 4 Baymax network/5xx/429,
+5 post refused (gate), 6 yielded to an earlier claim, 7 post_failed, 8 state.json corrupt/unknown version.
 """
 import argparse
 import fnmatch
@@ -19,6 +22,8 @@ import hashlib
 import json
 import os
 import re
+import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -32,23 +37,43 @@ from datetime import datetime, timezone
 SCHEMA = "agent-review-ready/job/v1"
 EXAMPLE = "agent-review-ready.example.json"
 DEFAULT_CONFIG = "~/.config/agent-review-ready/config.json"
+DEFAULT_BASE = "https://h.wk-dev.wdesk.org/s/baymax"
+DEFAULT_BOT = "U0AQFC46WBT"
+STATE_VERSION = 1
 TRIGGER = "/agent-review-local"
 WATCH_LOCK_TTL = 15 * 60
 STATE_LOCK_TTL = 30
 STATE_LOCK_WAIT = 5.0
 STALL_SECONDS = 2 * 3600
-GATE_CHUNK = 3900
+OTHER_RECHECK_SECONDS = 3600
+TRIGGER_SLACK_SECONDS = 120
 RETRY_AFTER_CAP = 300
-GATE_POLL_SECONDS = 10
-AUTH_ERRORS = {"invalid_auth", "not_authed", "token_revoked", "token_expired", "account_inactive",
-               "missing_scope", "not_allowed_token_type"}
-IGNORED_SUBTYPES = {"channel_join", "channel_leave", "message_deleted", "thread_broadcast"}
-CLAIM_RE = re.compile(r"^claiming: <@(U[A-Z0-9]+)> via (zellij|iterm), skills: (none|[a-z0-9-]+(,[a-z0-9-]+)*)$")
-SKILL_RE = re.compile(r"^[a-z0-9-]+$")
-PLUGIN_SKILL_RE = re.compile(r"^[a-z0-9-]+:[a-z0-9-]+$")
+ASK_TIMEOUT = 270
+GATE_WAIT_SECONDS = 55
+AUTH_HINT = "Baymax session expired or missing; run /connect-baymax or ask-baymax"
+CLAIM_RE = re.compile(r"^claiming: ([A-Za-z0-9-]+) via (zellij|iterm), skills: (none|[a-z0-9:,-]+) "
+                      r"sha=([0-9a-f]{40}) key=(\S+)$")
+RELEASE_RE = re.compile(r"^released: (\S+)$")
+KEY_RE = re.compile(r"^.+-(\d+\.\d+)-(\d+)-(\d+)$")
+SKILL_RE = re.compile(r"^[a-z0-9-]+(:[a-z0-9-]+)?$")
+LOGIN_RE = re.compile(r"^[A-Za-z0-9-]+$")
 PR_URL_RE = re.compile(r"(?:^|[\s<(|])https?://([^/\s|>]+)/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/pull/(\d+)(?!\d)")
-REASK_TEXT = "Reply post or discard"
-CHUNK_RE = re.compile(r"^part \d+/\d+\n")
+IGNORED_SUBTYPES = {"channel_join", "channel_leave", "message_deleted", "thread_broadcast"}
+ASK_TEMPLATE = ("Post exactly this text with post_slack_message, once. Use no other tools and make no reads. "
+                "channel=%s thread_ts=%s text=%s")
+ASK_TOOLS = ["baymax_post_slack_message"]
+REMOVED_KEYS = {
+    "slack_token_file": "baymax_token_file", "slack_user_id": "github_login (the Slack identity is the Baymax bot)",
+    "slack_api_base": "baymax_base_url", "review_skill_labels": "plain names in review_skills",
+    "max_messages_per_cycle": "max_calls_per_cycle",
+}
+BASE_DEFAULTS = {
+    "baymax_base_url": DEFAULT_BASE, "baymax_token_file": "~/.baymax_token", "baymax_bot_user_id": DEFAULT_BOT,
+    "repo_allowlist": ["Workiva/*"], "review_skills": [], "human_gate": True, "gate_timeout_hours": 24,
+    "settle_seconds": 20, "claim_lookback_hours": 24, "claim_watch_days": 14, "poll_interval_seconds": 300,
+    "max_calls_per_cycle": 50, "max_asks_per_cycle": 3, "state_dir": "~/.local/state/agent-review-ready",
+    "launch_mode": "iterm",
+}
 
 
 # ----------------------------------------------------------------------------- errors / time
@@ -60,34 +85,41 @@ class Exit(Exception):
         self.msg = msg
 
 
-class AuthError(Exception):
-    def __init__(self, code, needed=None):
-        Exception.__init__(self, code)
-        self.code = code
-        self.needed = needed
-
-
 class RateLimited(Exception):
     def __init__(self, retry_after=30):
-        Exception.__init__(self, "ratelimited")
+        Exception.__init__(self, "rate limited")
         self.retry_after = retry_after
 
 
-class SlackFatal(Exception):
+class BaymaxError(Exception):
+    """A 400 or 404 (or error envelope): that one call failed; callers skip the message."""
+
+    def __init__(self, status, code, msg=""):
+        Exception.__init__(self, "%s %s: %s" % (status, code, msg))
+        self.status = status
+        self.code = code
+
+
+class Unavailable(Exception):
+    """5xx, 504 or network failure on a Baymax route."""
+
+
+class BudgetExhausted(Exception):
     pass
 
 
-class SlackError(Exception):
-    def __init__(self, code, data=None):
-        Exception.__init__(self, code)
-        self.code = code
-        self.data = data or {}
+class AskBudgetExhausted(BudgetExhausted):
+    pass
 
 
 class GhError(Exception):
     def __init__(self, status, msg):
         Exception.__init__(self, msg)
         self.status = status
+
+
+class PostRejected(Exception):
+    pass
 
 
 def log(msg):
@@ -104,6 +136,10 @@ def sleep(seconds):
         time.sleep(seconds * scale)
 
 
+def platform():
+    return sys.platform
+
+
 def tskey(ts):
     parts = str(ts).split(".")
     return (int(parts[0]), int(parts[1]) if len(parts) > 1 and parts[1] else 0)
@@ -114,10 +150,6 @@ def parse_iso(value):
         return datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
     except (TypeError, ValueError):
         return 0.0
-
-
-def safe_id(job_id):
-    return job_id.replace("#", "_")
 
 
 def atomic_write(path, text):
@@ -139,43 +171,40 @@ def atomic_write(path, text):
 # ----------------------------------------------------------------------------- config
 
 class Config:
-    def __init__(self, data, token):
+    def __init__(self, data, token, path):
         self.data = data
         self.token = token
-        self.slack_user_id = data["slack_user_id"]
+        self.path = path
+        self.base_url = data["baymax_base_url"]
+        self.bot_id = data["baymax_bot_user_id"]
         self.channel_id = data["channel_id"]
         self.claim_emoji = data["claim_emoji"].strip(":")
         self.repo_allowlist = data["repo_allowlist"]
         self.review_skills = data["review_skills"]
-        self.labels = data["_labels"]
         self.human_gate = data["human_gate"]
         self.gate_timeout_hours = data["gate_timeout_hours"]
         self.settle_seconds = data["settle_seconds"]
         self.lookback_hours = data["claim_lookback_hours"]
         self.watch_days = data["claim_watch_days"]
         self.poll_interval = data["poll_interval_seconds"]
+        self.max_calls = data["max_calls_per_cycle"]
+        self.max_asks = data["max_asks_per_cycle"]
         self.state_dir = os.path.expanduser(data["state_dir"])
         self.launch_mode = data["launch_mode"]
         self.notify = data["notify"]
-        self.max_messages = data["max_messages_per_cycle"]
-        self.slack_base = check_slack_base(os.environ.get("AGENT_REVIEW_READY_SLACK_BASE") or data["slack_api_base"])
-        self._github_login = data.get("github_login")
-
-    def claim_text(self):
-        skills = ",".join(self.labels) if self.labels else "none"
-        return "claiming: <@%s> via %s, skills: %s" % (self.slack_user_id, self.launch_mode, skills)
+        self.github_login = data.get("github_login")
 
     def repo_allowed(self, full_name):
         return any(fnmatch.fnmatch(full_name.lower(), p.lower()) for p in self.repo_allowlist)
 
 
-def check_slack_base(base):
+def check_base_url(base):
     """urllib also opens file:// URLs; only https (or plain http on loopback, for the test stub) is allowed."""
     parts = urllib.parse.urlsplit(str(base))
     loopback = parts.hostname in ("127.0.0.1", "localhost", "::1")
     if parts.scheme == "https" or (parts.scheme == "http" and loopback):
         return base
-    raise Exit(1, "slack_api_base %r must be an https URL" % (base,))
+    raise Exit(1, "baymax_base_url %r must be an https URL" % (base,))
 
 
 def _bad(msg):
@@ -191,63 +220,53 @@ def load_config(path):
         _bad("config %s missing or invalid: %s" % (path, exc))
     if not isinstance(data, dict):
         _bad("config %s must be a JSON object" % path)
-    defaults = {
-        "repo_allowlist": ["Workiva/*"], "review_skills": [], "review_skill_labels": {},
-        "human_gate": True, "gate_timeout_hours": 24, "settle_seconds": 20,
-        "claim_lookback_hours": 24, "claim_watch_days": 14, "poll_interval_seconds": 300,
-        "state_dir": "~/.local/state/agent-review-ready", "launch_mode": "iterm",
-        "slack_api_base": "https://slack.com/api", "max_messages_per_cycle": 100,
-    }
-    for k, v in defaults.items():
+    for old, new in REMOVED_KEYS.items():
+        if old in data:
+            raise Exit(1, "config key %s was removed; use %s (see %s)" % (old, new, EXAMPLE))
+    for k, v in BASE_DEFAULTS.items():
         data.setdefault(k, v)
     data.setdefault("notify", data["launch_mode"] == "iterm")
-    for k in ("slack_token_file", "slack_user_id", "channel_id", "claim_emoji"):
+    data["baymax_base_url"] = check_base_url(os.environ.get("AGENT_REVIEW_READY_BAYMAX_BASE") or data["baymax_base_url"])
+    for k in ("channel_id", "claim_emoji", "baymax_token_file", "baymax_bot_user_id"):
         if not data.get(k) or not isinstance(data[k], str):
             _bad("config key %s is required" % k)
-    if not re.match(r"^U[A-Z0-9]+$", data["slack_user_id"]):
-        _bad("slack_user_id %r is not a Slack user id" % data["slack_user_id"])
+    if data.get("github_login") is not None and not (isinstance(data["github_login"], str)
+                                                     and LOGIN_RE.match(data["github_login"])):
+        _bad("github_login must match [A-Za-z0-9-]+")
     if data["launch_mode"] not in ("zellij", "iterm"):
         _bad("launch_mode must be zellij or iterm")
     if not isinstance(data["human_gate"], bool):
         _bad("human_gate must be true or false")
     for k in ("gate_timeout_hours", "settle_seconds", "claim_lookback_hours", "claim_watch_days",
-              "poll_interval_seconds", "max_messages_per_cycle"):
+              "poll_interval_seconds", "max_calls_per_cycle", "max_asks_per_cycle"):
         if not isinstance(data[k], (int, float)) or isinstance(data[k], bool) or data[k] < 0:
             _bad("config key %s must be a non-negative number" % k)
-    if data["poll_interval_seconds"] > 600:
-        _bad("poll_interval_seconds %s is over 600 (must stay below the 15-minute lock TTL)"
+    if not 60 <= data["poll_interval_seconds"] <= 600:
+        _bad("poll_interval_seconds %s must be 60-600 (it stays below the 15-minute lock TTL)"
              % data["poll_interval_seconds"])
+    if data["max_calls_per_cycle"] * 300 / data["poll_interval_seconds"] > 100:
+        _bad("max_calls_per_cycle %s with poll_interval_seconds %s exceeds 100 calls per 5 minutes "
+             "(20 are kept for subcommands)" % (data["max_calls_per_cycle"], data["poll_interval_seconds"]))
+    if data["max_asks_per_cycle"] > 3:
+        _bad("max_asks_per_cycle %s is over 3 (three 270 s asks fit the 15-minute lock TTL)"
+             % data["max_asks_per_cycle"])
     if not isinstance(data["repo_allowlist"], list) or not isinstance(data["review_skills"], list):
         _bad("repo_allowlist and review_skills must be lists")
-    labels = []
-    mapping = data["review_skill_labels"]
     for name in data["review_skills"]:
-        if not isinstance(name, str):
-            _bad("review_skills entry %r is not a string" % (name,))
-        if SKILL_RE.match(name):
-            labels.append(name)
-        elif PLUGIN_SKILL_RE.match(name):
-            label = mapping.get(name)
-            if not isinstance(label, str) or not SKILL_RE.match(label):
-                _bad("review skill %r needs a review_skill_labels entry with a [a-z0-9-]+ label" % name)
-            labels.append(label)
-        else:
-            _bad("review skill name %r must match [a-z0-9-]+" % name)
-    data["_labels"] = labels
-    token_path = os.path.expanduser(data["slack_token_file"])
+        if not isinstance(name, str) or not SKILL_RE.match(name):
+            _bad("review skill name %r must match [a-z0-9-]+(:[a-z0-9-]+)?" % (name,))
+    token_path = os.path.expanduser(data["baymax_token_file"])
     try:
+        mode = os.stat(token_path).st_mode
         with open(token_path) as fh:
             token = fh.read().strip()
     except OSError as exc:
-        _bad("cannot read slack_token_file: %s" % exc.strerror)
-    try:
-        if os.stat(token_path).st_mode & 0o077:
-            log("warning: %s is readable by other users; run chmod 600 on it" % token_path)
-    except OSError:
-        pass
-    if not token.startswith("xoxp-"):
-        _bad("slack token must be a per-user xoxp- token; bot tokens are unsupported")
-    return Config(data, token)
+        _bad("cannot read baymax_token_file (%s); run /connect-baymax to create it" % exc.strerror)
+    if mode & 0o077:
+        raise Exit(1, "%s must be mode 600 (no group or other access); run chmod 600 on it" % token_path)
+    if not token:
+        _bad("baymax_token_file is empty; run /connect-baymax to create it")
+    return Config(data, token, path)
 
 
 # ----------------------------------------------------------------------------- locks / store
@@ -297,8 +316,7 @@ class FileLock:
             try:
                 fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
             except FileExistsError:
-                info = self._read()
-                if self._stale(info):
+                if self._stale(self._read()):
                     try:
                         os.unlink(self.path)
                     except OSError:
@@ -327,7 +345,7 @@ class FileLock:
 
 
 class Store:
-    """state.json + jobs.jsonl, each read-modify-write under a short state.lock."""
+    """state.json (atomic replace) and append-only jobs.jsonl; each read-modify-write holds a short state.lock."""
 
     def __init__(self, state_dir):
         self.dir = state_dir
@@ -335,31 +353,40 @@ class Store:
         self.jobs_path = os.path.join(state_dir, "jobs.jsonl")
         self.lock_path = os.path.join(state_dir, "state.lock")
 
+    def _bad_state(self, why):
+        backup = "%s.bad-%d" % (self.state_path, int(now()))
+        try:
+            shutil.copy2(self.state_path, backup)
+        except OSError:
+            pass
+        raise Exit(8, "%s is %s; copied to %s and left untouched" % (self.state_path, why, backup))
+
     def load(self):
-        state = {}
+        state = {"version": STATE_VERSION, "claims": {}}
         try:
             with open(self.state_path) as fh:
                 text = fh.read()
-            if text.strip():
-                state = json.loads(text)
         except OSError:
-            pass
-        except ValueError as exc:
-            raise Exit(1, "%s is corrupt (%s); move it aside to start fresh" % (self.state_path, exc))
-        if not isinstance(state, dict):
-            raise Exit(1, "%s is corrupt: not a JSON object" % self.state_path)
-        state.setdefault("version", 1)
-        state.setdefault("claims", {})
+            text = ""
+        if text.strip():
+            try:
+                state = json.loads(text)
+            except ValueError as exc:
+                self._bad_state("corrupt (%s)" % exc)
+            if not isinstance(state, dict) or state.get("version") != STATE_VERSION \
+                    or not isinstance(state.get("claims"), dict):
+                self._bad_state("corrupt or of an unknown version")
         jobs = []
         try:
             with open(self.jobs_path) as fh:
                 for line in fh:
                     if line.strip():
-                        jobs.append(json.loads(line))
+                        try:
+                            jobs.append(json.loads(line))
+                        except ValueError:
+                            log("ignoring a malformed line in %s" % self.jobs_path)
         except OSError:
             pass
-        except ValueError as exc:
-            raise Exit(1, "%s is corrupt (%s); move it aside to start fresh" % (self.jobs_path, exc))
         return state, jobs
 
     def state(self):
@@ -368,77 +395,150 @@ class Store:
     def jobs(self):
         return self.load()[1]
 
-    def update(self, fn):
+    def _locked(self):
         lock = FileLock(self.lock_path, STATE_LOCK_TTL)
         if not lock.acquire(wait=STATE_LOCK_WAIT):
             raise Exit(1, "state.lock still held after %ss" % STATE_LOCK_WAIT)
+        return lock
+
+    def update(self, fn):
+        """fn(state, jobs, out): mutate state in place; append job records by adding them to `out`."""
+        lock = self._locked()
         try:
             state, jobs = self.load()
-            before = (json.dumps(state, sort_keys=True), json.dumps(jobs, sort_keys=True))
-            result = fn(state, jobs)
-            if json.dumps(state, sort_keys=True) != before[0]:
+            before = json.dumps(state, sort_keys=True)
+            out = []
+            result = fn(state, jobs, out)
+            if json.dumps(state, sort_keys=True) != before:
                 atomic_write(self.state_path, json.dumps(state, indent=1, sort_keys=True))
-            if json.dumps(jobs, sort_keys=True) != before[1]:
-                atomic_write(self.jobs_path, "".join(json.dumps(j, sort_keys=True) + "\n" for j in jobs))
+            if out:
+                os.makedirs(self.dir, exist_ok=True)
+                with open(self.jobs_path, "a") as fh:
+                    fh.write("".join(json.dumps(r, sort_keys=True) + "\n" for r in out))
+                    fh.flush()
+                    os.fsync(fh.fileno())
             return result
         finally:
             lock.release()
 
+    def compact_jobs(self, cutoff):
+        """Drop every record of jobs acked before `cutoff`. The only place lines are removed."""
+        lock = self._locked()
+        try:
+            jobs = self.load()[1]
+            old = {r["job_id"] for r in jobs if r.get("rec") == "ack" and r.get("at", now()) < cutoff}
+            if old:
+                keep = [r for r in jobs if r.get("job_id") not in old]
+                atomic_write(self.jobs_path, "".join(json.dumps(r, sort_keys=True) + "\n" for r in keep))
+        finally:
+            lock.release()
 
-# ----------------------------------------------------------------------------- Slack / GitHub
 
-class Slack:
+def job_index(records):
+    """job_id -> {job, acked, superseded}, in emission order, folded from the append-only records."""
+    idx = {}
+    for r in records:
+        kind, jid = r.get("rec"), r.get("job_id")
+        if kind == "job":
+            idx.setdefault(jid, {"job": r["job"], "acked": False, "superseded": False})
+        elif jid in idx and kind == "ack":
+            idx[jid]["acked"] = True
+        elif jid in idx and kind == "supersede":
+            idx[jid]["superseded"] = True
+    return idx
+
+
+# ----------------------------------------------------------------------------- Baymax / GitHub
+
+class Baymax:
     def __init__(self, base, token, before_call=None):
         self.base = base.rstrip("/")
         self.token = token
         self.before_call = before_call
+        self.max_calls = self.max_asks = None
+        self.calls = self.asks = 0
 
-    def call(self, method, **params):
-        if self.before_call:
-            self.before_call()
-        body = urllib.parse.urlencode({k: (str(v).lower() if isinstance(v, bool) else v)
-                                       for k, v in params.items() if v is not None}).encode()
+    def begin_cycle(self, max_calls, max_asks):
+        self.max_calls, self.max_asks, self.calls, self.asks = max_calls, max_asks, 0, 0
+
+    def end_cycle(self):
+        self.max_calls = self.max_asks = None
+
+    def _count(self, is_ask):
+        if self.max_calls is not None:
+            if self.calls >= self.max_calls:
+                raise BudgetExhausted()
+            if is_ask and self.asks >= self.max_asks:
+                raise AskBudgetExhausted()
+        self.calls += 1
+        self.asks += 1 if is_ask else 0
+
+    def _post(self, route, body, timeout, retries):
+        raw = json.dumps(body).encode()
         last = None
-        for attempt in range(4):
-            req = urllib.request.Request("%s/%s" % (self.base, method), data=body, headers={
-                "Authorization": "Bearer %s" % self.token,
-                "Content-Type": "application/x-www-form-urlencoded"})
+        for attempt in range(retries + 1):
+            if self.before_call:
+                self.before_call()
+            req = urllib.request.Request("%s/api/v1/%s" % (self.base, route), data=raw, headers={
+                "Authorization": "Bearer %s" % self.token, "Content-Type": "application/json"})
             try:
-                with urllib.request.urlopen(req, timeout=30) as resp:
+                with urllib.request.urlopen(req, timeout=timeout) as resp:
                     data = json.loads(resp.read().decode() or "{}")
             except urllib.error.HTTPError as exc:
-                if exc.code == 429:
-                    try:
-                        retry = int(exc.headers.get("Retry-After", 30))
-                    except (TypeError, ValueError):
-                        retry = 30
-                    raise RateLimited(retry)
+                try:
+                    payload = json.loads(exc.read().decode() or "{}")
+                except (ValueError, OSError):
+                    payload = {}
+                self._http_error(exc.code, payload, exc.headers)
                 last = "HTTP %s" % exc.code
-                if exc.code < 500:
-                    raise SlackFatal("%s: %s" % (method, last))
             except (urllib.error.URLError, OSError, ValueError) as exc:
-                last = str(exc)
+                last = type(exc).__name__
             else:
-                if data.get("ok"):
-                    return data
-                err = data.get("error", "unknown_error")
-                if err in AUTH_ERRORS:
-                    raise AuthError(err, data.get("needed"))
-                if err == "ratelimited":
-                    raise RateLimited(int(data.get("retry_after", 30)))
-                raise SlackError(err, data)
-            if attempt < 3:
+                if isinstance(data, dict) and data.get("success") is False:
+                    raise BaymaxError(200, data.get("error_code"), data.get("error"))
+                return data
+            if attempt < retries:
                 sleep(2 ** attempt)
-        raise SlackFatal("%s failed after retries: %s" % (method, last))
+        raise Unavailable("%s failed: %s" % (route, last))
 
-    def pages(self, method, key, **params):
-        cursor = None
+    @staticmethod
+    def _http_error(status, payload, headers):
+        code, msg = payload.get("error_code"), str(payload.get("error") or "")
+        if status == 401:
+            raise Exit(2, AUTH_HINT)
+        if status == 403:
+            raise Exit(2, "Baymax refused the call (403): not a member of the channel, a restricted channel, "
+                          "or no Slack identity for this session (%s)" % msg)
+        if status == 429:
+            try:
+                retry = int(headers.get("Retry-After", 30))
+            except (TypeError, ValueError):
+                retry = 30
+            raise RateLimited(retry)
+        if status == 400 and code == "invalid_input" and "not available on this route" in msg:
+            raise Exit(1, "Baymax tools/call rejected a tool as unavailable; this is a code bug: %s" % msg)
+        if status in (400, 404):
+            raise BaymaxError(status, code, msg)
+
+    def tool(self, name, inp, retry=True):
+        self._count(False)
+        data = self._post("tools/call", {"tool": name, "input": inp}, 30, 3 if retry else 0)
+        return data.get("result") or {}
+
+    def ask(self, query):
+        self._count(True)
+        data = self._post("ask", {"query": query, "thread_context": []}, ASK_TIMEOUT, 0)
+        return data.get("response") or {}
+
+    def pages(self, inp):
+        """read_slack_messages, following `continuation` like a cursor; every page counts against the budget."""
+        cont = None
         while True:
-            data = self.call(method, cursor=cursor, **params)
-            for item in data.get(key, []):
-                yield item
-            cursor = (data.get("response_metadata") or {}).get("next_cursor")
-            if not cursor:
+            res = self.tool("read_slack_messages", dict(inp, continuation=cont) if cont else inp)
+            for m in res.get("messages", []):
+                yield m
+            cont = res.get("continuation") if res.get("truncated") else None
+            if not cont:
                 return
 
 
@@ -453,13 +553,9 @@ class GH:
             raise GhError(int(m.group(1)) if m else None, (proc.stderr or proc.stdout).strip())
         return proc.stdout
 
-    def api(self, path, paginate=False, accept=None):
-        args = ["api"] + (["--paginate"] if paginate else []) + (["-H", "Accept: " + accept] if accept else []) + [path]
-        out = self.run(args)
-        if accept:
-            return out
+    def api(self, path, paginate=False):
+        out = self.run(["api"] + (["--paginate"] if paginate else []) + [path]).strip()
         items, dec, i = [], json.JSONDecoder(), 0
-        out = out.strip()
         while i < len(out):
             obj, j = dec.raw_decode(out, i)
             i = j
@@ -503,37 +599,32 @@ def pr_key(owner, repo, number):
     return "%s/%s#%d" % (owner, repo, number)
 
 
-def split_chunks(text, limit):
-    chunks, cur = [], ""
-    for line in text.splitlines(True):
-        while len(line) > limit:
-            if cur:
-                chunks.append(cur)
-                cur = ""
-            chunks.append(line[:limit])
-            line = line[limit:]
-        if len(cur) + len(line) > limit:
-            chunks.append(cur)
-            cur = ""
-        cur += line
-    if cur:
-        chunks.append(cur)
-    return chunks
+def parse_key(key):
+    m = re.match(r"^([^/]+)/([^#]+)#(\d+)$", key)
+    return m.group(1), m.group(2), int(m.group(3))
 
 
-def slack_escape(value):
-    """Slack mrkdwn treats & < > as markup; escape them so review text cannot render as a link or mention."""
-    return str(value).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+def claim_key_parts(key):
+    """(message ts, pr number, attempt) of a claim key, or None."""
+    m = KEY_RE.match(key or "")
+    return (m.group(1), int(m.group(2)), int(m.group(3))) if m else None
 
 
-def render_gate_text(job_id, pr_url, body, findings):
-    lines = ["agent-review-ready gate: %s" % job_id, pr_url, "", "Review body:", slack_escape(body), "",
-             "Findings (%d):" % len(findings)]
-    for f in findings:
-        lines.append("- %s:%s [%s/%s] %s" % tuple(slack_escape(f.get(k)) for k in ("path", "line", "side",
-                                                                                   "severity", "text")))
-    lines += ["", "Reply in this thread with `post` to post this review, or `discard`."]
-    return "\n".join(lines)
+def ask_query(channel, thread_ts, text):
+    """The only /ask prompt: plan-controlled values only, validated, never Slack or PR text."""
+    if not (re.match(r"^[A-Z0-9]+$", channel) and re.match(r"^\d+\.\d+$", thread_ts)
+            and (CLAIM_RE.match(text) or RELEASE_RE.match(text))):
+        raise Exit(1, "refusing to build an /ask prompt from unvalidated values (code bug)")
+    return ASK_TEMPLATE % (channel, thread_ts, json.dumps(text))
+
+
+def review_marker(job_id):
+    return "<!-- agent-review-ready job=%s -->" % job_id
+
+
+def review_footer(human_gate, marker):
+    how = "approved by the reviewer before posting" if human_gate else "posted without a human approval gate"
+    return "\n\n_Agent-generated review (agent-review-ready), %s._\n%s" % (how, marker)
 
 
 def load_findings(path):
@@ -548,180 +639,256 @@ def load_findings(path):
         raise Exit(1, "findings file must be {body, findings: [...]}")
     if not all(isinstance(f, dict) for f in data.get("findings", [])):
         raise Exit(1, "every entry in findings must be an object")
-    return data, hashlib.sha512(raw).hexdigest()
+    return data, hashlib.sha256(raw).hexdigest()
+
+
+def dialog_text(job_id, pr_url, data, path):
+    findings = data.get("findings", [])
+    per_file = {}
+    for f in findings:
+        per_file[f.get("path") or "(body only)"] = per_file.get(f.get("path") or "(body only)", 0) + 1
+    body = data.get("body", "")
+    lines = ["agent-review-ready: post this review?", job_id, pr_url, "", "Findings: %d" % len(findings)]
+    lines += ["  %s: %d" % (p, n) for p, n in sorted(per_file.items())]
+    lines += ["", body[:1000]]
+    if len(body) > 1000:
+        lines.append("(truncated, full text in %s)" % path)
+    return "\n".join(lines)
+
+
+class GateError(Exception):
+    pass
+
+
+def run_dialog(text, timeout_seconds):
+    """osascript display dialog; the text is an argv item so quotes and `do shell script` text stay inert."""
+    script = ["on run argv",
+              'set r to display dialog (item 1 of argv) with title "agent-review-ready" '
+              'buttons {"Discard", "Post"} default button "Discard" giving up after %d' % int(timeout_seconds),
+              'return (button returned of r) & "|" & (gave up of r)', "end run"]
+    cmd = ["osascript"]
+    for line in script:
+        cmd += ["-e", line]
+    try:
+        proc = subprocess.run(cmd + [text], capture_output=True, text=True)
+    except OSError as exc:
+        raise GateError("osascript not runnable: %s" % exc)
+    if proc.returncode != 0:
+        if "-128" in proc.stderr:
+            return "discard"
+        raise GateError("osascript failed (no GUI session?): %s" % proc.stderr.strip()[:200])
+    button, _, gave = proc.stdout.strip().partition("|")
+    if gave == "true":
+        return "timeout"
+    return "post" if button == "Post" else "discard"
 
 
 # ----------------------------------------------------------------------------- watcher
 
 class Watcher:
-    def __init__(self, cfg, slack=None, gh=None, store=None, mode="once", watch_lock=None):
+    def __init__(self, cfg, api=None, gh=None, store=None, mode="once", watch_lock=None):
         self.cfg = cfg
         self.mode = mode
         self.watch_lock = watch_lock
-        self.slack = slack or Slack(cfg.slack_base, cfg.token,
-                                    before_call=(lambda: self.watch_lock.refresh() if self.watch_lock else None))
+        self.api = api or Baymax(cfg.base_url, cfg.token,
+                                 before_call=(lambda: self.watch_lock.refresh() if self.watch_lock else None))
         self.gh = gh or GH()
         self.store = store or Store(cfg.state_dir)
         self.new_jobs = []
-        self.new_claims_posted = False
-        self._members = None
-        self._login = cfg._github_login
+        self.posted = False
+        self._threads = {}
+        self._login = cfg.github_login
+        self._strays = set()
 
     # -- small utilities
     @property
     def github_login(self):
         if not self._login:
             self._login = self.gh.login()
+            if not LOGIN_RE.match(self._login):
+                raise Exit(1, "gh reported a login that is not [A-Za-z0-9-]+")
         return self._login
 
-    def members(self):
-        if self._members is None:
-            self._members = set(self.slack.pages("conversations.members", "members",
-                                                 channel=self.cfg.channel_id, limit=200))
-        return self._members
-
     def reset_cycle(self):
-        self._members = None
         self.new_jobs = []
-        self.new_claims_posted = False
+        self.posted = False
+        self._threads = {}
 
-    def thread(self, channel, ts):
-        return list(self.slack.pages("conversations.replies", "messages", channel=channel, ts=ts, limit=200))
+    def read_thread(self, channel, ts, fresh=False):
+        if fresh or (channel, ts) not in self._threads:
+            self._threads[(channel, ts)] = list(self.api.pages({"channel": channel, "thread_ts": ts}))
+        return self._threads[(channel, ts)]
 
-    def valid_claims(self, messages, parent_ts):
-        """Matching claim replies, earliest first. The reply author must equal the named user."""
-        out = []
-        members = None
-        for m in messages:
-            if m.get("ts") == parent_ts:
+    def live_claims(self, msgs, parent_ts, number):
+        """Bot claim replies for this PR that match the grammar and follow the latest release note, earliest first."""
+        live = []
+        for m in sorted(msgs, key=lambda m: tskey(m["ts"])):
+            if m["ts"] == parent_ts or m.get("user") != self.cfg.bot_id:
                 continue
-            match = CLAIM_RE.match((m.get("text") or "").strip())
-            if not match or m.get("user") != match.group(1):
+            text = m.get("text") or ""
+            cm = CLAIM_RE.match(text)
+            if cm:
+                if claim_key_parts(cm.group(5)) and claim_key_parts(cm.group(5))[:2] == (parent_ts, number):
+                    live.append({"ts": m["ts"], "login": cm.group(1), "key": cm.group(5), "text": text})
                 continue
-            if m.get("user") != self.cfg.slack_user_id:
-                if members is None:
-                    members = self.members()
-                if m.get("user") not in members:
-                    continue
-            out.append(m)
-        return sorted(out, key=lambda m: tskey(m["ts"]))
+            rm = RELEASE_RE.match(text)
+            if rm and claim_key_parts(rm.group(1)) and claim_key_parts(rm.group(1))[:2] == (parent_ts, number):
+                live = []  # a release voids every earlier claim reply for this PR
+        return live
 
-    def say(self, claim, text):
-        """Thread note on the claim thread. Only auth errors propagate."""
-        try:
-            self.slack.call("chat.postMessage", channel=claim["channel"], thread_ts=claim["thread_ts"],
-                            text=text, unfurl_links=False, unfurl_media=False)
-        except (RateLimited, SlackFatal, SlackError) as exc:
-            log("thread note failed: %s" % exc)
+    def any_live_claim(self, msgs, parent_ts):
+        numbers = set()
+        for m in msgs:
+            cm = CLAIM_RE.match(m.get("text") or "") if m.get("user") == self.cfg.bot_id else None
+            parts = claim_key_parts(cm.group(5)) if cm else None
+            if parts and parts[0] == parent_ts:
+                numbers.add(parts[1])
+        return any(self.live_claims(msgs, parent_ts, n) for n in numbers)
 
-    def drop_own_reply(self, claim):
-        ts = claim.get("reply_ts")
-        if not ts:
+    def claim_text(self, key, head_sha):
+        skills = ",".join(self.cfg.review_skills) or "none"
+        return "claiming: %s via %s, skills: %s sha=%s key=%s" % (self.github_login, self.cfg.launch_mode, skills,
+                                                                   head_sha, key)
+
+    def is_mine(self, login):
+        return login.lower() == self.github_login.lower()
+
+    def notify(self, text):
+        if not self.cfg.notify:
             return
+        cmd = ["osascript", "-e", "on run argv", "-e", 'display notification (item 1 of argv) with title '
+               '"agent-review-ready"', "-e", "end run", text]
         try:
-            self.slack.call("chat.delete", channel=claim["channel"], ts=ts)
-        except (SlackError, SlackFatal, RateLimited):
-            try:
-                self.slack.call("chat.update", channel=claim["channel"], ts=ts, text="released")
-            except (SlackError, SlackFatal, RateLimited) as exc:
-                log("could not delete or update own claim reply: %s" % exc)
+            subprocess.run(cmd, capture_output=True)
+        except OSError:
+            pass
 
-    def drop_emoji(self, claim):
-        if claim.get("emoji_added"):
-            try:
-                self.slack.call("reactions.remove", channel=claim["channel"], timestamp=claim["thread_ts"],
-                                name=self.cfg.claim_emoji)
-            except (SlackError, SlackFatal, RateLimited) as exc:
-                log("could not remove emoji: %s" % exc)
-
-    def strip_job_entries(self, key, jobs):
-        jobs[:] = [j for j in jobs if j["job"].get("repo") + "#" + str(j["job"].get("number")) != key]
-
-    def yield_claim(self, key):
-        claim = self.store.state()["claims"].get(key)
-        if not claim:
-            return
-
-        def fn(state, jobs):
-            state["claims"].pop(key, None)
-            self.strip_job_entries(key, jobs)
-        self.drop_own_reply(claim)
-        self.drop_emoji(claim)
-        self.store.update(fn)
-
-    def release_claim(self, key):
-        claim = self.store.state()["claims"].get(key)
-        if not claim or claim["status"] == "released":
-            return
-        self.drop_own_reply(claim)
-        self.drop_emoji(claim)
-
-        def fn(state, jobs):
-            c = state["claims"].get(key)
-            if c:
-                c["status"] = "released"
-                c["updated_at"] = now()
-            self.strip_job_entries(key, jobs)
-        self.store.update(fn)
-
-    def still_winner(self, key, claim):
+    def post_reply(self, channel, thread_ts, text):
+        """Post through /ask, then verify by re-reading the thread. Returns (ts or None, altered)."""
+        query = ask_query(channel, thread_ts, text)
         try:
-            msgs = self.thread(claim["channel"], claim["thread_ts"])
-            valid = self.valid_claims(msgs, claim["thread_ts"])
-        except SlackError as exc:
-            log("claim re-read failed: %s" % exc)
-            raise  # fail closed: unknown winner must not post or start work (main maps SlackError to exit 4)
-        mine = claim.get("reply_ts")
-        return not any(tskey(m["ts"]) < tskey(mine) and m.get("user") != self.cfg.slack_user_id for m in valid)
+            resp = self.api.ask(query)
+            if resp.get("tools_used") != ASK_TOOLS:
+                log("/ask fault: tools_used was %r, expected %r" % (resp.get("tools_used"), ASK_TOOLS))
+            if os.environ.get("AGENT_REVIEW_READY_DEBUG"):
+                log("/ask text: %s" % resp.get("text"))
+        except (Unavailable, BaymaxError) as exc:
+            log("/ask failed (%s); checking whether the post landed" % exc)
+        msgs = self.read_thread(channel, thread_ts, fresh=True)
+        bot = [m for m in msgs if m.get("user") == self.cfg.bot_id and m["ts"] != thread_ts]
+        exact = sorted((m for m in bot if m.get("text") == text), key=lambda m: tskey(m["ts"]))
+        if len(exact) > 1:
+            log("/ask fault: the same reply was posted %d times; the earliest counts" % len(exact))
+        key = text.rsplit("key=", 1)[-1] if text.startswith("claiming:") else text.split(": ", 1)[-1]
+        altered = any(m.get("text") != text and key in (m.get("text") or "") for m in bot)
+        if altered:
+            log("/ask fault: the reply text was altered; it never counts")
+        return (exact[0]["ts"] if exact else None), altered
 
     # -- cycle
     def run_cycle(self):
         self.reset_cycle()
-        self.scan()
-        if self.new_claims_posted:
-            sleep(self.cfg.settle_seconds)
-        self.resolve()
+        self.api.begin_cycle(self.cfg.max_calls, self.cfg.max_asks)
+        try:
+            for phase in (self.maintain, self.scan_channel, self.drive_claims):
+                self.guard(phase)
+            if self.posted:
+                sleep(self.cfg.settle_seconds)
+            self.guard(self.resolve)
+        except BaseException:
+            if self.mode == "once":
+                self.emit()
+            raise
+        finally:
+            self.api.end_cycle()
         return self.emit()
 
-    def scan(self):
-        self.maintain()
-        self.scan_channel()
+    def guard(self, phase):
+        try:
+            phase()
+        except BudgetExhausted:
+            log("call budget exhausted in %s; remaining work waits for later cycles" % phase.__name__)
 
-    # maintenance of existing claims: expiry, orphan gates, stalls, triggers
+    def claims(self):
+        return self.store.state()["claims"]
+
+    def set_claim(self, key, **fields):
+        def fn(state, jobs, out):
+            if key in state["claims"]:
+                state["claims"][key].update(fields, updated_at=now())
+        self.store.update(fn)
+
+    def drop_claim(self, key):
+        self.store.update(lambda s, j, o: s["claims"].pop(key, None))
+
+    # -- maintenance of existing claims
     def maintain(self):
-        state = self.store.state()
-        for key in list(state["claims"]):
-            claim = state["claims"][key]
-            if claim["status"] == "released":
-                if now() - float(claim.get("updated_at", now())) > self.cfg.watch_days * 86400:
-                    self.store.update(lambda s, j, k=key: s["claims"].pop(k, None))
-                continue
-            if claim["status"] == "claiming":
-                continue
-            if now() - tskey(claim["claim_ts"] or claim["thread_ts"])[0] > self.cfg.watch_days * 86400:
-                log("dropping %s after claim_watch_days" % key)
-                self.store.update(lambda s, j, k=key: (s["claims"].pop(k, None), self.strip_job_entries(k, j)))
-                continue
-            self.expire_gate(key, claim)
-            self.stall_check(key)
+        self.store.compact_jobs(now() - self.cfg.watch_days * 86400)
+        for key, c in list(self.claims().items()):
             try:
-                self.check_pr(key)
-            except (GhError, SlackError) as exc:
+                self.maintain_one(key, c)
+            except (GhError, BaymaxError) as exc:
                 log("maintenance for %s failed: %s" % (key, exc))
 
-    def expire_gate(self, key, claim):
-        pg = claim.get("pending_gate")
-        if claim["status"] != "gated" or not pg or pg.get("outcome"):
+    def maintain_one(self, key, c):
+        status = c["status"]
+        if status == "claiming":
+            return
+        if status == "other":
+            if now() - c.get("checked_at", 0) > OTHER_RECHECK_SECONDS:
+                self.recheck_other(key, c)
+            return
+        if status == "released":
+            if c.get("emoji_cleanup"):
+                self.cleanup_emoji(key, c)
+            if now() - float(c.get("updated_at", now())) > self.cfg.watch_days * 86400:
+                self.drop_claim(key)
+            return
+        if status == "releasing":
+            self.finish_release(key)
+            return
+        if now() - tskey(c["claim_ts"] or c["thread_ts"])[0] > self.cfg.watch_days * 86400:
+            log("dropping %s after claim_watch_days" % key)
+            self.drop_claim(key)
+            return
+        if c.get("emoji_pending") and not c.get("emoji_added"):
+            self.ensure_emoji(key)
+        self.expire_gate(key, c)
+        c = self.claims().get(key)
+        if c and c["status"] != "done" or c and not c.get("offline_checked"):
+            pass
+        if not c:
+            return
+        self.stall_check(key)
+        self.check_pr(key)
+
+    def recheck_other(self, key, c):
+        msgs = self.read_thread(c["channel"], c["thread_ts"], fresh=True)
+        _, _, number = parse_key(key)
+        live = self.live_claims(msgs, c["thread_ts"], number)
+        winner = (c.get("winner") or {}).get("key")
+        if any(x["key"] == winner for x in live):
+            self.set_claim(key, checked_at=now())
+        else:
+            log("%s: the earlier claim is gone; the message is claimable again" % key)
+            self.drop_claim(key)
+
+    def expire_gate(self, key, c):
+        pg = c.get("pending_gate")
+        if c["status"] != "gated" or not pg or pg.get("outcome"):
             return
         if now() - pg["started_at"] <= self.cfg.gate_timeout_hours * 3600:
             return
-        self.finish_round(key, pg["job_id"], "timeout")
-        self.say(claim, "agent-review-ready: gate for %s expired without a reply; nothing was posted." % pg["job_id"])
-        self.store.update(lambda s, j: [j.remove(e) for e in list(j) if e["job"]["job_id"].split("#")[0] ==
-                                        pg["job_id"].split("#")[0]])
+        if pg.get("pid") and pid_alive(pg["pid"]):
+            try:
+                os.kill(int(pg["pid"]), signal.SIGTERM)
+            except OSError:
+                pass
+        self.finish_round(key, pg["job_id"], "expired")
+        log("gate for %s expired with nobody waiting; nothing was posted" % pg["job_id"])
 
     def finish_round(self, key, job_id, outcome, **extra):
-        def fn(state, jobs):
+        def fn(state, jobs, out):
             c = state["claims"].get(key)
             if not c:
                 return
@@ -730,54 +897,47 @@ class Watcher:
                 pg["outcome"] = outcome
             if not any(r.get("job_id") == job_id for r in c["rounds"]):
                 c["rounds"].append(dict({"job_id": job_id, "outcome": outcome}, **extra))
-            if c["status"] != "released":  # a released claim stays released; a late gate must not revive it
+            if c["status"] not in ("released", "releasing"):
                 c["status"] = "done"
             c["updated_at"] = now()
         self.store.update(fn)
 
     def stall_check(self, key):
-        for entry in list(self.store.jobs()):
-            job = entry["job"]
-            if job["repo"] + "#" + str(job["number"]) != key or entry["status"] != "reviewing":
-                continue
-            claim = self.store.state()["claims"].get(key)
-            if not claim or claim["status"] != "reviewing":
-                continue
-            if now() - entry["updated_at"] <= STALL_SECONDS:
-                continue
-            if entry["job_id"].endswith("#2"):
-                log("second stall for %s: releasing" % key)
-                self.release_claim(key)
-                continue
-            self.reemit_stalled(entry)
+        c = self.claims().get(key)
+        if not c or c["status"] != "reviewing" or now() - c["updated_at"] <= STALL_SECONDS:
+            return
+        if c["current_job_id"].endswith("#2"):
+            log("second stall for %s: releasing" % key)
+            self.release_claim(key)
+        else:
+            self.reemit_stalled(key, c)
 
-    def reemit_stalled(self, entry):
-        new_job = dict(entry["job"], job_id=entry["job_id"] + "#2")
-        new_job["bundle_dir"] = self.bundle_dir(new_job["job_id"])
+    def reemit_stalled(self, key, c):
+        old = c["current_job_id"]
+        job = dict(job_index(self.store.jobs())[old]["job"], job_id=old + "#2")
 
-        def fn(state, jobs):
-            for e in jobs:
-                if e["job_id"] == entry["job_id"]:
-                    e["status"] = "superseded"
-            jobs.append({"job_id": new_job["job_id"], "job": new_job,
-                         "status": "reviewing" if self.mode == "once" else "queued",
-                         "emitted_at": now(), "updated_at": now()})
+        def fn(state, jobs, out):
+            cc = state["claims"][key]
+            cc.update(current_job_id=job["job_id"], status="reviewing" if self.mode == "once" else "won",
+                      updated_at=now())
+            out.append({"rec": "supersede", "job_id": old, "by": job["job_id"], "at": now()})
+            out.append({"rec": "job", "job_id": job["job_id"], "job": job, "at": now()})
         self.store.update(fn)
-        self.new_jobs.append(new_job)
+        self.new_jobs.append(job)
 
     def check_pr(self, key):
-        claim = self.store.state()["claims"].get(key)
+        claim = self.claims().get(key)
         owner, repo, number = parse_key(key)
         pr = self.gh.api("repos/%s/%s/pulls/%d" % (owner, repo, number))
         if pr.get("state") != "open" or pr.get("merged"):
             log("%s is closed or merged; dropping" % key)
-            self.store.update(lambda s, j: (s["claims"].pop(key, None), self.strip_job_entries(key, j)))
+            self.drop_claim(key)
             return
         author = (pr.get("user") or {}).get("login", "")
-        if author.endswith("[bot]") or claim["status"] in ("claiming", "released"):
+        if author.endswith("[bot]") or claim["status"] not in ("done", "post_failed", "won", "reviewing", "gated"):
             return
         comments = self.gh.api("repos/%s/%s/issues/%d/comments" % (owner, repo, number), paginate=True)
-        base_ts = float(claim["claim_ts"] or 0)
+        baseline = tskey(claim["claim_ts"])[0] - TRIGGER_SLACK_SECONDS
         handled = set(claim.get("handled_comment_ids", []))
         triggers = []
         for c in comments:
@@ -786,67 +946,71 @@ class Watcher:
                 continue
             if (c.get("user") or {}).get("login") != author or c["id"] in handled:
                 continue
-            if parse_iso(c.get("created_at")) < base_ts:
+            if parse_iso(c.get("created_at")) < baseline:
                 continue
             triggers.append(c)
         if not triggers or claim["status"] not in ("done", "post_failed"):
             return
         latest = max(triggers, key=lambda c: c["id"])
-        # A trigger that arrived while this claim was busy (before it finished) was not missed by an offline
-        # watcher, however long the gate took, so only triggers newer than the finish time can be stale.
+        # A trigger that arrived while this claim was busy was not missed by an offline watcher however long the
+        # gate took, so only triggers newer than the finish time can be stale.
         arrived_while_busy = parse_iso(latest["created_at"]) <= float(claim.get("updated_at") or 0)
         if not arrived_while_busy and now() - parse_iso(latest["created_at"]) > self.cfg.gate_timeout_hours * 3600:
-            self.offline_notice(key, claim, latest, author)
+            self.offline_notice(key, comments, latest)
             return
         ids = [c["id"] for c in triggers]
-        self.store.update(lambda s, j: s["claims"][key]["handled_comment_ids"].extend(ids))
+        self.store.update(lambda s, j, o: s["claims"][key]["handled_comment_ids"].extend(ids))
         for cid in sorted(ids):
             try:
                 self.gh.post("repos/%s/%s/issues/%d/comments" % (owner, repo, number),
                              {"body": "agent-review-local ack-trigger %s" % cid})
             except GhError as exc:
                 log("ack-trigger %s failed: %s" % (cid, exc))
-        self.create_job(key, "rereview", trigger_id=latest["id"], head_sha=pr["head"]["sha"])
+        self.create_job(key, "rereview", trigger_id=latest["id"], head_sha=pr["head"]["sha"], base_ref=pr["base"]["ref"])
 
-    def offline_notice(self, key, claim, comment, author_login):
-        marker = "trigger %s" % comment["id"]
-        try:
-            msgs = self.thread(claim["channel"], claim["thread_ts"])
-        except SlackError:
-            msgs = []
-        if not any("agent-review-local" in (m.get("text") or "") and marker in (m.get("text") or "") for m in msgs):
-            self.say(claim, "<@%s> <@%s> agent-review-local %s arrived while this reviewer's watcher was offline "
-                            "and was not reviewed; releasing the claim. Repost the PR link for a new claim."
-                     % (claim.get("author_slack_id", ""), self.cfg.slack_user_id, marker))
+    def offline_notice(self, key, comments, comment):
+        owner, repo, number = parse_key(key)
+        text = "agent-review-local offline-release %s" % comment["id"]
+        if not any((c.get("body") or "").strip() == text for c in comments):
+            try:
+                self.gh.post("repos/%s/%s/issues/%d/comments" % (owner, repo, number), {"body": text})
+            except GhError as exc:
+                log("offline-release comment failed: %s" % exc)
         self.release_claim(key)
 
     # -- channel scan and claiming
     def scan_channel(self):
         oldest = now() - self.cfg.lookback_hours * 3600
-        used = 0
-        history = self.slack.pages("conversations.history", "messages", channel=self.cfg.channel_id,
-                                   oldest="%.6f" % oldest, limit=200)
+        history = []
+        try:
+            for m in self.api.pages({"channel": self.cfg.channel_id, "oldest": "%.6f" % oldest, "limit": 200}):
+                history.append(m)
+        except BudgetExhausted:
+            log("call budget exhausted while reading channel history")
+        history.sort(key=lambda m: tskey(m["ts"]))  # oldest first, so none ages out of the lookback unread
         for msg in history:
-            pending = self.pending_prs(msg)
-            if not pending:
-                continue
-            if used >= self.cfg.max_messages:
-                break
-            used += 1
-            for owner, repo, number in pending:
+            self.note_stray(msg)
+            for owner, repo, number in self.pending_prs(msg):
                 try:
                     self.claim_pr(msg, owner, repo, number)
-                except (GhError, SlackError) as exc:
+                except (GhError, BaymaxError) as exc:
                     log("claim of %s failed: %s" % (pr_key(owner, repo, number), exc))
+
+    def note_stray(self, msg):
+        text = msg.get("text") or ""
+        if msg.get("user") == self.cfg.bot_id and (CLAIM_RE.match(text) or RELEASE_RE.match(text)) \
+                and msg["ts"] not in self._strays:
+            self._strays.add(msg["ts"])
+            log("stray bot post outside a thread at ts %s (undeletable): %s" % (msg["ts"], text[:60]))
 
     def pending_prs(self, msg):
         ts = msg.get("ts")
         if not ts or (msg.get("thread_ts") and msg["thread_ts"] != ts):
             return []
-        if msg.get("subtype") in IGNORED_SUBTYPES:
+        if msg.get("subtype") in IGNORED_SUBTYPES or msg.get("user") == self.cfg.bot_id:
             return []
         out = []
-        claims = self.store.state()["claims"]
+        claims = self.claims()
         for host, owner, repo, number in extract_pr_refs(msg.get("text")):
             if host != "github.com":
                 log("ignoring non-github.com PR link host %s" % host)
@@ -854,13 +1018,11 @@ class Watcher:
             if not self.cfg.repo_allowed("%s/%s" % (owner, repo)):
                 log("ignoring %s/%s#%d: not in repo_allowlist" % (owner, repo, number))
                 continue
-            if msg.get("user") == self.cfg.slack_user_id:
-                continue
             key = pr_key(owner, repo, number)
-            claim = claims.get(key)
-            if claim:
-                if claim["status"] != "released" or tskey(ts) <= tskey(claim["thread_ts"]):
-                    if claim["status"] != "released":
+            entry = claims.get(key)
+            if entry:
+                if entry["status"] != "released" or tskey(ts) <= tskey(entry["thread_ts"]):
+                    if entry["thread_ts"] != ts:
                         log("%s already has a claim entry; skipping message %s" % (key, ts))
                     continue
             elif msg.get("edited"):
@@ -868,6 +1030,15 @@ class Watcher:
                 continue
             out.append((owner, repo, number))
         return out
+
+    def new_entry(self, msg, status, claim_key, pr, **extra):
+        entry = {"status": status, "claim_ts": None, "claim_key": claim_key, "attempt": 1,
+                 "thread_ts": msg["ts"], "channel": self.cfg.channel_id, "emoji_added": False,
+                 "updated_at": now(), "pending_gate": None, "rounds": [], "handled_comment_ids": [], "round": 0,
+                 "head_sha": pr["head"]["sha"], "base_ref": (pr.get("base") or {}).get("ref", ""),
+                 "current_job_id": None, "verified": False}
+        entry.update(extra)
+        return entry
 
     def claim_pr(self, msg, owner, repo, number):
         key = pr_key(owner, repo, number)
@@ -885,108 +1056,183 @@ class Watcher:
         if head_repo.lower() != ("%s/%s" % (owner, repo)).lower():
             log("skipping %s: fork or deleted head repo" % key)
             return
-        if (pr.get("user") or {}).get("login", "").lower() == self.github_login.lower():
+        if self.is_mine((pr.get("user") or {}).get("login", "")):
             return
         channel, ts = self.cfg.channel_id, msg["ts"]
-        replies = self.thread(channel, ts) if msg.get("reply_count") else []
-        valid = self.valid_claims(replies, ts)
-        if valid:
-            used = {c.get("reply_ts") for k, c in self.store.state()["claims"].items() if k != key}
-            mine = [m for m in valid if m.get("user") == self.cfg.slack_user_id and m["ts"] not in used]
-            others = [m for m in valid if m.get("user") != self.cfg.slack_user_id]
-            if others and (not mine or tskey(others[0]["ts"]) < tskey(mine[0]["ts"])):
-                log("%s already claimed by %s" % (key, others[0].get("user")))
-                return
-            if mine:
-                self.record_claim(key, msg, mine[0]["ts"], pr)  # adopt our own orphaned reply
-                return
-        reactions = self.slack.call("reactions.get", channel=channel, timestamp=ts)
-        # Only another person's emoji means a human claimed it; ours stays on the parent after a sibling PR
-        # in the same message resolves, and must not block the remaining siblings.
-        human_emoji = any(
-            r.get("name") == self.cfg.claim_emoji
-            and any(u != self.cfg.slack_user_id for u in (r.get("users") or [None]))
-            for r in (reactions.get("message") or {}).get("reactions", []))
-        if human_emoji:
+        live = self.live_claims(self.read_thread(channel, ts), ts, number)
+        mine = [c for c in live if self.is_mine(c["login"])]
+        others = [c for c in live if not self.is_mine(c["login"])]
+        if mine and (not others or tskey(mine[0]["ts"]) < tskey(others[0]["ts"])):
+            entry = self.new_entry(msg, "claiming", mine[0]["key"], pr, verified=True, claim_ts=mine[0]["ts"],
+                                   attempt=claim_key_parts(mine[0]["key"])[2])
+        elif others:
+            log("%s already claimed by %s" % (key, others[0]["login"]))
+            entry = self.new_entry(msg, "other", None, pr, checked_at=now(),
+                                   winner={"login": others[0]["login"], "key": others[0]["key"], "ts": others[0]["ts"]})
+        elif self.human_emoji(channel, ts):
             log("%s has the claim emoji but no claim reply; treating as human-claimed" % key)
-            return
-        posted = self.slack.call("chat.postMessage", channel=channel, thread_ts=ts, text=self.cfg.claim_text(),
-                                 unfurl_links=False, unfurl_media=False)
-        self.record_claim(key, msg, posted["ts"], pr)
-        self.new_claims_posted = True
+            entry = self.new_entry(msg, "other", None, pr, checked_at=now(),
+                                   winner={"login": "human-emoji", "key": None, "ts": None})
+        else:
+            entry = self.new_entry(msg, "claiming", "%s-%s-%d-1" % (self.github_login, ts, number), pr)
+        self.store.update(lambda s, j, o: s["claims"].__setitem__(key, entry))
 
-    def record_claim(self, key, msg, reply_ts, pr):
-        entry = {"status": "claiming", "claim_ts": None, "thread_ts": msg["ts"], "channel": self.cfg.channel_id,
-                 "reply_ts": reply_ts, "emoji_added": False, "updated_at": now(), "pending_gate": None,
-                 "rounds": [], "handled_comment_ids": [], "author_slack_id": msg.get("user", ""),
-                 "head_sha": pr["head"]["sha"], "round": 0}
-        self.store.update(lambda s, j: s["claims"].__setitem__(key, entry))
+    def human_emoji(self, channel, ts):
+        res = self.api.tool("get_slack_reactions", {"channel": channel, "timestamp": ts})
+        for r in res.get("reactions", []):
+            if r.get("name") != self.cfg.claim_emoji:
+                continue
+            users = r.get("users") or []
+            if any(u != self.cfg.bot_id for u in users):
+                return True
+            if r.get("count", len(users)) > len(users) and self.cfg.bot_id not in users:
+                return True
+        return False
+
+    def drive_claims(self):
+        entries = [(k, c) for k, c in self.claims().items() if c["status"] == "claiming" and not c["verified"]]
+        for key, c in sorted(entries, key=lambda kc: tskey(kc[1]["thread_ts"])):
+            try:
+                self.drive_claim(key, c)
+            except AskBudgetExhausted:
+                log("max_asks_per_cycle reached; remaining claims post next cycle")
+                return
+            except BaymaxError as exc:
+                log("claim post for %s failed: %s" % (key, exc))
+
+    def drive_claim(self, key, c):
+        _, _, number = parse_key(key)
+        channel, ts = c["channel"], c["thread_ts"]
+        live = self.live_claims(self.read_thread(channel, ts), ts, number)
+        mine = [x for x in live if self.is_mine(x["login"])]
+        others = [x for x in live if not self.is_mine(x["login"])]
+        if mine and (not others or tskey(mine[0]["ts"]) < tskey(others[0]["ts"])):
+            self.set_claim(key, verified=True, claim_ts=mine[0]["ts"], claim_key=mine[0]["key"])
+            return
+        if others:
+            log("%s already claimed by %s" % (key, others[0]["login"]))
+            self.set_claim(key, status="other", checked_at=now(),
+                           winner={"login": others[0]["login"], "key": others[0]["key"], "ts": others[0]["ts"]})
+            return
+        text = self.claim_text(c["claim_key"], c["head_sha"])
+        reply_ts, altered = self.post_reply(channel, ts, text)  # the claiming entry was written before this call
+        if reply_ts:
+            self.posted = True
+            self.set_claim(key, verified=True, claim_ts=reply_ts)
+        elif altered:
+            n = c["attempt"] + 1
+            self.set_claim(key, attempt=n, claim_key="%s-%s-%d-%d" % (self.github_login, ts, number, n))
+        else:
+            log("claim reply for %s not found after /ask; retrying next cycle with the same key" % key)
 
     def resolve(self):
-        for key, claim in list(self.store.state()["claims"].items()):
-            if claim["status"] != "claiming":
+        for key, c in list(self.claims().items()):
+            if c["status"] != "claiming" or not c["verified"]:
                 continue
             try:
-                self.resolve_one(key, claim)
-            except SlackError as exc:
+                self.resolve_one(key, c)
+            except BaymaxError as exc:
                 log("could not resolve claim for %s: %s" % (key, exc))
 
-    def resolve_one(self, key, claim):
-        msgs = self.thread(claim["channel"], claim["thread_ts"])
-        valid = self.valid_claims(msgs, claim["thread_ts"])
-        mine = claim["reply_ts"]
-        if any(tskey(m["ts"]) < tskey(mine) and m.get("user") != self.cfg.slack_user_id for m in valid):
-            log("lost the claim race for %s; yielding" % key)
-            self.yield_claim(key)
+    def resolve_one(self, key, c):
+        _, _, number = parse_key(key)
+        live = self.live_claims(self.read_thread(c["channel"], c["thread_ts"], fresh=True), c["thread_ts"], number)
+        if not live:
+            log("own claim reply for %s is gone or voided; dropping the entry" % key)
+            self.drop_claim(key)
             return
-        if not any(m["ts"] == mine for m in valid):
-            log("own claim reply for %s is gone; dropping the entry" % key)
-            self.store.update(lambda s, j: s["claims"].pop(key, None))
+        first = live[0]
+        if first["key"] == c["claim_key"] or self.is_mine(first["login"]):
+            self.set_claim(key, claim_key=first["key"] if self.is_mine(first["login"]) else c["claim_key"],
+                           claim_ts=first["ts"] if self.is_mine(first["login"]) else c["claim_ts"])
+            self.ensure_emoji(key)
+            self.set_claim(key, status="won")
+            self.create_job(key, "review")
             return
-        info = self.slack.call("reactions.get", channel=claim["channel"], timestamp=claim["thread_ts"])
-        names = [r.get("name") for r in (info.get("message") or {}).get("reactions", [])]
-        added = False
-        if self.cfg.claim_emoji not in names:
-            try:
-                self.slack.call("reactions.add", channel=claim["channel"], timestamp=claim["thread_ts"],
-                                name=self.cfg.claim_emoji)
-                added = True
-            except SlackError as exc:
-                if exc.code != "already_reacted":
-                    raise
+        log("lost the claim race for %s to %s" % (key, first["login"]))
+        self.set_claim(key, status="other", checked_at=now(), emoji_pending=False,
+                       winner={"login": first["login"], "key": first["key"], "ts": first["ts"]})
 
-        def fn(state, jobs):
-            c = state["claims"][key]
-            c.update(status="won", claim_ts=mine, emoji_added=added, updated_at=now())
-        self.store.update(fn)
-        self.create_job(key, "review", head_sha=claim["head_sha"])
+    # -- emoji
+    def bot_has_emoji(self, channel, ts):
+        res = self.api.tool("get_slack_reactions", {"channel": channel, "timestamp": ts})
+        return any(r.get("name") == self.cfg.claim_emoji and self.cfg.bot_id in (r.get("users") or [])
+                   for r in res.get("reactions", []))
+
+    def ensure_emoji(self, key):
+        c = self.claims()[key]
+        if c.get("emoji_added"):
+            return
+        channel, ts = c["channel"], c["thread_ts"]
+        if not self.bot_has_emoji(channel, ts):
+            self.set_claim(key, emoji_pending=True)
+            try:
+                self.api.tool("add_slack_reaction", {"channel": channel, "timestamp": ts,
+                                                     "name": self.cfg.claim_emoji}, retry=False)
+            except Unavailable as exc:
+                log("add reaction outcome unknown (%s); re-reading" % exc)
+                if not self.bot_has_emoji(channel, ts):
+                    return  # stays emoji_pending; the next cycle re-reads
+        self.set_claim(key, emoji_added=True, emoji_pending=False)
+
+    def remove_emoji(self, c):
+        """Remove the shared bot emoji. Returns True when it is gone (removed=false counts)."""
+        try:
+            self.api.tool("remove_slack_reaction", {"channel": c["channel"], "timestamp": c["thread_ts"],
+                                                    "name": self.cfg.claim_emoji}, retry=False)
+            return True
+        except Unavailable as exc:
+            log("remove reaction outcome unknown (%s); re-reading" % exc)
+            return not self.bot_has_emoji(c["channel"], c["thread_ts"])
+
+    def cleanup_emoji(self, key, c):
+        msgs = self.read_thread(c["channel"], c["thread_ts"], fresh=True)
+        if self.any_live_claim(msgs, c["thread_ts"]) or self.remove_emoji(c):
+            self.set_claim(key, emoji_cleanup=False, emoji_added=False)
+
+    # -- release
+    def release_claim(self, key):
+        c = self.claims().get(key)
+        if not c or c["status"] == "released":
+            return True
+        self.set_claim(key, status="releasing")
+        return self.finish_release(key)
+
+    def finish_release(self, key):
+        c = self.claims()[key]
+        try:
+            ts, _ = self.post_reply(c["channel"], c["thread_ts"], "released: %s" % c["claim_key"])
+        except AskBudgetExhausted:
+            log("max_asks_per_cycle reached; release of %s retries next cycle" % key)
+            return False
+        if not ts:
+            log("release note for %s not verified; status stays releasing" % key)
+            return False
+        self.set_claim(key, status="released", emoji_cleanup=True)
+        self.cleanup_emoji(key, self.claims()[key])
+        return True
 
     # -- jobs
-    def bundle_dir(self, job_id):
-        return os.path.join(self.cfg.state_dir, "jobs", safe_id(job_id))
-
-    def create_job(self, key, kind, trigger_id=None, head_sha=None):
+    def create_job(self, key, kind, trigger_id=None, head_sha=None, base_ref=None):
         owner, repo, number = parse_key(key)
         holder = {}
 
-        def fn(state, jobs):
+        def fn(state, jobs, out):
             c = state["claims"][key]
-            c["round"] = c.get("round", 0) + 1
+            c["round"] += 1
             job_id = "%s-%s-%d-%s-r%d" % (owner, repo, number, c["claim_ts"], c["round"])
             if kind == "rereview":
                 job_id += "-c%s" % trigger_id
             job = {"schema": SCHEMA, "job_id": job_id, "kind": kind,
                    "pr_url": "https://github.com/%s/%s/pull/%d" % (owner, repo, number),
                    "repo": "%s/%s" % (owner, repo), "number": number, "head_sha": head_sha or c["head_sha"],
-                   "channel": c["channel"], "thread_ts": c["thread_ts"], "claim_ts": c["claim_ts"],
-                   "review_skills": list(self.cfg.review_skills), "human_gate": self.cfg.human_gate,
-                   "trigger_comment_id": trigger_id, "reviewer_slack_id": self.cfg.slack_user_id,
-                   "bundle_dir": self.bundle_dir(job_id)}
-            c["status"] = "reviewing" if self.mode == "once" else "won"
-            c["updated_at"] = now()
-            if not any(e["job_id"] == job_id for e in jobs):
-                jobs.append({"job_id": job_id, "job": job, "status": "reviewing" if self.mode == "once" else "queued",
-                             "emitted_at": now(), "updated_at": now()})
+                   "base_ref": base_ref or c["base_ref"], "channel": c["channel"], "thread_ts": c["thread_ts"],
+                   "claim_ts": c["claim_ts"], "review_skills": list(self.cfg.review_skills),
+                   "human_gate": self.cfg.human_gate, "trigger_comment_id": trigger_id}
+            c.update(status="reviewing" if self.mode == "once" else "won", current_job_id=job_id,
+                     head_sha=job["head_sha"], base_ref=job["base_ref"], updated_at=now())
+            if job_id not in job_index(jobs):
+                out.append({"rec": "job", "job_id": job_id, "job": job, "at": now()})
             holder["job"] = job
         self.store.update(fn)
         self.new_jobs.append(holder["job"])
@@ -995,120 +1241,95 @@ class Watcher:
     def emit(self):
         printed = list(self.new_jobs)
         if self.mode == "loop":
+            state, records = self.store.load()
             seen = {j["job_id"] for j in printed}
-            for entry in self.store.jobs():
-                if entry["status"] == "queued" and entry["job_id"] not in seen:
-                    printed.append(entry["job"])
+            for jid, e in job_index(records).items():
+                c = state["claims"].get(e["job"]["repo"] + "#" + str(e["job"]["number"]))
+                if c and c["status"] == "won" and c["current_job_id"] == jid and not e["acked"] \
+                        and not e["superseded"] and jid not in seen:
+                    printed.append(e["job"])
         for job in printed:
             print(json.dumps(job, sort_keys=True), flush=True)
-        if self.mode == "loop" and self.cfg.notify:
+        if self.mode == "loop":
             for job in self.new_jobs:
-                self.notify(job)
+                self.notify("Review ready: %s" % job["pr_url"])
         return printed
-
-    def notify(self, job, text=None):
-        text = text or "Review ready: %s" % job["pr_url"]
-        try:
-            subprocess.run(["osascript", "-e", 'display notification %s with title "agent-review-ready"'
-                            % json.dumps(text)], capture_output=True)
-        except OSError:
-            pass
 
     # -- agent-facing commands
     def require_job(self, job_id):
-        for e in self.store.jobs():
-            if e["job_id"] == job_id:
-                return e
-        raise Exit(1, "unknown job_id %s" % job_id)
+        entry = job_index(self.store.jobs()).get(job_id)
+        if not entry:
+            raise Exit(1, "unknown job_id %s" % job_id)
+        return entry
 
-    def cmd_next_job(self):
-        while True:
-            entry = next((e for e in self.store.jobs() if e["status"] == "queued"), None)
-            if not entry:
-                return 0
-            job = entry["job"]
-            key = job["repo"] + "#" + str(job["number"])
-            claim = self.store.state()["claims"].get(key)
-            if not claim:
-                self.store.update(lambda s, j, e=entry: j.remove(next(x for x in j if x["job_id"] == e["job_id"])))
+    def job_key(self, entry):
+        return entry["job"]["repo"] + "#" + str(entry["job"]["number"])
+
+    def yield_claim(self, key):
+        self.drop_claim(key)
+        print("yielded")
+        return 6
+
+    def still_winner(self, key, claim):
+        """Re-read the claim thread; a read error fails closed (the caller exits 4)."""
+        _, _, number = parse_key(key)
+        live = self.live_claims(self.read_thread(claim["channel"], claim["thread_ts"], fresh=True),
+                                claim["thread_ts"], number)
+        return bool(live) and live[0]["key"] == claim["claim_key"]
+
+    def cmd_next_job(self, job_id=None):
+        records = self.store.jobs()
+        for jid, e in job_index(records).items():
+            if e["acked"] or e["superseded"] or (job_id and jid != job_id):
+                continue
+            key = self.job_key(e)
+            claim = self.claims().get(key)
+            if not claim or claim["current_job_id"] != jid:
+                continue
+            if not (claim["status"] == "won" or (job_id and claim["status"] in ("reviewing", "gated"))):
                 continue
             if not self.still_winner(key, claim):
                 log("yielding %s to an earlier claim" % key)
-                self.yield_claim(key)
-                print("yielded")
-                return 6
+                return self.yield_claim(key)
             owner, repo, number = parse_key(key)
             pr = self.gh.api("repos/%s/%s/pulls/%d" % (owner, repo, number))
             if pr.get("state") != "open" or pr.get("merged"):
-                self.store.update(lambda s, j, k=key: (s["claims"].pop(k, None), self.strip_job_entries(k, j)))
+                self.drop_claim(key)
                 continue
             sha = pr["head"]["sha"]
 
-            def fn(state, jobs, e=entry):
-                out = None
-                for x in jobs:
-                    if x["job_id"] == e["job_id"] and x["status"] == "queued":
-                        x["status"] = "reviewing"
-                        x["updated_at"] = now()
-                        x["job"]["head_sha"] = sha
-                        x["job"]["human_gate"] = self.cfg.human_gate
-                        out = x["job"]
-                c = state["claims"].get(key)
-                if c and c["status"] in ("won", "reviewing"):
+            def fn(state, jobs, out, key=key):
+                c = state["claims"][key]
+                c.update(head_sha=sha, base_ref=pr["base"]["ref"], updated_at=now())
+                if c["status"] == "won":
                     c["status"] = "reviewing"
-                    c["updated_at"] = now()
-                return out
-            job = self.store.update(fn)
-            if job is None:
-                continue  # another next-job caller took it first
-            print(json.dumps(job, sort_keys=True))
+            self.store.update(fn)
+            print(json.dumps(dict(e["job"], head_sha=sha, base_ref=pr["base"]["ref"], human_gate=self.cfg.human_gate),
+                             sort_keys=True))
             return 0
-
-    def cmd_prepare_diff(self, job_id):
-        entry = self.require_job(job_id)
-        job = entry["job"]
-        owner, repo, number = parse_key(job["repo"] + "#" + str(job["number"]))
-        pr = self.gh.api("repos/%s/%s/pulls/%d" % (owner, repo, number))
-        base = pr["base"]["ref"]
-        diff = self.gh.api("repos/%s/%s/compare/%s...%s" % (owner, repo, urllib.parse.quote(base, safe="/"),
-                                                                   job["head_sha"]),
-                           accept="application/vnd.github.v3.diff")
-        meta = {"pr_url": job["pr_url"], "owner": owner, "repo": repo, "pr": number, "title": pr.get("title", ""),
-                "base_ref": base, "head_sha": job["head_sha"], "author": (pr.get("user") or {}).get("login", "")}
-        bundle = self.bundle_dir(job_id)
-        atomic_write(os.path.join(bundle, "pr.diff"), diff)
-        atomic_write(os.path.join(bundle, "meta.json"), json.dumps(meta, indent=1, sort_keys=True))
-        print(bundle)
+        if job_id:
+            raise Exit(1, "unknown or finished job_id %s" % job_id)
         return 0
 
     def cmd_heartbeat(self, job_id):
-        entry = self.require_job(job_id)
-        key = entry["job"]["repo"] + "#" + str(entry["job"]["number"])
-
-        def fn(state, jobs):
-            for e in jobs:
-                if e["job_id"] == job_id:
-                    e["updated_at"] = now()
-            c = state["claims"].get(key)
-            if c:
-                c["updated_at"] = now()
-        self.store.update(fn)
+        key = self.job_key(self.require_job(job_id))
+        self.store.update(lambda s, j, o: s["claims"].get(key, {}).update(updated_at=now()))
         return 0
 
     def cmd_ack(self, job_id, outcome=None):
-        entry = self.require_job(job_id)
-        job = entry["job"]
-        key = job["repo"] + "#" + str(job["number"])
+        self.require_job(job_id)
         base = job_id.split("#")[0]
-        holder = {}
+        key = self.job_key(self.require_job(job_id))
 
-        def fn(state, jobs):
-            jobs[:] = [e for e in jobs if e["job_id"].split("#")[0] != base]
+        def fn(state, jobs, out):
+            idx = job_index(jobs)
+            for jid in (base, base + "#2"):
+                if jid in idx and not idx[jid]["acked"]:
+                    out.append({"rec": "ack", "job_id": jid, "at": now()})
             c = state["claims"].get(key)
             if not c:
                 return
-            holder["claim"] = dict(c)
-            if c["status"] in ("won", "reviewing", "gated"):
+            if (c.get("current_job_id") or "").split("#")[0] == base and c["status"] in ("won", "reviewing", "gated"):
                 pg = c.get("pending_gate") or {}
                 got = outcome or (pg.get("outcome") if pg.get("job_id") == job_id else None) or "acked"
                 if not any(r.get("job_id") == job_id for r in c["rounds"]):
@@ -1118,269 +1339,217 @@ class Watcher:
                 c["pending_gate"] = None
             c["updated_at"] = now()
         self.store.update(fn)
-        notes = {"no-findings": "no findings; nothing was posted.",
-                 "all-skills-failed": "every review skill failed; nothing was posted."}
-        if outcome in notes and holder.get("claim"):
-            self.say(holder["claim"], "agent-review-ready: review for %s: %s" % (job_id, notes[outcome]))
+        if outcome:
+            self.notify("agent-review-ready: %s for %s; nothing was posted" % (outcome, job_id))
         return 0
 
     def cmd_release(self, pr_url):
         owner, repo, number = parse_pr_url(pr_url)
         key = pr_key(owner, repo, number)
-        claim = self.store.state()["claims"].get(key)
+        claim = self.claims().get(key)
         if not claim:
             raise Exit(1, "no claim for %s" % pr_url)
         if claim["status"] == "released":
             return 0
-        self.release_claim(key)
-        return 0
+        if claim["status"] in ("claiming", "other"):
+            raise Exit(1, "%s is not an active claim (status %s)" % (pr_url, claim["status"]))
+        return 0 if self.release_claim(key) else 4
 
     # -- gate
-    def dm_channel(self):
-        return self.slack.call("conversations.open", users=self.cfg.slack_user_id)["channel"]["id"]
-
-    def find_dm(self, channel, job_id):
-        for m in self.slack.pages("conversations.history", "messages", channel=channel, limit=100):
-            if (m.get("text") or "").startswith("agent-review-ready gate: %s" % job_id) \
-                    and m.get("user") == self.cfg.slack_user_id:
-                return m["ts"]
-        return None
+    def gate_claim(self, job_id):
+        entry = self.require_job(job_id)
+        key = self.job_key(entry)
+        claim = self.claims().get(key)
+        if not claim:
+            raise Exit(1, "no claim for %s" % key)
+        return entry, key, claim
 
     def cmd_gate_wait(self, job_id, findings_path):
-        entry = self.require_job(job_id)
-        job = entry["job"]
-        key = job["repo"] + "#" + str(job["number"])
+        entry, key, _ = self.gate_claim(job_id)
         data, digest = load_findings(findings_path)
         path = os.path.realpath(findings_path)
-        resumed = {}
+        if not self.cfg.human_gate:
+            raise Exit(1, "human_gate is false in the config; skip gate-wait and run post")
+        if platform() != "darwin":
+            raise Exit(1, "human_gate needs the local osascript dialog (plan D10), which needs macOS")
+        if not shutil.which("osascript"):
+            raise Exit(1, "osascript not found; the gate dialog cannot open (pending_gate left intact)")
 
-        def begin(state, jobs):
-            c = state["claims"].get(key)
-            if not c:
-                raise Exit(1, "no claim for %s" % key)
+        def begin(state, jobs, out):
+            c = state["claims"][key]
             pg = c.get("pending_gate")
             if pg and pg.get("job_id") == job_id:
-                if pg["digest"] != digest or pg["findings_path"] != path:
+                if pg["findings_sha256"] != digest or pg["findings_path"] != path:
                     raise Exit(1, "findings differ from the file recorded for this gate")
-                resumed["yes"] = True
                 return dict(pg)
-            c["pending_gate"] = {"job_id": job_id, "dm_pending": True, "dm_ts": None, "dm_channel": None,
-                                 "outcome": None, "findings_path": path, "digest": digest, "started_at": now(),
-                                 "own_ts": [], "seen_ts": [], "notice_ts": None}
-            c["status"] = "gated"
-            c["updated_at"] = now()
+            c["pending_gate"] = {"job_id": job_id, "outcome": None, "findings_path": path,
+                                 "findings_sha256": digest, "started_at": now(), "pid": None, "error": None}
+            c.update(status="gated", updated_at=now())
             return dict(c["pending_gate"])
         pg = self.store.update(begin)
-        if pg["outcome"]:
-            print(pg["outcome"])
-            return 0
-        claim = self.store.state()["claims"].get(key)
-        if not claim:
-            raise Exit(6, "claim for %s vanished before the gate started" % key)
-
-        def record(**fields):
-            def fn(state, jobs):
-                p = (state["claims"].get(key) or {}).get("pending_gate")
-                if not p:
-                    return
-                for k, v in fields.items():
-                    if k.startswith("own+"):
-                        p["own_ts"].append(v)
-                    elif k.startswith("seen+"):
-                        p["seen_ts"].append(v)
-                    else:
-                        p[k] = v
-            self.store.update(fn)
-
-        def guarded(call):
-            while True:
-                try:
-                    return call()
-                except RateLimited as exc:
-                    sleep(min(exc.retry_after, RETRY_AFTER_CAP))
-                except SlackFatal as exc:
-                    log("gate-wait: transient Slack error, still waiting: %s" % exc)
-                    sleep(5)
-        if pg["dm_pending"]:
-            channel = pg["dm_channel"] or guarded(self.dm_channel)
-            record(dm_channel=channel)
-            ts = guarded(lambda: self.find_dm(channel, job_id)) if resumed else None
-            if ts is None:
-                text = render_gate_text(job_id, job["pr_url"], data.get("body", ""), data.get("findings", []))
-                if len(text) <= GATE_CHUNK:
-                    ts = guarded(lambda: self.slack.call("chat.postMessage", channel=channel, text=text,
-                                                         unfurl_links=False)["ts"])
-                    record(dm_ts=ts, **{"own+": ts})
-                else:
-                    head = "agent-review-ready gate: %s\n%s\nThe review text follows in this thread; reply here " \
-                           "with `post` or `discard`." % (job_id, job["pr_url"])
-                    ts = guarded(lambda: self.slack.call("chat.postMessage", channel=channel, text=head,
-                                                         unfurl_links=False)["ts"])
-                    record(dm_ts=ts, **{"own+": ts})
-                    parts = split_chunks(text, GATE_CHUNK - 20)
-                    for i, part in enumerate(parts, 1):
-                        cts = guarded(lambda: self.slack.call(
-                            "chat.postMessage", channel=channel, thread_ts=ts, unfurl_links=False,
-                            text="part %d/%d\n%s" % (i, len(parts), part))["ts"])
-                        record(**{"own+": cts})
-            else:
-                record(dm_ts=ts, **{"own+": ts})
-            record(dm_pending=False)
-        claim = self.store.state()["claims"].get(key)
-        pg = (claim or {}).get("pending_gate")
-        if not claim or not pg:
-            raise Exit(6, "claim for %s vanished while waiting for the gate" % key)
-        if not pg.get("notice_ts"):
-            try:
-                link = self.slack.call("chat.getPermalink", channel=pg["dm_channel"],
-                                       message_ts=pg["dm_ts"]).get("permalink", "")
-            except SlackError:
-                link = "(DM %s)" % pg["dm_channel"]
-            note = guarded(lambda: self.slack.call(
-                "chat.postMessage", channel=claim["channel"], thread_ts=claim["thread_ts"], unfurl_links=False,
-                text="<@%s> gate pending for %s: %s" % (self.cfg.slack_user_id, job_id, link)))
-            record(notice_ts=note["ts"])
-            if self.cfg.notify:  # the DM and thread note are self-messages and never alert; this does
-                self.notify(job, "Gate pending: %s" % job["pr_url"])
-        outcome = self.poll_gate(key, job_id, guarded, record)
-        if outcome in ("discard", "timeout"):
-            self.finish_round(key, job_id, outcome)
-            self.say(claim, "agent-review-ready: review for %s %s; nothing was posted." % (job_id, outcome))
-        print(outcome)
+        if not pg["outcome"] and not (pg.get("pid") and pid_alive(pg["pid"])):
+            proc = subprocess.Popen([sys.executable, os.path.abspath(__file__), "gate-run", "--job", job_id,
+                                     "--config", self.cfg.path], stdin=subprocess.DEVNULL,
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            self.update_gate(key, job_id, lambda g: g.get("outcome") or g.update(pid=proc.pid, error=None))
+        print(self.wait_gate(key, job_id))
         return 0
 
-    def poll_gate(self, key, job_id, guarded, record):
+    def update_gate(self, key, job_id, fn):
+        def run(state, jobs, out):
+            g = (state["claims"].get(key) or {}).get("pending_gate")
+            if g and g.get("job_id") == job_id:
+                fn(g)
+        self.store.update(run)
+
+    def wait_gate(self, key, job_id):
+        deadline = time.monotonic() + float(os.environ.get("AGENT_REVIEW_READY_GATE_WAIT", GATE_WAIT_SECONDS))
         while True:
-            claim = self.store.state()["claims"].get(key)
-            pg = (claim or {}).get("pending_gate")
-            if not pg or claim["status"] == "released":
-                raise Exit(6, "claim for %s is gone or released; stop work on this job" % key)
+            pg = (self.claims().get(key) or {}).get("pending_gate")
+            if not pg or pg.get("job_id") != job_id:
+                raise Exit(6, "claim for %s is gone; stop work on this job" % key)
             if pg.get("outcome"):
                 return pg["outcome"]
-            if now() - pg["started_at"] > self.cfg.gate_timeout_hours * 3600:
-                record(outcome="timeout")
-                return "timeout"
-            replies = guarded(lambda: self.thread(pg["dm_channel"], pg["dm_ts"]))
-            for m in sorted(replies, key=lambda m: tskey(m["ts"])):
-                text = (m.get("text") or "")
-                if m["ts"] == pg["dm_ts"] or m["ts"] in pg["own_ts"] or m["ts"] in pg["seen_ts"]:
-                    continue
-                if m.get("user") != self.cfg.slack_user_id:
-                    continue
-                if CHUNK_RE.match(text) or text.strip() == REASK_TEXT:
-                    continue
-                if text.strip() in ("post", "discard"):
-                    record(outcome=text.strip())
-                    return text.strip()
-                record(**{"seen+": m["ts"]})
-                ask = guarded(lambda: self.slack.call("chat.postMessage", channel=pg["dm_channel"],
-                                                      thread_ts=pg["dm_ts"], text=REASK_TEXT))
-                record(**{"own+": ask["ts"]})
-            sleep(GATE_POLL_SECONDS)
+            if pg.get("error"):
+                err = pg["error"]
+                self.update_gate(key, job_id, lambda g: g.update(error=None, pid=None))
+                raise Exit(1, "gate dialog failed: %s (pending_gate kept; rerun gate-wait)" % err)
+            if pg.get("pid") and not pid_alive(pg["pid"]):
+                pg2 = (self.claims().get(key) or {}).get("pending_gate") or {}
+                if not pg2.get("outcome") and not pg2.get("error"):
+                    self.update_gate(key, job_id, lambda g: g.update(pid=None))
+                    raise Exit(1, "gate process exited without an outcome; rerun gate-wait")
+                continue
+            if time.monotonic() >= deadline:
+                return "pending"
+            time.sleep(0.1)
+
+    def cmd_gate_status(self, job_id):
+        _, key, claim = self.gate_claim(job_id)
+        pg = claim.get("pending_gate")
+        if not pg or pg.get("job_id") != job_id:
+            raise Exit(1, "no gate recorded for %s" % job_id)
+        print(pg.get("outcome") or "pending")
+        return 0
+
+    def cmd_gate_run(self, job_id):
+        """Detached gate process: record the pid, show the dialog, record the outcome."""
+        entry, key, claim = self.gate_claim(job_id)
+        pg = claim.get("pending_gate") or {}
+        self.update_gate(key, job_id, lambda g: g.update(pid=os.getpid()))
+        try:
+            data, digest = load_findings(pg["findings_path"])
+            if digest != pg["findings_sha256"]:
+                raise GateError("findings file changed after the gate started")
+            outcome = run_dialog(dialog_text(job_id, entry["job"]["pr_url"], data, pg["findings_path"]),
+                                 self.cfg.gate_timeout_hours * 3600)
+        except (GateError, Exit) as exc:
+            self.update_gate(key, job_id, lambda g: g.update(error=str(exc)))
+            return 1
+        self.update_gate(key, job_id, lambda g: g.update(outcome=g.get("outcome") or outcome))
+        if outcome in ("discard", "timeout"):
+            self.finish_round(key, job_id, outcome)
+            self.notify("agent-review-ready: review for %s %s; nothing was posted" % (job_id, outcome))
+        return 0
 
     # -- post
     def cmd_post(self, job_id, findings_path):
         entry = self.require_job(job_id)
+        key = self.job_key(entry)
         job = entry["job"]
-        key = job["repo"] + "#" + str(job["number"])
         owner, repo, number = parse_key(key)
         data, digest = load_findings(findings_path)
-        claim = self.store.state()["claims"].get(key)
+        claim = self.claims().get(key)
         if not claim:
             raise Exit(1, "no claim for %s" % key)
         if not self.still_winner(key, claim):
-            self.yield_claim(key)
-            print("yielded")
-            return 6
+            return self.yield_claim(key)
         done = next((r for r in claim["rounds"] if r.get("job_id") == job_id and r.get("outcome") == "posted"), None)
         if done and done.get("review_url"):
-            print(done["review_url"])  # already posted for this job; never post twice
+            print(done["review_url"])
             return 0
         if self.cfg.human_gate:
             pg = claim.get("pending_gate") or {}
-            if pg.get("job_id") != job_id or pg.get("outcome") != "post" or pg.get("digest") != digest:
+            if pg.get("job_id") != job_id or pg.get("outcome") != "post" or pg.get("findings_sha256") != digest:
                 log("post refused: the human gate has not passed for %s" % job_id)
                 return 5
-        pr = self.gh.api("repos/%s/%s/pulls/%d" % (owner, repo, number))
-        head = job["head_sha"]
-        body = data.get("body", "")
-        if pr["head"]["sha"] != head:
-            body += "\n\nreviewed %s" % head
-        marker = review_marker(job_id)
-        footer = review_footer(self.cfg.human_gate, marker)  # always last, after findings and fallback lists
-        path_api = "repos/%s/%s/pulls/%d/reviews" % (owner, repo, number)
-        inline, extra = [], []
-        for f in data.get("findings", []):
-            if f.get("path") and isinstance(f.get("line"), int):
-                inline.append({"path": f["path"], "line": f["line"], "side": f.get("side") or "RIGHT",
-                               "body": "[%s] %s" % (f.get("severity", "info"), f.get("text", ""))})
-            else:
-                extra.append("- [%s] %s" % (f.get("severity", "info"), f.get("text", "")))
-        full_body = body + ("\n\n" + "\n".join(extra) if extra else "") + footer
-        fallback_body = body + "\n\n" + "\n".join(
-            ["- %s:%s [%s] %s" % (f.get("path"), f.get("line"), f.get("severity", "info"), f.get("text", ""))
-             for f in data.get("findings", [])]) + footer
-        url = self.post_with_retries(path_api, job_id, head, full_body, inline, fallback_body, key, marker)
+        head = claim["head_sha"] if claim.get("current_job_id") == job_id else job["head_sha"]
+        self.store.update(lambda s, j, o: s["claims"][key].update(post_started=job_id))
+        try:
+            url = self.post_review(owner, repo, number, job_id, head, data)
+        except PostRejected as exc:
+            log("review rejected by GitHub: %s" % exc)
+            url = None
         if url is None:
-            self.store.update(lambda s, j: s["claims"][key].update(status="post_failed", updated_at=now()))
+            self.set_claim(key, status="post_failed")
             print("post_failed")
-            text = "agent-review-ready: posting the review for %s failed after retries; the draft is kept." % job_id
-            try:
-                ch = self.dm_channel()
-                self.slack.call("chat.postMessage", channel=ch, text=text)
-            except (AuthError, RateLimited, SlackFatal, SlackError) as exc:
-                log("post_failed DM failed: %s" % exc)
-            try:
-                self.say(claim, text)
-            except AuthError as exc:
-                log("auth error while reporting post_failed: %s" % exc.code)
+            self.notify("agent-review-ready: posting the review for %s failed; the draft is kept" % job_id)
             return 7
         self.finish_round(key, job_id, "posted", review_url=url)
         print(url)
-        self.say(claim, "agent-review-ready: posted review for %s: %s" % (job_id, url))
         return 0
 
-    def post_with_retries(self, path_api, job_id, head, full_body, inline, fallback_body, key, marker):
-        prior = {r.get("review_url") for r in self.store.state()["claims"][key]["rounds"]}
-        payload = {"commit_id": head, "event": "COMMENT", "body": full_body}
+    @staticmethod
+    def build_bodies(data, footer, note):
+        body = data.get("body", "") + note
+        inline, extra, seen = [], [], set()
+        for f in data.get("findings", []):
+            sev, text = f.get("severity", "info"), f.get("text", "")
+            if f.get("path") and isinstance(f.get("line"), int):
+                sig = (f["path"], f["line"], text)
+                if sig not in seen:
+                    seen.add(sig)
+                    inline.append({"path": f["path"], "line": f["line"], "side": f.get("side") or "RIGHT",
+                                   "body": "[%s] %s" % (sev, text)})
+            elif "- [%s] %s" % (sev, text) not in extra:
+                extra.append("- [%s] %s" % (sev, text))
+        full = body + ("\n\n" + "\n".join(extra) if extra else "") + footer
+        lines = ["- %s:%s [%s] %s" % (f["path"], f["line"], f["severity"], f["text"]) for f in
+                 [dict(i, severity=i["body"].split("]")[0][1:], text=i["body"].split("] ", 1)[1]) for i in inline]]
+        fallback = body + "\n\n" + "\n".join(lines + extra) + footer
+        return full, inline, fallback
+
+    def post_review(self, owner, repo, number, job_id, head, data):
+        api = "repos/%s/%s/pulls/%d" % (owner, repo, number)
+        marker = review_marker(job_id)
+        footer = review_footer(self.cfg.human_gate, marker)
+        current = self.gh.api(api)["head"]["sha"]
+        note = "\n\nreviewed %s" % head if current != head else ""
+        full, inline, fallback = self.build_bodies(data, footer, note)
+        payload = {"commit_id": head, "event": "COMMENT", "body": full}
         if inline:
             payload["comments"] = inline
-        fell_back = False
-        for attempt in range(3):
-            try:
-                existing = self.gh.api(path_api, paginate=True)
-            except GhError as exc:
-                log("listing reviews failed: %s" % exc)
-                existing = []
-            for r in existing:  # also on attempt 0: a crashed earlier run may have posted
-                if r.get("state") != "PENDING" and r.get("commit_id") == head and r.get("html_url") not in prior \
-                        and marker in (r.get("body") or "") and (r.get("user") or {}).get("login", "").lower() == self.github_login.lower():
+        fell_back = refreshed = False
+        attempts = 0
+        while attempts < 3:
+            for r in self.gh.api(api + "/reviews", paginate=True):  # a crashed or lost-response POST may have landed
+                if marker in (r.get("body") or "") and r.get("state") != "PENDING" \
+                        and self.is_mine((r.get("user") or {}).get("login", "")):
                     return r["html_url"]
             try:
-                resp = self.gh.post(path_api, payload)
-                return resp.get("html_url")
+                return self.gh.post(api + "/reviews", payload).get("html_url")
             except GhError as exc:
-                log("review POST failed (attempt %d): %s" % (attempt + 1, exc))
-                if exc.status == 422 and not fell_back:
-                    fell_back = True
-                    payload = {"commit_id": head, "event": "COMMENT", "body": fallback_body}
-            if attempt < 2:
-                sleep(2 ** attempt)
+                log("review POST failed (attempt %d): %s" % (attempts + 1, exc))
+                low = str(exc).lower()
+                if exc.status == 422:
+                    if "commit_id" in low and not refreshed:
+                        refreshed = True
+                        new = self.gh.api(api)["head"]["sha"]
+                        _, _, fb = self.build_bodies(data, footer, "\n\nreviewed %s" % head)
+                        full, inline, fallback = self.build_bodies(data, footer, "\n\nreviewed %s" % head)
+                        payload = {"commit_id": new, "event": "COMMENT", "body": fallback if fell_back else full}
+                        if inline and not fell_back:
+                            payload["comments"] = inline
+                        continue
+                    if ("line" in low or "diff" in low) and not fell_back:
+                        fell_back = True
+                        payload = {"commit_id": payload["commit_id"], "event": "COMMENT", "body": fallback}
+                        continue
+                    raise PostRejected(str(exc))
+            attempts += 1
+            if attempts < 3:
+                sleep(2 ** (attempts - 1))
         return None
-
-
-def review_footer(human_gate, marker):
-    how = "approved by the reviewer before posting" if human_gate else "posted without a human approval gate"
-    return "\n\n_Agent-generated review (agent-review-ready), %s._\n%s" % (how, marker)
-
-
-def review_marker(job_id):
-    return "<!-- agent-review-ready:job=%s -->" % job_id
-
-
-def parse_key(key):
-    m = re.match(r"^([^/]+)/([^#]+)#(\d+)$", key)
-    return m.group(1), m.group(2), int(m.group(3))
 
 
 # ----------------------------------------------------------------------------- run modes
@@ -1395,8 +1564,7 @@ def acquire_watch_lock(cfg):
 def run_once(cfg, **kw):
     lock = acquire_watch_lock(cfg)
     try:
-        w = Watcher(cfg, mode="once", watch_lock=lock, **kw)
-        w.run_cycle()
+        Watcher(cfg, mode="once", watch_lock=lock, **kw).run_cycle()
     finally:
         lock.release()
     return 0
@@ -1408,16 +1576,17 @@ def run_loop(cfg, max_cycles=None, **kw):
     try:
         w = Watcher(cfg, mode="loop", watch_lock=lock, **kw)
         while True:
+            pause = cfg.poll_interval
             try:
                 w.run_cycle()
             except RateLimited as exc:
-                log("rate limited; sleeping %ss" % min(exc.retry_after, RETRY_AFTER_CAP))
-                sleep(min(exc.retry_after, RETRY_AFTER_CAP))
+                pause = min(exc.retry_after, RETRY_AFTER_CAP)
+                log("rate limited; sleeping %ss" % pause)
             cycles += 1
             if max_cycles and cycles >= max_cycles:
                 return 0
             lock.refresh()
-            sleep(cfg.poll_interval)
+            sleep(pause)  # sleep-after: the next cycle starts poll_interval_seconds after this one ended
     finally:
         lock.release()
 
@@ -1430,20 +1599,20 @@ def build_parser():
     p.add_argument("--loop", action="store_true")
     p.add_argument("--max-cycles", type=int, default=None)
     sub = p.add_subparsers(dest="cmd")
-    sub.add_parser("next-job", parents=[common])
-    s = sub.add_parser("prepare-diff", parents=[common])
-    s.add_argument("--job", required=True)
+    s = sub.add_parser("next-job", parents=[common])
+    s.add_argument("--job", default=None)
     for name in ("heartbeat", "ack"):
         s = sub.add_parser(name, parents=[common])
         s.add_argument("job_id")
         if name == "ack":
             s.add_argument("--outcome", choices=["no-findings", "all-skills-failed"])
+    for name in ("gate-status", "gate-run"):
+        sub.add_parser(name, parents=[common]).add_argument("--job", required=True)
     for name in ("gate-wait", "post"):
         s = sub.add_parser(name, parents=[common])
         s.add_argument("--job", required=True)
         s.add_argument("--findings", required=True)
-    s = sub.add_parser("release", parents=[common])
-    s.add_argument("pr_url")
+    sub.add_parser("release", parents=[common]).add_argument("pr_url")
     return p
 
 
@@ -1455,15 +1624,17 @@ def dispatch(args):
         return run_once(cfg) if args.once else run_loop(cfg, args.max_cycles)
     w = Watcher(cfg)
     if args.cmd == "next-job":
-        return w.cmd_next_job()
-    if args.cmd == "prepare-diff":
-        return w.cmd_prepare_diff(args.job)
+        return w.cmd_next_job(args.job)
     if args.cmd == "heartbeat":
         return w.cmd_heartbeat(args.job_id)
     if args.cmd == "ack":
         return w.cmd_ack(args.job_id, args.outcome)
     if args.cmd == "gate-wait":
         return w.cmd_gate_wait(args.job, args.findings)
+    if args.cmd == "gate-status":
+        return w.cmd_gate_status(args.job)
+    if args.cmd == "gate-run":
+        return w.cmd_gate_run(args.job)
     if args.cmd == "post":
         return w.cmd_post(args.job, args.findings)
     if args.cmd == "release":
@@ -1482,14 +1653,8 @@ def main(argv=None):
         if exc.msg:
             log(exc.msg)
         return exc.code
-    except AuthError as exc:
-        log("Slack auth problem: %s%s" % (exc.code, " (needs %s)" % exc.needed if exc.needed else ""))
-        return 2
-    except (RateLimited, SlackFatal) as exc:
-        log("Slack unavailable: %s" % exc)
-        return 4
-    except (SlackError, GhError) as exc:
-        log("Slack or GitHub call failed: %s" % exc)
+    except (RateLimited, Unavailable, BaymaxError, GhError) as exc:
+        log("Baymax or GitHub unavailable: %s" % exc)
         return 4
     except KeyboardInterrupt:
         return 130
