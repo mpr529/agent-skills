@@ -15,6 +15,11 @@ FF=0; [ "$ID" = 3 ] && FF=1
 rm -f "$OUT/mock_log.jsonl" "$OUT/code.txt"
 python3 "$HERE/mock_baymax.py" --port "$PORT" --code-file "$OUT/code.txt" --fail-first "$FF" --log-file "$OUT/mock_log.jsonl" >"$OUT/mock.out" 2>&1 &
 MP=$!; trap 'kill $MP 2>/dev/null' EXIT
-for _ in $(seq 1 50); do python3 -c "import socket,sys;socket.create_connection(('127.0.0.1',$PORT),0.2)" 2>/dev/null && break; sleep 0.1; done
+UP=0
+for _ in $(seq 1 50); do
+  if python3 -c "import socket;socket.create_connection(('127.0.0.1',$PORT),0.2)" 2>/dev/null; then UP=1; break; fi
+  sleep 0.1
+done
+[ "$UP" = 1 ] || { echo "mock did not start; see $OUT/mock.out" >&2; exit 1; }
 export BAYMAX_BASE_URL="http://127.0.0.1:$PORT" BAYMAX_TOKEN_FILE="$OUT/baymax_token" BAYMAX_CODE_FILE="$OUT/code.txt"
 "$@"

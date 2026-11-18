@@ -99,9 +99,15 @@ def origin_path(path):
     return path + ".origin"
 
 
-def origin_of(url):
+API_SUFFIX = "/api/v1"
+
+
+def bound_url(url):
+    """Normalised base URL (scheme, host, port, path) a token is bound to; the shared gateway hosts other services under /s/."""
+    if url.endswith(API_SUFFIX):
+        url = url[:-len(API_SUFFIX)]
     p = urllib.parse.urlparse(url)
-    return "%s://%s" % (p.scheme, p.netloc.lower())
+    return "%s://%s%s" % (p.scheme, p.netloc.lower(), p.path.rstrip("/"))
 
 
 def read_token(run, path):
@@ -136,8 +142,12 @@ def preflight_token_dir(path):
             os.makedirs(parent, mode=0o700)
     except OSError as e:
         raise Fail(2, "bad_input", "cannot create token directory", detail=e.strerror, field="token_file")
-    if os.path.islink(path) or not os.path.isdir(parent) or not os.access(parent, os.W_OK):
-        raise Fail(2, "bad_input", "token file is a symlink, or its directory is missing or not writable", field="token_file")
+    if os.path.islink(path):
+        raise Fail(2, "bad_input", "token file is a symlink; remove it or point --token-file at a regular file", field="token_file")
+    if not os.path.isdir(parent):
+        raise Fail(2, "bad_input", "token file's directory is not a directory", field="token_file")
+    if not os.access(parent, os.W_OK):
+        raise Fail(2, "bad_input", "token file's directory is not writable", field="token_file")
 
 
 def safe_write(path, data):
@@ -244,17 +254,21 @@ def http(run, method, url, body=None, token=None, timeout=AUTH_TIMEOUT):
 
 
 def check_origin(args, path, api_root):
-    """Refuse to send the token to a host other than the one that issued it (loopback is always allowed)."""
+    """Refuse to send the token to a base URL other than the one that issued it (loopback is always allowed)."""
     if args.allow_host:
         return
-    origin = origin_of(api_root)
+    origin = bound_url(api_root)
     if urllib.parse.urlparse(api_root).hostname in LOOPBACK_HOSTS:
         return
     try:
         with open(origin_path(path), encoding="utf-8") as f:
             issued = f.read().strip()
+        # a record older than the token file belongs to a previous login (for example through connect-baymax)
+        if os.stat(origin_path(path)).st_mtime + 2 < os.stat(path).st_mtime:
+            issued = ""
     except (OSError, UnicodeDecodeError):
-        issued = origin_of(DEFAULT_BASE_URL)  # token from another tool: assume the default host
+        issued = ""
+    issued = issued or bound_url(DEFAULT_BASE_URL)  # no usable record: assume the default URL
     if origin != issued:
         raise Fail(2, "bad_input", "token was issued by %s, not %s; pass --allow-host to send it there anyway" % (issued, origin),
                    field="base_url")
@@ -489,12 +503,16 @@ def cmd_verify(run, args):
     token = token.strip()
     run.secret(token)
     try:
+        os.unlink(origin_path(path))  # never leave a previous login's host bound to the new token
+    except OSError:
+        pass
+    try:
         safe_write(path, token + "\n")
     except Fail as f:
         raise Fail(2, "bad_input", "the code was consumed but the token could not be saved (%s); run initiate again" % f.extra.get("detail", f.error),
                    field="token_file", next="re-run initiate, then verify; the unsaved session expires on its own")
     try:
-        safe_write(origin_path(path), origin_of(api) + "\n")
+        safe_write(origin_path(path), bound_url(api) + "\n")
     except Fail:
         run.warnings.append("could not record the token's host; later asks to a non-default host will need --allow-host")
     return {"ok": True, "token_file": path, "warnings": list(run.warnings)}

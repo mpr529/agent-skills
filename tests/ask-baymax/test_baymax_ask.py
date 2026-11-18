@@ -610,6 +610,52 @@ class OriginTests(Base):
         code, out, _ = self.run_cli("ask", "hi", "--base-url", self.OTHER)
         self.assertEqual((code, out["field"]), (2, "base_url"))
 
+    def test_same_host_other_path_refused(self):
+        self.save_token()
+        code, out, _ = self.run_cli("ask", "hi", "--base-url", "https://h.wk-dev.wdesk.org/s/ai-sdlc-artifacts")
+        self.assertEqual((code, out["field"]), (2, "base_url"))
+
+    def test_default_url_with_trailing_slash_allowed(self):
+        self.save_token()
+        with mock.patch.object(ba, "http", return_value=(200, {}, json.dumps({"response": {"text": "ok"}}))):
+            code, _, _ = self.run_cli("ask", "hi", "--base-url", ba.DEFAULT_BASE_URL.upper().replace("/S/BAYMAX", "/s/baymax") + "/")
+        self.assertEqual(code, 0)
+
+    def test_stale_origin_older_than_token_is_ignored(self):
+        self.save_token()
+        o = self.token_file + ".origin"
+        with open(o, "w") as f:
+            f.write("https://issuer.example\n")
+        os.utime(o, (1, 1))
+        with mock.patch.object(ba, "http", return_value=(200, {}, json.dumps({"response": {"text": "ok"}}))):
+            code, _, _ = self.run_cli("ask", "hi", "--base-url", ba.DEFAULT_BASE_URL)
+        self.assertEqual(code, 0)
+
+    def test_verify_removes_previous_origin_when_record_cannot_be_written(self):
+        o = self.token_file + ".origin"
+        with open(o, "w") as f:
+            f.write("https://old.example\n")
+        self.run_cli("initiate", "--email", "a@b.co")
+        real = ba.safe_write
+        def pick(path, data):
+            if path == o:
+                raise ba.Fail(2, "bad_input", "cannot write file")
+            return real(path, data)
+        with mock.patch.object(ba, "safe_write", pick):
+            code, out, _ = self.run_cli("verify", "--code-file", self.code_file)
+        self.assertEqual(code, 0)
+        self.assertFalse(os.path.exists(o))
+        self.assertTrue(out["warnings"])
+
+    def test_symlinked_token_file_has_own_message(self):
+        real = os.path.join(self.dir, "real")
+        open(real, "w").close()
+        os.symlink(real, self.token_file)
+        code, out, _ = self.run_cli("initiate", "--email", "a@b.co")
+        self.assertEqual(code, 2)
+        self.assertIn("symlink", out["error"])
+        self.assertNotIn("writable", out["error"])
+
     def test_allow_host_overrides(self):
         self.save_token()
         with mock.patch.object(ba, "http", return_value=(200, {}, json.dumps({"response": {"text": "ok"}}))) as h:
