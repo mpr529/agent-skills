@@ -10,6 +10,7 @@ import stat
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from contextlib import redirect_stdout
 from unittest import mock
@@ -439,10 +440,21 @@ class RetryTests(Base):
         self.assertEqual(self.run_cli("ask", "hi")[0], 0)
         self.assertTrue(8 <= self.sleeps[0] <= 11, self.sleeps)
 
-    def test_wait_capped(self):
+    def test_long_retry_after_fails_fast(self):
         self.state.canned("/api/v1/ask", 429, "{}", {"Retry-After": "999"})
-        self.run_cli("ask", "hi")
-        self.assertEqual(self.sleeps, [20.0])
+        code, out, _ = self.run_cli("ask", "hi")
+        self.assertEqual((code, out["kind"], out["retry_after_s"]), (8, "busy", 999))
+        self.assertEqual(self.sleeps, [])
+
+    def test_503_not_retried_in_write_mode(self):
+        self.state.canned("/api/v1/ask", 503, "{}")
+        code, out, _ = self.run_cli("ask", "hi", "--no-readonly-prefix")
+        self.assertEqual((code, out["kind"]), (8, "busy"))
+        self.assertEqual(len(self.asks()), 1)
+
+    def test_429_still_retried_in_write_mode(self):
+        self.state.canned("/api/v1/ask", 429, "{}", {"Retry-After": "1"})
+        self.assertEqual(self.run_cli("ask", "hi", "--no-readonly-prefix")[0], 0)
 
     def test_exponential_without_header_then_exhausted(self):
         for _ in range(4):
@@ -579,6 +591,95 @@ class LogoutTests(Base):
         self.assertTrue(out["warnings"])
         self.server = mb.make_server(0)
         threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
+
+
+class OriginTests(Base):
+    OTHER = "https://other.example/s/baymax"
+
+    def test_unknown_host_refused_before_any_request(self):
+        self.save_token()
+        code, out, text = self.run_cli("ask", "hi", "--base-url", self.OTHER)
+        self.assertEqual((code, out["kind"], out["field"]), (2, "bad_input", "base_url"))
+        self.assertIn("--allow-host", out["error"])
+        self.assertNotIn(mb.TOKEN, text)
+
+    def test_recorded_origin_other_than_request_refused(self):
+        self.save_token()
+        with open(self.token_file + ".origin", "w") as f:
+            f.write("https://issuer.example\n")
+        code, out, _ = self.run_cli("ask", "hi", "--base-url", self.OTHER)
+        self.assertEqual((code, out["field"]), (2, "base_url"))
+
+    def test_allow_host_overrides(self):
+        self.save_token()
+        with mock.patch.object(ba, "http", return_value=(200, {}, json.dumps({"response": {"text": "ok"}}))) as h:
+            code, _, _ = self.run_cli("ask", "hi", "--base-url", self.OTHER, "--allow-host")
+        self.assertEqual(code, 0)
+        self.assertTrue(h.call_args[0][2].startswith(self.OTHER))
+
+    def test_verify_records_origin_and_logout_removes_it(self):
+        self.run_cli("initiate", "--email", "a@b.co")
+        code, _, _ = self.run_cli("verify", "--code-file", self.code_file)
+        self.assertEqual(code, 0)
+        with open(self.token_file + ".origin") as f:
+            self.assertEqual(f.read().strip(), self.url)
+        self.run_cli("logout")
+        self.assertFalse(os.path.exists(self.token_file + ".origin"))
+
+    def test_logout_with_bad_base_url_still_removes_token(self):
+        self.save_token()
+        code, out, _ = self.run_cli("logout", "--base-url", "ftp://x")
+        self.assertEqual(code, 0)
+        self.assertFalse(os.path.exists(self.token_file))
+        self.assertTrue(any("skipped or failed" in w for w in out["warnings"]))
+
+    def test_logout_to_unknown_host_skips_server_call(self):
+        self.save_token()
+        code, out, _ = self.run_cli("logout", "--base-url", self.OTHER)
+        self.assertEqual(code, 0)
+        self.assertFalse(os.path.exists(self.token_file))
+        self.assertEqual(self.state.requests, [])
+
+
+class PartialFailureTests(Base):
+    def test_verify_save_failure_says_rerun_initiate(self):
+        self.run_cli("initiate", "--email", "a@b.co")
+        real = ba.safe_write
+        def boom(path, data):
+            if path == self.token_file:
+                raise ba.Fail(2, "bad_input", "cannot write file", detail="disk full")
+            return real(path, data)
+        with mock.patch.object(ba, "safe_write", boom):
+            code, out, text = self.run_cli("verify", "--code-file", self.code_file)
+        self.assertEqual((code, out["kind"]), (2, "bad_input"))
+        self.assertIn("run initiate again", out["error"])
+        self.assertNotIn(mb.TOKEN, text)
+
+    def test_initiate_preflights_token_dir_before_dm(self):
+        ro = os.path.join(self.dir, "ro")
+        os.makedirs(ro, mode=0o500)
+        self.token_file = os.path.join(ro, "token")
+        try:
+            if os.access(ro, os.W_OK):
+                self.skipTest("directory permissions not enforced (running as root)")
+            code, out, _ = self.run_cli("initiate", "--email", "a@b.co")
+        finally:
+            os.chmod(ro, 0o700)
+        self.assertEqual((code, out["field"]), (2, "token_file"))
+        self.assertEqual(self.state.requests, [])
+
+    def test_trickling_body_hits_total_deadline(self):
+        self.save_token()
+        class Slow:
+            status, headers = 200, {}
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def read(self, n):
+                time.sleep(0.2)
+                return b"x"
+        with mock.patch.object(ba.urllib.request.OpenerDirector, "open", return_value=Slow()):
+            code, out, _ = self.run_cli("ask", "hi", "--timeout", "0.5")
+        self.assertEqual((code, out["kind"]), (7, "timeout"))
 
 
 class SkillFilesTests(unittest.TestCase):

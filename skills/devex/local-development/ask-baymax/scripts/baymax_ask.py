@@ -95,6 +95,15 @@ def sidecar_path(path):
     return path + ".initiated"
 
 
+def origin_path(path):
+    return path + ".origin"
+
+
+def origin_of(url):
+    p = urllib.parse.urlparse(url)
+    return "%s://%s" % (p.scheme, p.netloc.lower())
+
+
 def read_token(run, path):
     try:
         st = os.lstat(path)
@@ -207,8 +216,17 @@ def http(run, method, url, body=None, token=None, timeout=AUTH_TIMEOUT):
         req.add_header("Authorization", "Bearer " + token)
     opener = urllib.request.build_opener(NoRedirect)
     try:
+        end = time.monotonic() + max(timeout, 0.1)
         with opener.open(req, timeout=max(timeout, 0.1)) as resp:
-            return resp.status, resp.headers, resp.read().decode("utf-8", "replace")
+            chunks = []
+            while True:  # total wall-clock limit: a trickling body cannot outlast the deadline
+                chunk = resp.read(8192)
+                if not chunk:
+                    break
+                chunks.append(chunk)
+                if time.monotonic() > end:
+                    raise Fail(7, "timeout", "request timed out", timeout_s=timeout)
+            return resp.status, resp.headers, b"".join(chunks).decode("utf-8", "replace")
     except urllib.error.HTTPError as e:
         try:
             text = e.read().decode("utf-8", "replace")
@@ -223,6 +241,23 @@ def http(run, method, url, body=None, token=None, timeout=AUTH_TIMEOUT):
         raise Fail(9, "http_error", "network error", status=None, detail=run.redact(str(e.reason))[:DETAIL_LIMIT])
     except (OSError, ValueError, HTTPException) as e:
         raise Fail(9, "http_error", "network error", status=None, detail=run.redact(str(e))[:DETAIL_LIMIT])
+
+
+def check_origin(args, path, api_root):
+    """Refuse to send the token to a host other than the one that issued it (loopback is always allowed)."""
+    if args.allow_host:
+        return
+    origin = origin_of(api_root)
+    if urllib.parse.urlparse(api_root).hostname in LOOPBACK_HOSTS:
+        return
+    try:
+        with open(origin_path(path), encoding="utf-8") as f:
+            issued = f.read().strip()
+    except (OSError, UnicodeDecodeError):
+        issued = origin_of(DEFAULT_BASE_URL)  # token from another tool: assume the default host
+    if origin != issued:
+        raise Fail(2, "bad_input", "token was issued by %s, not %s; pass --allow-host to send it there anyway" % (issued, origin),
+                   field="base_url")
 
 
 def http_fail(run, status, text, what):
@@ -342,6 +377,7 @@ def cmd_ask(run, args):
     token = read_token(run, token_path(args))
     if not token:
         raise auth_needed("no_token", "no token; log in first")
+    check_origin(args, token_path(args), api)
 
     start = time.time()
     deadline = start + timeout + DEADLINE_SLACK
@@ -349,17 +385,20 @@ def cmd_ask(run, args):
     while True:
         attempts += 1
         status, headers, text = http(run, "POST", api + "/ask", body, token, min(timeout, max(deadline - time.time(), 0.1)))
-        if status in (429, 503):
+        # 503 may mean a pod died mid-run: only retry it when the query cannot have side effects
+        if status == 429 or (status == 503 and not args.no_readonly_prefix):
             if attempts > MAX_RETRIES:
                 raise Fail(8, "busy", "Baymax is busy (HTTP %d) after %d retries" % (status, MAX_RETRIES), status=status, attempts=attempts)
             wait = retry_after(headers)
             wait = BACKOFF[attempts - 1] if wait is None else wait
-            wait = min(wait, WAIT_CAP)
-            if time.time() + wait >= deadline:
-                raise Fail(8, "busy", "retry wait would pass the deadline (HTTP %d)" % status, status=status, attempts=attempts)
+            if wait > WAIT_CAP or time.time() + wait >= deadline:
+                raise Fail(8, "busy", "retry wait (%ds) is too long (HTTP %d)" % (wait, status), status=status, attempts=attempts,
+                           retry_after_s=int(math.ceil(wait)))
             sleep(wait)
             continue
         break
+    if status == 503 and args.no_readonly_prefix:
+        raise Fail(8, "busy", "Baymax returned 503; not retried because this query may have side effects", status=status, attempts=attempts)
     if status == 401:
         raise auth_needed("unauthorized", "token rejected (401)")
     if status == 403:
@@ -390,6 +429,7 @@ def cmd_initiate(run, args):
                        retry_after_s=int(math.ceil(INITIATE_COOLDOWN - age)))
     except (OSError, ValueError):
         pass
+    preflight_token_dir(path)  # do not spend the DM and the cooldown if the token cannot be saved
     email, source = resolve_email(args.email)
     if not email:
         raise Fail(2, "bad_input", "no email found; pass --email", field="email")
@@ -448,12 +488,19 @@ def cmd_verify(run, args):
         raise Fail(4, "verify_failed", "verify returned an empty token; code wrong or already used", next="re-run initiate")
     token = token.strip()
     run.secret(token)
-    safe_write(path, token + "\n")
+    try:
+        safe_write(path, token + "\n")
+    except Fail as f:
+        raise Fail(2, "bad_input", "the code was consumed but the token could not be saved (%s); run initiate again" % f.extra.get("detail", f.error),
+                   field="token_file", next="re-run initiate, then verify; the unsaved session expires on its own")
+    try:
+        safe_write(origin_path(path), origin_of(api) + "\n")
+    except Fail:
+        run.warnings.append("could not record the token's host; later asks to a non-default host will need --allow-host")
     return {"ok": True, "token_file": path, "warnings": list(run.warnings)}
 
 
 def cmd_logout(run, args):
-    api = base_url(args) + "/api/v1"
     path = token_path(args)
     try:
         token = read_token(run, path)
@@ -464,12 +511,14 @@ def cmd_logout(run, args):
         return {"ok": True, "note": "no token file; nothing to do", "warnings": list(run.warnings)}
     if token:
         try:
+            api = base_url(args) + "/api/v1"
+            check_origin(args, path, api)
             status, _, _ = http(run, "DELETE", api + "/auth/logout", None, token)
             if not (200 <= status < 300 or status == 401):
                 run.warnings.append("server logout returned HTTP %d; token may still be valid server-side" % status)
         except Fail as f:
-            run.warnings.append("server logout failed (%s); token may still be valid server-side" % f.error)
-    for p in (path, sidecar_path(path)):
+            run.warnings.append("server logout skipped or failed (%s); token may still be valid server-side" % f.error)
+    for p in (path, sidecar_path(path), origin_path(path)):
         try:
             os.unlink(p)
         except FileNotFoundError:
@@ -485,6 +534,7 @@ def build_parser():
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--base-url")
     common.add_argument("--token-file")
+    common.add_argument("--allow-host", action="store_true", help="send the token to a host other than the one that issued it")
     ap = argparse.ArgumentParser(prog="baymax_ask.py", description="Ask Baymax questions from a terminal.")
     sub = ap.add_subparsers(dest="cmd", required=True)
     a = sub.add_parser("ask", parents=[common])

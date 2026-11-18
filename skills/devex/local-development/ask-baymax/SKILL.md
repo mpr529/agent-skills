@@ -18,7 +18,7 @@ Owner: Jeff Rudnick (primary); backup owner TBD. Support: #support-baymax-bot.
 python3 scripts/baymax_ask.py ask "What did the team decide about X?"
 ```
 
-Run it with the Bash tool timeout set to **420000 ms**: a question can take up to 330 s counting retries.
+Run it with the Bash tool timeout set to **420000 ms**: with the default 270 s timeout a question takes at most 330 s counting retries. With a custom `--timeout T`, set the Bash timeout to at least (T + 150) seconds.
 
 Every run prints one JSON object (except `--help`, which prints plain text). On success: `{"ok": true, "answer": "<Markdown>", "query_id", "model", "tools_used", "stop_reason", "warnings"}`. Show the `answer` to the user. On failure: `{"ok": false, "kind", "error", ...}` and a non-zero exit code.
 
@@ -30,7 +30,7 @@ Settings (flag, else environment, else default):
 | Base URL | `--base-url` | `BAYMAX_BASE_URL` | `https://h.wk-dev.wdesk.org/s/baymax` |
 | Per-attempt timeout | `--timeout` | `BAYMAX_TIMEOUT` | 270 s |
 
-The default token path is shared with the private `connect-baymax` skill: one login serves both, and a logout in either ends both sessions. The base URL must be https (plain http only for a loopback host); the token is sent only to that URL.
+The default token path is shared with the private `connect-baymax` skill: one login serves both, and a logout in either ends both sessions. The base URL must be https (plain http only for a loopback host). `verify` records the host that issued the token in `<token file>.origin`; `ask` and `logout` refuse to send the token to any other non-loopback host unless you pass `--allow-host` (a token with no record is assumed to belong to the default host). Only pass `--allow-host` when the user named that host.
 
 ## Logging in
 
@@ -71,14 +71,14 @@ The script prepends `READ-ONLY TASK: do not post, create, edit or react to anyth
 | 6 | `initiate_rate_limited` | wait about a minute |
 | 7 | `timeout` | the attempt hit the timeout (likely the 240 s server cutoff); wait about 60 s and retry once, or split the question |
 | 1 | `internal` | unexpected script error; report it |
-| 8 | `busy` | 429/503 after 3 retries, or a 429 on `verify` (the code is still unused); wait about 60 s and retry once |
-| 9 | `http_error` | other server error, bad response, redirect or network error; see `status` and `detail` |
+| 8 | `busy` | 429/503 after 3 retries, a `Retry-After` over 20 s, a 429 on `verify` (the code is still unused), or a 503 with `--no-readonly-prefix` (never retried: the action may already have run); wait about 60 s and retry once, checking first that the action did not happen |
+| 9 | `http_error` | other server error, bad response, redirect or network error; see `status` and `detail`. For 502/504 (gateway) wait about 60 s and retry once |
 
 If `stop_reason` is `deadline`, the 240 s cutoff hit and the answer may be partial; suggest splitting the question.
 
 ## Logout
 
-`python3 scripts/baymax_ask.py logout` revokes the token (best effort) and always removes the local token file.
+`python3 scripts/baymax_ask.py logout` revokes the token (best effort) and removes the local token file even if the server call is skipped or fails (a warning says so).
 
 ## Known limits
 
