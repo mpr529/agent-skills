@@ -48,9 +48,16 @@ STALL_SECONDS = 2 * 3600
 OTHER_RECHECK_SECONDS = 3600
 TRIGGER_SLACK_SECONDS = 120
 RETRY_AFTER_CAP = 300
+LOCK_RECHECK_SECONDS = 0.3
 ASK_TIMEOUT = 270
 GATE_WAIT_SECONDS = 55
 FINDING_SHOWN = 400
+DIALOG_PATH_MAX = 80
+DIALOG_SEVERITY_MAX = 16
+DIALOG_LINE_MAX = 560
+DIALOG_FINDINGS_MAX = 25
+DIALOG_FILES_MAX = 15
+DIALOG_TOTAL_MAX = 8000
 MAX_RESOLVE_FAILURES = 3
 AUTH_HINT = "Baymax session expired or missing; run /connect-baymax or ask-baymax"
 CLAIM_RE = re.compile(r"^claiming: ([A-Za-z0-9-]+) via (zellij|iterm), skills: (none|[a-z0-9:,-]+) "
@@ -335,9 +342,13 @@ def proc_start(pid):
 
 
 def gate_alive(pg):
-    """True only for a live process that is the one recorded for this gate (same pid and same start time)."""
-    return bool(pg.get("pid") and pg.get("pid_start") and pid_alive(pg["pid"])
-                and proc_start(pg["pid"]) == pg["pid_start"])
+    """A live process that is the one recorded for this gate (same pid, and same start time when both are known)."""
+    if not pg.get("pid") or not pid_alive(pg["pid"]):
+        return False
+    recorded, current = pg.get("pid_start"), proc_start(pg["pid"])
+    if not recorded or current is None:
+        return True  # no start time to compare (older state, or ps failed): trust the live pid
+    return current == recorded
 
 
 class FileLock:
@@ -418,6 +429,8 @@ class FileLock:
         """Rewrite the timestamp only while this process still owns the lock. Returns False when it does not."""
         if not self.held:
             return False
+        if not self._owned():
+            sleep(LOCK_RECHECK_SECONDS)  # a stealer may have the file renamed aside for a moment
         if not self._owned():
             self.held = False
             log("lost %s to another process" % self.path)
@@ -779,31 +792,49 @@ def load_findings(path):
     return data, hashlib.sha256(raw).hexdigest()
 
 
+def _flat(value, limit):
+    """One line, whitespace collapsed, cut at limit characters."""
+    text = " ".join(str(value).split())
+    return text[:limit] + ("..." if len(text) > limit else "")
+
+
 def dialog_text(job_id, pr_url, data, path):
     findings = data.get("findings", [])
     per_file = {}
     for f in findings:
-        per_file[f.get("path") or "(body only)"] = per_file.get(f.get("path") or "(body only)", 0) + 1
+        name = _flat(f.get("path") or "(body only)", DIALOG_PATH_MAX)
+        per_file[name] = per_file.get(name, 0) + 1
     body = data.get("body", "")
-    lines = ["agent-review-ready: post this review?", job_id, pr_url, "", "Findings: %d" % len(findings)]
-    lines += ["  %s: %d" % (p, n) for p, n in sorted(per_file.items())]
-    truncated = False
-    for f in findings:
-        text = str(f.get("text", ""))
-        where = "%s:%s" % (f["path"], f["line"]) if f.get("path") and isinstance(f.get("line"), int) \
-            else (f.get("path") or "(body only)")
+    truncated = len(per_file) > DIALOG_FILES_MAX
+    lines = ["agent-review-ready: post this review?", job_id, _flat(pr_url, 200), "", "Findings: %d" % len(findings)]
+    lines += ["  %s: %d" % (p, n) for p, n in sorted(per_file.items())[:DIALOG_FILES_MAX]]
+    for f in findings[:DIALOG_FINDINGS_MAX]:
+        text = " ".join(str(f.get("text", "")).split())
+        name = _flat(f.get("path") or "(body only)", DIALOG_PATH_MAX)
+        where = "%s:%s" % (name, f["line"]) if f.get("path") and isinstance(f.get("line"), int) else name
         shown = text[:FINDING_SHOWN]
         if len(text) > FINDING_SHOWN:
             shown += " [truncated, %d of %d chars shown]" % (FINDING_SHOWN, len(text))
             truncated = True
-        lines.append("- %s [%s] %s" % (where, f.get("severity", "info"), shown))
+        line = "- %s [%s] %s" % (where, _flat(f.get("severity", "info"), DIALOG_SEVERITY_MAX), shown)
+        if len(line) > DIALOG_LINE_MAX:
+            line = line[:DIALOG_LINE_MAX] + "..."
+            truncated = True
+        lines.append(line)
+    if len(findings) > DIALOG_FINDINGS_MAX:
+        lines.append("(%d more findings not listed)" % (len(findings) - DIALOG_FINDINGS_MAX))
+        truncated = True
     lines += ["", "Body (%d chars):" % len(body), body[:1000]]
     if len(body) > 1000:
-        lines.append("(body truncated, full text in %s)" % path)
+        lines.append("(body truncated, full text in %s)" % _flat(path, 200))
+        truncated = True
+    text = "\n".join(lines)
+    if len(text) > DIALOG_TOTAL_MAX:
+        text = text[:DIALOG_TOTAL_MAX] + "..."
         truncated = True
     if truncated:
-        lines.append("PART OF THIS REVIEW IS NOT SHOWN; the full text is in %s" % path)
-    return "\n".join(lines)
+        text = "PART OF THIS REVIEW IS NOT SHOWN; the full text is in %s\n%s" % (_flat(path, 200), text)
+    return text
 
 
 class GateError(Exception):
@@ -1339,7 +1370,13 @@ class Watcher:
                 else:
                     log("releasing the claim on %s rather than leaving it claiming" % key)
                     self.set_claim(key, resolve_failures=failures)
-                    self.release_claim(key)
+                    try:
+                        self.release_claim(key)
+                    except BaymaxError as rexc:
+                        log("could not release the claim on %s yet (%s); retrying next cycle" % (key, rexc))
+            else:
+                if c.get("resolve_failures"):
+                    self.set_claim(key, resolve_failures=0)
 
     def resolve_one(self, key, c):
         _, _, number = parse_key(key)
@@ -1706,7 +1743,7 @@ class Watcher:
         job = entry["job"]
         owner, repo, number = parse_key(key)
         data, digest = load_findings(findings_path)
-        claim = self.claims()[key]
+        claim = self.claims().get(key)
         if not claim or claim.get("status") not in ("won", "reviewing", "gated", "post_failed", "done"):
             raise Exit(6, "claim for %s is %s; stop work on this job" % (key, (claim or {}).get("status") or "gone"))
         if not self.still_winner(key, claim):
@@ -1843,6 +1880,7 @@ def run_loop(cfg, max_cycles=None, **kw):
         failures = 0
         while True:
             pause = cfg.poll_interval
+            rate_limited = False
             try:
                 w.run_cycle()
                 failures = failures + 1 if w.cycle_errors else 0
@@ -1850,12 +1888,14 @@ def run_loop(cfg, max_cycles=None, **kw):
                 raise Exit(3, "%s; stopping" % exc)
             except RateLimited as exc:
                 pause = min(exc.retry_after, RETRY_AFTER_CAP)
+                rate_limited = True
                 log("rate limited; sleeping %ss" % pause)
             except (Unavailable, GhError, BaymaxError) as exc:
                 failures += 1
                 log("cycle failed (%s); the loop continues" % exc)
             if failures:  # back off, staying under the 15-minute lock TTL
-                pause = min(cfg.poll_interval * 2 ** min(failures, 4), 600)
+                backoff = min(cfg.poll_interval * 2 ** min(failures, 4), 600)
+                pause = max(pause, backoff) if rate_limited else backoff
             cycles += 1
             if max_cycles and cycles >= max_cycles:
                 return 0

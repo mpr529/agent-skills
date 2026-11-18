@@ -38,15 +38,24 @@ reactions use `POST /api/v1/tools/call`; claim and release replies are posted by
    ```json
    {
      "permissions": {
+       "allow": [
+         "Bash(gh pr view:*)",
+         "Bash(gh pr diff:*)",
+         "Bash(gh api repos/*:*)"
+       ],
        "deny": [
-         "Bash(gh pr:*)",
-         "Bash(gh api -X:*)",
-         "Bash(gh api --method:*)",
-         "Bash(gh api * -X:*)",
-         "Bash(gh api * --method:*)",
-         "Bash(gh api * -f:*)",
-         "Bash(gh api * -F:*)",
-         "Bash(gh api * --input:*)",
+         "Bash(gh pr comment:*)",
+         "Bash(gh pr review:*)",
+         "Bash(gh pr merge:*)",
+         "Bash(gh pr edit:*)",
+         "Bash(gh issue:*)",
+         "Bash(gh * -X*)",
+         "Bash(gh * --method*)",
+         "Bash(gh * -f *)",
+         "Bash(gh * -F *)",
+         "Bash(gh * --field*)",
+         "Bash(gh * --raw-field*)",
+         "Bash(gh * --input*)",
          "Bash(osascript:*)",
          "Bash(*.agent-review-ready*)",
          "Bash(*<your state_dir>*)",
@@ -62,11 +71,15 @@ reactions use `POST /api/v1/tools/call`; claim and release replies are posted by
    }
    ```
 
-   The deny list keeps `gh` read-only (the diff step below uses a plain `gh api` GET) and blocks `osascript` and the
-   config and state paths. Because the agent has Bash, a determined injection may still find another route to
-   those files. The gate's real protection is that `post` verifies the recorded gate outcome and the findings
-   sha256 before it posts, so edited findings or a skipped dialog are refused (exit 5). `human_gate` comes from
-   the config file only.
+   Run the review session in a mode that prompts for (or refuses) any `gh` form not in the allow list, so only
+   the read commands the review needs (`gh pr view`, `gh pr diff`, and `gh api repos/...` GETs) run unattended.
+   The deny rules are pattern matches on the command text and are best-effort: they cover the common write
+   forms (`-X`, `-XPOST`, `--method=POST`, `-f`/`-F`, `--field`/`--raw-field`, `--input`, and other `gh`
+   subcommands such as `gh issue comment`), but `gh` is not made read-only, and a determined injection may
+   find another route to `gh`, to the config and state paths, or to the Baymax token. Do not rely on them. The
+   gate's real protection is that `post` verifies the recorded gate outcome and the findings sha256 before it
+   posts, so edited findings or a skipped dialog are refused (exit 5). `human_gate` comes from the config file
+   only.
 4. Start it per `references/launch-modes.md` (Zellij cron with `--once`, or an iTerm pane with `--loop`).
 
 ## Scope

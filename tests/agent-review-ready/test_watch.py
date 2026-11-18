@@ -1163,3 +1163,85 @@ def test_config_rejects_zero_budgets(env, over, monkeypatch):
     with pytest.raises(env.watch.Exit) as e:
         env.watch.load_config(env.config(**over))
     assert e.value.code == 1 and "at least 1" in e.value.msg
+
+
+# ----------------------------------------------------------------------------- skeptic-review round 8
+
+def test_dialog_is_capped_and_notice_comes_first(env):
+    findings = [{"path": "p" * 100000, "line": 1, "severity": "s" * 5000, "text": "\n" * 400}] \
+        + [{"path": "f%d.py" % i, "line": i, "severity": "minor", "text": "t"} for i in range(200)]
+    t = env.watch.dialog_text("j", "https://github.com/o/r/pull/1", {"body": "b", "findings": findings}, "/p/f.json")
+    assert t.startswith("PART OF THIS REVIEW IS NOT SHOWN")
+    assert len(t) <= env.watch.DIALOG_TOTAL_MAX + 400 and "p" * 200 not in t and "s" * 100 not in t
+    assert t.count("\n") < 100 and "more findings not listed" in t
+
+
+def test_dialog_blank_lines_in_text_are_collapsed(env):
+    t = env.watch.dialog_text("j", "u", {"body": "", "findings": [{"path": "a", "severity": "x", "text": "a\n\n\nb"}]}, "/p")
+    assert "- a [x] a b" in t and "NOT SHOWN" not in t
+
+
+def test_rate_limited_sleep_is_at_least_the_failure_backoff(env):
+    env.link(1)
+    env.stub.fail("read_slack_messages", "500", count=4)  # cycle 1 fails: backoff 2x poll interval
+    env.stub.fail("*", "429", count=1, retry_after=100)  # cycle 2 is rate limited with a short Retry-After
+    assert env.run_cli("--loop", "--max-cycles", "2")[0] == 0
+    assert 100 not in env.sleeps and any(s > 300 for s in env.sleeps)
+
+
+def test_refresh_survives_lock_renamed_aside_briefly(env):
+    path = str(env.tmp / "locks" / "r.lock")
+    lock = env.watch.FileLock(path, 900)
+    assert lock.acquire()
+    aside = path + ".aside"
+    os.rename(path, aside)
+    env.mp.setattr(env.watch, "sleep", lambda s: os.rename(aside, path))  # the stealer puts it back
+    assert lock.refresh() is True and lock.held
+
+
+def test_gate_alive_falls_back_to_pid_without_start_time(env):
+    w = env.watch
+    assert w.gate_alive({"pid": os.getpid(), "pid_start": None})  # older state
+    env.mp.setattr(w, "proc_start", lambda pid: None)  # ps failed
+    assert w.gate_alive({"pid": os.getpid(), "pid_start": "Mon Jan  1 00:00:00 2024"})
+    env.mp.setattr(w, "proc_start", lambda pid: "Tue Feb  2 00:00:00 2024")
+    assert not w.gate_alive({"pid": os.getpid(), "pid_start": "Mon Jan  1 00:00:00 2024"})  # reused pid
+    assert not w.gate_alive({"pid": None, "pid_start": None})
+
+
+def _resolve_harness(env, failures):
+    w = env.watcher(mode="loop")
+    claims = {"workiva/widgets#1": {"status": "claiming", "verified": True, "resolve_failures": failures}}
+    calls = []
+    w.claims = lambda: claims
+    w.set_claim = lambda key, **f: calls.append(f)
+    return w, calls
+
+
+def test_resolve_survives_baymax_error_while_releasing(env):
+    w, calls = _resolve_harness(env, 2)
+
+    def boom(*a):
+        raise env.watch.BaymaxError(500, "x", "down")
+    w.resolve_one = boom
+    w.release_claim = boom
+    w.resolve()  # must not raise
+    assert calls == [{"resolve_failures": 3}]
+
+
+def test_resolve_success_resets_failure_count(env):
+    w, calls = _resolve_harness(env, 2)
+    w.resolve_one = lambda key, c: None
+    w.resolve()
+    assert calls == [{"resolve_failures": 0}]
+
+
+def test_post_with_claim_vanishing_exits_6_not_keyerror(env):
+    _, job = claim_job(env, human_gate=False)
+    w = env.watcher(human_gate=False)
+    entry = w.require_job(job["job_id"])
+    w.gate_claim = lambda job_id: (entry, "workiva/widgets#1")
+    w.claims = lambda: {}
+    with pytest.raises(env.watch.Exit) as e:
+        w.cmd_post(job["job_id"], env.findings())
+    assert e.value.code == 6
