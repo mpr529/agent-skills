@@ -523,22 +523,28 @@ class Baymax:
     def tool(self, name, inp, retry=True):
         self._count(False)
         data = self._post("tools/call", {"tool": name, "input": inp}, 30, 3 if retry else 0)
-        return data.get("result") or {}
+        res = data.get("result")
+        if not isinstance(res, dict):
+            return {}
+        if res.get("success") is False:
+            raise BaymaxError(200, res.get("error_code"), res.get("error"))
+        inner = res.get("data")  # live shape: {"result": {"data": {...}, "success": true}, "tool": name}
+        return inner if isinstance(inner, dict) else res
 
     def ask(self, query):
         self._count(True)
         data = self._post("ask", {"query": query, "thread_context": []}, ASK_TIMEOUT, 0)
-        return data.get("response") or {}
+        return data  # live shape: {"query_id", "response": {"format", "text"}, "model", "tools_used", "stop_reason"}
 
     def pages(self, inp):
-        """read_slack_messages, following `continuation` like a cursor; every page counts against the budget."""
-        cont = None
+        """read_slack_messages, following next_cursor; every page counts against the budget."""
+        cursor = None
         while True:
-            res = self.tool("read_slack_messages", dict(inp, continuation=cont) if cont else inp)
+            res = self.tool("read_slack_messages", dict(inp, cursor=cursor) if cursor else inp)
             for m in res.get("messages", []):
                 yield m
-            cont = res.get("continuation") if res.get("truncated") else None
-            if not cont:
+            cursor = res.get("next_cursor") if (res.get("has_more") or res.get("truncated")) else None
+            if not cursor:
                 return
 
 
@@ -716,7 +722,7 @@ class Watcher:
 
     def read_thread(self, channel, ts, fresh=False):
         if fresh or (channel, ts) not in self._threads:
-            self._threads[(channel, ts)] = list(self.api.pages({"channel": channel, "thread_ts": ts}))
+            self._threads[(channel, ts)] = list(self.api.pages({"channel_id": channel, "thread_ts": ts}))
         return self._threads[(channel, ts)]
 
     def live_claims(self, msgs, parent_ts, number):
@@ -771,7 +777,7 @@ class Watcher:
             if resp.get("tools_used") != ASK_TOOLS:
                 log("/ask fault: tools_used was %r, expected %r" % (resp.get("tools_used"), ASK_TOOLS))
             if os.environ.get("AGENT_REVIEW_READY_DEBUG"):
-                log("/ask text: %s" % resp.get("text"))
+                log("/ask text: %s" % (resp.get("response") or {}).get("text"))
         except (Unavailable, BaymaxError) as exc:
             log("/ask failed (%s); checking whether the post landed" % exc)
         msgs = self.read_thread(channel, thread_ts, fresh=True)
@@ -983,7 +989,7 @@ class Watcher:
         oldest = now() - self.cfg.lookback_hours * 3600
         history = []
         try:
-            for m in self.api.pages({"channel": self.cfg.channel_id, "oldest": "%.6f" % oldest, "limit": 200}):
+            for m in self.api.pages({"channel_id": self.cfg.channel_id, "oldest": "%.6f" % oldest, "limit": 200}):
                 history.append(m)
         except BudgetExhausted:
             log("call budget exhausted while reading channel history")
@@ -1078,7 +1084,7 @@ class Watcher:
         self.store.update(lambda s, j, o: s["claims"].__setitem__(key, entry))
 
     def human_emoji(self, channel, ts):
-        res = self.api.tool("get_slack_reactions", {"channel": channel, "timestamp": ts})
+        res = self.api.tool("get_slack_reactions", {"channel_id": channel, "timestamp": ts})
         for r in res.get("reactions", []):
             if r.get("name") != self.cfg.claim_emoji:
                 continue
@@ -1155,7 +1161,7 @@ class Watcher:
 
     # -- emoji
     def bot_has_emoji(self, channel, ts):
-        res = self.api.tool("get_slack_reactions", {"channel": channel, "timestamp": ts})
+        res = self.api.tool("get_slack_reactions", {"channel_id": channel, "timestamp": ts})
         return any(r.get("name") == self.cfg.claim_emoji and self.cfg.bot_id in (r.get("users") or [])
                    for r in res.get("reactions", []))
 
@@ -1167,7 +1173,7 @@ class Watcher:
         if not self.bot_has_emoji(channel, ts):
             self.set_claim(key, emoji_pending=True)
             try:
-                self.api.tool("add_slack_reaction", {"channel": channel, "timestamp": ts,
+                self.api.tool("add_slack_reaction", {"channel_id": channel, "timestamp": ts,
                                                      "name": self.cfg.claim_emoji}, retry=False)
             except Unavailable as exc:
                 log("add reaction outcome unknown (%s); re-reading" % exc)
@@ -1178,7 +1184,7 @@ class Watcher:
     def remove_emoji(self, c):
         """Remove the shared bot emoji. Returns True when it is gone (removed=false counts)."""
         try:
-            self.api.tool("remove_slack_reaction", {"channel": c["channel"], "timestamp": c["thread_ts"],
+            self.api.tool("remove_slack_reaction", {"channel_id": c["channel"], "timestamp": c["thread_ts"],
                                                     "name": self.cfg.claim_emoji}, retry=False)
             return True
         except Unavailable as exc:

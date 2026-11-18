@@ -52,7 +52,8 @@ class BaymaxStub:
     def post(self, channel, user, text, thread_ts=None, ts=None, **extra):
         with self.lock:
             msg = {"type": "message", "user": user, "text": text, "ts": ts or self.next_ts(),
-                   "reply_count": None, "latest_reply": None}
+                   "reply_count": None, "latest_reply": None, "reactions": [], "bot_id": None,
+                   "subtype": None, "text_truncated": False}
             if thread_ts:
                 msg["thread_ts"] = thread_ts
             msg.update(extra)
@@ -116,7 +117,8 @@ class BaymaxStub:
                 return 400, {"success": False, "error": "tool is not available on this route",
                              "error_code": "invalid_input"}, {}
             try:
-                return 200, {"success": True, "result": getattr(self, "t_" + tool)(body.get("input") or {})}, {}
+                data = getattr(self, "t_" + tool)(body.get("input") or {})
+                return 200, {"result": {"data": data, "success": True}, "tool": tool}, {}
             except KeyError as exc:
                 code = str(exc.args[0])
                 return (404 if code.endswith("not_found") else 400), {
@@ -130,14 +132,14 @@ class BaymaxStub:
 
     def paged(self, items, p):
         size = min(int(p.get("limit") or self.page_size), self.page_size)
-        start = int(p.get("continuation") or 0)
-        out = {"messages": items[start:start + size], "truncated": start + size < len(items)}
-        if out["truncated"]:
-            out["continuation"] = str(start + size)
-        return out
+        start = int(p.get("cursor") or 0)
+        more = start + size < len(items)
+        page = items[start:start + size]
+        return {"count": len(page), "has_more": more, "messages": page,
+                "next_cursor": str(start + size) if more else None, "truncated": False}
 
     def t_read_slack_messages(self, p):
-        ch = p["channel"]
+        ch = p["channel_id"]
         if p.get("thread_ts"):
             if self.get(ch, p["thread_ts"]) is None:
                 raise KeyError("thread_not_found")
@@ -150,32 +152,33 @@ class BaymaxStub:
         return self.paged([json.loads(json.dumps(m)) for m in msgs], p)
 
     def t_get_slack_reactions(self, p):
-        m = self.get(p["channel"], p["timestamp"])
+        m = self.get(p["channel_id"], p["timestamp"])
         if m is None:
             raise KeyError("message_not_found")
-        return {"reactions": json.loads(json.dumps(m.get("reactions", [])))}
+        return {"channel_id": p["channel_id"], "reactions": json.loads(json.dumps(m.get("reactions", [])))}
 
     def t_add_slack_reaction(self, p):
-        if self.get(p["channel"], p["timestamp"]) is None:
+        if self.get(p["channel_id"], p["timestamp"]) is None:
             raise KeyError("message_not_found")
-        self.react(p["channel"], p["timestamp"], p["name"], self.bot)
-        return {"added": True}
+        self.react(p["channel_id"], p["timestamp"], p["name"], self.bot)
+        return {"channel_id": p["channel_id"], "name": p["name"], "timestamp": p["timestamp"]}
 
     def t_remove_slack_reaction(self, p):
-        m = self.get(p["channel"], p["timestamp"])
+        m = self.get(p["channel_id"], p["timestamp"])
         for r in (m or {}).get("reactions", []):
             if r["name"] == p["name"] and self.bot in r["users"]:
                 r["users"].remove(self.bot)
                 r["count"] = len(r["users"])
                 if not r["users"]:
                     m["reactions"].remove(r)
-                return {"removed": True}
-        return {"removed": False}
+                return {"channel_id": p["channel_id"], "name": p["name"], "removed": True, "timestamp": p["timestamp"]}
+        return {"channel_id": p["channel_id"], "name": p["name"], "removed": False, "timestamp": p["timestamp"]}
 
     def ask(self, body):
         m = ASK_RE.search(body.get("query") or "")
         if not m:
-            return 200, {"success": True, "response": {"text": "no post requested", "tools_used": []}}, {}
+            return 200, {"query_id": "q", "response": {"format": "markdown", "text": "no post requested"},
+                         "model": "sonnet", "tools_used": [], "stop_reason": "end_turn"}, {}
         channel, thread_ts, raw = m.group(1), m.group(2), m.group(3)
         text = json.loads(raw)
         fault = self.ask_faults.pop(0) if self.ask_faults else None
@@ -196,7 +199,8 @@ class BaymaxStub:
             tools.append("baymax_read_slack_messages")
         if fault == "timeout":
             return 504, {"success": False, "error": "timeout", "error_code": "timeout"}, {}
-        return 200, {"success": True, "response": {"text": "Posted the message.", "tools_used": tools}}, {}
+        return 200, {"query_id": "q", "response": {"format": "markdown", "text": "Posted the message."},
+                     "model": "sonnet", "tools_used": tools, "stop_reason": "end_turn"}, {}
 
     # -- server
     def start(self):

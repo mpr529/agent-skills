@@ -214,7 +214,7 @@ def test_pagination_follows_continuation(env):
         env.link(n)
     jobs = env.watcher(max_asks_per_cycle=3, max_calls_per_cycle=50).run_cycle()
     assert len(jobs) == 3
-    assert len([c for c in env.stub.tool_calls("read_slack_messages") if "continuation" in c["body"]["input"]]) >= 2
+    assert len([c for c in env.stub.tool_calls("read_slack_messages") if "cursor" in c["body"]["input"]]) >= 2
 
 
 def test_skips_allowlist_draft_fork_closed_own(env):
@@ -645,3 +645,14 @@ def test_token_never_in_call_log_or_state(env):
     env.watcher().run_cycle()
     blob = json.dumps(env.stub.calls) + json.dumps(env.state())
     assert "bx-rev" not in blob
+
+
+def test_tool_result_unwrap_is_tolerant(env):
+    api = env.watch.Baymax("http://127.0.0.1:1", "t")
+    shapes = {"a": {"result": {"data": {"x": 1}, "success": True}}, "b": {"result": {"x": 1}}}
+    for body in shapes.values():
+        api._post = lambda *a, b=body, **k: b
+        assert api.tool("get_slack_reactions", {}) == {"x": 1}
+    api._post = lambda *a, **k: {"result": {"success": False, "error": "no", "error_code": "bad"}}
+    with pytest.raises(env.watch.BaymaxError):
+        api.tool("get_slack_reactions", {})
