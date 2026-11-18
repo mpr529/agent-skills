@@ -31,6 +31,12 @@ reactions use `POST /api/v1/tools/call`; claim and release replies are posted by
    `github_login` defaults to `gh api user`. Review skill names match `[a-z0-9-]+` or `plugin:skill`.
    `AGENT_REVIEW_READY_BAYMAX_BASE` overrides `baymax_base_url` (https only;
    plain http only on loopback).
+
+   **Choosing a channel.** `channel_id` has no default and must be set (without it the watcher exits 1). Any team can
+   run its own review channel: claims, emoji and `repo_allowlist` are per channel, the Baymax bot must be a member of
+   it, and everyone watching one channel must run the same version of this skill. `baymax_base_url`,
+   `baymax_token_file` and `baymax_bot_user_id` default to the dev Baymax. If `baymax_base_url` points at a different
+   Baymax deployment, set `baymax_bot_user_id` to that deployment's bot user, or no claim reply will match.
 3. **Required hardening.** The review agent reads untrusted PR content and has a shell, so the human gate is only
    as strong as its session permissions. Deny rules are best-effort: they cut off the obvious routes but do not
    make injection impossible. Add this to the review session's settings (use your own paths):
