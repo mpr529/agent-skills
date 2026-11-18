@@ -21,7 +21,7 @@ The command refuses to approve a plan that is not ready, and says why:
 * the plan is already approved, holds a ``TODO(`` or ``TBD:``, or records a
   modernization baseline that is not an ancestor of this commit.
 
-When the plan was drafted without you, its assumptions reach you as ``assumed``
+The decisions the agent did not ask you about reach you as ``assumed``
 decisions. Approving converts each one into an answer in your name, in your
 commit, because approving a plan means owning the assumptions it rests on.
 
@@ -33,7 +33,8 @@ fit, send it back instead of approving around it::
     --reopen D4="TanStack Query is right generally, not for this streaming case"
 
 That returns the decision to ``open``, records who reopened it and why, and
-refuses the approval. Somebody answers the question, and you approve again.
+refuses the approval. Push the branch so the agent sees it. Once somebody
+answers, bring your copy of the branch up to date and approve again.
 
 If you disagree with a finding rather than wanting it fixed, override it::
 
@@ -64,11 +65,17 @@ from typing import Dict, List, Optional
 import campaign_config
 import campaign_decisions
 import campaign_review
-from campaign_text import field, replace_section, set_field, set_nested_field, write_atomic
+from campaign_text import (
+    add_field,
+    field,
+    replace_section,
+    set_field,
+    set_nested_field,
+    write_atomic,
+)
 import validate_dart_to_ts_campaign as validator
 
 SHA = re.compile(r"^[0-9a-f]{40}$")
-PLACEHOLDER = re.compile(r"\b(?:TODO\(|TBD:)")
 
 
 class ApprovalError(RuntimeError):
@@ -258,9 +265,10 @@ def apply_overrides(
 def settle_assumptions(decisions_text: str, identity: str, date: str) -> str:
     """Convert every ``assumed`` decision into an answer the approver owns.
 
-    A plan drafted without the person reaches them carrying the agent's own
-    answers. Approving the plan is the moment those answers acquire a human, so
-    the record should say so rather than leaving them attributed to nobody.
+    A plan reaches the person carrying the agent's own answers to every
+    decision it did not ask about. Approving the plan is the moment those
+    answers acquire a human, so the record should say so rather than leaving
+    them attributed to nobody.
 
     ``guided`` decisions are deliberately untouched. Those came from guidance
     the team wrote down, so they already have a human behind them, and putting
@@ -268,7 +276,7 @@ def settle_assumptions(decisions_text: str, identity: str, date: str) -> str:
     """
     frontmatter = campaign_decisions.FRONTMATTER.match(decisions_text)
     body = decisions_text[frontmatter.end() :] if frontmatter else decisions_text
-    for decision in campaign_decisions.parse_decisions(body, "draft"):
+    for decision in campaign_decisions.parse_decisions(body):
         if decision.status != "assumed":
             continue
         heading = re.search(
@@ -340,7 +348,7 @@ def check_ready(campaign: Path, root: Path, overrides: Dict[str, str]) -> None:
             "this plan is already approved. To change an approved plan, edit it, "
             "have it reviewed again, and approve the new revision."
         )
-    if PLACEHOLDER.search(plan_text):
+    if validator.PLACEHOLDER.search(plan_text):
         raise ApprovalError(
             "the plan still contains TODO( or TBD:. An approved plan is frozen, "
             "so nothing in it may be undecided."
@@ -417,6 +425,14 @@ def approve(
     review_path = campaign / "REVIEW.md"
     relative = validator.relative(root, plan_path)
     revision = next_revision(root, relative)
+    decisions_text = (campaign / "DECISIONS.md").read_text(encoding="utf-8")
+    if revision == 1 and field(decisions_text, "first_approved") is not None:
+        raise ApprovalError(
+            "DECISIONS.md records first_approved, but this plan has never been "
+            "approved. Only this command writes that line, because it ends the "
+            "question limit. Delete it, have the agent validate the campaign, "
+            "and approve again."
+        )
 
     # The tree is clean at this point, so any failure from here on can be undone
     # by returning to this commit. Without that, a failed commit hook would
@@ -450,6 +466,9 @@ def _write_and_commit(
 
     decisions_text = decisions_path.read_text(encoding="utf-8")
     settled = settle_assumptions(decisions_text, identity, date)
+    # Ends the question limit. A revert of this commit removes it again.
+    if field(settled, "first_approved") is None:
+        settled = add_field(settled, "first_approved", date)
     if settled != decisions_text:
         write_atomic(decisions_path, settled)
 
@@ -550,9 +569,11 @@ def main(argv: Optional[List[str]] = None) -> int:
         if not identity or identity.lower() == "pending":
             raise ApprovalError("--identity must be a real name")
         try:
-            datetime.date.fromisoformat(date)
+            valid = datetime.date.fromisoformat(date).isoformat() == date
         except ValueError:
-            raise ApprovalError("--date must be a date, as YYYY-MM-DD") from None
+            valid = False
+        if not valid:
+            raise ApprovalError("--date must be a date, as YYYY-MM-DD")
         overrides = parse_overrides(args.override)
         reopens = parse_reopens(args.reopen)
         if reopens:
@@ -565,8 +586,10 @@ def main(argv: Optional[List[str]] = None) -> int:
             identifiers = reopen(campaign, Path(root), identity, date, reopens)
             print(
                 "Sent {0} back to be answered, as {1} on {2}.\n"
-                "The plan is not approved. Once somebody answers, run this "
-                "command again.".format(", ".join(identifiers), identity, date)
+                "The plan is not approved. Once somebody answers, update the "
+                "branch and run this command again.\n"
+                "Push the branch now, so the agent sees what you sent "
+                "back.".format(", ".join(identifiers), identity, date)
             )
             return 1
         revision = approve(campaign, Path(root), identity, date, overrides)

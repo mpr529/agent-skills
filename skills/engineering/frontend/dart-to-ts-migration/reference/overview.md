@@ -16,11 +16,8 @@ TypeScript code. Removing the Dart code, and removing the flag checks from
 the TypeScript code and from the functional tests, comes after that trial. It
 is not part of the campaign.
 
-**Planning is a conversation. Everything after it is not.** Until you approve
-the plan, the agent asks one question at a time and waits for your answer. It
-writes each question and answer into the campaign's decision log, so nothing is
-decided twice and nothing is quietly guessed. Once you approve, it runs for
-hours without you and stops only at the next gate.
+**Planning is a conversation. Everything after it is not.** Once you approve the
+plan, the agent runs for hours without you and stops only at the next gate.
 
 You do not need to learn the methodology to run a campaign. The agent asks you
 what it needs, in plain language. [`reference/glossary.md`](glossary.md)
@@ -37,18 +34,14 @@ Campaign slug: accessibility-tags
 ```
 
 That is the whole prompt. The agent replies with everything it needs to start,
-in one message. After that it asks one question at a time: it shows you the repo
-settings and asks you to confirm them, asks whether to build the plan with you
-or to draft it for you to review, works through what it needs, has the plan
-reviewed, and then asks you to approve it.
+in one message: the repo settings for you to confirm, whether to build the plan
+with you or to draft it for you to review, and how many questions it may ask
+you. After you reply, it researches the code, asks its questions in as few
+messages as it can, has the plan reviewed, and then asks you to approve it.
 
 If you would rather not be involved until the end, say so and it drafts the plan
 alone. It still records every answer it made for you, and approving the plan
 makes those answers yours.
-
-On the first run in a repo it will ask for two things that have no sensible
-default: who approves plans, and who to tell when a campaign is stuck. It writes
-your answers into the repo, so it only asks once.
 
 ### Resume a campaign
 
@@ -86,7 +79,7 @@ scope for now, and run the browser tests locally rather than waiting for CI.
 
 ## Status
 
-Version 0.6.0. The methodology, the campaign machinery, and the repo-agnostic
+Version 0.7.0. The methodology, the campaign machinery, and the repo-agnostic
 settings contract all ship here. Repo-specific details live behind that
 contract.
 
@@ -98,7 +91,8 @@ contract.
   states the campaign rules: branch layout, campaign state, the definition of
   done, and how the parent agent checks each subagent result.
   - `playbooks/planning.md` — the interactive half: settings review, the
-    planning interview, plan authoring, plan review, and approval.
+    planning questions and the question limit, plan authoring, plan review,
+    and approval.
   - `playbooks/delivery.md` — session continuation, the end-of-cycle checklist,
     CI triage, and what to do at each outcome.
   - `playbooks/human-communication.md` — how the agent writes when it addresses
@@ -178,8 +172,8 @@ under **Settings → Plugins**.
 
 Start a campaign. The agent reads the settings, shows them to you in plain
 language, and asks for anything missing. It stops if a setting still holds a
-placeholder, or if no reviewer is named, because a campaign that starts without
-those fails later in a confusing way.
+placeholder, or if it has nobody to ask for approval, because a campaign that
+starts without those fails later in a confusing way.
 
 To check or edit the file yourself instead:
 
@@ -211,6 +205,39 @@ fails the build. See
 Actions example, exit codes, and how the repo root is resolved.
 
 ## Upgrading
+
+### From 0.6.0
+
+Planning now asks at most `thresholds.maxArchitecturalQuestions` questions
+about the code, and records the rest as assumptions.
+
+Check your settings file:
+
+```bash
+python3 <skill-dir>/scripts/check_campaign_contract.py
+```
+
+- `thresholds.maxArchitecturalQuestions` is new, and defaults to 10. Until a
+  plan's first approval is recorded as `first_approved` in `DECISIONS.md`, the
+  validator refuses a decision log that counts more architectural questions
+  than the limit.
+  - A plan approved under 0.6.0 has no `first_approved`, so its next amendment
+    would fail. Add `first_approved: <YYYY-MM-DD>` to the front matter of its
+    `DECISIONS.md`, with the date of that approval from `MIGRATION.md`, in a
+    commit of its own.
+  - A campaign still planning its first plan may also fail. Set
+    `question_limit` in its `DECISIONS.md` front matter to the number the
+    validator reports, in a commit whose message names you and your reason.
+- `reviewers.planApproval` and `reviewers.blocked` now default to `null`, which
+  means the person who starts each campaign. 0.6.0 required both, so your file
+  already names someone. Keep a handle only when that person reviews every
+  campaign in the repo.
+- A campaign registered with 0.6.0 has no `Directed by` line in `WORK.md`.
+  While a reviewer key is `null`, the validator refuses a campaign that can
+  still send a request: one whose `RUN.md` result is not `COMPLETE`. Add the
+  line to each, with the GitHub handle of the person who started it. If its
+  `RUN.md` records a `last_verified_sha`, the campaign must verify that slice
+  again.
 
 ### From 0.5.1
 

@@ -48,6 +48,8 @@ For every issue-comment body and thread reply — the in-progress claim, each ed
 the result to `gh`:
 
 ```bash
+. "$REVIEW_DIR/state.env"   # first: shell state does not survive between commands
+: "${REVIEWED:?not set -- source $REVIEW_DIR/state.env}"
 printf 'Reviewing now at %s — code review and QA. Will follow up with both.' "${REVIEWED:0:7}" > $REVIEW_DIR/post-body.md
 python3 "$PAYLOAD_TOOL" watermark \
   --body $REVIEW_DIR/post-body.md \
@@ -391,7 +393,8 @@ REVIEW_ID=$(gh api repos/{owner}/{repo}/pulls/<n>/reviews -X POST \
   --input $REVIEW_DIR/review.json --jq .id)
 
 # 2. save the comment listing -- every posted comment leads with its own
-# identifier, so `link` derives the map rather than you matching excerpts up
+# identifier, so `link` derives the map rather than you matching excerpts up.
+# Fetch it again: the pre-post copy of this file lacks the comments just posted
 gh api repos/{owner}/{repo}/pulls/<n>/comments --paginate > $REVIEW_DIR/pr-comments.json
 
 # 3. link the identifiers in a copy of the posted body
@@ -572,6 +575,8 @@ must **not** go through the reviews endpoint:
 
 ```bash
 # ✅ an issue comment — leaves a pending review request pending
+. "$REVIEW_DIR/state.env"   # first: shell state does not survive between commands
+: "${REVIEWED:?not set -- source $REVIEW_DIR/state.env}"
 printf 'Reviewing now at %s — code review and QA. Will follow up with both.' "${REVIEWED:0:7}" > $REVIEW_DIR/post-body.md
 python3 "$PAYLOAD_TOOL" watermark \
   --body $REVIEW_DIR/post-body.md \
@@ -651,16 +656,22 @@ or AI reviewer bot**. Resolve and unresolve stay off: those outcomes are approve
 and auto mode has no Gate 2 to approve them at. Status and coverage bots are still never
 replied to ([setup's speaker table](setup.md#who-is-speaking-matters-more-than-what-was-said)).
 
-**AI reviewer bot vs. status bot is mechanical, not a judgment call.** Use the fields
-[the setup thread query](setup.md#reading-review-threads) already carries for the thread's
-first comment: it is a **bot** when `author.__typename == "Bot"`, **or** when
-`author.login` ends in `[bot]` -- either is sufficient on its own. Among bots, **AI reviewer
-bots** (e.g. `copilot-pull-request-reviewer[bot]`, `cursor[bot]` / Bugbot) share the human
-reply-and-dedupe path; **status and coverage bots** (`github-actions[bot]`, merge-requirements,
-codecov, …) do not get replies. Everything else is **human** for this policy, including a
-reviewer whose display name merely sounds automated. Do not infer the class from tone or
-content; the two fields settle bot-ness before either is read, and the speaker table settles
-which bots are in scope.
+**Classify the first comment's account in this order and stop at the first match** -- a
+closed list, with nothing left to judgment:
+
+1. **No author** (a deleted account): not human, and **not replied to**.
+2. **A bot**: `author.__typename == "Bot"`, **or** `author.login` ends in `[bot]`, **or**
+   `author.login` starts with `btr-` (the machine accounts Workiva's automation runs under;
+   the fields above report them as ordinary users). **AI reviewer bots**
+   (`copilot-pull-request-reviewer[bot]`, `cursor[bot]` / Bugbot) share the human
+   reply-and-dedupe path; **status and coverage bots** (`github-actions[bot]`, any `btr-*`
+   account, merge-requirements, codecov, …) do not get replies.
+3. **Everything else is human**, including a reviewer whose display name merely sounds automated.
+
+Do not infer the class from tone or content, and do not add logins to rule 2 on your own. This is
+the same classification [setup's speaker table](setup.md#who-is-speaking-matters-more-than-what-was-said)
+applies in guided mode, so a no-author or `btr-*` thread is never treated as a human reviewer
+there either.
 
 **Reply in an existing thread** rather than opening a parallel comment. REST, and it takes
 the numeric id of the thread's **first** comment -- not the GraphQL node ID:
@@ -671,12 +682,28 @@ and the two changes that bring the icon or the `_Blocks:_` line back. **When the
 thread has no identifier,** mint the next PR-wide id for that mode and lead the reply
 with it; icon and aspect tag still stay off.
 
+**A reply is checked before it posts, in both modes.** `assemble` and `verify` only see a
+review payload, and a reply is built from thread text that anyone may have written, so
+`verify-reply` applies what fits a lone body: a valid watermark, no accidental `@mention` or
+issue reference, and no sign-off marker. **In auto mode the body also opens with the
+unattended line** -- `Automated review pass (unattended; not reviewed by the invoker):` -- as
+its first line, and carries no `_Blocks:_` line, because it posts under the invoker's name
+with nobody having read it. A STOP from `verify-reply` means the reply does not post.
+
 ```bash
 printf '%s' 'Retry covers 5xx now, but the 429 path is still unhandled.' > $REVIEW_DIR/post-body.md
+# auto mode: write the unattended line, a blank line, then the reply, in post-body.md
 python3 "$PAYLOAD_TOOL" watermark \
   --body $REVIEW_DIR/post-body.md \
   --output $REVIEW_DIR/post-body.watermarked.md \
   "${WATERMARK_ARGS[@]}"
+# guided mode:
+python3 "$PAYLOAD_TOOL" verify-reply \
+  --body $REVIEW_DIR/post-body.watermarked.md
+# auto mode -- the flag is yours to pass; the default is guided, which skips the lead-in
+# and _Blocks:_ checks:
+python3 "$PAYLOAD_TOOL" verify-reply --mode auto \
+  --body $REVIEW_DIR/post-body.watermarked.md
 gh api repos/{owner}/{repo}/pulls/<n>/comments \
   -X POST -f body="$(cat $REVIEW_DIR/post-body.watermarked.md)" \
   -F in_reply_to=<first_comment_id>

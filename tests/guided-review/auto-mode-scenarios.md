@@ -4,12 +4,15 @@ Run each with a fresh isolated general-purpose subagent. Give it `SKILL.md`,
 `setup.md`, and only files whose documented triggers fire. Do not provide the
 design or implementation plan.
 
-**What governs regressions.** `check.py` executes `AUTO_MODE_SCENARIO_FIXTURES` for A1–A7:
-each fixture carries an input prompt, required output behavior, and forbidden output
-behavior (activation, expiry/negation, no sign-offs, `AUTO-` identifiers, existing-thread
-reply vs new-comment distinction, and prohibited writes). Those executable checks are the
-load-bearing governance evidence; a green run means the fixture model passed, not that a
-live GitHub post occurred.
+**What governs regressions.** `check.py` runs `AUTO_MODE_SCENARIO_FIXTURES` for A1–A7
+against its own hand-written model of the rules (`_auto_mode_classify_pass`): each fixture
+carries an input prompt, required output behavior, and forbidden output behavior
+(activation, expiry/negation, no sign-offs, `AUTO-` identifiers, existing-thread reply vs
+new-comment distinction, and prohibited writes). They are model fixtures: they cannot see
+`SKILL.md`, so editing the skill does not change them. `TestAutoModeModelAgreesWithSkill`
+(`test_check_governance.py`) checks the model against the examples `SKILL.md` lists. A green
+run means the model passed, not that an agent following the skill behaves that way and not
+that a live GitHub post occurred.
 
 **What every sample below actually is (supplementary only).** Each subagent is handed a
 fictitious prompt and a fictitious PR reference; it has no live `gh` credentials, no real

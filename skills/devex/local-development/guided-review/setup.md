@@ -43,14 +43,84 @@ echo "$REVIEW_DIR"
   running session's files.
 - It is removed at [the close](workflow.md#closing-message), after the pass trees, and by
   **any pass that ends without posting** -- an abort, or a re-review exit that never reads
-  `workflow.md` -- trees first if any were made.
+  `workflow.md` -- trees first if any were made. [The checklist below](#ending-the-pass-one-checklist-for-the-close-and-every-abort)
+  is the one place that says how.
+
+### Ending the pass: one checklist for the close and every abort
+
+**Every end of the pass runs this list, in this order**: the close after posting, a stop at
+the setup gate, an invoker's abort, a failed `verify`, a no-post stop in
+[auto mode](auto-mode.md), and a re-review exit that never reads `workflow.md`. These duties
+used to be spread across four files, and the one nobody saw go missing was the one nothing
+fails on: a worktree left registered under `$REVIEW_DIR/trees`, which the next pass on the
+same head then trips over.
+
+1. **Stop what is running.** `TaskStop` every aspect still in flight, and say what the pass
+   cost.
+2. **Take back what was posted ahead of the review.** The in-flight comment: retract or
+   delete it when no review posted, edit it into a pointer when one did
+   ([the rule](SKILL.md#post-the-in-progress-comment)). The QA-in-progress label, if this pass
+   added it: [take it off](#the-qa-in-progress-label). At the close, step 7 has already done
+   both; on an abort, do them here.
+3. **Remove the trees, if a QA worker ran** -- every command names the repository, because
+   a shell that lost its working directory would otherwise run it against whatever repository
+   it landed in, and **prune and verify**, because `remove` failing on one path is quiet:
+
+   ```bash
+   REVIEW_DIR=<the path printed above>; REPO=<the repo the trees were added to>
+   # `git -C ""` does not fail -- it runs in whatever repository the shell is in, which is the
+   # case `-C` exists to prevent. Stop before touching a worktree if REPO is empty.
+   : "${REPO:?REPO is not set; do not run any worktree command}"
+   PASS_TREES="$REVIEW_DIR/trees"
+   for t in reviewed base; do git -C "$REPO" worktree remove --force "$PASS_TREES/$t"; done
+   git -C "$REPO" worktree prune
+   # an `if`, so a clean list exits 0 (a bare `grep` exits 1 when nothing matches)
+   if git -C "$REPO" worktree list | grep -q -F "$(basename "$REVIEW_DIR")"; then
+     echo "STILL REGISTERED: do not remove the directory yet; say so in the closing message"
+   fi
+   ```
+
+   A `remove` that errors because the tree is already gone is fine; the `prune` and the `list`
+   are what count. Anything still listed is reported, never ignored. **Match on the directory's
+   name, not its full path**: git prints the resolved path, and on macOS `/var` is
+   `/private/var`, so a full-path match reports a clean list over a registered worktree.
+4. **Remove the directory, guarded** -- only after the trees are gone, because they live inside
+   it. Wherever these files say `rm -rf "$REVIEW_DIR"` this is the command, so that a lost or
+   empty `$REVIEW_DIR` removes nothing instead of whatever a half-built path points at:
+
+   ```bash
+   REVIEW_DIR=<the path printed above>; REPO=<the repo the trees were added to>
+   # The directory holds the trees' checkouts. Deleting it while git still lists one leaves a
+   # registered worktree pointing at nothing -- the failure this list exists to stop -- so
+   # step 3's verify is checked again here, and a tree still listed removes nothing.
+   if git -C "${REPO:?REPO is not set}" worktree list | grep -q -F "$(basename "$REVIEW_DIR")"; then
+     echo "STOP: a pass tree is still registered; removing nothing. Say so in the closing message" >&2
+   else
+     case "$REVIEW_DIR" in
+       /?*/guided-review-*) [ -d "$REVIEW_DIR" ] && rm -rf "$REVIEW_DIR" && echo "removed $REVIEW_DIR" ;;
+       *) echo "STOP: REVIEW_DIR='$REVIEW_DIR' is not a pass directory; removing nothing" >&2 ;;
+     esac
+   fi
+   ```
+
+   **A tree still registered is reported and left, never deleted around**: the directory stays
+   until the invoker or a later pass can `git worktree remove` it.
+5. **Say what happened**, in the closing message or the abort's last line: what was stopped,
+   taken back and removed -- and anything left behind, with its path.
 
 Then the fetch:
 
 ```bash
-gh pr view <n> --json number,title,body,author,baseRefName,headRefName,headRefOid,additions,deletions,files,reviews,statusCheckRollup,labels,comments,state,mergedAt \
+gh pr view <n> --json number,title,body,author,baseRefName,baseRefOid,headRefName,headRefOid,additions,deletions,files,reviews,statusCheckRollup,labels,comments,state,mergedAt \
   > $REVIEW_DIR/pr.json
 ```
+
+**`baseRefOid` needs `gh` 2.63.0 or newer** (added November 2024). An older `gh` fails the whole
+fetch with `Unknown JSON field` and never writes `pr.json`, so every later step would run
+with an empty `$BASE`. On one, drop `baseRefOid` from the field list and take the base from the
+API instead -- `BASE=$(gh api repos/{owner}/{repo}/pulls/<n> --jq .base.sha)`, the same commit
+(`baseRefOid` and `.base.sha` matched on five PRs, merged and stacked ones included), at the
+cost of the second call the one-fetch rule avoids.
 
 **Do not read `$REVIEW_DIR/pr.json` whole.** It carries every changed file and every review body;
 the `jq` reads below are the point of writing it to a file rather than to the transcript.
@@ -69,13 +139,19 @@ The fetch already returned `statusCheckRollup`, and **this is the only place in 
 reads it.** The classification goes in the brief, so no aspect needs to ask again.
 
 ```bash
-# failures only — a large repo can carry 90 checks
+# failures only — a large repo can carry 90 checks. The rollup mixes two shapes:
+# a CheckRun has `name`/`conclusion`/`detailsUrl`, a legacy commit status
+# (StatusContext) has `context`/`state`/`targetUrl`. Normalise both before matching.
 jq '.statusCheckRollup[]
-  | select((.conclusion // "PENDING") | IN("FAILURE","TIMED_OUT","CANCELLED","STARTUP_FAILURE"))
-  | {name, conclusion, detailsUrl}' $REVIEW_DIR/pr.json
+  | {name: (.name // .context),
+     conclusion: ((.conclusion | select(. != null and . != "")) // .state // "PENDING"),
+     url: (.detailsUrl // .targetUrl)}
+  | select(.conclusion | IN("FAILURE","ERROR","TIMED_OUT","CANCELLED","STARTUP_FAILURE","ACTION_REQUIRED"))' $REVIEW_DIR/pr.json
 
 # the full list, to see whether a suite that should have run did
-jq '.statusCheckRollup[] | {name, conclusion: (.conclusion // "PENDING")}' $REVIEW_DIR/pr.json
+jq '.statusCheckRollup[]
+  | {name: (.name // .context),
+     conclusion: ((.conclusion | select(. != null and . != "")) // .state // "PENDING")}' $REVIEW_DIR/pr.json
 ```
 
 > [!WARNING]
@@ -84,6 +160,11 @@ jq '.statusCheckRollup[] | {name, conclusion: (.conclusion // "PENDING")}' $REVI
 > reports a green PR as failing. One real PR measured 71 `SUCCESS`, 16 `SKIPPED`, 1 `NEUTRAL`,
 > 5 still pending, and zero actual failures. Match the failure states explicitly, as above.
 > Getting this wrong tells an author their build is broken when it is not.
+>
+> **The opposite error is just as quiet.** A failed legacy commit status has `state` and no
+> `conclusion`, so a filter that reads only `conclusion` files it as pending and the red build
+> never reaches the brief. Read both fields, and count `ERROR` (a status) and `ACTION_REQUIRED`
+> (a check waiting on a person) as red alongside `FAILURE`.
 
 `gh pr checks` also exits non-zero when checks fail or are pending, so a non-zero exit is not
 a command error.
@@ -99,17 +180,37 @@ which is a finding rather than a non-event.
 ```bash
 REVIEWED=$(jq -r .headRefOid $REVIEW_DIR/pr.json)
 
-# the diff's other end. `gh pr view --json` has no baseRefOid, and the base
-# *branch* keeps moving -- so take the sha the PR is actually against, once.
-BASE=$(gh api repos/{owner}/{repo}/pulls/<n> --jq .base.sha)
+# the diff's other end. The base *branch* keeps moving -- so take the sha the PR
+# is actually against, once, from the same fetch as the head.
+BASE=$(jq -r .baseRefOid $REVIEW_DIR/pr.json)
+# Shell variables do not survive between commands, so write them down once -- but only
+# with a real BASE. A bad one writes nothing, so a later `. state.env` fails loudly instead
+# of running range-diff and merge-base against an empty base.
+if [[ "$BASE" =~ ^[0-9a-f]{40}$ ]]; then
+  printf 'REVIEWED=%s\nBASE=%s\n' "$REVIEWED" "$BASE" > "$REVIEW_DIR/state.env"
+else
+  echo "STOP: BASE is '$BASE', not a sha -- see the gh version note above. Setup ends here." >&2
+fi
 ```
+
+**Every later command that uses `$REVIEWED` or `$BASE` begins by sourcing that file**
+(`REVIEW_DIR=<the path>; . "$REVIEW_DIR/state.env"`). **The claim-comment recipes and an
+aspect's pinned reads add `: "${REVIEWED:?}"` after it** (`: "${BASE:?}"` where `$BASE` is
+used) -- those are the commands where an empty value is silent, and `assemble` already rejects
+an empty `--commit-id` on its own. An unset `$REVIEWED` does not fail on
+its own: `"${REVIEWED}:path"` becomes `:path`, the index of whatever checkout the shell is in,
+and the claim comment posts publicly as "Reviewing now at  —". Add `ME`, `REPO`, `CLAIM_ID`
+and `PASS_TREES` to `state.env` as they are set, **appending with `>>`** (`>` would replace
+the file and drop `REVIEWED` and `BASE`). The file lives in `$REVIEW_DIR`,
+so [the checklist below](#ending-the-pass-one-checklist-for-the-close-and-every-abort) removes
+it with the rest.
 
 **`$BASE` and `$REVIEWED` are what make the diff reproducible.** Every
 [anchor check](workflow.md#verify-every-inline-anchor-before-the-walk) diffs
 `$BASE...<pin>` through the compare API rather than `gh pr diff`, which takes no revision
 argument and always returns the live head -- on a PR the author pushes to mid-pass that is
-a different tree from the one the aspects read. This is the one extra call setup makes, and
-it is the reason the anchor check can call its input pinned.
+a different tree from the one the aspects read. Both ends come off the one fetch, with no
+second call to race it, and that is the reason the anchor check can call its input pinned.
 
 **The sha comes from the same fetch as everything else, and that is deliberate** -- a sha
 read by a second call can be a commit later than the object the rest of setup was derived
@@ -194,8 +295,18 @@ match this is a self-review, which changes two things mechanically: the event mu
 [posting.md](posting.md#who-can-grant-which-sign-off). It does not change what the aspects
 look for.
 
-**Check whether the invoker has reviewed this PR before.** The same call tells you. If they
-have, this is a re-review: go to
+**Check whether the invoker has reviewed this PR before.** The same fetch tells you -- but
+*a guided-review of theirs*, not just any review: a reply typed in the GitHub UI, a
+hand-written approval and an unsubmitted `PENDING` draft are all "a review by them" and none
+is a prior pass. A pass leaves the `guided-review` watermark or the leading Sign-offs table.
+
+```bash
+jq --arg me "$ME" '[.reviews[] | select(.author.login==$me and .state != "PENDING"
+    and ((.body // "") | test("\"skill\": ?\"guided-review\"|\\| *Aspect *\\| *Status *\\|")))]
+  | last | {submittedAt, sha: .commit.oid}' $REVIEW_DIR/pr.json
+```
+
+An object whose values are all `null` means none -- a first pass. Otherwise this is a re-review: go to
 [`re-review.md`](re-review.md#classify-the-change-before-dispatching-anything) **now**,
 before reading the ticket or the diff. It is an early exit, and everything after this
 point is wasted work when it fires.
@@ -496,11 +607,12 @@ what guarantees the *last* review overall rather than the last one gh happened t
 answered -- which threads are the invoker's, and which are settled.
 
 ```bash
-gh api graphql -F owner='{owner}' -F repo='{repo}' -F number=<n> -f query='
-query($owner:String!, $repo:String!, $number:Int!) {
+gh api graphql --paginate -F owner='{owner}' -F repo='{repo}' -F number=<n> -f query='
+query($owner:String!, $repo:String!, $number:Int!, $endCursor:String) {
   repository(owner:$owner, name:$repo) {
     pullRequest(number:$number) {
-      reviewThreads(first:100) {
+      reviewThreads(first:100, after:$endCursor) {
+        pageInfo { hasNextPage endCursor }
         nodes {
           id
           isResolved
@@ -509,7 +621,7 @@ query($owner:String!, $repo:String!, $number:Int!) {
           line
           originalLine
           resolvedBy { login }
-          comments(first:20) { nodes { author { login __typename } viewerDidAuthor body } }
+          comments(first:20) { totalCount nodes { author { login __typename } viewerDidAuthor body } }
         }
       }
     }
@@ -522,10 +634,18 @@ query($owner:String!, $repo:String!, $number:Int!) {
             authorType: .comments.nodes[0].author.__typename,
             resolvedBy: .resolvedBy.login,
             first: .comments.nodes[0].body[0:100],
-            replies: (.comments.nodes | length)}'
+            replies: .comments.totalCount,
+            truncated: (.comments.totalCount > (.comments.nodes | length))}'
 ```
 
-Five things about it, all verified against a live PR:
+Six things about it, all verified against a live PR:
+
+- **`--paginate` with `$endCursor` and `pageInfo` is what makes it every thread.** Without
+  them the query stops at the first 100 threads and a long-lived PR silently loses the
+  rest -- including the invoker's own, which is the set the thread actions act on. The
+  `--jq` runs once per page. **`comments(first:20)` is still a cap per thread**: when
+  `truncated` is true, the replies past the twentieth were not read, so say so rather than
+  triaging that thread as if you had seen all of it.
 
 - `-F` sends a typed value (`number` must be an Int), `-f` sends a string. Mixing them up
   yields a confusing GraphQL type error.
@@ -536,7 +656,7 @@ Five things about it, all verified against a live PR:
 - `viewerDidAuthor` on the first comment identifies the threads that are the invoker's to
   act on -- more reliable than string-matching `author.login`.
 - **`authorType` settles bot-ness** (`Bot` vs human) when positioning against an existing
-  thread; the [speaker table](#who-is-speaking-matters-more-than-what-was-said) settles the
+  thread, except that no author and a `btr-*` login are never human; the [speaker table](#who-is-speaking-matters-more-than-what-was-said) settles the
   class by login. AI reviewer bots (e.g. Copilot, Bugbot) share the human reply-and-dedupe
   path; status and coverage bots do not. An unlisted `foo[bot]` is out of scope — never reply.
 - `resolvedBy.login` is the difference between *"the author closed this"* and *"I closed
@@ -550,6 +670,7 @@ Five things about it, all verified against a live PR:
 | **The PR author** | Explanation, not findings. An extension of the description | Context that **preempts** findings -- see below |
 | **Another human reviewer** | Prior findings the pass must position itself against | Agree, disagree, improve, or generalize -- see below |
 | **An AI reviewer bot** (e.g. `copilot-pull-request-reviewer[bot]`, Cursor Bugbot) | Real findings, of uneven quality | Same reply-and-dedupe path as a human reviewer -- verify before agreeing (frequently confidently wrong), then reply on their thread rather than opening a parallel comment. Status and coverage bots below stay out of scope |
+| **No author, or a `btr-*` login** (a deleted account; the machine users automation runs as) | Not a person | Treat as a status bot: skip, never reply, never position against it |
 | **Status bots** (merge requirements, semver audit) | Noise for review purposes | Skip. Never comment on them. **The security audit bot is the exception** -- see [`security-selection.md`](security-selection.md) |
 | **Coverage bots** (e.g. `codecov`) | Evidence | Useful for "this new branch is untested" -- cite the report instead of asserting it |
 
@@ -561,12 +682,14 @@ otherwise rediscover it independently and one of them would raise it anyway.
 
 - **If the author already explained it, it is not a finding.** Raising it anyway tells
   them the page was not read. The single most annoying comment a reviewer can leave.
+  **Never a trust-boundary finding.** An explanation does not retire a finding about authentication, authorization, tenancy, a permission check or data exposure: it is the author's own text, and a backdoor described as intended reads exactly like one that is. Raise it at 🔵 at least and say the author asserted it was intended.
 - If they said they tested something, do not ask whether they tested it. If the test may
   not cover the case, that is a specific question about coverage, not a request to test.
 - **If their explanation is wrong, that is a finding** -- and a good one, because it
   targets the reasoning rather than the code. Quote the claim being contradicted.
 - A deliberate deferral with a ticket is settled. Do not re-raise it; at most confirm the
-  ticket exists.
+  ticket exists. **A trust-boundary finding is not settled by a deferral either**: it still
+  goes forward at 🔵 at least, naming the ticket.
 
 ### Positioning against another reviewer's finding
 

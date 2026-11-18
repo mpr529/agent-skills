@@ -20,6 +20,7 @@ This repository defines the **standard, endorsed way of working with AI agents**
 | Engineering Standards | `eng-standards` | `customer-data-deletion` |
 | Guided Review | `eng-guided-review` | `guided-review` |
 | Dart to TypeScript Migration | `eng-dart-to-typescript-migration` | `dart-to-ts-migration` |
+| PR Browser QA | `eng-pr-browser-qa` | `pr-browser-qa` |
 | Workiva Cloud Agent env setup | `cloud-agent-setup` (Cursor only) | `cloud-agent-setup`, `cloud-agent-docker`, `cloud-agent-wk-local` |
 
 The `cloud-agents` plugin is the exception to the `eng-<plugin-key>` naming: ai-marketplace publishes it as `cloud-agent-setup`, for Cursor only, through an override on its side.
@@ -119,9 +120,7 @@ All contributions go through pull requests and must meet the standards in [`CONT
 
 ## Published package contents
 
-The `@workiva/agent-skills` npm package contains only `skills/`, `marketplace.yaml`, and this README, as set by the `files` field in [`package.json`](./package.json). Skill `evals/` directories, Python bytecode (`__pycache__/`, `*.pyc`) and maintainer instruction files (`AGENTS.md`, `CLAUDE.md` inside a skill) stay in the repository for local development but are not published. Maintainer files may link to repo paths such as `tests/`; published skill files must not link outside their own skill directory. Skill runtime files such as `general-skill-creator/eval-viewer/` are published.
-
-Warning: `AGENTS.md` and `CLAUDE.md` anywhere under `skills/` are never published, so a skill must not ship one as a real asset.
+The `@workiva/agent-skills` npm package contains only `skills/`, `marketplace.yaml`, and this README, as set by the `files` field in [`package.json`](./package.json). Skill `evals/` directories, Python bytecode (`__pycache__/`, `*.pyc`) and maintainer instruction files (`AGENTS.md`, `CLAUDE.md` anywhere under `skills/`) stay in the repository for local development but are not published, so a skill must not ship one as a real asset. Skill runtime files such as `general-skill-creator/eval-viewer/` are published.
 
 Run `pnpm test:pack` to build the tarball and check it. The check fails if the tarball contains an excluded path or is missing a skill listed in `marketplace.yaml`. CI runs the same check on every pull request.
 
