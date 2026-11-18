@@ -1583,14 +1583,20 @@ class Watcher:
             fresh = (pr["head"]["sha"], pr["base"]["ref"])
 
             def fn(state, jobs, out, key=key):
-                c = state["claims"][key]
+                c = state["claims"].get(key)
+                # Slack and GitHub were read outside the lock: a concurrent cycle may have dropped or moved the claim.
+                if not c or c.get("current_job_id") != jid or c["status"] not in ("won", "reviewing", "gated"):
+                    return None
                 if c.get("pinned_job_id") != jid:  # the first next-job pins the head; later calls never move it
                     c.update(head_sha=fresh[0], base_ref=fresh[1], pinned_job_id=jid)
                 c["updated_at"] = now()
                 if c["status"] == "won":
                     c["status"] = "reviewing"
                 return c["head_sha"], c["base_ref"]
-            sha, base_ref = self.store.update(fn)
+            pinned = self.store.update(fn)
+            if pinned is None:
+                raise Exit(6, "claim for %s changed while confirming it; stop work on this job" % key)
+            sha, base_ref = pinned
             print(json.dumps(dict(e["job"], head_sha=sha, base_ref=base_ref, human_gate=self.cfg.human_gate),
                              sort_keys=True))
             return 0

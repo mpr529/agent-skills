@@ -1103,6 +1103,20 @@ def test_next_job_pins_head_sha_at_first_call(env):
     assert again["head_sha"] == "a" * 40 and env.state()["claims"][KEY1]["head_sha"] == "a" * 40
 
 
+def test_next_job_exits_6_when_claim_dropped_during_confirmation(env, monkeypatch):
+    _, job = claim_job(env)
+    real = env.watch.GH.api
+
+    def api(self, path, paginate=False):
+        if path.endswith("/pulls/1"):  # a concurrent --loop cycle drops the claim while next-job is mid-flight
+            env.watch.Store(str(env.tmp / "state-rev")).update(lambda s, j, o: s["claims"].pop(KEY1))
+        return real(self, path, paginate)
+    monkeypatch.setattr(env.watch.GH, "api", api)
+    code, out, err = env.run_cli("next-job", "--job", job["job_id"])
+    assert code == 6 and out == "" and "changed while confirming" in err
+    assert KEY1 not in env.state()["claims"]
+
+
 def test_stale_job_id_exits_6_for_gate_wait_and_post(env):
     finish_round_one(env)
     job1 = env.jobs()[0]["job_id"]
