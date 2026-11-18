@@ -50,13 +50,15 @@ TRIGGER_SLACK_SECONDS = 120
 RETRY_AFTER_CAP = 300
 ASK_TIMEOUT = 270
 GATE_WAIT_SECONDS = 55
+FINDING_SHOWN = 400
+MAX_RESOLVE_FAILURES = 3
 AUTH_HINT = "Baymax session expired or missing; run /connect-baymax or ask-baymax"
 CLAIM_RE = re.compile(r"^claiming: ([A-Za-z0-9-]+) via (zellij|iterm), skills: (none|[a-z0-9:,-]+) "
-                      r"sha=([0-9a-f]{40}) key=(\S+)$")
-RELEASE_RE = re.compile(r"^released: (\S+)$")
-KEY_RE = re.compile(r"^.+-(\d+\.\d+)-(\d+)-(\d+)$")
-SKILL_RE = re.compile(r"^[a-z0-9-]+(:[a-z0-9-]+)?$")
-LOGIN_RE = re.compile(r"^[A-Za-z0-9-]+$")
+                      r"sha=([0-9a-f]{40}) key=(\S+)\Z")
+RELEASE_RE = re.compile(r"^released: (\S+)\Z")
+KEY_RE = re.compile(r"^.+-(\d+\.\d+)-(\d+)-(\d+)\Z")
+SKILL_RE = re.compile(r"^[a-z0-9-]+(:[a-z0-9-]+)?\Z")
+LOGIN_RE = re.compile(r"^[A-Za-z0-9-]+\Z")
 PR_URL_RE = re.compile(r"(?:^|[\s<(|])https?://([^/\s|>]+)/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/pull/(\d+)(?!\d)")
 IGNORED_SUBTYPES = {"channel_join", "channel_leave", "message_deleted", "thread_broadcast"}
 ASK_TEMPLATE = ("Post exactly this text with post_slack_message, once. Use no other tools and make no reads. "
@@ -125,8 +127,17 @@ def now():
     return time.time()
 
 
-TIME_SCALE = float(os.environ.get("AGENT_REVIEW_READY_TIME_SCALE", "1"))
-GATE_WAIT = float(os.environ.get("AGENT_REVIEW_READY_GATE_WAIT", GATE_WAIT_SECONDS))
+def env_float(name, default):
+    """A test hook from the environment; a missing, malformed, negative or non-finite value gives the default."""
+    try:
+        value = float(os.environ.get(name, default))
+    except (TypeError, ValueError):
+        return float(default)
+    return value if 0 <= value < float("inf") else float(default)
+
+
+TIME_SCALE = env_float("AGENT_REVIEW_READY_TIME_SCALE", 1)
+GATE_WAIT = env_float("AGENT_REVIEW_READY_GATE_WAIT", GATE_WAIT_SECONDS)
 
 
 def sleep(seconds):
@@ -150,9 +161,29 @@ def parse_iso(value):
         return 0.0
 
 
+def ensure_dir(d):
+    os.makedirs(d, mode=0o700, exist_ok=True)
+
+
+def append_lines(path, text):
+    """Append to a 0600 file. A torn last line (no trailing newline, e.g. a crash mid-write) gets a newline first so
+    it cannot swallow the next record."""
+    ensure_dir(os.path.dirname(path))
+    fd = os.open(path, os.O_RDWR | os.O_APPEND | os.O_CREAT, 0o600)
+    with os.fdopen(fd, "r+b") as fh:
+        size = os.fstat(fh.fileno()).st_size
+        if size:
+            fh.seek(size - 1)
+            if fh.read(1) != b"\n":
+                text = "\n" + text
+        fh.write(text.encode())
+        fh.flush()
+        os.fsync(fh.fileno())
+
+
 def atomic_write(path, text):
     d = os.path.dirname(path)
-    os.makedirs(d, exist_ok=True)
+    ensure_dir(d)
     fd, tmp = tempfile.mkstemp(dir=d, prefix=".tmp-")
     try:
         with os.fdopen(fd, "w") as fh:
@@ -247,6 +278,10 @@ def load_config(path):
              % data["max_asks_per_cycle"])
     if not isinstance(data["repo_allowlist"], list) or not isinstance(data["review_skills"], list):
         _bad("repo_allowlist and review_skills must be lists")
+    if not all(isinstance(p, str) for p in data["repo_allowlist"]):
+        _bad("every repo_allowlist entry must be a string")
+    if data["gate_timeout_hours"] <= 0:
+        _bad("gate_timeout_hours must be greater than 0")
     for name in data["review_skills"]:
         if not isinstance(name, str) or not SKILL_RE.match(name):
             _bad("review skill name %r must match [a-z0-9-]+(:[a-z0-9-]+)?" % (name,))
@@ -305,17 +340,14 @@ class FileLock:
         return json.dumps({"pid": os.getpid(), "host": socket.gethostname(), "time": now()})
 
     def acquire(self, wait=0.0):
-        os.makedirs(os.path.dirname(self.path), exist_ok=True)
+        ensure_dir(os.path.dirname(self.path))
         deadline = now() + wait
         while True:
             try:
-                fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
             except FileExistsError:
                 if self._stale(self._read()):
-                    try:
-                        os.unlink(self.path)
-                    except OSError:
-                        pass
+                    self._steal()
                     continue
                 if now() >= deadline:
                     return False
@@ -326,17 +358,52 @@ class FileLock:
             self.held = True
             return True
 
+    def _steal(self):
+        """Move the lock aside under a unique name before deleting it. Another process may have replaced the stale
+        lock with a fresh one since we read it; if what we moved is not stale, put it back (link fails if taken)."""
+        aside = "%s.stale-%d-%s" % (self.path, os.getpid(), os.urandom(4).hex())
+        try:
+            os.rename(self.path, aside)
+        except OSError:
+            return
+        try:
+            with open(aside) as fh:
+                info = json.load(fh)
+        except (OSError, ValueError):
+            info = None
+        if info is not None and not self._stale(info):
+            try:
+                os.link(aside, self.path)
+            except OSError:
+                pass
+        try:
+            os.unlink(aside)
+        except OSError:
+            pass
+
+    def _owned(self):
+        info = self._read()
+        return bool(info) and info.get("pid") == os.getpid() and info.get("host") == socket.gethostname()
+
     def refresh(self):
-        if self.held:
-            atomic_write(self.path, self._payload())
+        """Rewrite the timestamp only while this process still owns the lock. Returns False when it does not."""
+        if not self.held:
+            return False
+        if not self._owned():
+            self.held = False
+            log("lost %s to another process" % self.path)
+            return False
+        atomic_write(self.path, self._payload())
+        return True
 
     def release(self):
         if self.held:
             self.held = False
-            try:
-                os.unlink(self.path)
-            except OSError:
-                pass
+            if self._owned():
+                try:
+                    os.unlink(self.path)
+                except OSError:
+                    pass
 
 
 class Store:
@@ -414,14 +481,10 @@ class Store:
             out = []
             result = fn(state, self.jobs(), out)
             after = self._dump(state)
+            if out:  # job records first: a crash between the two writes must never leave state naming a missing job
+                append_lines(self.jobs_path, "".join(json.dumps(r, sort_keys=True) + "\n" for r in out))
             if after != before:
                 atomic_write(self.state_path, after)
-            if out:
-                os.makedirs(self.dir, exist_ok=True)
-                with open(self.jobs_path, "a") as fh:
-                    fh.write("".join(json.dumps(r, sort_keys=True) + "\n" for r in out))
-                    fh.flush()
-                    os.fsync(fh.fileno())
             return result
         finally:
             lock.release()
@@ -468,6 +531,21 @@ def job_index(records):
 
 # ----------------------------------------------------------------------------- Baymax / GitHub
 
+class SafeRedirect(urllib.request.HTTPRedirectHandler):
+    """Refuse any redirect to another host or to non-https (loopback http excepted), so the bearer token never
+    follows a redirect off the Baymax host."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        old, new = urllib.parse.urlsplit(req.full_url), urllib.parse.urlsplit(newurl)
+        loopback = new.hostname in ("127.0.0.1", "localhost", "::1")
+        if new.netloc != old.netloc or not (new.scheme == "https" or (new.scheme == "http" and loopback)):
+            raise urllib.error.HTTPError(req.full_url, code, "refused redirect to %s" % new.netloc, headers, fp)
+        return urllib.request.HTTPRedirectHandler.redirect_request(self, req, fp, code, msg, headers, newurl)
+
+
+OPENER = urllib.request.build_opener(SafeRedirect)
+
+
 class Baymax:
     def __init__(self, base, token, before_call=None):
         self.base = base.rstrip("/")
@@ -500,7 +578,7 @@ class Baymax:
             req = urllib.request.Request("%s/api/v1/%s" % (self.base, route), data=raw, headers={
                 "Authorization": "Bearer %s" % self.token, "Content-Type": "application/json"})
             try:
-                with urllib.request.urlopen(req, timeout=timeout) as resp:
+                with OPENER.open(req, timeout=timeout) as resp:
                     data = json.loads(resp.read().decode() or "{}")
             except urllib.error.HTTPError as exc:
                 try:
@@ -574,7 +652,8 @@ class GH:
             raise GhError(None, "gh not runnable: %s" % exc)
         if proc.returncode != 0:
             m = re.search(r"HTTP (\d{3})", proc.stderr + proc.stdout)
-            raise GhError(int(m.group(1)) if m else None, (proc.stderr or proc.stdout).strip())
+            text = "\n".join(x.strip() for x in (proc.stderr, proc.stdout) if x.strip())  # gh puts the API error body on stdout
+            raise GhError(int(m.group(1)) if m else None, text)
         return proc.stdout
 
     def api(self, path, paginate=False):
@@ -613,18 +692,18 @@ def extract_pr_refs(text):
 
 
 def parse_pr_url(url):
-    m = re.match(r"^https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/pull/(\d+)/?$", url or "")
+    m = re.match(r"^https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/pull/(\d+)/?\Z", url or "")
     if not m or m.group(1) in (".", "..") or m.group(2) in (".", ".."):
         raise Exit(1, "not a github.com PR URL: %s" % url)
     return m.group(1), m.group(2), int(m.group(3))
 
 
 def pr_key(owner, repo, number):
-    return "%s/%s#%d" % (owner, repo, number)
+    return "%s/%s#%d" % (owner.lower(), repo.lower(), number)
 
 
 def parse_key(key):
-    m = re.match(r"^([^/]+)/([^#]+)#(\d+)$", key)
+    m = re.match(r"^([^/]+)/([^#]+)#(\d+)\Z", key)
     return m.group(1), m.group(2), int(m.group(3))
 
 
@@ -636,7 +715,7 @@ def claim_key_parts(key):
 
 def ask_query(channel, thread_ts, text):
     """The only /ask prompt: plan-controlled values only, validated, never Slack or PR text."""
-    if not (re.match(r"^[A-Z0-9]+$", channel) and re.match(r"^\d+\.\d+$", thread_ts)
+    if not (re.match(r"^[A-Z0-9]+\Z", channel) and re.match(r"^\d+\.\d+\Z", thread_ts)
             and (CLAIM_RE.match(text) or RELEASE_RE.match(text))):
         raise Exit(1, "refusing to build an /ask prompt from unvalidated values (code bug)")
     return ASK_TEMPLATE % (channel, thread_ts, json.dumps(text))
@@ -674,9 +753,22 @@ def dialog_text(job_id, pr_url, data, path):
     body = data.get("body", "")
     lines = ["agent-review-ready: post this review?", job_id, pr_url, "", "Findings: %d" % len(findings)]
     lines += ["  %s: %d" % (p, n) for p, n in sorted(per_file.items())]
-    lines += ["", body[:1000]]
+    truncated = False
+    for f in findings:
+        text = str(f.get("text", ""))
+        where = "%s:%s" % (f["path"], f["line"]) if f.get("path") and isinstance(f.get("line"), int) \
+            else (f.get("path") or "(body only)")
+        shown = text[:FINDING_SHOWN]
+        if len(text) > FINDING_SHOWN:
+            shown += " [truncated, %d of %d chars shown]" % (FINDING_SHOWN, len(text))
+            truncated = True
+        lines.append("- %s [%s] %s" % (where, f.get("severity", "info"), shown))
+    lines += ["", "Body (%d chars):" % len(body), body[:1000]]
     if len(body) > 1000:
-        lines.append("(truncated, full text in %s)" % path)
+        lines.append("(body truncated, full text in %s)" % path)
+        truncated = True
+    if truncated:
+        lines.append("PART OF THIS REVIEW IS NOT SHOWN; the full text is in %s" % path)
     return "\n".join(lines)
 
 
@@ -734,9 +826,11 @@ class Watcher:
         return self._login
 
     def reset_cycle(self):
+        self.cycle_errors = 0
         self.new_jobs = []
         self.posted = False
         self._threads = {}
+        self.cycle_errors = 0
 
     def read_thread(self, channel, ts, fresh=False):
         if fresh or (channel, ts) not in self._threads:
@@ -837,6 +931,11 @@ class Watcher:
             phase()
         except BudgetExhausted:
             log("call budget exhausted in %s; remaining work waits for later cycles" % phase.__name__)
+        except (Unavailable, GhError, BaymaxError) as exc:
+            if self.mode != "loop":
+                raise
+            self.cycle_errors += 1
+            log("%s failed (%s); the loop continues next cycle" % (phase.__name__, exc))
 
     def claims(self):
         return self.store.state()["claims"]
@@ -856,8 +955,8 @@ class Watcher:
         for key, c in list(self.claims().items()):
             try:
                 self.maintain_one(key, c)
-            except (GhError, BaymaxError) as exc:
-                log("maintenance for %s failed: %s" % (key, exc))
+            except (GhError, BaymaxError, KeyError) as exc:
+                log("maintenance for %s failed: %s %s" % (key, type(exc).__name__, exc))
 
     def maintain_one(self, key, c):
         status = c["status"]
@@ -935,7 +1034,7 @@ class Watcher:
         """True when it changed the claim (re-emitted or released)."""
         if c["status"] != "reviewing" or now() - c["updated_at"] <= STALL_SECONDS:
             return False
-        if c["current_job_id"].endswith("#2"):
+        if (c.get("current_job_id") or "").endswith("#2"):
             log("second stall for %s: releasing" % key)
             self.release_claim(key)
         else:
@@ -943,15 +1042,21 @@ class Watcher:
         return True
 
     def reemit_stalled(self, key, c):
-        old = c["current_job_id"]
-        job = dict(job_index(self.store.jobs())[old]["job"], job_id=old + "#2")
+        old = c.get("current_job_id")
+        entry = job_index(self.store.jobs()).get(old)
+        if not entry:
+            log("job %s for %s is missing from jobs.jsonl; dropping the claim so the next scan rebuilds it" % (old, key))
+            self.drop_claim(key)
+            return
+        job = dict(entry["job"], job_id=old + "#2")
 
         def fn(state, jobs, out):
             cc = state["claims"][key]
             cc.update(current_job_id=job["job_id"], status="reviewing" if self.mode == "once" else "won",
                       updated_at=now())
             out.append({"rec": "supersede", "job_id": old, "by": job["job_id"], "at": now()})
-            out.append({"rec": "job", "job_id": job["job_id"], "job": job, "at": now()})
+            if job["job_id"] not in job_index(jobs):
+                out.append({"rec": "job", "job_id": job["job_id"], "job": job, "at": now()})
         self.store.update(fn)
         self.new_jobs.append(job)
 
@@ -988,14 +1093,17 @@ class Watcher:
             self.offline_notice(key, comments, latest)
             return
         ids = [c["id"] for c in triggers]
-        self.store.update(lambda s, j, o: s["claims"][key]["handled_comment_ids"].extend(ids))
         for cid in sorted(ids):
+            text = "agent-review-local ack-trigger %s" % cid
+            if any((c.get("body") or "").strip() == text for c in comments):
+                continue  # a crash after acking and before the job was recorded must not ack twice
             try:
                 self.gh.post("repos/%s/%s/issues/%d/comments" % (owner, repo, number),
                              {"body": "agent-review-local ack-trigger %s" % cid})
             except GhError as exc:
                 log("ack-trigger %s failed: %s" % (cid, exc))
-        self.create_job(key, "rereview", trigger_id=latest["id"], head_sha=pr["head"]["sha"], base_ref=pr["base"]["ref"])
+        self.create_job(key, "rereview", trigger_id=latest["id"], head_sha=pr["head"]["sha"], base_ref=pr["base"]["ref"],
+                        handled_ids=ids)
 
     def offline_notice(self, key, comments, comment):
         owner, repo, number = parse_key(key)
@@ -1163,7 +1271,14 @@ class Watcher:
             try:
                 self.resolve_one(key, c)
             except BaymaxError as exc:
-                log("could not resolve claim for %s: %s" % (key, exc))
+                failures = c.get("resolve_failures", 0) + 1
+                log("could not resolve claim for %s (failure %d of %d): %s" % (key, failures, MAX_RESOLVE_FAILURES, exc))
+                if failures < MAX_RESOLVE_FAILURES:
+                    self.set_claim(key, resolve_failures=failures)
+                else:
+                    log("releasing the claim on %s rather than leaving it claiming" % key)
+                    self.set_claim(key, resolve_failures=failures)
+                    self.release_claim(key)
 
     def resolve_one(self, key, c):
         _, _, number = parse_key(key)
@@ -1216,7 +1331,12 @@ class Watcher:
 
     def cleanup_emoji(self, key, c):
         msgs = self.read_thread(c["channel"], c["thread_ts"], fresh=True)
-        if self.any_live_claim(msgs, c["thread_ts"]) or self.remove_emoji(c):
+        try:
+            done = self.any_live_claim(msgs, c["thread_ts"]) or self.remove_emoji(c)
+        except BaymaxError as exc:
+            log("emoji cleanup for %s failed permanently (%s); giving up" % (key, exc))
+            done = True
+        if done:
             self.set_claim(key, emoji_cleanup=False, emoji_added=False)
 
     # -- release
@@ -1242,13 +1362,14 @@ class Watcher:
         return True
 
     # -- jobs
-    def create_job(self, key, kind, trigger_id=None, head_sha=None, base_ref=None):
+    def create_job(self, key, kind, trigger_id=None, head_sha=None, base_ref=None, handled_ids=()):
         owner, repo, number = parse_key(key)
         holder = {}
 
         def fn(state, jobs, out):
             c = state["claims"][key]
             c["round"] += 1
+            c["handled_comment_ids"].extend(i for i in handled_ids if i not in c["handled_comment_ids"])
             job_id = "%s-%s-%d-%s-r%d" % (owner, repo, number, c["claim_ts"], c["round"])
             if kind == "rereview":
                 job_id += "-c%s" % trigger_id
@@ -1391,10 +1512,17 @@ class Watcher:
             raise Exit(1, "no claim for %s" % key)
         return entry, key
 
+    @staticmethod
+    def require_gate_status(claim, key):
+        """A gate only opens on a live claim; released, releasing, done or missing claims exit 6 and stay as they are."""
+        if not claim or claim.get("status") not in ("won", "reviewing", "gated"):
+            raise Exit(6, "claim for %s is %s; stop work on this job" % (key, (claim or {}).get("status") or "gone"))
+
     def cmd_gate_wait(self, job_id, findings_path):
         entry, key = self.gate_claim(job_id)
         data, digest = load_findings(findings_path)
         path = os.path.realpath(findings_path)
+        self.require_gate_status(self.claims().get(key), key)
         if not self.cfg.human_gate:
             raise Exit(1, "human_gate is false in the config; skip gate-wait and run post")
         if platform() != "darwin":
@@ -1403,7 +1531,8 @@ class Watcher:
             raise Exit(1, "osascript not found; the gate dialog cannot open (pending_gate left intact)")
 
         def begin(state, jobs, out):
-            c = state["claims"][key]
+            c = state["claims"].get(key)
+            self.require_gate_status(c, key)
             pg = c.get("pending_gate")
             if pg and pg.get("job_id") == job_id:
                 if pg["findings_sha256"] != digest or pg["findings_path"] != path:
@@ -1600,17 +1729,25 @@ def run_loop(cfg, max_cycles=None, **kw):
     cycles = 0
     try:
         w = Watcher(cfg, mode="loop", watch_lock=lock, **kw)
+        failures = 0
         while True:
             pause = cfg.poll_interval
             try:
                 w.run_cycle()
+                failures = failures + 1 if w.cycle_errors else 0
             except RateLimited as exc:
                 pause = min(exc.retry_after, RETRY_AFTER_CAP)
                 log("rate limited; sleeping %ss" % pause)
+            except (Unavailable, GhError, BaymaxError) as exc:
+                failures += 1
+                log("cycle failed (%s); the loop continues" % exc)
+            if failures:  # back off, staying under the 15-minute lock TTL
+                pause = min(cfg.poll_interval * 2 ** min(failures, 4), 600)
             cycles += 1
             if max_cycles and cycles >= max_cycles:
                 return 0
-            lock.refresh()
+            if not lock.refresh():
+                raise Exit(3, "the watch lock was taken over by another process; stopping")
             sleep(pause)  # sleep-after: the next cycle starts poll_interval_seconds after this one ended
     finally:
         lock.release()
@@ -1642,6 +1779,8 @@ def build_parser():
 
 
 def dispatch(args):
+    if args.max_cycles is not None and args.max_cycles < 0:
+        raise Exit(1, "--max-cycles must not be negative (0 or omitted means no limit)")
     cfg = load_config(getattr(args, "config", None))
     if args.cmd is None:
         if args.once == args.loop:
@@ -1681,6 +1820,9 @@ def main(argv=None):
     except (RateLimited, Unavailable, BaymaxError, GhError) as exc:
         log("Baymax or GitHub unavailable: %s" % exc)
         return 4
+    except (KeyError, TypeError, json.JSONDecodeError) as exc:
+        log("unexpected data (%s: %s); state.json or gh output may be corrupt" % (type(exc).__name__, exc))
+        return 1
     except KeyboardInterrupt:
         return 130
 

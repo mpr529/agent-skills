@@ -21,7 +21,9 @@ def run_claim(env, w=None, link=None):
                                   {"max_calls_per_cycle": 200}, {"max_asks_per_cycle": 4},
                                   {"review_skills": ["Bad Name"]}, {"github_login": "a b"},
                                   {"baymax_base_url": "http://example.com"},
-                                  {"baymax_base_url": "file:///etc/passwd"}])
+                                  {"baymax_base_url": "file:///etc/passwd"},
+                                  {"repo_allowlist": [1]}, {"repo_allowlist": [["Workiva/*"]]},
+                                  {"gate_timeout_hours": 0}, {"gate_timeout_hours": -1}])
 def test_config_validation(env, over, monkeypatch):
     monkeypatch.delenv("AGENT_REVIEW_READY_BAYMAX_BASE")
     with pytest.raises(env.watch.Exit) as e:
@@ -53,11 +55,11 @@ def test_claim_verified_emoji_and_job(env):
     key = "rev-gh-%s-1-1" % link["ts"]
     assert reps[0]["text"] == "claiming: rev-gh via iterm, skills: stub-review sha=%s key=%s" % ("a" * 40, key)
     assert len(jobs) == 1 and jobs[0]["kind"] == "review" and jobs[0]["schema"] == env.watch.SCHEMA
-    assert jobs[0]["job_id"] == "Workiva-widgets-1-%s-r1" % reps[0]["ts"]
+    assert jobs[0]["job_id"] == "workiva-widgets-1-%s-r1" % reps[0]["ts"]
     assert [r["name"] for r in env.stub.get(env.CHANNEL, link["ts"])["reactions"]] == ["eyes"]
     assert len(env.stub.asks()) == 1
     assert env.sleeps == [20]  # one settle sleep after the post
-    assert env.state()["claims"]["Workiva/widgets#1"]["status"] == "reviewing"
+    assert env.state()["claims"]["workiva/widgets#1"]["status"] == "reviewing"
 
 
 def test_ask_query_is_fixed_template_and_tools_whitelist(env):
@@ -81,7 +83,7 @@ def test_earlier_claim_wins_no_ask_no_job(env):
     env.bot_claim(link)
     jobs = env.watcher().run_cycle()
     assert jobs == [] and env.stub.asks() == []
-    c = env.state()["claims"]["Workiva/widgets#1"]
+    c = env.state()["claims"]["workiva/widgets#1"]
     assert c["status"] == "other" and c["winner"]["login"] == "other-gh"
     assert env.stub.tool_calls("add_slack_reaction") == []
 
@@ -127,7 +129,7 @@ def test_race_earliest_ts_wins(env):
     env.stub.ask_hooks.append(lambda *a: env.stub.ask_hooks.clear())
     jobs = env.watcher().run_cycle()
     assert jobs == []
-    c = env.state()["claims"]["Workiva/widgets#1"]
+    c = env.state()["claims"]["workiva/widgets#1"]
     assert c["status"] == "other" and c["winner"]["login"] == "rev2-gh"
     assert env.stub.get(env.CHANNEL, link["ts"]).get("reactions") in (None, [])
 
@@ -137,9 +139,9 @@ def test_claim_post_not_found_retries_same_key(env):
     env.stub.ask_faults.append("no_post")
     w = env.watcher()
     assert w.run_cycle() == []
-    key1 = env.state()["claims"]["Workiva/widgets#1"]["claim_key"]
+    key1 = env.state()["claims"]["workiva/widgets#1"]["claim_key"]
     jobs = env.watcher().run_cycle()
-    assert len(jobs) == 1 and env.state()["claims"]["Workiva/widgets#1"]["claim_key"] == key1
+    assert len(jobs) == 1 and env.state()["claims"]["workiva/widgets#1"]["claim_key"] == key1
     assert len(env.claim_replies(link)) == 1
 
 
@@ -153,7 +155,7 @@ def test_altered_post_bumps_attempt(env):
     link = env.link(1)
     env.stub.ask_faults.append("altered")
     env.watcher().run_cycle()
-    c = env.state()["claims"]["Workiva/widgets#1"]
+    c = env.state()["claims"]["workiva/widgets#1"]
     assert c["attempt"] == 2 and c["claim_key"].endswith("-1-2")
     assert len(env.watcher().run_cycle()) == 1
     assert [r for r in env.claim_replies(link) if "(edited)" not in r["text"]][0]["text"].endswith("-1-2")
@@ -316,7 +318,7 @@ def test_next_job_and_gate_post_full_flow(env):
     assert payload["comments"][0]["path"] == "src/a.py"
     assert "<!-- agent-review-ready job=%s -->" % job["job_id"] in payload["body"]
     assert env.run_cli("ack", job["job_id"])[0] == 0
-    c = env.state()["claims"]["Workiva/widgets#1"]
+    c = env.state()["claims"]["workiva/widgets#1"]
     assert c["status"] == "done" and c["pending_gate"] is None
     assert env.run_cli("next-job")[1] == ""
 
@@ -342,7 +344,7 @@ def test_gate_non_post_outcomes(env, monkeypatch, result, token):
     code, out, _ = env.run_cli("gate-wait", "--job", job["job_id"], "--findings", env.findings())
     assert (code, out.strip()) == (0, token)
     assert env.run_cli("post", "--job", job["job_id"], "--findings", env.findings())[0] == 5
-    assert env.state()["claims"]["Workiva/widgets#1"]["status"] == "done"
+    assert env.state()["claims"]["workiva/widgets#1"]["status"] == "done"
 
 
 def test_gate_wait_pending_then_reattach(env, monkeypatch):
@@ -372,7 +374,7 @@ def test_gate_no_gui_exit_1_keeps_pending_gate(env, monkeypatch):
     monkeypatch.setenv("OSASCRIPT_RESULT", "nogui")
     code, _, err = env.run_cli("gate-wait", "--job", job["job_id"], "--findings", env.findings())
     assert code == 1 and "gate dialog failed" in err
-    assert env.state()["claims"]["Workiva/widgets#1"]["pending_gate"]["job_id"] == job["job_id"]
+    assert env.state()["claims"]["workiva/widgets#1"]["pending_gate"]["job_id"] == job["job_id"]
 
 
 def test_gate_non_macos_exit_1(env, monkeypatch):
@@ -405,13 +407,13 @@ def test_orphan_overdue_gate_expires(env):
     st = env.watch.Store(sd)
 
     def fn(s, j, o):
-        c = s["claims"]["Workiva/widgets#1"]
+        c = s["claims"]["workiva/widgets#1"]
         c["status"] = "gated"
         c["pending_gate"] = {"job_id": job["job_id"], "outcome": None, "findings_path": f, "findings_sha256": "0",
                              "started_at": env.watch.now() - 99999, "pid": None, "error": None}
     st.update(fn)
     env.watcher().run_cycle()
-    c = env.state()["claims"]["Workiva/widgets#1"]
+    c = env.state()["claims"]["workiva/widgets#1"]
     assert c["status"] == "done" and c["pending_gate"]["outcome"] == "expired"
     assert env.reviews_posted() == []
 
@@ -440,7 +442,7 @@ def test_post_other_422_exit_7(env):
     env.write_gh(st)
     code, out, err = env.run_cli("post", "--job", job["job_id"], "--findings", env.findings(), human_gate=False)
     assert code == 7 and "Validation Failed" in err
-    assert env.state()["claims"]["Workiva/widgets#1"]["status"] == "post_failed"
+    assert env.state()["claims"]["workiva/widgets#1"]["status"] == "post_failed"
 
 
 def test_post_commit_422_refreshes_head(env):
@@ -505,7 +507,7 @@ def test_release_posts_note_removes_emoji_keeps_entry(env):
     notes = [r for r in env.replies(link) if r["text"].startswith("released: ")]
     assert len(notes) == 1 and notes[0]["text"].endswith(env.claim_replies(link)[0]["text"].split("key=")[1])
     assert env.stub.get(env.CHANNEL, link["ts"]).get("reactions") in (None, [])
-    assert env.state()["claims"]["Workiva/widgets#1"]["status"] == "released"
+    assert env.state()["claims"]["workiva/widgets#1"]["status"] == "released"
     assert env.watcher().run_cycle() == []  # released: no reclaim until a new link message
 
 
@@ -513,9 +515,9 @@ def test_release_failed_post_stays_releasing_then_retries(env):
     link, job = claim_job(env)
     env.stub.ask_faults.append("no_post")
     assert env.run_cli("release", "https://github.com/Workiva/widgets/pull/1")[0] == 4
-    assert env.state()["claims"]["Workiva/widgets#1"]["status"] == "releasing"
+    assert env.state()["claims"]["workiva/widgets#1"]["status"] == "releasing"
     env.watcher().run_cycle()
-    assert env.state()["claims"]["Workiva/widgets#1"]["status"] == "released"
+    assert env.state()["claims"]["workiva/widgets#1"]["status"] == "released"
 
 
 def test_new_link_message_reclaims_after_release(env):
@@ -591,7 +593,7 @@ def test_first_stall_reemits_second_releases(env):
     assert [j["job_id"] for j in jobs] == [job["job_id"] + "#2"]
     env.advance(3 * 3600)
     env.watcher().run_cycle()
-    assert env.state()["claims"]["Workiva/widgets#1"]["status"] == "released"
+    assert env.state()["claims"]["workiva/widgets#1"]["status"] == "released"
     assert any(r["text"].startswith("released: ") for r in env.replies(link))
 
 
@@ -650,3 +652,235 @@ def test_tool_result_unwrap_is_tolerant(env):
     api._post = lambda *a, **k: {"result": {"success": False, "error": "no", "error_code": "bad"}}
     with pytest.raises(env.watch.BaymaxError):
         api.tool("get_slack_reactions", {})
+
+
+# ----------------------------------------------------------------------------- skeptic-review round 5
+
+def test_loop_survives_network_failure_once_does_not(env):
+    env.link(1)
+    env.stub.fail("read_slack_messages", "500", count=4)  # one whole scan (1 try + 3 retries)
+    assert env.run_cli("--loop", "--max-cycles", "2")[0] == 0
+    assert "workiva/widgets#1" in env.state()["claims"]
+    assert any(s > 300 for s in env.sleeps)  # backed off after the failed cycle
+    env.stub.fail("read_slack_messages", "500", count=4)
+    assert env.run_cli("--once")[0] == 4
+
+
+def test_loop_survives_gh_failure(env):
+    env.link(1)
+    env.pr(1, http_error=500)
+    assert env.run_cli("--loop", "--max-cycles", "1")[0] == 0
+
+
+def test_torn_jobs_line_does_not_swallow_next_record(env):
+    path = str(env.tmp / "state-x" / "jobs.jsonl")
+    os.makedirs(os.path.dirname(path))
+    with open(path, "w") as fh:
+        fh.write('{"rec": "job", "job_id": "torn"')  # crash mid-write, no newline
+    env.watch.append_lines(path, '{"rec": "ack", "job_id": "next"}\n')
+    assert env.watch.Store(os.path.dirname(path)).jobs() == [{"rec": "ack", "job_id": "next"}]
+
+
+def test_state_files_are_private(env):
+    env.link(1)
+    env.watcher().run_cycle()
+    sd = str(env.tmp / "state-rev")
+    assert os.stat(sd).st_mode & 0o777 == 0o700
+    for name in ("state.json", "jobs.jsonl"):
+        assert os.stat(os.path.join(sd, name)).st_mode & 0o777 == 0o600
+
+
+def test_stale_lock_is_stolen_and_leaves_nothing(env):
+    path = str(env.tmp / "locks" / "x.lock")
+    os.makedirs(os.path.dirname(path))
+    dead = __import__("subprocess").Popen(["true"])
+    dead.wait()
+    with open(path, "w") as fh:
+        json.dump({"pid": dead.pid, "host": env.watch.socket.gethostname(), "time": time.time()}, fh)
+    lock = env.watch.FileLock(path, 900)
+    assert lock.acquire() and json.load(open(path))["pid"] == os.getpid()
+    assert os.listdir(os.path.dirname(path)) == ["x.lock"]
+    assert os.stat(path).st_mode & 0o777 == 0o600
+
+
+def test_steal_puts_back_a_lock_that_is_not_stale(env):
+    path = str(env.tmp / "locks" / "y.lock")
+    os.makedirs(os.path.dirname(path))
+    winner = env.watch.FileLock(path, 900)
+    assert winner.acquire()
+    env.watch.FileLock(path, 900)._steal()  # a racing stealer that read the old, stale content
+    assert json.load(open(path))["pid"] == os.getpid() and os.listdir(os.path.dirname(path)) == ["y.lock"]
+    assert not env.watch.FileLock(path, 900).acquire()
+
+
+def test_refresh_checks_ownership(env):
+    path = str(env.tmp / "locks" / "z.lock")
+    lock = env.watch.FileLock(path, 900)
+    assert lock.acquire() and lock.refresh()
+    other = {"pid": os.getpid() + 1, "host": env.watch.socket.gethostname(), "time": time.time()}
+    with open(path, "w") as fh:
+        json.dump(other, fh)
+    assert lock.refresh() is False and json.load(open(path)) == other
+    lock.release()
+    assert os.path.exists(path)  # never deletes a lock somebody else owns
+
+
+def test_failing_reaction_releases_claim_instead_of_looping(env):
+    link = env.link(1)
+    env.stub.fail("add_slack_reaction", "400", count=100)
+    for _ in range(4):
+        env.watcher().run_cycle()
+    assert env.state()["claims"]["workiva/widgets#1"]["status"] == "released"
+    assert [r for r in env.replies(link) if r["text"].startswith("released: ")]
+    assert env.jobs() == []
+
+
+def test_gate_wait_on_released_claim_exits_6(env):
+    _, job = claim_job(env)
+    assert env.run_cli("release", "https://github.com/Workiva/widgets/pull/1")[0] == 0
+    code, out, err = env.run_cli("gate-wait", "--job", job["job_id"], "--findings", env.findings())
+    assert code == 6 and "Traceback" not in err
+    assert env.state()["claims"]["workiva/widgets#1"]["status"] == "released"
+    assert env.osascript_calls() == []
+
+
+def test_gate_wait_on_missing_claim_exits_6(env):
+    _, job = claim_job(env)
+    w = env.watcher()
+    w.drop_claim("workiva/widgets#1")
+    with pytest.raises(env.watch.Exit) as e:
+        w.require_gate_status(w.claims().get("workiva/widgets#1"), "workiva/widgets#1")
+    assert e.value.code == 6
+
+
+def test_gh_422_detail_only_on_stdout_still_classified(env):
+    _, job = claim_job(env, human_gate=False)
+    st = env.gh()
+    st.update(post_422="line", err_on_stdout=True)
+    env.write_gh(st)
+    code, _, _ = env.run_cli("post", "--job", job["job_id"], "--findings", env.findings(), human_gate=False)
+    assert code == 0
+    assert "comments" not in env.reviews_posted()[-1]["input"]  # fell back to the body, not exit 7
+    err = None
+    try:
+        env.watch.GH().api("repos/Workiva/widgets/pulls/99")
+    except env.watch.GhError as exc:
+        err = exc
+    assert err and err.status == 404
+
+
+def test_gh_error_text_joins_stderr_and_stdout(env, monkeypatch):
+    fake = type("P", (), {"returncode": 1, "stderr": "gh: Validation Failed (HTTP 422)\n",
+                          "stdout": '{"message": "Line could not be resolved"}'})
+    monkeypatch.setattr(env.watch.subprocess, "run", lambda *a, **k: fake)
+    with pytest.raises(env.watch.GhError) as e:
+        env.watch.GH().run(["api", "x"])
+    assert e.value.status == 422 and "Line could not be resolved" in str(e.value)
+
+
+def test_reemit_stalled_tolerates_missing_job(env):
+    link, job = claim_job(env)
+    sd = env.tmp / "state-rev"
+    (sd / "jobs.jsonl").write_text("")  # the job record is gone but state still names it
+    env.advance(3 * 3600)
+    code, out, err = env.run_cli("--once")
+    assert code == 0 and "Traceback" not in err
+    c = env.state()["claims"]["workiva/widgets#1"]
+    assert c["current_job_id"] == job["job_id"] and c["status"] == "reviewing"  # rebuilt, job recorded again
+    assert [r["job_id"] for r in env.jobs()] == [job["job_id"]]
+
+
+def test_state_names_job_only_after_job_record_is_written(env):
+    w = env.watcher()
+    order = []
+    real_append, real_write = env.watch.append_lines, env.watch.atomic_write
+    env.mp.setattr(env.watch, "append_lines", lambda *a: order.append("jobs") or real_append(*a))
+    env.mp.setattr(env.watch, "atomic_write", lambda p, t: order.append(os.path.basename(p)) or real_write(p, t))
+    env.link(1)
+    w.run_cycle()
+    assert order.index("jobs") < len(order) - 1 - order[::-1].index("state.json")  # last state write follows the job
+
+
+def test_dialog_shows_inline_finding_text_and_marks_truncation(env):
+    findings = [{"path": "src/a.py", "line": 7, "severity": "major", "text": "SQL built from user input"},
+                {"path": "src/b.py", "line": 3, "severity": "minor", "text": "y" * 900}, {"severity": "info", "text": "no path"}]
+    t = env.watch.dialog_text("j", "https://github.com/o/r/pull/1", {"body": "b" * 1200, "findings": findings}, "/p/f.json")
+    assert "src/a.py:7 [major] SQL built from user input" in t and "no path" in t
+    assert "y" * 400 in t and "y" * 401 not in t and "truncated, 400 of 900 chars shown" in t
+    assert "Body (1200 chars)" in t and "NOT SHOWN" in t
+    short = env.watch.dialog_text("j", "u", {"body": "ok", "findings": findings[:1]}, "/p/f.json")
+    assert "NOT SHOWN" not in short and "Body (2 chars)" in short
+
+
+def test_redirect_to_other_host_or_http_is_refused(env):
+    import io
+    import urllib.error
+    import urllib.request
+    h = env.watch.SafeRedirect()
+    req = urllib.request.Request("https://h.example.org/s/baymax/api/v1/ask", headers={"Authorization": "Bearer t"})
+    for new in ("https://evil.example.com/x", "http://h.example.org/x", "https://h.example.org:8443/x"):
+        with pytest.raises(urllib.error.HTTPError):
+            h.redirect_request(req, io.BytesIO(), 302, "Found", {}, new)
+    ok = h.redirect_request(req, io.BytesIO(), 307, "Redirect", {}, "https://h.example.org/s/other")
+    assert ok is not None and ok.full_url == "https://h.example.org/s/other"
+
+
+def test_pr_key_is_case_insensitive(env):
+    assert env.watch.pr_key("WorkIva", "Widgets", 1) == "workiva/widgets#1"
+    env.link(1)
+    env.link(1, repo="WORKIVA/Widgets")
+    env.watcher().run_cycle()
+    assert list(env.state()["claims"]) == ["workiva/widgets#1"]
+    assert len(env.stub.asks()) == 1
+
+
+def test_regexes_reject_trailing_newline(env):
+    w = env.watch
+    claim = "claiming: rev-gh via iterm, skills: none sha=%s key=rev-gh-1.2-1-1" % ("a" * 40)
+    assert w.CLAIM_RE.match(claim) and not w.CLAIM_RE.match(claim + "\n")
+    assert w.RELEASE_RE.match("released: k") and not w.RELEASE_RE.match("released: k\n")
+    assert not w.LOGIN_RE.match("login\n") and not w.SKILL_RE.match("skill\n") and not w.KEY_RE.match("a-1.2-1-1\n")
+    with pytest.raises(w.Exit):
+        w.ask_query("C1", "1.2", claim + "\n")
+    with pytest.raises(w.Exit):
+        w.ask_query("C1\n", "1.2", claim)
+    with pytest.raises(w.Exit):
+        w.parse_pr_url("https://github.com/o/r/pull/1\n")
+
+
+def test_trigger_marked_handled_in_the_job_update(env):
+    finish_round_one(env)
+    st = env.gh()
+    st["prs"]["Workiva/widgets#1"]["comments"].append(
+        {"id": 77, "user": "author-gh", "body": "/agent-review-local", "created_at": "2099-01-01T00:00:00Z"})
+    env.write_gh(st)
+    w = env.watcher(human_gate=False)
+    seen = []
+    real = w.create_job
+    w.create_job = lambda *a, **k: seen.append(list(w.claims()["workiva/widgets#1"]["handled_comment_ids"])) or real(*a, **k)
+    jobs = w.run_cycle()
+    assert seen == [[]] and len(jobs) == 1  # not marked before the job exists
+    assert 77 in env.state()["claims"]["workiva/widgets#1"]["handled_comment_ids"]
+
+
+def test_env_hooks_parse_defensively(env, monkeypatch):
+    monkeypatch.setenv("AGENT_REVIEW_READY_TIME_SCALE", "fast")
+    monkeypatch.setenv("AGENT_REVIEW_READY_GATE_WAIT", "-3")
+    assert env.watch.env_float("AGENT_REVIEW_READY_TIME_SCALE", 1) == 1.0
+    assert env.watch.env_float("AGENT_REVIEW_READY_GATE_WAIT", 55) == 55.0
+    monkeypatch.setenv("AGENT_REVIEW_READY_GATE_WAIT", "nan")
+    assert env.watch.env_float("AGENT_REVIEW_READY_GATE_WAIT", 55) == 55.0
+    monkeypatch.setenv("AGENT_REVIEW_READY_TIME_SCALE", "0.5")
+    assert env.watch.env_float("AGENT_REVIEW_READY_TIME_SCALE", 1) == 0.5
+
+
+def test_negative_max_cycles_rejected(env):
+    assert env.run_cli("--loop", "--max-cycles", "-1")[0] == 1
+
+
+def test_wrong_shape_state_is_a_logged_error_not_a_traceback(env):
+    sd = env.tmp / "state-rev"
+    sd.mkdir()
+    (sd / "state.json").write_text(json.dumps({"version": 1, "claims": {"workiva/widgets#1": 5}}))
+    code, _, err = env.run_cli("--once")
+    assert code == 1 and "Traceback" not in err and "unexpected data" in err

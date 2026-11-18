@@ -77,6 +77,9 @@ Job lines (`agent-review-ready/job/v1`) come from `--once`/`--loop` stdout or `n
 `job_id`, `kind` review|rereview, `pr_url`, `repo`, `number`, `head_sha`, `base_ref`, `channel`, `thread_ts`,
 `claim_ts`, `review_skills`, `human_gate`, `trigger_comment_id`.
 
+Under `--loop` a job that has not been acked is printed again every cycle while its claim is still `won`, so a
+consumer must dedupe by `job_id` (a stalled job returns once more as `<job_id>#2`).
+
 1. `next-job` confirms you still hold the claim (exit 6 means an earlier claim won: stop) and prints the job with the
    PR's current `head_sha`.
 2. Review the PR at `head_sha` with each listed skill. The diff is available as
@@ -86,21 +89,23 @@ Job lines (`agent-review-ready/job/v1`) come from `--once`/`--loop` stdout or `n
    Findings without a path and integer line go in the review body.
 4. No findings: `ack <job_id> --outcome no-findings`. Every skill failed: `ack <job_id> --outcome all-skills-failed`.
 5. Otherwise, when `human_gate` is true run `gate-wait --job <id> --findings <file>`. It opens a detached local
-   dialog (Discard / Post, with the job id, PR URL, finding counts and the first 1000 characters of the body) and
+   dialog (Discard / Post, with the job id, PR URL, per-file counts, each finding's text (long ones truncated), the body
+   length and the first 1000 characters of the body; anything cut off is marked) and
    returns within 60 s with `post`, `discard`, `timeout` or `pending`. On `pending` rerun the same command with the
    same file; it reattaches. `gate-status --job <id>` prints the outcome immediately (`pending`, `post`, `discard`,
    `timeout`, `expired`). A dialog nobody answers within `gate_timeout_hours` ends as `timeout`.
 6. On `post` run `post --job <id> --findings <file>`: one GitHub review (`event=COMMENT`, pinned to the job's
    `head_sha`, hidden marker so reruns never double-post). It prints the review URL. Then `ack <job_id>`.
 7. `release <pr_url>` abandons a claim: it posts `released: <key>` and removes the emoji unless another live claim
-   exists. A released PR is not reclaimed until its author posts a new top-level link message.
+   exists. A released PR is reclaimed when any newer top-level channel message links it; the old thread is not reclaimed.
 
 Skills that need a checkout or write to the repo (for example `pr-prepare`) cannot be used in `review_skills`.
 
 ## Exit codes
 
-0 ok, 1 config or usage, 2 Baymax 401/403, 3 another watcher holds the lock, 4 Baymax or network failure (5xx, 429),
-5 post refused (gate not passed), 6 yielded to an earlier claim, 7 post failed (the findings file is kept),
+0 ok, 1 config or usage, 2 Baymax 401/403, 3 another watcher holds the lock, 4 Baymax or network failure (5xx, 429; `--loop` logs these, backs off and keeps going),
+5 post refused (gate not passed), 6 yielded to an earlier claim or the claim is no longer active (`gate-wait` on a
+released, done or missing claim), 7 post failed (the findings file is kept),
 8 `state.json` corrupt or of an unknown version (copied to `state.json.bad-<ts>`, never reset).
 
 ## Tests

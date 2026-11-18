@@ -4,7 +4,8 @@ appended to $GH_STUB_STATE.calls.jsonl. Supports only the `gh api` forms watch.p
 
 State: {"user": "reviewer", "page_size": 100, "prs": {"o/r#1": {"state","merged","draft","title","author",
 "base_ref","head_sha","head_repo","diff","comments":[{id,user,body,created_at}],"reviews":[...]}},
-"post_failures": 0, "post_422": ""|"line"|"commit"|"other", "lose_response": false}
+"post_failures": 0, "post_422": ""|"line"|"commit"|"other", "lose_response": false,
+"err_on_stdout": false}  (true: 422 detail goes to stdout only)
 "line" fails only when the payload has inline comments; "commit" fails once (then clears) naming commit_id.
 """
 import json
@@ -27,6 +28,10 @@ def save():
 
 
 def fail(code, msg=""):
+    if state.get("err_on_stdout") and code == 422:  # real gh: the API error body goes to stdout, a summary to stderr
+        print(json.dumps({"message": msg or "error", "status": "422"}))
+        sys.stderr.write("gh: Validation Failed (HTTP 422)\n")
+        sys.exit(1)
     sys.stderr.write("gh: %s (HTTP %d)\n" % (msg or "error", code))
     sys.exit(1)
 
@@ -73,12 +78,12 @@ owner, repo, kind, tail = m.groups()
 if kind == "compare":
     base, head = tail.split("...")
     for key, pr in state["prs"].items():
-        if key.startswith("%s/%s#" % (owner, repo)) and pr["base_ref"] == base:
+        if key.lower().startswith(("%s/%s#" % (owner, repo)).lower()) and pr["base_ref"] == base:
             print(pr["diff"])
             sys.exit(0)
     fail(404, "Not Found")
 num, _, sub = tail.partition("/")
-pr = state["prs"].get("%s/%s#%s" % (owner, repo, num))
+pr = next((p for k, p in state["prs"].items() if k.lower() == ("%s/%s#%s" % (owner, repo, num)).lower()), None)
 if pr is None or pr.get("http_error"):
     fail((pr or {}).get("http_error", 404), "Not Found")
 if kind == "pulls" and sub == "":
