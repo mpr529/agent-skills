@@ -59,6 +59,7 @@ DIALOG_FINDINGS_MAX = 25
 DIALOG_FILES_MAX = 15
 DIALOG_TOTAL_MAX = 8000
 MAX_RESOLVE_FAILURES = 3
+MAX_EMOJI_CLEANUP_FAILURES = 3
 AUTH_HINT = "Baymax session expired or missing; run /connect-baymax or ask-baymax"
 CLAIM_RE = re.compile(r"^claiming: ([A-Za-z0-9-]+) via (zellij|iterm), skills: (none|[a-z0-9:,-]+) "
                       r"sha=([0-9a-f]{40}) key=(\S+)\Z")
@@ -164,12 +165,12 @@ def platform():
 
 
 def tskey(ts):
-    """(seconds, micros) of a Slack ts; (0, 0) when it is missing or malformed."""
+    """(seconds, micros) of a Slack ts; a missing or malformed one sorts after every real ts."""
     parts = str(ts).split(".")
     try:
         return (int(parts[0]), int(parts[1]) if len(parts) > 1 and parts[1] else 0)
     except ValueError:
-        return (0, 0)
+        return (float("inf"), 0)
 
 
 def parse_iso(value):
@@ -341,10 +342,13 @@ def proc_start(pid):
     return out.strip() or None
 
 
-def gate_alive(pg):
-    """A live process that is the one recorded for this gate (same pid, and same start time when both are known)."""
+def gate_alive(pg, check_start=True):
+    """A live process that is the one recorded for this gate (same pid, and same start time when both are known).
+    check_start=False skips the `ps` fork and trusts the pid alone."""
     if not pg.get("pid") or not pid_alive(pg["pid"]):
         return False
+    if not check_start:
+        return True
     recorded, current = pg.get("pid_start"), proc_start(pg["pid"])
     if not recorded or current is None:
         return True  # no start time to compare (older state, or ps failed): trust the live pid
@@ -877,6 +881,7 @@ class Watcher:
         self.store = store or Store(cfg.state_dir)
         self.new_jobs = []
         self.posted = False
+        self.cycle_errors = 0
         self._threads = {}
         self._login = cfg.github_login
         self._strays = set()
@@ -899,7 +904,6 @@ class Watcher:
         self.new_jobs = []
         self.posted = False
         self._threads = {}
-        self.cycle_errors = 0
 
     def read_thread(self, channel, ts, fresh=False):
         if fresh or (channel, ts) not in self._threads:
@@ -910,7 +914,7 @@ class Watcher:
         """Bot claim/release replies (not the parent), oldest first, as (kind, regex match, key parts, message)."""
         notes = []
         for m in sorted(msgs, key=lambda m: tskey(m["ts"])):
-            if m["ts"] == parent_ts or m.get("user") != self.cfg.bot_id:
+            if m["ts"] == parent_ts or m.get("user") != self.cfg.bot_id or tskey(m["ts"])[0] == float("inf"):
                 continue
             text = m.get("text") or ""
             cm = CLAIM_RE.match(text)
@@ -928,8 +932,9 @@ class Watcher:
             if parts[1] != number:
                 continue
             if is_claim:
-                if self.is_mine(hit.group(1)) and m["text"] != self.claim_text(hit.group(5), hit.group(4)):
-                    continue  # an altered copy of my claim (different mode or skills) never counts
+                if self.is_mine(hit.group(1)) and m["text"] != "claiming: %s via %s, skills: %s sha=%s key=%s" % (
+                        hit.group(1), hit.group(2), hit.group(3), hit.group(4), hit.group(5)):
+                    continue  # a reply that does not re-serialize exactly from its own parts never counts
                 live.append({"ts": m["ts"], "login": hit.group(1), "key": hit.group(5), "text": m["text"]})
             else:
                 live = []  # a release voids every earlier claim reply for this PR
@@ -991,6 +996,8 @@ class Watcher:
             if self.posted:
                 sleep(self.cfg.settle_seconds)
             self.guard(self.resolve)
+        except LockLost:
+            raise  # this process no longer owns the lock: emit and notify nothing
         except BaseException:
             self.emit(rescan=False)  # this cycle's jobs are already recorded; print and notify before re-raising
             raise
@@ -1017,6 +1024,22 @@ class Watcher:
             if key in state["claims"]:
                 state["claims"][key].update(fields, updated_at=now())
         self.store.update(fn)
+
+    def bump_claim(self, key, field, scope=""):
+        """Increment a failure counter inside the store update; it restarts when `scope` changes. Returns the count."""
+        holder = {"n": 0}
+
+        def fn(state, jobs, out):
+            c = state["claims"].get(key)
+            if c:
+                if c.get(field + "_scope") != scope:
+                    c[field] = 0
+                c[field + "_scope"] = scope
+                c[field] = c.get(field, 0) + 1
+                c["updated_at"] = now()
+                holder["n"] = c[field]
+        self.store.update(fn)
+        return holder["n"]
 
     def drop_claim(self, key):
         self.store.update(lambda s, j, o: s["claims"].pop(key, None))
@@ -1363,19 +1386,17 @@ class Watcher:
             try:
                 self.resolve_one(key, c)
             except BaymaxError as exc:
-                failures = c.get("resolve_failures", 0) + 1
+                failures = self.bump_claim(key, "resolve_failures", "%s|%s|%s" % (
+                    c["status"], c.get("claim_key"), c.get("claim_ts")))
                 log("could not resolve claim for %s (failure %d of %d): %s" % (key, failures, MAX_RESOLVE_FAILURES, exc))
-                if failures < MAX_RESOLVE_FAILURES:
-                    self.set_claim(key, resolve_failures=failures)
-                else:
+                if failures >= MAX_RESOLVE_FAILURES:
                     log("releasing the claim on %s rather than leaving it claiming" % key)
-                    self.set_claim(key, resolve_failures=failures)
                     try:
                         self.release_claim(key)
                     except BaymaxError as rexc:
                         log("could not release the claim on %s yet (%s); retrying next cycle" % (key, rexc))
             else:
-                if c.get("resolve_failures"):
+                if (self.claims().get(key) or {}).get("resolve_failures"):
                     self.set_claim(key, resolve_failures=0)
 
     def resolve_one(self, key, c):
@@ -1431,8 +1452,9 @@ class Watcher:
         try:
             done = self.any_live_claim(msgs, c["thread_ts"]) or self.remove_emoji(c)
         except BaymaxError as exc:
-            log("emoji cleanup for %s failed permanently (%s); giving up" % (key, exc))
-            done = True
+            failures = self.bump_claim(key, "emoji_cleanup_failures")
+            log("emoji cleanup for %s failed (%s; failure %d of %d)" % (key, exc, failures, MAX_EMOJI_CLEANUP_FAILURES))
+            done = failures >= MAX_EMOJI_CLEANUP_FAILURES
         if done:
             self.set_claim(key, emoji_cleanup=False, emoji_added=False)
 
@@ -1449,7 +1471,8 @@ class Watcher:
         text = "released: %s" % c["claim_key"]
         # An earlier attempt's note may have landed without being verified; never post a second one.
         landed = [m for m in self.read_thread(c["channel"], c["thread_ts"], fresh=True)
-                  if m.get("user") == self.cfg.bot_id and m["ts"] != c["thread_ts"] and m.get("text") == text]
+                  if m.get("user") == self.cfg.bot_id and m["ts"] != c["thread_ts"] and m.get("text") == text
+                  and tskey(m["ts"]) > tskey(c["claim_ts"] or c["thread_ts"])]  # not an older entry's reused key
         try:
             ts = landed[0]["ts"] if landed else self.post_reply(c["channel"], c["thread_ts"], text)[0]
         except AskBudgetExhausted:
@@ -1488,8 +1511,7 @@ class Watcher:
                    "human_gate": self.cfg.human_gate, "trigger_comment_id": trigger_id}
             c.update(status="reviewing" if self.mode == "once" else "won", current_job_id=job_id,
                      head_sha=job["head_sha"], base_ref=job["base_ref"], updated_at=now())
-            if job_id not in job_index(jobs):
-                out.append({"rec": "job", "job_id": job_id, "job": job, "at": now()})
+            out.append({"rec": "job", "job_id": job_id, "job": job, "at": now()})
             holder["job"] = job
         self.store.update(fn)
         if "job" not in holder:
@@ -1687,6 +1709,7 @@ class Watcher:
     def wait_gate(self, key, job_id):
         deadline = time.monotonic() + GATE_WAIT
         delay = 0.1
+        verified = None  # (pid, pid_start) whose start time `ps` has already confirmed
         while True:
             pg = (self.store.state()["claims"].get(key) or {}).get("pending_gate")
             if not pg or pg.get("job_id") != job_id:
@@ -1697,7 +1720,11 @@ class Watcher:
                 err = pg["error"]
                 self.update_gate(key, job_id, lambda g: g.update(error=None, pid=None, pid_start=None))
                 raise Exit(1, "gate dialog failed: %s (pending_gate kept; rerun gate-wait)" % err)
-            if pg.get("pid") and not gate_alive(pg):
+            ident = (pg.get("pid"), pg.get("pid_start"))
+            alive = gate_alive(pg, check_start=verified != ident) if pg.get("pid") else True
+            if alive and pg.get("pid"):
+                verified = ident
+            if not alive:
                 pg2 = (self.claims().get(key) or {}).get("pending_gate") or {}
                 if not pg2.get("outcome") and not pg2.get("error"):
                     self.update_gate(key, job_id, lambda g: g.update(pid=None, pid_start=None))

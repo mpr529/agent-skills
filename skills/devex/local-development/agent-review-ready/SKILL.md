@@ -51,8 +51,8 @@ reactions use `POST /api/v1/tools/call`; claim and release replies are posted by
          "Bash(gh issue:*)",
          "Bash(gh * -X*)",
          "Bash(gh * --method*)",
-         "Bash(gh * -f *)",
-         "Bash(gh * -F *)",
+         "Bash(gh * -f*)",
+         "Bash(gh * -F*)",
          "Bash(gh * --field*)",
          "Bash(gh * --raw-field*)",
          "Bash(gh * --input*)",
@@ -73,9 +73,9 @@ reactions use `POST /api/v1/tools/call`; claim and release replies are posted by
 
    Run the review session in a mode that prompts for (or refuses) any `gh` form not in the allow list, so only
    the read commands the review needs (`gh pr view`, `gh pr diff`, and `gh api repos/...` GETs) run unattended.
-   The deny rules are pattern matches on the command text and are best-effort: they cover the common write
-   forms (`-X`, `-XPOST`, `--method=POST`, `-f`/`-F`, `--field`/`--raw-field`, `--input`, and other `gh`
-   subcommands such as `gh issue comment`), but `gh` is not made read-only, and a determined injection may
+   The deny rules are pattern matches on the command text and are best-effort: they target the common write
+   forms (`-X` and attached `-XPOST`, `--method=POST`, `-f`/`-F` including attached `-fbody=x`, `--field`/`--raw-field`,
+   `--input`, and other `gh` subcommands such as `gh issue comment`) but are not a complete list. `gh` is not made read-only, and a determined injection may
    find another route to `gh`, to the config and state paths, or to the Baymax token. Do not rely on them. The
    gate's real protection is that `post` verifies the recorded gate outcome and the findings sha256 before it
    posts, so edited findings or a skipped dialog are refused (exit 5). `human_gate` comes from the config file

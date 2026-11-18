@@ -997,7 +997,8 @@ def test_finish_round_never_touches_a_newer_entry(env):
 
 
 def test_tskey_tolerates_none_and_maintain_survives_bad_entry(env):
-    assert env.watch.tskey(None) == (0, 0) and env.watch.tskey("x.y") == (0, 0)
+    inf = float("inf")
+    assert env.watch.tskey(None) == (inf, 0) and env.watch.tskey("x.y") == (inf, 0)  # malformed sorts last
     _, job = claim_job(env)
     w = env.watcher()
     w.set_claim(KEY1, updated_at=None)  # `now() - None` raises TypeError in the stall check
@@ -1148,13 +1149,13 @@ def test_loop_prints_and_notifies_new_jobs_before_an_escaping_exception(env, cap
     assert len(lines) == 1 and json.loads(lines[0])["kind"] == "review" and len(notes) == 1
 
 
-def test_altered_copy_of_my_claim_does_not_count(env):
+def test_own_claim_survives_a_config_change(env):
     link = env.link(1)
     key = "rev-gh-%s-1-1" % link["ts"]
     env.stub.post(env.CHANNEL, BOT, "claiming: rev-gh via zellij, skills: other sha=%s key=%s" % ("a" * 40, key),
-                  thread_ts=link["ts"])
+                  thread_ts=link["ts"])  # posted under a different launch_mode and review_skills
     jobs = env.watcher().run_cycle()
-    assert len(jobs) == 1 and len(env.stub.asks()) == 1  # not adopted: my real claim text was posted
+    assert len(jobs) == 1 and env.stub.asks() == [] and len(env.claim_replies(link)) == 1  # adopted, no second claim
 
 
 @pytest.mark.parametrize("over", [{"max_calls_per_cycle": 0}, {"max_asks_per_cycle": 0}])
@@ -1215,6 +1216,11 @@ def _resolve_harness(env, failures):
     calls = []
     w.claims = lambda: claims
     w.set_claim = lambda key, **f: calls.append(f)
+
+    def bump(key, field, scope=""):
+        calls.append({field: claims[key].get(field, 0) + 1})
+        return claims[key].get(field, 0) + 1
+    w.bump_claim = bump
     return w, calls
 
 
@@ -1245,3 +1251,78 @@ def test_post_with_claim_vanishing_exits_6_not_keyerror(env):
     with pytest.raises(env.watch.Exit) as e:
         w.cmd_post(job["job_id"], env.findings())
     assert e.value.code == 6
+
+
+# ----------------------------------------------------------------------------- code-review round 9
+
+def test_malformed_bot_ts_is_ignored_when_electing(env):
+    w = env.watcher()
+    parent = "1700000000.000001"
+    text = "claiming: z-gh via iterm, skills: none sha=%s key=z-gh-%s-1-1" % ("c" * 40, parent)
+    msgs = [{"ts": parent, "user": "UAUTH", "text": "x"}, {"ts": "bogus", "user": BOT, "text": text}]
+    assert w.live_claims(msgs, parent, 1) == []
+    msgs[1]["ts"] = "1700000001.000001"
+    assert len(w.live_claims(msgs, parent, 1)) == 1
+
+
+def test_resolve_failure_counter_counts_inside_store_and_restarts_on_scope_change(env):
+    link, job = claim_job(env)
+    w = env.watcher()
+    assert w.bump_claim(KEY1, "resolve_failures", "a") == 1
+    assert w.bump_claim(KEY1, "resolve_failures", "a") == 2
+    assert w.bump_claim(KEY1, "resolve_failures", "b") == 1  # different claim text/status restarts the count
+    assert env.state()["claims"][KEY1]["resolve_failures"] == 1
+
+
+def test_run_cycle_on_lock_lost_emits_and_notifies_nothing(env, capsys):
+    env.link(1)
+    w = env.watcher(mode="loop", notify=True)
+    w.new_jobs = []
+
+    def lost():
+        w.new_jobs.append({"pr_url": "https://github.com/Workiva/widgets/pull/1"})
+        raise env.watch.LockLost("gone")
+    w.maintain = lost
+    with pytest.raises(env.watch.LockLost):
+        w.run_cycle()
+    assert capsys.readouterr().out == "" and env.osascript_calls() == []
+
+
+def test_cleanup_emoji_retries_then_gives_up(env):
+    link, job = claim_job(env)
+    env.run_cli("release", "https://github.com/Workiva/widgets/pull/1")
+    w = env.watcher()
+    w.set_claim(KEY1, emoji_cleanup=True, emoji_added=True)
+
+    def boom(c):
+        raise env.watch.BaymaxError(500, "x", "down")
+    w.remove_emoji = boom
+    for n in range(1, env.watch.MAX_EMOJI_CLEANUP_FAILURES):
+        w.reset_cycle()
+        w.cleanup_emoji(KEY1, w.claims()[KEY1])
+        assert env.state()["claims"][KEY1]["emoji_cleanup"] is True  # kept for the next cycle
+    w.reset_cycle()
+    w.cleanup_emoji(KEY1, w.claims()[KEY1])
+    assert env.state()["claims"][KEY1]["emoji_cleanup"] is False
+
+
+def test_release_note_must_be_newer_than_this_claim(env):
+    link, job = claim_job(env)
+    claim_key = env.state()["claims"][KEY1]["claim_key"]
+    env.stub.post(env.CHANNEL, BOT, "released: %s" % claim_key, thread_ts=link["ts"], ts=env.earlier_ts())
+    env.run_cli("release", "https://github.com/Workiva/widgets/pull/1")
+    notes = [r for r in env.replies(link) if r["text"] == "released: %s" % claim_key]
+    assert len(notes) == 2 and env.state()["claims"][KEY1]["status"] == "released"
+
+
+def test_wait_gate_checks_process_start_once(env, monkeypatch):
+    _, job = claim_job(env)
+    w = env.watcher()
+    w.set_claim(KEY1, pending_gate={"job_id": job["job_id"], "outcome": None, "pid": os.getpid(),
+                                    "pid_start": "t0", "error": None})
+    ps = []
+    monkeypatch.setattr(env.watch, "proc_start", lambda pid: ps.append(pid) or "t0")
+    monkeypatch.setattr(env.watch, "GATE_WAIT", 0.5)
+    monkeypatch.setattr(env.watch.time, "sleep", lambda s: env.advance(0))
+    assert w.wait_gate(KEY1, job["job_id"]) == "pending"
+    assert len(ps) == 1
