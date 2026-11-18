@@ -29,8 +29,7 @@ reactions use `POST /api/v1/tools/call`; claim and release replies are posted by
    with "Baymax session expired or missing; run /connect-baymax or ask-baymax". The Baymax bot must be in the channel.
 2. Copy `agent-review-ready.example.json` to `~/.config/agent-review-ready/config.json` and fill it in.
    `github_login` defaults to `gh api user`. Review skill names match `[a-z0-9-]+` or `plugin:skill`.
-   Old keys (`slack_token_file`, `slack_user_id`, `slack_api_base`, `review_skill_labels`, `max_messages_per_cycle`)
-   exit 1 with the replacement named. `AGENT_REVIEW_READY_BAYMAX_BASE` overrides `baymax_base_url` (https only;
+   `AGENT_REVIEW_READY_BAYMAX_BASE` overrides `baymax_base_url` (https only;
    plain http only on loopback).
 3. **Required hardening.** The review agent reads untrusted PR content and has a shell, so the human gate is only
    as strong as its session permissions. Add this to the review session's settings (use your own paths):

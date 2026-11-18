@@ -7,7 +7,9 @@ import importlib.util
 import json
 import os
 import sys
+import threading
 import time
+import types
 
 import pytest
 
@@ -18,10 +20,8 @@ FILES = os.path.join(SKILL, "evals", "files")
 SCRIPT = os.path.join(SKILL, "scripts", "watch.py")
 sys.path.insert(0, FILES)
 
-from slack_stub import BaymaxStub, BOT  # noqa: E402
-
-DIFF = ("diff --git a/src/a.py b/src/a.py\n--- a/src/a.py\n+++ b/src/a.py\n@@ -1,2 +1,3 @@\n x = 1\n"
-        "+# TODO: handle errors\n y = 2\n")
+from eval_env import DIFF, read_jsonl  # noqa: E402
+from slack_stub import BOT, BaymaxStub  # noqa: E402
 
 
 def load_watch():
@@ -52,11 +52,45 @@ class Env:
         monkeypatch.setenv("AGENT_REVIEW_READY_TIME_SCALE", "0")
         monkeypatch.setenv("OSASCRIPT_LOG", str(tmp_path / "osascript.log"))
         monkeypatch.setenv("OSASCRIPT_RESULT", "Post")
-        monkeypatch.setenv("AGENT_REVIEW_READY_GATE_WAIT", "20")
+        monkeypatch.setenv("AGENT_REVIEW_READY_GATE_WAIT", "2")
         monkeypatch.setattr(self.watch, "now", lambda: time.time() + self.offset)
         monkeypatch.setattr(self.watch, "sleep", self._sleep)
         monkeypatch.setattr(self.watch, "platform", lambda: "darwin")
+        monkeypatch.setattr(self.watch, "GATE_WAIT", 2.0)
+        self.real_gate = False   # True: gate-wait starts a real detached gate-run process
+        self.hang_gate = False   # True: the fake gate process never answers (a dialog nobody has clicked)
+        self.gate_cmds = []
+        real_popen = self.watch.subprocess.Popen
+        monkeypatch.setattr(self.watch.subprocess, "Popen", lambda cmd, *a, **k: self._popen(real_popen, cmd, *a, **k))
         self.pr(1)
+
+    def _popen(self, real_popen, cmd, *a, **kw):
+        """Run gate-run in-process (it still calls the stub osascript) instead of detaching a real process."""
+        if self.real_gate or "gate-run" not in cmd:
+            return real_popen(cmd, *a, **kw)
+        self.gate_cmds.append(cmd)
+        if not self.hang_gate:
+            threading.Thread(target=self._gate_after_pid_recorded, args=(cmd,), daemon=True).start()
+        return types.SimpleNamespace(pid=os.getpid())
+
+    def _gate_after_pid_recorded(self, cmd):
+        """Like the real process: answer only once gate-wait has recorded the pid (it clears any stale error then)."""
+        job = cmd[cmd.index("--job") + 1]
+        cfg = self.watch.load_config(cmd[cmd.index("--config") + 1])
+        store = self.watch.Watcher(cfg).store
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            pg = next((c.get("pending_gate") for c in store.state()["claims"].values()
+                       if (c.get("pending_gate") or {}).get("job_id") == job), None)
+            if pg and pg.get("pid") == os.getpid():
+                break
+            time.sleep(0.01)
+        self.run_gate(cmd)
+
+    def run_gate(self, cmd=None):
+        cmd = cmd or self.gate_cmds[-1]
+        cfg = self.watch.load_config(cmd[cmd.index("--config") + 1])
+        self.watch.Watcher(cfg).cmd_gate_run(cmd[cmd.index("--job") + 1])
 
     def _sleep(self, seconds):
         self.sleeps.append(seconds)
@@ -92,13 +126,11 @@ class Env:
         return self.gh()["prs"]["%s#%d" % (repo, n)]
 
     def gh_calls(self):
-        p = self.gh_path + ".calls.jsonl"
-        return [json.loads(l) for l in open(p)] if os.path.exists(p) else []
+        return read_jsonl(self.gh_path + ".calls.jsonl")
 
     def reviews_posted(self):
         return [c for c in self.gh_calls()
-                if "POST" in c["args"] and any(a.endswith("/pulls/%d/reviews" % 1) or a.endswith("/reviews")
-                                               for a in c["args"])]
+                if "POST" in c["args"] and any(a.endswith("/reviews") for a in c["args"])]
 
     # -- config / watchers
     def config(self, name="rev", **over):
@@ -136,8 +168,7 @@ class Env:
         return self.stub.post(self.CHANNEL, BOT, text, thread_ts=msg["ts"], ts=ts)
 
     def osascript_calls(self):
-        p = str(self.tmp / "osascript.log")
-        return [json.loads(l) for l in open(p)] if os.path.exists(p) else []
+        return read_jsonl(str(self.tmp / "osascript.log"))
 
     def cycle(self, w):
         return w.run_cycle()

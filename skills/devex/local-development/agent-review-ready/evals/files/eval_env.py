@@ -15,6 +15,8 @@ import subprocess
 import sys
 import time
 
+from slack_stub import BOT
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 DIFF = """diff --git a/src/limiter.py b/src/limiter.py
 --- a/src/limiter.py
@@ -28,7 +30,12 @@ DIFF = """diff --git a/src/limiter.py b/src/limiter.py
 """
 
 
-BOT = "U0AQFC46WBT"
+def read_jsonl(path):
+    """Parse a JSON-lines file; [] when it does not exist."""
+    if not os.path.exists(path):
+        return []
+    with open(path) as fh:
+        return [json.loads(line) for line in fh if line.strip()]
 
 
 def scenario(n):
@@ -86,9 +93,8 @@ def main():
                    "created_at": "2099-01-01T00:00:00Z"})
         json.dump(st, open(state_path, "w"))
     elif cmd == "calls":
-        gh = [json.loads(l) for l in open(state_path + ".calls.jsonl")] if os.path.exists(state_path + ".calls.jsonl") else []
-        baymax = [json.loads(l) for l in open(os.path.join(d, "baymax-calls.jsonl"))] if os.path.exists(os.path.join(d, "baymax-calls.jsonl")) else []
-        print(json.dumps({"gh": gh, "baymax": baymax}, indent=1))
+        print(json.dumps({"gh": read_jsonl(state_path + ".calls.jsonl"),
+                          "baymax": read_jsonl(os.path.join(d, "baymax-calls.jsonl"))}, indent=1))
 
 
 if __name__ == "__main__":

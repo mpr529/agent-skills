@@ -17,15 +17,6 @@ def run_claim(env, w=None, link=None):
 
 # ----------------------------------------------------------------------------- config
 
-def test_config_removed_keys_name_replacement(env):
-    for old, new in [("slack_token_file", "baymax_token_file"), ("slack_user_id", "github_login"),
-                     ("slack_api_base", "baymax_base_url"), ("review_skill_labels", "review_skills"),
-                     ("max_messages_per_cycle", "max_calls_per_cycle")]:
-        with pytest.raises(env.watch.Exit) as e:
-            env.watch.load_config(env.config(**{old: "x"}))
-        assert e.value.code == 1 and new in e.value.msg
-
-
 @pytest.mark.parametrize("over", [{"poll_interval_seconds": 30}, {"poll_interval_seconds": 900},
                                   {"max_calls_per_cycle": 200}, {"max_asks_per_cycle": 4},
                                   {"review_skills": ["Bad Name"]}, {"github_login": "a b"},
@@ -306,6 +297,7 @@ def claim_job(env, **over):
 
 
 def test_next_job_and_gate_post_full_flow(env):
+    env.real_gate = True  # the one test that starts a real detached gate-run process
     link, job = claim_job(env)
     code, out, _ = env.run_cli("next-job", "--job", job["job_id"])
     assert code == 0 and json.loads(out)["head_sha"] == "a" * 40
@@ -355,20 +347,22 @@ def test_gate_non_post_outcomes(env, monkeypatch, result, token):
 
 def test_gate_wait_pending_then_reattach(env, monkeypatch):
     _, job = claim_job(env)
-    monkeypatch.setenv("OSASCRIPT_DELAY", "1.5")
-    monkeypatch.setenv("AGENT_REVIEW_READY_GATE_WAIT", "0.3")
+    env.hang_gate = True
+    monkeypatch.setattr(env.watch, "GATE_WAIT", 0.3)
     f = env.findings()
     assert env.run_cli("gate-wait", "--job", job["job_id"], "--findings", f)[1].strip() == "pending"
     assert env.run_cli("gate-status", "--job", job["job_id"])[1].strip() == "pending"
-    monkeypatch.setenv("AGENT_REVIEW_READY_GATE_WAIT", "20")
+    env.hang_gate = False
+    env.run_gate()  # the detached process finally gets its answer
     assert env.run_cli("gate-wait", "--job", job["job_id"], "--findings", f)[1].strip() == "post"
+    assert len(env.gate_cmds) == 1
     assert len([c for c in env.osascript_calls() if any("display dialog" in a for a in c)]) == 1
 
 
 def test_gate_rerun_with_different_findings_exit_1(env, monkeypatch):
     _, job = claim_job(env)
-    monkeypatch.setenv("OSASCRIPT_DELAY", "1.5")
-    monkeypatch.setenv("AGENT_REVIEW_READY_GATE_WAIT", "0.2")
+    env.hang_gate = True
+    monkeypatch.setattr(env.watch, "GATE_WAIT", 0.2)
     env.run_cli("gate-wait", "--job", job["job_id"], "--findings", env.findings())
     assert env.run_cli("gate-wait", "--job", job["job_id"], "--findings", env.findings(body="other"))[0] == 1
 
