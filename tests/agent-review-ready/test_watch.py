@@ -339,6 +339,34 @@ def test_post_refused_after_findings_change(env):
     assert env.run_cli("post", "--job", job["job_id"], "--findings", other)[0] == 5
 
 
+def test_post_approve_in_session_needs_session_mode(env):
+    _, job = claim_job(env)
+    code, _, _ = env.run_cli("post", "--job", job["job_id"], "--findings", env.findings(), "--approve-in-session")
+    assert code == 1 and env.reviews_posted() == []
+
+
+def test_post_approve_in_session_posts_and_binds_hash(env):
+    _, job = claim_job(env, gate_mode="session")
+    f = env.findings()
+    code, out, _ = env.run_cli("post", "--job", job["job_id"], "--findings", f, "--approve-in-session", gate_mode="session")
+    assert code == 0 and "pullrequestreview" in out
+    assert len(env.reviews_posted()) == 1
+    assert env.state()["claims"]["workiva/widgets#1"]["pending_gate"]["source"] == "session"
+
+
+def test_post_approve_in_session_supersedes_old_gate(env):
+    _, job = claim_job(env, gate_mode="session")
+    env.run_cli("gate-wait", "--job", job["job_id"], "--findings", env.findings())
+    new = env.findings(body="revised review")
+    code, _, _ = env.run_cli("post", "--job", job["job_id"], "--findings", new, "--approve-in-session", gate_mode="session")
+    assert code == 0 and "revised review" in env.reviews_posted()[0]["input"]["body"]
+
+
+def test_post_without_flag_still_refused_in_session_mode(env):
+    _, job = claim_job(env, gate_mode="session")
+    assert env.run_cli("post", "--job", job["job_id"], "--findings", env.findings(), gate_mode="session")[0] == 5
+
+
 @pytest.mark.parametrize("result,token", [("Discard", "discard"), ("timeout", "timeout"), ("cancel", "discard")])
 def test_gate_non_post_outcomes(env, monkeypatch, result, token):
     _, job = claim_job(env)

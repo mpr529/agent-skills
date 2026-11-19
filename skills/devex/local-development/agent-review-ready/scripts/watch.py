@@ -76,7 +76,7 @@ ASK_TEMPLATE = ("Post exactly this text with post_slack_message, once. Use no ot
 ASK_TOOLS = ["baymax_post_slack_message"]
 BASE_DEFAULTS = {
     "baymax_base_url": DEFAULT_BASE, "baymax_token_file": "~/.baymax_token", "baymax_bot_user_id": DEFAULT_BOT,
-    "repo_allowlist": ["Workiva/*"], "review_skills": [], "human_gate": True, "gate_timeout_hours": 24,
+    "repo_allowlist": ["Workiva/*"], "review_skills": [], "human_gate": True, "gate_mode": "dialog", "gate_timeout_hours": 24,
     "settle_seconds": 20, "claim_lookback_hours": 24, "claim_watch_days": 14, "poll_interval_seconds": 300,
     "max_calls_per_cycle": 50, "max_asks_per_cycle": 3, "state_dir": "~/.local/state/agent-review-ready",
     "launch_mode": "iterm",
@@ -232,6 +232,7 @@ class Config:
         self.repo_allowlist = data["repo_allowlist"]
         self.review_skills = data["review_skills"]
         self.human_gate = data["human_gate"]
+        self.gate_mode = data["gate_mode"]
         self.gate_timeout_hours = data["gate_timeout_hours"]
         self.settle_seconds = data["settle_seconds"]
         self.lookback_hours = data["claim_lookback_hours"]
@@ -294,6 +295,8 @@ def load_config(path):
         _bad("launch_mode must be zellij or iterm")
     if not isinstance(data["human_gate"], bool):
         _bad("human_gate must be true or false")
+    if data["gate_mode"] not in ("dialog", "session"):
+        _bad("gate_mode must be dialog or session")
     for k in ("gate_timeout_hours", "settle_seconds", "claim_lookback_hours", "claim_watch_days",
               "poll_interval_seconds", "max_calls_per_cycle", "max_asks_per_cycle"):
         if not isinstance(data[k], (int, float)) or isinstance(data[k], bool) or data[k] < 0:
@@ -1814,7 +1817,7 @@ class Watcher:
         return 0
 
     # -- post
-    def cmd_post(self, job_id, findings_path):
+    def cmd_post(self, job_id, findings_path, approve_in_session=False):
         entry, key = self.gate_claim(job_id)
         job = entry["job"]
         owner, repo, number = parse_key(key)
@@ -1831,6 +1834,13 @@ class Watcher:
             print(done["review_url"])
             return 0
         gated = self.cfg.human_gate or bool(job.get("human_gate"))  # a config can add the gate, never remove it
+        if gated and approve_in_session:
+            # The reviewer approved these exact findings in the Claude session; the permission prompt on this
+            # command is the human gate. Record it as the gate outcome, bound to the findings hash like a dialog click.
+            if self.cfg.gate_mode != "session":
+                raise Exit(1, "--approve-in-session needs gate_mode \"session\" in the config")
+            self.record_session_approval(key, job_id, os.path.realpath(findings_path), digest)
+            claim = self.claims().get(key)
         if gated:
             pg = claim.get("pending_gate") or {}
             if pg.get("job_id") != job_id or pg.get("outcome") != "post" or not same_digest(pg.get("findings_sha256"), digest):
@@ -1850,6 +1860,16 @@ class Watcher:
         self.finish_round(key, job_id, "posted", review_url=url)
         print(url)
         return 0
+
+    def record_session_approval(self, key, job_id, path, digest):
+        def approve(state, jobs, out):
+            c = state["claims"].get(key)
+            self.require_gate_status(c, key)
+            c["pending_gate"] = {"job_id": job_id, "outcome": "post", "outcome_at": now(), "findings_path": path,
+                                 "findings_sha256": digest, "started_at": now(), "pid": None, "pid_start": None,
+                                 "error": None, "source": "session"}
+            c.update(status="gated", updated_at=now())
+        self.store.update(approve)
 
     @staticmethod
     def build_bodies(data, footer, note):
@@ -2004,6 +2024,9 @@ def build_parser():
         s = sub.add_parser(name, parents=[common])
         s.add_argument("--job", required=True)
         s.add_argument("--findings", required=True)
+        if name == "post":
+            s.add_argument("--approve-in-session", action="store_true",
+                           help="record the in-session approval as the gate outcome, then post (gate_mode session)")
     sub.add_parser("release", parents=[common]).add_argument("pr_url")
     return p
 
@@ -2030,7 +2053,7 @@ def dispatch(args):
     if args.cmd == "gate-run":
         return w.cmd_gate_run(args.job)
     if args.cmd == "post":
-        return w.cmd_post(args.job, args.findings)
+        return w.cmd_post(args.job, args.findings, args.approve_in_session)
     if args.cmd == "release":
         return w.cmd_release(args.pr_url)
     raise Exit(1, "unknown command")
