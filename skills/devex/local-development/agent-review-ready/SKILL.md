@@ -138,7 +138,8 @@ consumer must dedupe by `job_id` (a stalled job returns once more as `<job_id>#2
    (bound to the file's sha256, replacing any older gate for the job) and posts in one call. Leave `post`
    and `ack` out of the session's allow list so each one raises a permission prompt: that prompt is the human
    gate, and an injected instruction cannot click it. With permission prompts off or auto-accept the gate is
-   gone, so do not use session mode there. Without `gate_mode: "session"` the flag exits 1.
+   gone, so do not use session mode there. On a gated job without `gate_mode: "session"` the flag exits 1; on an
+   ungated job (`human_gate: false`) it is ignored.
 6. On `post` run `post --job <id> --findings <file>`: one GitHub review (`event=COMMENT`, pinned to the job's
    `head_sha`, hidden marker so reruns never double-post). It prints the review URL. Then `ack <job_id>`.
 7. `release <pr_url>` abandons a claim: it posts `released: <key>` and removes the emoji unless another live claim
