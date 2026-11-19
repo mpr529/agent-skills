@@ -606,6 +606,15 @@ class Sinks(unittest.TestCase):
         self.assertIn((".github/workflows/w.yml", 1, "workflow_expression"), got)
         self.assertIn((".github/workflows/w.yml", 2, "dynamic_subprocess"), got)
 
+    def test_workflow_expression_sources(self):
+        for src in ("github.event.review_comment.body", "github.event.workflow_run.head_branch", "inputs.name",
+                    "github.event.inputs.x", "github.event.client_payload.y", "github.event.release.body",
+                    "github.event.discussion.title", "github.event.commits[0].message"):
+            with self.subTest(src=src):
+                d = ("diff --git a/w.yml b/w.yml\n--- a/w.yml\n+++ b/w.yml\n@@ -0,0 +1 @@\n"
+                     "+run: echo ${{ " + src + " }}\n")
+                self.assertIn(("w.yml", 1, "workflow_expression"), self.kinds(d))
+
     def test_removed_lines_and_deleted_files_are_ignored(self):
         self.assertFalse([c for c in self.kinds(SINK_DIFF) if c[0] == "gone.py"])
 
@@ -845,6 +854,8 @@ class ReviewRound1(unittest.TestCase):
             "- ❌ a ~~unrelated~~": False,
             "- ~~old~~ ❌ a": False,
             "- ~~:x: a~~ and :x: b": False,
+            "- ❌ a ✅ b ❌ c": False,
+            "- see ✅ in `x.md` ❌ a": False,
         }
         for line, resolved in cases.items():
             with self.subTest(line=line):
@@ -916,6 +927,36 @@ class ReviewRound1(unittest.TestCase):
         a = aviary_bundle("exclude: []\n", "exclude:\n  - '(a+)+$'\n")["aviary.json"]
         self.assertEqual((a["invalid"], a["verdict"]), (["(a+)+$"], "⚠️ Overly broad"))
 
+    def test_adjacent_quantifiers_rejected_fast(self):
+        import time
+        t = time.time()
+        for pat in (".*" * 10 + "Z", ".*.+.*", r"\w+\S*.*x", "[a-z]*.*.*"):
+            with self.subTest(pat=pat):
+                self.assertEqual(fp.is_broad(pat), (True, True))
+        self.assertLess(time.time() - t, 2)
+        self.assertEqual(fp.is_broad(r"^skills/.*/tests/.*\.py$")[1], False)  # three separated .* still compile
+
+    def test_yaml_alias_and_size_cap(self):
+        bomb = "a: &a [x, x]\nb: &b [*a, *a]\nexclude: [*b]\n"
+        with self.assertRaises(ValueError):
+            fp._exclusions(bomb)
+        with self.assertRaises(ValueError):
+            fp._exclusions("exclude:\n" + "  - 'a'\n" * fp.YAML_CAP)
+        self.assertEqual(fp._exclusions("exclude:\n  - '^a$'\n"), ["^a$"])
+
+    def test_out_dir_is_private(self):
+        with tempfile.TemporaryDirectory() as td:
+            old = os.umask(0)
+            try:
+                d, _ = fp.prepare_out_dir(os.path.join(td, "new"))
+                e = os.path.join(td, "empty")
+                os.mkdir(e, 0o777)
+                fp.prepare_out_dir(e)
+            finally:
+                os.umask(old)
+            self.assertEqual(os.stat(d).st_mode & 0o777, 0o700)
+            self.assertEqual(os.stat(e).st_mode & 0o777, 0o700)
+
     # 10. conflicting Raven
     def test_conflicting_raven_comments(self):
         r = raven_of(issue(1, HEAD + ":x: a\n:x: b\n:x: c\n", ts="2026-10-01T00:00:00Z"),
@@ -981,7 +1022,7 @@ class SaveReportRestrictions(SaveReport):
         self.assertFalse(os.path.exists(".git"))
 
     def test_denied_names_case_insensitive(self):
-        for p in ("AGENTS.md", "CLAUDE.md", "SKILL.md", "agents.md", "sub/Skill.md", "claude.MD"):
+        for p in ("AGENTS.md", "CLAUDE.md", "SKILL.md", "agents.md", "sub/Skill.md", "claude.MD", "GEMINI.md", "CLAUDE.local.md"):
             with self.subTest(p=p), self.assertRaises(fp.UsageError):
                 fp.save_report(p, REPORT, force=True)
 

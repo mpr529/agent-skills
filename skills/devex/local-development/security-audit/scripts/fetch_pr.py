@@ -57,7 +57,9 @@ URL_RE = re.compile(r"^https://github\.com/([A-Za-z0-9][A-Za-z0-9_.-]*)/([A-Za-z
 SHA_RE = re.compile(r"[0-9a-f]{40}\Z")
 CTRL_RE = re.compile(r"[\x00-\x1f\x7f]")
 PATTERN_CAP = 200
-DENIED_REPORT_NAMES = ("agents.md", "claude.md", "skill.md")
+# Agent instruction files (and variants like CLAUDE.local.md, GEMINI.md) are never a valid report name.
+DENIED_REPORT_PREFIXES = ("agents", "claude", "gemini", "skill", "copilot", "cursor", "windsurf", "codex")
+YAML_CAP = 64 * 1024
 
 
 class DisallowedGhCall(Exception):
@@ -224,14 +226,15 @@ MARKER_RE = re.compile(r"Security Audit Results|\bRaven\b", re.I)
 FAIL_RE = re.compile(r":x:|❌")
 OK_RE = re.compile(r":white_check_mark:|✅")
 STRIKE_RE = re.compile(r"~~[^~]*~~")
+OK_LEAD_RE = re.compile(r"\s*(?:(?:[-*+]|\d+[.)])\s+)?(?:>\s*)*(?::white_check_mark:|✅)")
 
 
 def is_resolved(text):
     """A FAIL_RE line is resolved only if its first status marker is a check, or every fail
     marker sits inside a ~~strikethrough~~ span. Anything else is unresolved."""
-    ok = OK_RE.search(text)
+    ok = OK_LEAD_RE.match(text)  # anchored: a check mark echoed from PR text mid-line cannot resolve a finding
     fails = list(FAIL_RE.finditer(text))
-    if ok and (not fails or ok.start() < fails[0].start()):
+    if ok and (not fails or ok.end() <= fails[0].start()):
         return True
     spans = [m.span() for m in STRIKE_RE.finditer(text)]
     return bool(fails) and all(any(s0 <= f.start() and f.end() <= s1 for s0, s1 in spans) for f in fails)
@@ -324,6 +327,16 @@ def analyze_raven(comments):
 
 # ---------------------------------------------------------------- Aviary
 
+def _safe_yaml(yaml, text):
+    """safe_load with a size cap and no anchors or aliases (an alias bomb expands exponentially on load)."""
+    if len(text.encode("utf-8")) > YAML_CAP:
+        raise ValueError("aviary file too large")
+    for ev in yaml.parse(text):
+        if isinstance(ev, yaml.AliasEvent) or getattr(ev, "anchor", None):
+            raise ValueError("YAML anchors and aliases are not supported")
+    return yaml.safe_load(text)
+
+
 def _exclusions(text, strict=False):
     """List of exclude patterns from aviary.yaml text; raises ValueError with a message.
 
@@ -334,7 +347,7 @@ def _exclusions(text, strict=False):
     except ImportError:
         raise ValueError("pyyaml not installed")
     try:
-        data = yaml.safe_load(text)
+        data = _safe_yaml(yaml, text)
     except Exception as e:  # yaml.YAMLError and friends
         raise ValueError(f"invalid YAML: {str(e).splitlines()[0] if str(e) else type(e).__name__}")
     if data is None:
@@ -358,7 +371,7 @@ def _exclude_rules(text):
     if text is None:
         return []
     import yaml  # noqa: PLC0415 - _exclusions already ran and proved it imports
-    data = yaml.safe_load(text)
+    data = _safe_yaml(yaml, text)
     val = data.get("exclude_rules") if isinstance(data, dict) else None
     if val is None:
         return []
@@ -381,6 +394,10 @@ def brace_unbounded(pattern, pos):
 
 def open_quant_at(pattern, pos):
     return pattern[pos:pos + 1] in ("*", "+") or brace_unbounded(pattern, pos)
+
+
+# three or more unbounded-quantified atoms with no literal between them (.*.*.*Z): polynomial backtracking
+ADJACENT_QUANT_RE = re.compile(r"(?:(?:\.|\\.|\[(?:\\.|[^\]\\])*\])[*+]\??){3,}")
 
 
 def has_risky_group(pattern):
@@ -449,6 +466,8 @@ def compile_pattern(pattern):
     """Compile an exclusion regex or raise ValueError (too long, nested quantifiers, bad syntax)."""
     if len(pattern) > PATTERN_CAP:
         raise ValueError("pattern too long")
+    if ADJACENT_QUANT_RE.search(pattern):
+        raise ValueError("adjacent unbounded quantifiers")
     if has_risky_group(pattern):
         raise ValueError("nested quantifiers or quantified alternation")
     reason = js_incompatible(pattern)
@@ -630,7 +649,8 @@ SINK_PATTERNS = (
     ("shell_exec", re.compile(rf"{_SH}|\bos\.(?:system|popen)\(|\b{_EV}\(|\b{_EX}\(|\b(?:ba|z)?sh\s+-c\b")),
     ("dynamic_subprocess", re.compile(r"subprocess\.\w+\(.*(?:\bf[\"']|\+\s*\w|%\s*\()")),
     ("workflow_expression", re.compile(
-        r"\$\{\{\s*(?:github\.event\.(?:issue|pull_request|comment|review|head_commit|pages)\b|github\.head_ref\b)")),
+        r"\$\{\{\s*(?:github\.event\.(?:issue|pull_request|comment|review|head_commit|pages|workflow_run|discussion"
+        r"|release|client_payload|commits|inputs)|github\.head_ref\b|inputs\.)")),
 )
 HUNK_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 
@@ -669,6 +689,14 @@ def scan_sinks(diff):
     return {"count": len(found), "truncated": len(found) > SINK_CAP, "candidates": found[:SINK_CAP]}
 
 
+def _private(path):
+    """Bundles hold full private diffs: owner-only, whatever the umask."""
+    try:
+        os.chmod(path, 0o700)
+    except OSError:
+        pass
+
+
 def prepare_out_dir(out_dir):
     """Return (dir, created): created is True only for a directory this call made."""
     if out_dir is None:
@@ -676,8 +704,10 @@ def prepare_out_dir(out_dir):
     if os.path.exists(out_dir):
         if not os.path.isdir(out_dir) or os.listdir(out_dir):
             raise UsageError(f"--out-dir must be empty or absent: {out_dir}")
+        _private(out_dir)
         return out_dir, False
-    os.makedirs(out_dir)
+    os.makedirs(out_dir, mode=0o700)
+    _private(out_dir)
     return out_dir, True
 
 
@@ -876,7 +906,7 @@ def save_report(out, text, force=False):
     base = os.path.basename(path)
     if os.path.splitext(base)[1].lower() not in (".md", ".txt"):
         raise UsageError(f"--out must be a .md or .txt file: {out}")
-    if base.lower() in DENIED_REPORT_NAMES:
+    if base.lower().startswith(DENIED_REPORT_PREFIXES):
         raise UsageError(f"--out may not overwrite {base}")
     if os.path.islink(path):
         raise UsageError(f"--out is a symlink: {out}")
