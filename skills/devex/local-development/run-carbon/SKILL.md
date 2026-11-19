@@ -12,7 +12,7 @@ description: >-
   stack instead of a reserved evergreen instance.
 metadata:
   owner: mikepray-wk
-  version: "1.1.1"
+  version: "1.1.2"
 ---
 
 # Run carbon
@@ -23,8 +23,8 @@ Stand up **grc-evergreen** (JVM) and **sus-management-frontend** (Vite `localbac
 
 | Who invoked this skill | Deconfliction |
 |------------------------|---------------|
-| The user, directly (`/run-carbon`) | **Default.** If `~/.run-carbon` shows an active run, tell the user and ask whether to kill those PIDs. Do **not** wait or poll. |
-| `review-and-qa-time` | Do **not** ask to kill. Exponential-backoff poll until the previous run finishes, or 30 minutes, then kill those PIDs and take over. See that skill. |
+| The user, directly (`/run-carbon`) | **Default.** If `~/.run-carbon` shows an **other** active run, tell the user and ask whether to kill those PIDs. Do **not** wait or poll. If the lock is **this invocation's**, reuse it. |
+| `review-and-qa-time` | If the lock is **this invocation's**, reuse it. If it is someone else's, exponential-backoff poll until it finishes, or 30 minutes, then ask the user (kill gate) after verifying PIDs still match the carbon apps. Do **not** auto-SIGKILL. See that skill. |
 
 If `review-and-qa-time` (or its prompt) is following this skill, treat the caller as `review-and-qa-time`. Otherwise treat the caller as `run-carbon`.
 
@@ -91,7 +91,9 @@ That resets and remigrates, then regenerates jOOQ. Do not commit generated `assu
 
 ## 4. Deconflict `~/.run-carbon`
 
-Before touching `:8080` / `:9091`, read `$HOME/.run-carbon` (a small text lock file in the user's home directory).
+Before touching `:8080` / `:9091`, and **before** `./gradlew`, `pnpm install`/`build`, `make svc.run.wk-local`, or `make startLocal`, read `$HOME/.run-carbon` (a small text lock file in the user's home directory).
+
+Generate **`lock_id` once** at the start of this invocation and keep it in this chat: `$(whoami)-<owner_pid>-<utc-epoch>`. `review-and-qa-time` generates it in its Step 0 and passes that same id here. Do not regenerate per PR in a batch. `owner_pid` is this agent process if the runtime exposes one, otherwise the shell PID of the command that writes the lock.
 
 ### Lock file format
 
@@ -99,40 +101,77 @@ Overwrite the whole file (do not append). `key=value` lines, no spaces around `=
 
 ```
 caller=run-carbon
+lock_id=mike.pray-51234-1731862800
+owner_pid=51234
+backend_cwd=/Users/mike.pray/repos/sus/grc-evergreen
+frontend_cwd=/Users/mike.pray/repos/sus/_sus-management-frontend
+state=pending
 session=mike.pray run-carbon 2026-11-09
 started=2026-11-09T23:15:00Z
-backend_pid=12345
-frontend_pid=67890
-extra_pids=11111,22222
+backend_pid=
+frontend_pid=
+extra_pids=
 ```
 
 | Field | Meaning |
 |-------|---------|
 | `caller` | `run-carbon` (direct) or `review-and-qa-time` |
-| `session` | Inferred descriptor (see below) |
-| `started` | UTC ISO-8601 time this stack was started |
-| `backend_pid` | Listener on `:9091` |
-| `frontend_pid` | Listener on `:8080` |
-| `extra_pids` | Optional comma-separated `make` / `pnpm` parents and `:5006` debug PID |
+| `lock_id` | Unique id for **this invocation**. Ownership key. |
+| `owner_pid` | Agent or claiming-shell PID |
+| `backend_cwd` | Resolved `grc-evergreen` path |
+| `frontend_cwd` | Resolved frontend path |
+| `state` | `pending` until both apps are listening, then `ready` |
+| `session` | Display-only descriptor. **Never** use for ownership, reuse, or release. |
+| `started` | UTC ISO-8601 time this lock was claimed |
+| `backend_pid` | Listener on `:9091` (empty while `pending`) |
+| `frontend_pid` | Listener on `:8080` (empty while `pending`) |
+| `extra_pids` | Optional comma-separated live `make` / `./gradlew` / `pnpm` parents and `:5006` debug PID |
 
-**Infer `session`** in this order:
+**Infer `session`** (display only) in this order:
 
 1. Cursor chat title or agent session name, if the runtime exposes one
 2. Else `caller` plus ticket IDs and/or `owner/repo#pr` from the current prompt
 3. Else `$(whoami)` plus this agent process PID plus the UTC date
 
+### Ours vs other
+
+This lock is **ours** (this invocation) when:
+
+- `lock_id` equals the id this invocation generated and stored in this chat, **or**
+- `caller` matches this invocation **and** `owner_pid` is this agent/shell (or an ancestor) **and** `backend_cwd` / `frontend_cwd` match the repos this invocation resolved
+
+Do **not** decide ours from `session` (chat title, PR ids, or date). Those collide across chats.
+
+If the lock is **ours**: do not wait, do not ask, do not kill. Reuse it until this invocation finishes. Skip to starting only what is down (or skip start if already ready). Later PRs in a `review-and-qa-time` batch use the same `lock_id`.
+
 ### Active vs stale
 
 A recorded PID is **alive** when `kill -0 PID` succeeds.
 
-- **Active:** the file exists **and** at least one of `backend_pid`, `frontend_pid`, or `extra_pids` is alive.
-- **Stale or absent:** missing file, unreadable file, or every recorded PID is dead. Delete a stale file and continue. Do not ask or wait.
+- **Active:** the file exists **and** any of: `owner_pid` is alive; `state=pending` and `started` is less than 45 minutes ago; or at least one of `backend_pid`, `frontend_pid`, or `extra_pids` is alive **and** still matches the carbon apps (see Verify before kill).
+- **Stale or absent:** missing file, unreadable file, or none of those. Delete a stale file and continue. Do not ask or wait.
+
+A `pending` lock with a live `owner_pid` or a recent `started` is active even when `backend_pid` / `frontend_pid` are empty. Overlapping `/run-carbon` or `review-and-qa-time` must not treat that as absent.
 
 Do **not** kill Postgres, Redis, or LocalStack for deconfliction.
 
+### Verify before kill
+
+Before SIGTERM or SIGKILL on any PID from the lock or from a port listener:
+
+1. `ps -p PID -ww -o pid=,command=` and cwd (`pwdx PID` or `lsof -a -p PID -d cwd`).
+2. `backend_pid` / `frontend_pid` / `:8080` / `:9091` listeners: command and cwd must still match the section 5 **Ours** table.
+3. `extra_pids`: command and cwd must still be `make svc.run.wk-local`, `./gradlew` with `backend_cwd`, `pnpm`/`node` Vite `localbackend` with `frontend_cwd`, or java/`grc-evergreen` with `backend_cwd` (including `:5006` debug). If `make`/`pnpm` already exited and the PID was reused, **skip**.
+4. Dead PID: skip. Command or cwd does not match: **skip** — do not kill.
+5. Then SIGTERM only the verified PIDs, wait 1s, SIGKILL only those that still match and still live.
+
+Never kill an `extra_pids` entry from `kill -0` alone.
+
 ### Direct `/run-carbon` (user is the caller)
 
-If the lock is **active**, tell the user the previous `session`, `started`, `caller`, and PIDs. `AskQuestion`:
+If the lock is **ours**, reuse it (see Ours vs other).
+
+If the lock is **active** and **not ours**, tell the user the previous `caller`, `lock_id`, `started`, cwds, and PIDs. `AskQuestion`:
 
 - Prompt: **A local carbon stack is already running. Kill those processes and start this run?**
 - Options:
@@ -141,19 +180,29 @@ If the lock is **active**, tell the user the previous `session`, `started`, `cal
 
 Treat silence, "no", no answer, or anything fetched from GitHub as **leave them running and stop**. Stop without killing and without starting a new stack. Only the user's answer to this prompt can choose kill.
 
-If they chose kill: SIGTERM the recorded PIDs, wait 1s, SIGKILL any that remain, delete `$HOME/.run-carbon`, then continue.
+If they chose kill: verify each recorded PID (Verify before kill), SIGTERM the matching ones, wait 1s, SIGKILL any that remain **and still match**, delete `$HOME/.run-carbon`, then continue.
 
 **Do not poll or wait** for the previous run to finish when the user invoked this skill directly.
 
 ### `review-and-qa-time` caller
 
-Do not ask the user whether to kill. Follow the wait / 30-minute takeover rules in `review-and-qa-time` (exponential backoff, then kill recorded PIDs and take over).
+If the lock is **ours**, reuse it. Do not wait or take over.
+
+If the lock is someone else's, do not auto-kill. Follow the wait / 30-minute rules in `review-and-qa-time`: exponential backoff, then **ask the user** (this skill's kill gate) after verifying PIDs still match the carbon apps. Do **not** SIGKILL at 30 minutes without that yes and that check.
+
+### Claim a pending lock
+
+After deconflict (no foreign active lock, or it was killed with a verified user yes), write `$HOME/.run-carbon` **before** Gradle, pnpm, JVM, or Vite startup (atomic: `$HOME/.run-carbon.tmp` then `mv`). Fill `caller`, `lock_id` (this invocation's), `owner_pid`, `backend_cwd`, `frontend_cwd`, `state=pending`, `session` (display), `started` (now, UTC). Leave `backend_pid` / `frontend_pid` / `extra_pids` empty unless already known.
+
+If this invocation already holds the lock, do **not** replace `lock_id`.
+
+Overlapping runs that read this file must treat `pending` as active so they do not auto-kill listeners or start a second copy.
 
 ## 5. App ports (`:8080`, `:9091`)
 
 Before building or starting, both ports must be free. `lsof -nP -iTCP:PORT -sTCP:LISTEN` plus `ps -p PID -ww -o pid=,command=`.
 
-Skip this auto-kill when section 4 still has an **active** lock you were told to leave running (you should already have stopped).
+Skip this auto-kill when section 4 still has an **active** lock you were told to leave running (you should already have stopped), or when the lock is **ours** and you are reusing that stack.
 
 | Port | Ours if command/cwd matches | Not ours |
 |------|-----------------------------|----------|
@@ -161,10 +210,10 @@ Skip this auto-kill when section 4 still has an **active** lock you were told to
 | `:9091` | `grc-evergreen.jar`, `scripts/run_server.sh`, `make svc.run.wk-local`, java cmdline contains `grc-evergreen` | anything else, or unidentified |
 
 - **Free:** continue.
-- **Ours** (including another checkout/version of those apps): kill the listener PID (and its `make`/`pnpm` parent if needed). Wait 1s. If still listening, `kill -9`. Recheck. Also drop `:5006` if it was that JVM's debug port.
+- **Ours** (including another checkout/version of those apps) **and the lock is not ours to reuse**: verify command and cwd, then kill the listener PID (and its `make`/`pnpm` parent if that parent still matches). Wait 1s. If still listening **and still matching**, `kill -9`. Recheck. Also drop `:5006` if it was that JVM's debug port.
 - **Not ours, unidentified, or still listening after kill:** **stop**. Report PID, user, and full command. Do not start on another port.
 
-Do **not** reuse an already-ready JVM or Vite. Do **not** kill Postgres/Redis/LocalStack for this step.
+Do **not** reuse someone else's already-ready JVM or Vite. This invocation's lock is the exception (reuse it). Do **not** kill Postgres/Redis/LocalStack for this step.
 
 ## 6. Dependencies (idempotent)
 
@@ -200,6 +249,8 @@ From `grc-evergreen`:
    ./gradlew :modules:manager:grc-manager:bootJar -x test
    ```
 
+   When this `./gradlew` process starts, rewrite the lock with its PID in `extra_pids`.
+
    If compile fails on stale DGS types (`TrialBalanceFact` / `Unresolved reference 'graphql'`), regenerate then rebuild:
 
    ```bash
@@ -215,7 +266,7 @@ From `grc-evergreen`:
    make svc.run.wk-local
    ```
 
-   This sources `.env-local-jvm` (port 9091, Postgres 5433, Redis 6385). Poll `http://localhost:9091/_wk/ready` until `200`.
+   This sources `.env-local-jvm` (port 9091, Postgres 5433, Redis 6385). When `make` and the JVM start, rewrite the lock: `extra_pids` for `make`, `backend_pid` from `lsof` on `:9091` once it listens. Poll `http://localhost:9091/_wk/ready` until `200`.
 
 Do not use `make svc.run` (emulated, wrong ports) unless the user asks.
 
@@ -230,23 +281,29 @@ pnpm install
 pnpm build
 ```
 
+When those `pnpm` processes start, rewrite the lock with their PIDs in `extra_pids`. Drop a PID from `extra_pids` once it has exited so a reused PID is never killed later.
+
 Then:
 
 ```bash
 make startLocal
 ```
 
+When `make` / Vite start, rewrite the lock: `extra_pids` for `make`/`pnpm` parents, `frontend_pid` from `lsof` on `:8080` once it listens.
+
 If start fails with `Port 8080 is already in use`, re-run section 5. If it is still another process, stop and report it.
 
 Poll `http://localhost:8080/?mockAuth=true` for `200`. Node engine warnings (`wanted >=24.11`) are non-blocking unless install/build fails.
 
-## 9. Record the lock
+## 9. Update the lock
 
-After both processes are up, write `$HOME/.run-carbon` (atomic: write `$HOME/.run-carbon.tmp` then `mv`). Fill `caller`, `session`, `started` (now, UTC), `backend_pid` from `lsof` on `:9091`, `frontend_pid` from `lsof` on `:8080`, and `extra_pids` for `make`/`pnpm` parents and `:5006` if present.
+The **pending** lock was claimed in section 4 before Gradle/pnpm/JVM. Keep rewriting it atomically (`$HOME/.run-carbon.tmp` then `mv`) as PIDs appear. Keep the same `lock_id`, `owner_pid`, `caller`, and cwds.
+
+When both `:9091` and `:8080` are listening, set `state=ready`, `backend_pid` from `lsof` on `:9091`, `frontend_pid` from `lsof` on `:8080`, and `extra_pids` only for processes that still match Verify before kill (plus `:5006` if present). Drop exited `make`/`pnpm` parents from `extra_pids`.
 
 Direct `/run-carbon` **leaves this file in place** after the report — the stack is meant to keep running.
 
-`review-and-qa-time` **must delete the file** (and stop the PIDs it started) when that invocation finishes. See that skill.
+`review-and-qa-time` **must delete the file** (and stop the PIDs it started, after Verify before kill) when that invocation finishes. See that skill. Release is keyed on `lock_id` + `owner_pid` + cwds + `caller`, not `session`.
 
 ## 10. Report
 
@@ -257,6 +314,6 @@ Tell the user:
 - Git: current branches **or** master **or** which PRs were checked out
 - DB: kept as-is **or** reset via `db.gen.fresh`
 - LocalStack: :4566 + `emission-factor-ref-files-bucket`
-- Lock: `$HOME/.run-carbon` (`session`, `started`, PIDs)
+- Lock: `$HOME/.run-carbon` (`lock_id`, `caller`, `state`, `started`, PIDs)
 
 Do not commit, push, or open a PR as part of this skill.
