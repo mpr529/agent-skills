@@ -25,7 +25,8 @@ def run_claim(env, w=None, link=None):
                                   {"baymax_base_url": "https://attacker.example/s/baymax"},
                                   {"baymax_base_url": "https://wdesk.org.attacker.example"},
                                   {"repo_allowlist": [1]}, {"repo_allowlist": [["Workiva/*"]]},
-                                  {"gate_timeout_hours": 0}, {"gate_timeout_hours": -1}])
+                                  {"gate_timeout_hours": 0}, {"gate_timeout_hours": -1},
+                                  {"gate_mode": "Session"}, {"gate_mode": True}])
 def test_config_validation(env, over, monkeypatch):
     monkeypatch.delenv("AGENT_REVIEW_READY_BAYMAX_BASE")
     with pytest.raises(env.watch.Exit) as e:
@@ -360,6 +361,14 @@ def test_post_approve_in_session_supersedes_old_gate(env):
     new = env.findings(body="revised review")
     code, _, _ = env.run_cli("post", "--job", job["job_id"], "--findings", new, "--approve-in-session", gate_mode="session")
     assert code == 0 and "revised review" in env.reviews_posted()[0]["input"]["body"]
+
+
+def test_post_approve_in_session_ignored_when_ungated(env):
+    _, job = claim_job(env, human_gate=False)
+    code, out, _ = env.run_cli("post", "--job", job["job_id"], "--findings", env.findings(), "--approve-in-session",
+                               human_gate=False)
+    assert code == 0 and "pullrequestreview" in out
+    assert "pending_gate" not in env.state()["claims"]["workiva/widgets#1"]
 
 
 def test_post_without_flag_still_refused_in_session_mode(env):
