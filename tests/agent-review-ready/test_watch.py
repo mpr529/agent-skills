@@ -1340,3 +1340,67 @@ def test_wait_gate_checks_process_start_once(env, monkeypatch):
     monkeypatch.setattr(env.watch.time, "sleep", lambda s: env.advance(0))
     assert w.wait_gate(KEY1, job["job_id"]) == "pending"
     assert len(ps) == 1
+
+
+def test_forged_own_login_key_is_never_adopted_and_ask_query_refuses_it(env):
+    link = env.link(1)
+    forged = "claiming: rev-gh via iterm, skills: none sha=%s key=evil-%s-1-1" % ("c" * 40, link["ts"])
+    env.stub.post(env.CHANNEL, BOT, forged, thread_ts=link["ts"])
+    env.watcher().run_cycle()
+    assert env.state()["claims"]["workiva/widgets#1"]["claim_key"] == "rev-gh-%s-1-1" % link["ts"]
+    with pytest.raises(env.watch.Exit):
+        env.watch.ask_query(env.CHANNEL, link["ts"], "released: not.a-key")
+
+
+def test_unconsumed_won_job_is_reemitted_then_released(env):
+    link = env.link(1)
+    job = env.watcher(mode="loop").run_cycle()[0]
+    env.advance(3 * 3600)
+    assert [j["job_id"] for j in env.watcher(mode="loop").run_cycle()] == [job["job_id"] + "#2"]
+    env.advance(3 * 3600)
+    env.watcher(mode="loop").run_cycle()
+    assert env.state()["claims"]["workiva/widgets#1"]["status"] == "released"
+    assert any(r["text"].startswith("released: ") for r in env.replies(link))
+
+
+def test_other_entry_dropped_when_pr_closes_or_ages_out(env):
+    env.bot_claim(env.link(1))
+    env.watcher().run_cycle()
+    assert env.state()["claims"]["workiva/widgets#1"]["status"] == "other"
+    env.pr(1, state="closed")
+    env.advance(2 * 3600)
+    env.watcher().run_cycle()
+    assert env.state()["claims"] == {}
+    env.pr(2)
+    env.bot_claim(env.link(2), n=2)
+    env.watcher().run_cycle()
+    assert env.state()["claims"]["workiva/widgets#2"]["status"] == "other"
+    env.advance(15 * 86400)
+    env.watcher().run_cycle()
+    assert env.state()["claims"] == {}
+
+
+def test_config_cannot_remove_the_gate_a_job_was_created_with(env):
+    _, job = claim_job(env)  # created with human_gate true
+    env.run_cli("next-job", "--job", job["job_id"])
+    code, _, _ = env.run_cli("post", "--job", job["job_id"], "--findings", env.findings(), human_gate=False)
+    assert code == 5 and env.reviews_posted() == []
+
+
+def test_approved_but_unposted_gate_is_released_after_stall_window(env):
+    _, job = claim_job(env)
+    env.run_cli("next-job", "--job", job["job_id"])
+    f = env.findings()
+    st = env.watch.Store(env.watch.load_config(env.config()).state_dir)
+
+    def fn(s, j, o):
+        c = s["claims"]["workiva/widgets#1"]
+        c["status"] = "gated"
+        c["pending_gate"] = {"job_id": job["job_id"], "outcome": "post", "findings_path": f, "findings_sha256": "0",
+                             "started_at": env.watch.now() - 99999, "outcome_at": env.watch.now() - 3 * 3600,
+                             "pid": None, "error": None}
+    st.update(fn)
+    env.watcher().run_cycle()
+    c = env.state()["claims"]["workiva/widgets#1"]
+    assert c["status"] == "done" and c["rounds"][-1]["outcome"] == "unposted"
+    assert env.reviews_posted() == []

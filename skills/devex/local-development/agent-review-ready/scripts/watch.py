@@ -64,7 +64,7 @@ AUTH_HINT = "Baymax session expired or missing; run /connect-baymax or ask-bayma
 CLAIM_RE = re.compile(r"^claiming: ([A-Za-z0-9-]+) via (zellij|iterm), skills: (none|[a-z0-9:,-]+) "
                       r"sha=([0-9a-f]{40}) key=(\S+)\Z")
 RELEASE_RE = re.compile(r"^released: (\S+)\Z")
-KEY_RE = re.compile(r"^.+-(\d+\.\d+)-(\d+)-(\d+)\Z")
+KEY_RE = re.compile(r"^[A-Za-z0-9-]+-(\d+\.\d+)-(\d+)-(\d+)\Z")
 SKILL_RE = re.compile(r"^[a-z0-9-]+(:[a-z0-9-]+)?\Z")
 LOGIN_RE = re.compile(r"^[A-Za-z0-9-]+\Z")
 PR_URL_RE = re.compile(r"(?:^|[\s<(|])https?://([^/\s|>]+)/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/pull/(\d+)(?!\d)")
@@ -767,7 +767,8 @@ def claim_key_parts(key):
 def ask_query(channel, thread_ts, text):
     """The only /ask prompt: plan-controlled values only, validated, never Slack or PR text."""
     if not (re.match(r"^[A-Z0-9]+\Z", channel) and re.match(r"^\d+\.\d+\Z", thread_ts)
-            and (CLAIM_RE.match(text) or RELEASE_RE.match(text))):
+            and (CLAIM_RE.match(text) or RELEASE_RE.match(text))
+            and claim_key_parts(text.rsplit("key=", 1)[-1] if text.startswith("claiming:") else text.split(": ", 1)[-1])):
         raise Exit(1, "refusing to build an /ask prompt from unvalidated values (code bug)")
     return ASK_TEMPLATE % (channel, thread_ts, json.dumps(text))
 
@@ -932,6 +933,8 @@ class Watcher:
             if parts[1] != number:
                 continue
             if is_claim:
+                if self.is_mine(hit.group(1)) and not self.own_key(hit.group(5), parent_ts, number):
+                    continue  # our login on a key we would never mint: forged, never adopted
                 if self.is_mine(hit.group(1)) and m["text"] != "claiming: %s via %s, skills: %s sha=%s key=%s" % (
                         hit.group(1), hit.group(2), hit.group(3), hit.group(4), hit.group(5)):
                     continue  # a reply that does not re-serialize exactly from its own parts never counts
@@ -939,6 +942,11 @@ class Watcher:
             else:
                 live = []  # a release voids every earlier claim reply for this PR
         return live
+
+    def own_key(self, key, parent_ts, number):
+        """True when `key` is exactly <our login>-<thread ts>-<pr number>-<attempt>."""
+        m = re.match(r"^(.+)-(\d+\.\d+)-(\d+)-(\d+)\Z", key or "")
+        return bool(m) and self.is_mine(m.group(1)) and m.group(2) == parent_ts and int(m.group(3)) == number
 
     def any_live_claim(self, msgs, parent_ts):
         notes = self.bot_notes(msgs, parent_ts)
@@ -1058,7 +1066,10 @@ class Watcher:
         if status == "claiming":
             return
         if status == "other":
-            if now() - c.get("checked_at", 0) > OTHER_RECHECK_SECONDS:
+            if now() - tskey(c["thread_ts"])[0] > self.cfg.watch_days * 86400:
+                log("dropping %s after claim_watch_days" % key)
+                self.drop_claim(key)
+            elif now() - c.get("checked_at", 0) > OTHER_RECHECK_SECONDS:
                 self.recheck_other(key, c)
             return
         if status == "released":
@@ -1084,8 +1095,13 @@ class Watcher:
             self.check_pr(key, c)
 
     def recheck_other(self, key, c):
+        owner, repo, number = parse_key(key)
+        pr = self.gh.api("repos/%s/%s/pulls/%d" % (owner, repo, number))
+        if pr.get("state") != "open" or pr.get("merged"):
+            log("%s is closed or merged; dropping" % key)
+            self.drop_claim(key)
+            return
         msgs = self.read_thread(c["channel"], c["thread_ts"], fresh=True)
-        _, _, number = parse_key(key)
         live = self.live_claims(msgs, c["thread_ts"], number)
         winner = (c.get("winner") or {}).get("key")
         if any(x["key"] == winner for x in live):
@@ -1097,7 +1113,18 @@ class Watcher:
     def expire_gate(self, key, c):
         """Returns the claim as it stands afterwards (reloaded only when the gate expired)."""
         pg = c.get("pending_gate")
-        if c["status"] != "gated" or not pg or pg.get("outcome"):
+        if c["status"] != "gated" or not pg:
+            return c
+        if pg.get("outcome") == "post":
+            # Approved after gate-wait gave up and nothing ran `post`: tell the user and free the claim.
+            if pg.get("outcome_at") and now() - pg["outcome_at"] > STALL_SECONDS:
+                self.finish_round(key, pg["job_id"], "unposted")
+                self.notify("agent-review-ready: review for %s was approved but never posted; "
+                            "comment /agent-review-local on the PR to run it again" % pg["job_id"])
+                log("gate for %s approved but not posted; released the gated claim" % pg["job_id"])
+                return self.claims().get(key)
+            return c
+        if pg.get("outcome"):
             return c
         if now() - pg["started_at"] <= self.cfg.gate_timeout_hours * 3600:
             return c
@@ -1127,8 +1154,9 @@ class Watcher:
 
     @staticmethod
     def stalled(c, old):
-        """The claim, as it stands now, is still reviewing job `old` with no activity for STALL_SECONDS."""
-        return bool(c) and c.get("status") == "reviewing" and c.get("current_job_id") == old \
+        """The claim, as it stands now, is still reviewing (or won and never picked up) job `old`, with no
+        activity for STALL_SECONDS."""
+        return bool(c) and c.get("status") in ("reviewing", "won") and c.get("current_job_id") == old \
             and now() - c["updated_at"] > STALL_SECONDS
 
     def stall_check(self, key, c):
@@ -1597,7 +1625,8 @@ class Watcher:
             if pinned is None:
                 raise Exit(6, "claim for %s changed while confirming it; stop work on this job" % key)
             sha, base_ref = pinned
-            print(json.dumps(dict(e["job"], head_sha=sha, base_ref=base_ref, human_gate=self.cfg.human_gate),
+            gated = self.cfg.human_gate or bool(e["job"].get("human_gate"))
+            print(json.dumps(dict(e["job"], head_sha=sha, base_ref=base_ref, human_gate=gated),
                              sort_keys=True))
             return 0
         if job_id:
@@ -1670,7 +1699,7 @@ class Watcher:
         data, digest = load_findings(findings_path)
         path = os.path.realpath(findings_path)
         self.require_gate_status(self.claims().get(key), key)
-        if not self.cfg.human_gate:
+        if not (self.cfg.human_gate or entry["job"].get("human_gate")):
             raise Exit(1, "human_gate is false in the config; skip gate-wait and run post")
         if platform() != "darwin":
             raise Exit(1, "human_gate needs the local osascript dialog (plan D10), which needs macOS")
@@ -1766,7 +1795,7 @@ class Watcher:
         except (GateError, Exit) as exc:
             self.update_gate(key, job_id, lambda g: g.update(error=str(exc)))
             return 1
-        self.update_gate(key, job_id, lambda g: g.update(outcome=g.get("outcome") or outcome))
+        self.update_gate(key, job_id, lambda g: g.update(outcome=g.get("outcome") or outcome, outcome_at=now()))
         if outcome in ("discard", "timeout"):
             self.finish_round(key, job_id, outcome)
             self.notify("agent-review-ready: review for %s %s; nothing was posted" % (job_id, outcome))
@@ -1789,14 +1818,15 @@ class Watcher:
         if done and done.get("review_url"):
             print(done["review_url"])
             return 0
-        if self.cfg.human_gate:
+        gated = self.cfg.human_gate or bool(job.get("human_gate"))  # a config can add the gate, never remove it
+        if gated:
             pg = claim.get("pending_gate") or {}
             if pg.get("job_id") != job_id or pg.get("outcome") != "post" or pg.get("findings_sha256") != digest:
                 log("post refused: the human gate has not passed for %s" % job_id)
                 return 5
         head = claim["head_sha"] if claim.get("current_job_id") == job_id else job["head_sha"]
         try:
-            url = self.post_review(owner, repo, number, job_id, head, data)
+            url = self.post_review(owner, repo, number, job_id, head, data, gated)
         except PostRejected as exc:
             log("review rejected by GitHub: %s" % exc)
             url = None
@@ -1829,10 +1859,10 @@ class Watcher:
         fallback = body + "\n\n" + "\n".join(lines + extra) + footer
         return full, inline, fallback
 
-    def post_review(self, owner, repo, number, job_id, head, data):
+    def post_review(self, owner, repo, number, job_id, head, data, gated):
         api = "repos/%s/%s/pulls/%d" % (owner, repo, number)
         marker = review_marker(job_id.split("#")[0])  # X and X#2 are one review
-        footer = review_footer(self.cfg.human_gate, marker)
+        footer = review_footer(gated, marker)
         try:
             current = self.gh.api(api)["head"]["sha"]
         except GhError as exc:
