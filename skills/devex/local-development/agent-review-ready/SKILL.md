@@ -29,8 +29,9 @@ reactions use `POST /api/v1/tools/call`; claim and release replies are posted by
    with "Baymax session expired or missing; run /connect-baymax or ask-baymax". The Baymax bot must be in the channel.
 2. Copy `agent-review-ready.example.json` to `~/.agent-review-ready/config.json` and fill it in.
    `github_login` defaults to `gh api user`. Review skill names match `[a-z0-9-]+` or `plugin:skill`.
-   `AGENT_REVIEW_READY_BAYMAX_BASE` overrides `baymax_base_url` (https only;
-   plain http only on loopback).
+   `AGENT_REVIEW_READY_BAYMAX_BASE` overrides `baymax_base_url`. The bearer token is sent to
+   that URL, so the host must be https on `*.wdesk.org`, `*.workiva.com` or `*.workiva.net` (plain http only on
+   loopback, for tests); anything else exits 1.
 
    **Choosing a channel.** `channel_id` has no default and must be set (without it the watcher exits 1). Any team can
    run its own review channel: claims, emoji and `repo_allowlist` are per channel, the Baymax bot must be a member of
@@ -82,10 +83,12 @@ reactions use `POST /api/v1/tools/call`; claim and release replies are posted by
    The deny rules are pattern matches on the command text and are best-effort: they target the common write
    forms (`-X` and attached `-XPOST`, `--method=POST`, `-f`/`-F` including attached `-fbody=x`, `--field`/`--raw-field`,
    `--input`, and other `gh` subcommands such as `gh issue comment`) but are not a complete list. `gh` is not made read-only, and a determined injection may
-   find another route to `gh`, to the config and state paths, or to the Baymax token. Do not rely on them. The
-   gate's real protection is that `post` verifies the recorded gate outcome and the findings sha256 before it
-   posts, so edited findings or a skipped dialog are refused (exit 5). `human_gate` comes from the config file
-   only.
+   find another route to `gh`, to the config and state paths, or to the Baymax token. Do not rely on them. `post`
+   also verifies the recorded gate outcome and the findings sha256 before it posts, so edited findings or a
+   skipped dialog are refused (exit 5). That check is a guardrail, not a security boundary: the outcome lives in
+   `state.json`, which the review agent's user can write, so an agent that can edit that file can forge it. Keep
+   `state_dir` and the config out of the review session's reach with the deny rules above. `human_gate` comes
+   from the config file only.
 4. Start it per `references/launch-modes.md` (Zellij cron with `--once`, or an iTerm pane with `--loop`).
 
 ## Scope

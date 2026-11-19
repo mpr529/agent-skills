@@ -22,6 +22,8 @@ def run_claim(env, w=None, link=None):
                                   {"review_skills": ["Bad Name"]}, {"github_login": "a b"},
                                   {"baymax_base_url": "http://example.com"},
                                   {"baymax_base_url": "file:///etc/passwd"},
+                                  {"baymax_base_url": "https://attacker.example/s/baymax"},
+                                  {"baymax_base_url": "https://wdesk.org.attacker.example"},
                                   {"repo_allowlist": [1]}, {"repo_allowlist": [["Workiva/*"]]},
                                   {"gate_timeout_hours": 0}, {"gate_timeout_hours": -1}])
 def test_config_validation(env, over, monkeypatch):
@@ -1404,3 +1406,17 @@ def test_approved_but_unposted_gate_is_released_after_stall_window(env):
     c = env.state()["claims"]["workiva/widgets#1"]
     assert c["status"] == "done" and c["rounds"][-1]["outcome"] == "unposted"
     assert env.reviews_posted() == []
+
+
+def test_same_digest_rejects_non_strings(env):
+    d = "a" * 64
+    assert env.watch.same_digest(d, d)
+    assert not env.watch.same_digest(d, "b" * 64)
+    assert not env.watch.same_digest(None, d) and not env.watch.same_digest(d, 5) and not env.watch.same_digest(d, "é")
+
+
+def test_non_github_host_is_logged_escaped(env, capsys):
+    w = env.watcher()
+    assert w.pending_prs({"text": "https://evil\x1b[2Jhost/o/r/pull/1", "ts": "1.0", "user": "U1"}) == []
+    err = capsys.readouterr().err
+    assert "\x1b" not in err and "ignoring non-github.com PR link host" in err

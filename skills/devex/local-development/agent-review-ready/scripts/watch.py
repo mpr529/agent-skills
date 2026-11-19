@@ -19,6 +19,7 @@ Exit codes: 0 ok, 1 config/usage, 2 Baymax 401/403, 3 lock held, 4 Baymax networ
 import argparse
 import fnmatch
 import hashlib
+import hmac
 import json
 import os
 import re
@@ -38,6 +39,7 @@ SCHEMA = "agent-review-ready/job/v1"
 EXAMPLE = "agent-review-ready.example.json"
 DEFAULT_CONFIG = "~/.agent-review-ready/config.json"
 DEFAULT_BASE = "https://h.wk-dev.wdesk.org/s/baymax"
+BASE_HOST_SUFFIXES = (".wdesk.org", ".workiva.com", ".workiva.net")
 DEFAULT_BOT = "U0AQFC46WBT"
 STATE_VERSION = 1
 TRIGGER = "/agent-review-local"
@@ -246,13 +248,23 @@ class Config:
         return any(fnmatch.fnmatch(full_name.lower(), p.lower()) for p in self.repo_allowlist)
 
 
+def same_digest(a, b):
+    """Constant-time digest compare; state.json is untrusted, so non-strings never match."""
+    if not (isinstance(a, str) and isinstance(b, str) and a.isascii() and b.isascii()):
+        return False
+    return hmac.compare_digest(a, b)
+
+
 def check_base_url(base):
-    """urllib also opens file:// URLs; only https (or plain http on loopback, for the test stub) is allowed."""
+    """The Baymax bearer token goes to this URL, so pin the host: https on a Workiva domain, or plain http on
+    loopback (for the test stub). urllib also opens file:// URLs, which this rejects."""
     parts = urllib.parse.urlsplit(str(base))
-    loopback = parts.hostname in ("127.0.0.1", "localhost", "::1")
-    if parts.scheme == "https" or (parts.scheme == "http" and loopback):
+    host = (parts.hostname or "").lower()
+    if parts.scheme == "http" and host in ("127.0.0.1", "localhost", "::1"):
         return base
-    raise Exit(1, "baymax_base_url %r must be an https URL" % (base,))
+    if parts.scheme == "https" and any(host.endswith(sfx) for sfx in BASE_HOST_SUFFIXES):
+        return base
+    raise Exit(1, "baymax_base_url %r must be https on a Workiva host (%s)" % (base, ", ".join(BASE_HOST_SUFFIXES)))
 
 
 def _bad(msg):
@@ -1293,7 +1305,7 @@ class Watcher:
         claims = self.claims()
         for host, owner, repo, number in extract_pr_refs(msg.get("text")):
             if host != "github.com":
-                log("ignoring non-github.com PR link host %s" % host)
+                log("ignoring non-github.com PR link host %r" % host)
                 continue
             if not self.cfg.repo_allowed("%s/%s" % (owner, repo)):
                 log("ignoring %s/%s#%d: not in repo_allowlist" % (owner, repo, number))
@@ -1711,7 +1723,7 @@ class Watcher:
             self.require_gate_status(c, key)
             pg = c.get("pending_gate")
             if pg and pg.get("job_id") == job_id:
-                if pg["findings_sha256"] != digest or pg["findings_path"] != path:
+                if not same_digest(pg["findings_sha256"], digest) or pg["findings_path"] != path:
                     raise Exit(1, "findings differ from the file recorded for this gate")
                 return dict(pg)
             c["pending_gate"] = {"job_id": job_id, "outcome": None, "findings_path": path,
@@ -1788,7 +1800,7 @@ class Watcher:
         self.update_gate(key, job_id, lambda g: g.update(pid=os.getpid(), pid_start=start))
         try:
             data, digest = load_findings(pg["findings_path"])
-            if digest != pg["findings_sha256"]:
+            if not same_digest(digest, pg["findings_sha256"]):
                 raise GateError("findings file changed after the gate started")
             outcome = run_dialog(dialog_text(job_id, entry["job"]["pr_url"], data, pg["findings_path"]),
                                  self.cfg.gate_timeout_hours * 3600)
@@ -1821,7 +1833,7 @@ class Watcher:
         gated = self.cfg.human_gate or bool(job.get("human_gate"))  # a config can add the gate, never remove it
         if gated:
             pg = claim.get("pending_gate") or {}
-            if pg.get("job_id") != job_id or pg.get("outcome") != "post" or pg.get("findings_sha256") != digest:
+            if pg.get("job_id") != job_id or pg.get("outcome") != "post" or not same_digest(pg.get("findings_sha256"), digest):
                 log("post refused: the human gate has not passed for %s" % job_id)
                 return 5
         head = claim["head_sha"] if claim.get("current_job_id") == job_id else job["head_sha"]
