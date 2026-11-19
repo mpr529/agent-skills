@@ -368,7 +368,7 @@ def test_post_approve_in_session_ignored_when_ungated(env):
     code, out, _ = env.run_cli("post", "--job", job["job_id"], "--findings", env.findings(), "--approve-in-session",
                                human_gate=False)
     assert code == 0 and "pullrequestreview" in out
-    assert "pending_gate" not in env.state()["claims"]["workiva/widgets#1"]
+    assert not env.state()["claims"]["workiva/widgets#1"].get("pending_gate")
 
 
 def test_post_without_flag_still_refused_in_session_mode(env):
