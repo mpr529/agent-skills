@@ -19,3 +19,7 @@
 /tests/guided-review/ @Workiva/data-sharing-squad @tomdeering-wf @kaitlynchilders-wk
 /skills/devex/local-development/ask-baymax/ @jeffrudnick-wk
 /tests/ask-baymax/ @jeffrudnick-wk
+
+# agent-review-ready backup owner: Conrad Miller (@conradmiller-wk)
+/skills/devex/local-development/agent-review-ready/ @jeffrudnick-wk @conradmiller-wk
+/tests/agent-review-ready/ @jeffrudnick-wk @conradmiller-wk
