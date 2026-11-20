@@ -27,5 +27,7 @@ Run these once against a private test channel before relying on the watcher. Use
 2. Post a link to a small open PR as the second account. `watch.py --once` should print one job line, add one
    `claiming:` bot thread reply (via `/api/v1/ask`) and the emoji. Re-run it: no second reply.
 3. Run `next-job`, review, `gate-wait --job <id> --findings <file>` (click Post in the dialog), then `post`, then `ack`.
+   With `"gate_mode": "session"` skip `gate-wait` and the dialog: print the review in the session, ask Post, Edit or
+   Discard, then run `post --job <id> --findings <file> --approve-in-session` (approve its permission prompt), then `ack`.
 4. Comment `/agent-review-local` as the PR author and run `--once` again for a round 2 job.
 5. `release <pr_url>` to clean up: a `released:` reply appears and the emoji goes away.

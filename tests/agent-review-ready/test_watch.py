@@ -1,4 +1,5 @@
 """agent-review-ready watcher tests. Baymax, gh and osascript are all local stubs; nothing leaves the machine."""
+import hashlib
 import json
 import os
 import time
@@ -352,7 +353,9 @@ def test_post_approve_in_session_posts_and_binds_hash(env):
     code, out, _ = env.run_cli("post", "--job", job["job_id"], "--findings", f, "--approve-in-session", gate_mode="session")
     assert code == 0 and "pullrequestreview" in out
     assert len(env.reviews_posted()) == 1
-    assert env.state()["claims"]["workiva/widgets#1"]["pending_gate"]["source"] == "session"
+    pg = env.state()["claims"]["workiva/widgets#1"]["pending_gate"]
+    assert pg["source"] == "session"
+    assert pg["findings_sha256"] == hashlib.sha256(open(f, "rb").read()).hexdigest()
 
 
 def test_post_approve_in_session_supersedes_old_gate(env):
@@ -361,6 +364,30 @@ def test_post_approve_in_session_supersedes_old_gate(env):
     new = env.findings(body="revised review")
     code, _, _ = env.run_cli("post", "--job", job["job_id"], "--findings", new, "--approve-in-session", gate_mode="session")
     assert code == 0 and "revised review" in env.reviews_posted()[0]["input"]["body"]
+
+
+def test_late_dialog_outcome_cannot_end_a_session_approved_round(env, monkeypatch):
+    _, job = claim_job(env, gate_mode="session")
+    env.hang_gate = True
+    monkeypatch.setattr(env.watch, "GATE_WAIT", 0.2)
+    f = env.findings()
+    env.run_cli("gate-wait", "--job", job["job_id"], "--findings", f)
+    monkeypatch.setenv("OSASCRIPT_RESULT", "Discard")
+    real = env.watch.Watcher.update_gate
+
+    def update_gate(self, key, job_id, fn):
+        real(self, key, job_id, fn)
+        if getattr(fn, "__name__", "") == "<lambda>" and (self.claims()[key].get("pending_gate") or {}).get("outcome") == "discard":
+            monkeypatch.setattr(env.watch.Watcher, "update_gate", real)  # once: the outcome is stored, finish_round is next
+            digest = hashlib.sha256(open(f, "rb").read()).hexdigest()
+            self.record_session_approval(key, job_id, f, digest)  # the approval lands; its post has not finished yet
+    monkeypatch.setattr(env.watch.Watcher, "update_gate", update_gate)
+    env.run_gate()
+    code, _, _ = env.run_cli("post", "--job", job["job_id"], "--findings", f, "--approve-in-session", gate_mode="session")
+    assert code == 0
+    rounds = env.state()["claims"]["workiva/widgets#1"]["rounds"]
+    assert [(r["outcome"], bool(r.get("review_url"))) for r in rounds] == [("posted", True)]
+    assert len(env.reviews_posted()) == 1
 
 
 def test_post_approve_in_session_ignored_when_ungated(env):

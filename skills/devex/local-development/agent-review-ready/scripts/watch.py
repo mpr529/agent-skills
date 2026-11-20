@@ -1152,12 +1152,16 @@ class Watcher:
         log("gate for %s expired with nobody waiting; nothing was posted" % pg["job_id"])
         return self.claims().get(key)
 
-    def finish_round(self, key, job_id, outcome, **extra):
+    def finish_round(self, key, job_id, outcome, *, not_if_session_gate=False, **extra):
+        """Ends the round. Returns False when it did nothing. `not_if_session_gate` is for the dialog process: a
+        session approval that replaced its gate owns the round, so a late Discard or timeout must not end it."""
         def fn(state, jobs, out):
             c = state["claims"].get(key)
             if not c or (c.get("current_job_id") or "").split("#")[0] != job_id.split("#")[0]:
-                return  # the entry moved on to a newer job; this round must not touch it
+                return False  # the entry moved on to a newer job; this round must not touch it
             pg = c.get("pending_gate")
+            if not_if_session_gate and pg and pg.get("job_id") == job_id and pg.get("source") == "session":
+                return False
             if pg and pg.get("job_id") == job_id and not pg.get("outcome"):
                 pg["outcome"] = outcome
             if not any(r.get("job_id") == job_id for r in c["rounds"]):
@@ -1165,7 +1169,8 @@ class Watcher:
             if c["status"] not in ("released", "releasing"):
                 c["status"] = "done"
             c["updated_at"] = now()
-        self.store.update(fn)
+            return True
+        return self.store.update(fn)
 
     @staticmethod
     def stalled(c, old):
@@ -1812,8 +1817,8 @@ class Watcher:
             return 1
         self.update_gate(key, job_id, lambda g: g.update(outcome=g.get("outcome") or outcome, outcome_at=now()))
         if outcome in ("discard", "timeout"):
-            self.finish_round(key, job_id, outcome)
-            self.notify("agent-review-ready: review for %s %s; nothing was posted" % (job_id, outcome))
+            if self.finish_round(key, job_id, outcome, not_if_session_gate=True):
+                self.notify("agent-review-ready: review for %s %s; nothing was posted" % (job_id, outcome))
         return 0
 
     # -- post

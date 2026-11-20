@@ -125,7 +125,7 @@ consumer must dedupe by `job_id` (a stalled job returns once more as `<job_id>#2
 3. Merge results into one findings file `{"body": str, "findings": [{"path","line","side","severity","text"}]}`.
    Findings without a path and integer line go in the review body.
 4. No findings: `ack <job_id> --outcome no-findings`. Every skill failed: `ack <job_id> --outcome all-skills-failed`.
-5. Otherwise, when `human_gate` is true run `gate-wait --job <id> --findings <file>`. It opens a detached local
+5. Otherwise, when `human_gate` is true and `gate_mode` is `dialog` (the default; for `session` see 5b) run `gate-wait --job <id> --findings <file>`. It opens a detached local
    dialog (Discard / Post, with the job id, PR URL, per-file counts, each finding's text (long ones truncated), the body
    length and the first 1000 characters of the body; anything cut off is marked) and
    returns within 60 s with `post`, `discard`, `timeout` or `pending`. On `pending` rerun the same command with the
@@ -140,8 +140,9 @@ consumer must dedupe by `job_id` (a stalled job returns once more as `<job_id>#2
    gate, and an injected instruction cannot click it. With permission prompts off or auto-accept the gate is
    gone, so do not use session mode there. On a gated job without `gate_mode: "session"` the flag exits 1; on an
    ungated job (`human_gate: false`) it is ignored.
-6. On `post` run `post --job <id> --findings <file>`: one GitHub review (`event=COMMENT`, pinned to the job's
-   `head_sha`, hidden marker so reruns never double-post). It prints the review URL. Then `ack <job_id>`.
+6. On `post` (dialog mode, or an ungated job) run `post --job <id> --findings <file>`: one GitHub review (`event=COMMENT`, pinned to the job's
+   `head_sha`, hidden marker so reruns never double-post). It prints the review URL. Then `ack <job_id>`. In session mode `post --approve-in-session` from 5b already
+   posted, so skip this step and only `ack`.
 7. `release <pr_url>` abandons a claim: it posts `released: <key>` and removes the emoji unless another live claim
    exists. A released PR is reclaimed when any newer top-level channel message links it; the old thread is not reclaimed.
 
