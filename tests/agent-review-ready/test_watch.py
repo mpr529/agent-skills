@@ -371,6 +371,20 @@ def test_post_approve_in_session_ignored_when_ungated(env):
     assert not env.state()["claims"]["workiva/widgets#1"].get("pending_gate")
 
 
+def test_post_approve_in_session_retries_after_post_failed(env):
+    _, job = claim_job(env, gate_mode="session")
+    f = env.findings()
+    st = env.gh()
+    st["post_422"] = "other"
+    env.write_gh(st)
+    code, _, _ = env.run_cli("post", "--job", job["job_id"], "--findings", f, "--approve-in-session", gate_mode="session")
+    assert code == 7 and env.state()["claims"]["workiva/widgets#1"]["status"] == "post_failed"
+    st["post_422"] = None
+    env.write_gh(st)
+    code, out, _ = env.run_cli("post", "--job", job["job_id"], "--findings", f, "--approve-in-session", gate_mode="session")
+    assert code == 0 and "pullrequestreview" in out
+
+
 def test_post_without_flag_still_refused_in_session_mode(env):
     _, job = claim_job(env, gate_mode="session")
     assert env.run_cli("post", "--job", job["job_id"], "--findings", env.findings(), gate_mode="session")[0] == 5

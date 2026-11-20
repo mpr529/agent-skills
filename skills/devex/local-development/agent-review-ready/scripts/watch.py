@@ -1841,6 +1841,8 @@ class Watcher:
                 raise Exit(1, "--approve-in-session needs gate_mode \"session\" in the config")
             self.record_session_approval(key, job_id, os.path.realpath(findings_path), digest)
             claim = self.claims().get(key)
+            if not claim:
+                raise Exit(6, "claim for %s is gone; stop work on this job" % key)
         if gated:
             pg = claim.get("pending_gate") or {}
             if pg.get("job_id") != job_id or pg.get("outcome") != "post" or not same_digest(pg.get("findings_sha256"), digest):
@@ -1862,14 +1864,23 @@ class Watcher:
         return 0
 
     def record_session_approval(self, key, job_id, path, digest):
+        old = {}
+
         def approve(state, jobs, out):
             c = state["claims"].get(key)
-            self.require_gate_status(c, key)
+            if not (c and c.get("status") == "post_failed"):  # a failed post may be re-approved and retried
+                self.require_gate_status(c, key)
+            old.update(c.get("pending_gate") or {})
             c["pending_gate"] = {"job_id": job_id, "outcome": "post", "outcome_at": now(), "findings_path": path,
                                  "findings_sha256": digest, "started_at": now(), "pid": None, "pid_start": None,
                                  "error": None, "source": "session"}
             c.update(status="gated", updated_at=now())
         self.store.update(approve)
+        if old.get("pid") and not old.get("outcome") and gate_alive(old):
+            try:  # stop a still-open dialog so a late Discard or timeout cannot end the round mid-post
+                os.kill(int(old["pid"]), signal.SIGTERM)
+            except OSError:
+                pass
 
     @staticmethod
     def build_bodies(data, footer, note):
