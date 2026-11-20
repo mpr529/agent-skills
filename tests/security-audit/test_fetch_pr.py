@@ -1391,5 +1391,31 @@ class Review7(unittest.TestCase):
             self.assertIn("pr comment 1", p.stdout)
             self.assertNotIn("pr view", p.stdout)
 
+class Review8(unittest.TestCase):
+    def test_brace_quantifier_redos_rejected(self):
+        for pat in (".{10,}.{10,}.{10,}Z", ".{10,}.{10,}.{10,}.{10,}Z", ".{1,50}.{1,50}.{1,50}Z", ".{30}.{30}.{30}Z",
+                    "(a|ab){30}", "(a|ab){10,}"):
+            with self.subTest(pat=pat):
+                self.assertEqual(fp.is_broad(pat), (True, True))
+        for pat in (r"^skills/.{2}/.{3}/.{1,5}\.py$", "(a|b){2}"):
+            with self.subTest(pat=pat):
+                self.assertEqual(fp.is_broad(pat)[1], False)
+
+    def test_raven_check_run_filters_by_name_server_side(self):
+        with mock.patch.object(fp, "gh_json", return_value={"check_runs": []}) as g:
+            self.assertEqual(fp.raven_check_run("o/r", SHA), (None, None))
+        path = g.call_args[0][0][-1]
+        self.assertIn("check_name=gha-security", path)
+
+    def test_dot_github_repo_accepted_dot_segments_rejected(self):
+        self.assertEqual(fp.parse_pr_ref("https://github.com/o/.github/pull/3"), ("o/.github", 3))
+        self.assertTrue(fp.REPO_RE.fullmatch("o/.github"))
+        for bad in ("o/.", "o/..", "./r", "../r"):
+            self.assertFalse(fp.REPO_RE.fullmatch(bad), bad)
+        for bad in ("https://github.com/o/../pull/1", "https://github.com/o/./pull/1"):
+            with self.assertRaises(fp.UsageError):
+                fp.parse_pr_ref(bad)
+
+
 if __name__ == "__main__":
     unittest.main()

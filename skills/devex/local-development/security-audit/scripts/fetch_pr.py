@@ -51,9 +51,10 @@ LINE_CAP = 300
 WRAP_AT = 1500  # file readers (e.g. Claude Code Read) truncate lines over ~2000 chars
 WRAP_MARK = "\u23ce "  # prefixes each continuation chunk of a hard-wrapped line
 KIND_RANK = {"issue": 0, "review": 1, "review_comment": 2}
-# Each segment must start alphanumeric, which also rejects "." and ".." segments.
-REPO_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*")
-URL_RE = re.compile(r"^https://github\.com/([A-Za-z0-9][A-Za-z0-9_.-]*)/([A-Za-z0-9][A-Za-z0-9_.-]*)/pull/(\d+)(?:[/?#].*)?$")
+# The owner must start alphanumeric; the repo segment is checked by REPO_SEG.
+REPO_SEG = r"(?!(?:\.{1,2}|\.git)(?:/|$))[A-Za-z0-9_.-]+"  # may start with "." (.github); "." ".." ".git" are rejected
+REPO_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*/" + REPO_SEG)
+URL_RE = re.compile(r"^https://github\.com/([A-Za-z0-9][A-Za-z0-9_.-]*)/(" + REPO_SEG + r")/pull/(\d+)(?:[/?#].*)?$")
 SHA_RE = re.compile(r"[0-9a-f]{40}\Z")
 CTRL_RE = re.compile(r"[\x00-\x1f\x7f]")
 PATTERN_CAP = 200
@@ -382,14 +383,20 @@ def _exclude_rules(text):
     return [x if isinstance(x, str) else json.dumps(x, sort_keys=True, default=str) for x in val]
 
 
-BRACE_RE = re.compile(r"\{(\d*),(\d*)\}")
+BRACE_RE = re.compile(r"\{(\d*)(,?)(\d*)\}")
 UNBOUNDED_MIN = 10  # a brace quantifier with an upper bound at or above this (or none) counts as unbounded
 
 
 def brace_unbounded(pattern, pos):
-    """True when pattern[pos:] starts with {n,m}, {,m} or {n,} whose upper bound is missing or >= 10."""
+    """True when pattern[pos:] starts with {n,m}, {,m}, {n,} or {n} whose upper bound (or exact count) is
+    missing or >= 10."""
     m = BRACE_RE.match(pattern, pos)
-    return bool(m) and (m.group(2) == "" or int(m.group(2)) >= UNBOUNDED_MIN)
+    if not m:
+        return False
+    lo, comma, hi = m.groups()
+    if not comma:
+        return lo != "" and int(lo) >= UNBOUNDED_MIN
+    return hi == "" or int(hi) >= UNBOUNDED_MIN
 
 
 def open_quant_at(pattern, pos):
@@ -397,7 +404,9 @@ def open_quant_at(pattern, pos):
 
 
 # three or more unbounded-quantified atoms with no literal between them (.*.*.*Z): polynomial backtracking
-ADJACENT_QUANT_RE = re.compile(r"(?:(?:\.|\\.|\[(?:\\.|[^\]\\])*\])[*+]\??){3,}")
+# (* + {n,} {n,m} with m >= 10, or {n} with n >= 10, the same cut-off as brace_unbounded)
+ADJACENT_QUANT_RE = re.compile(
+    r"(?:(?:\.|\\.|\[(?:\\.|[^\]\\])*\])(?:[*+]|\{\d*,\}|\{\d*,\d{2,}\}|\{\d{2,}\})\??){3,}")
 
 
 def has_risky_group(pattern):
@@ -750,7 +759,7 @@ RAVEN_CHECK_NAME = "gha-security"
 def raven_check_run(repo, head_oid):
     """(check_run, error): the Raven check's conclusion at the head commit; metadata only, no output text."""
     try:
-        data = gh_json(["api", "--method", "GET", f"repos/{repo}/commits/{head_oid}/check-runs?per_page=100"])
+        data = gh_json(["api", "--method", "GET", f"repos/{repo}/commits/{head_oid}/check-runs?check_name={RAVEN_CHECK_NAME}&per_page=100"])
     except GhFailure as e:
         return None, str(e)[:LINE_CAP]
     runs = [r for r in (data.get("check_runs") or []) if r.get("name") == RAVEN_CHECK_NAME]
