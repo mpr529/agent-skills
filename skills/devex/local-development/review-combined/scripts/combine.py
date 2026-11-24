@@ -267,7 +267,11 @@ def changed_files(diff_text):
     files, cur = [], None
     for line in normalize_text(diff_text).split("\n"):
         m = re.match(r"^diff --git a/(.+) b/(.+)$", line)
-        if m:
+        q = re.match(r'^diff --git ("a/(?:[^"\\]|\\.)*") ("b/(?:[^"\\]|\\.)*")$', line)
+        if q:
+            cur = {"path": _strip_diff_path(q.group(2)), "old_path": _strip_diff_path(q.group(1)), "status": "modified"}
+            files.append(cur)
+        elif m:
             cur = {"path": m.group(2), "old_path": m.group(1), "status": "modified"}
             files.append(cur)
         elif cur is not None:
@@ -725,6 +729,8 @@ def cmd_assemble(args):
     out_path = os.path.expanduser(args.out) if args.out else os.path.join(run_dir, "findings.json")
     if ".." in out_path.split(os.sep):
         die(1, "--out must not contain '..'")
+    if os.path.isfile(out_path):
+        os.remove(out_path)
     meta = load_meta(run_dir)
     run = load_run(run_dir)
     fetch = {}
@@ -847,10 +853,11 @@ def cmd_assemble(args):
         lines.append(note)
 
     kept = len(findings)
-    if kept == 0:
+    if kept == 0 and not unver:
         summary(["%d candidates; %d CONFIRMED, %d PLAUSIBLE, %d REJECTED; no findings file written" % (
             len(cands), counts["CONFIRMED"], counts["PLAUSIBLE"], counts["REJECTED"])] + failed_lines)
         return 0
+    # Unverified candidates still need a body-only file so the PR is not presented as clean.
     body = cap(scrub("\n".join(lines)), BODY_CAP, "body")
     write_text(out_path, json.dumps({"body": body, "findings": findings}, indent=2) + "\n")
     summary(["%d candidates; %d CONFIRMED, %d PLAUSIBLE, %d REJECTED; %d not verified" % (

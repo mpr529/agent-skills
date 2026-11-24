@@ -602,6 +602,27 @@ class AssembleTests(Base):
             self.assertEqual(proc.returncode, 4, name)
             self.assertIsNone(data, name)
 
+    def test_stale_findings_file_is_removed_when_nothing_to_post(self):
+        self.make_run()
+        out = os.path.join(self.rd, "findings.json")
+        open(out, "w").write("{}")
+        self.write("candidates.jsonl", self.jl([self.cand(1)]))
+        self.write("verdicts.jsonl", self.jl([{"id": "c1", "verdict": "REJECTED"}]))
+        proc = self.run_cli("assemble", "--run-dir", self.rd)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertFalse(os.path.exists(out))
+
+    def test_unverified_candidates_still_write_a_body_only_file(self):
+        proc, data = self.assemble([self.cand(1), self.cand(2, line=3, title="two")],
+                                   [{"id": "c1", "verdict": "REJECTED"}])
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(data["findings"], [])
+        self.assertIn("Not verified (1)", data["body"])
+
+    def test_quoted_diff_headers_are_listed(self):
+        diff = 'diff --git "a/caf\\303\\251.py" "b/caf\\303\\251.py"\n--- "a/caf\\303\\251.py"\n+++ "b/caf\\303\\251.py"\n'
+        self.assertEqual([f["path"] for f in cb.changed_files(diff)], ["caf\u00e9.py"])
+
     def test_overflow_is_listed_as_not_verified(self):
         self.make_run()
         self.write("candidates.jsonl", self.jl([self.cand(1)]))

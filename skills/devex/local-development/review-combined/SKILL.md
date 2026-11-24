@@ -7,7 +7,7 @@ description: >-
   ones marked PLAUSIBLE. Never posts. Use when the user asks for a combined, verified or
   multi-reviewer review of a PR (URL or owner/repo#N), wants fewer false positives from AI
   review, or when agent-review-ready lists review-combined in review_skills.
-allowed-tools: Read, Grep, Glob, Write, Agent, Skill, Bash(python3:*)
+allowed-tools: Read, Grep, Glob, Write, Agent, Bash(python3 *combine.py:*)
 metadata:
   owner: jeffrudnick-wk
   version: "0.1.0"
