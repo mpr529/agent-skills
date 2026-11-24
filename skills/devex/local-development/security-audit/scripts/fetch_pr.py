@@ -40,6 +40,9 @@ SAMPLE_PROD_PATHS = (
     "generated/api.ts", "foo/bar.py", "package.json", "Dockerfile", ".github/workflows/ci.yml",
     "infra/template.yaml", "aviary.yaml", "aviary.yml", "README.md", "scripts/run.sh",
     "skills/devex/local-development/pr-qa/SKILL.md",
+    # main source trees of other ecosystems (Dart, JVM, Terraform, Kotlin) and common top-level dirs
+    "lib/src/foo.dart", "src/main/java/App.java", "src/main/kotlin/App.kt", "infra/main.tf",
+    "web/main.dart", "packages/x/index.ts", "helm/values.yaml", "deploy/run.sh",
 )
 AVIARY_NAMES = ("aviary.yaml", "aviary.yml")  # the scanner accepts either
 GH_TIMEOUT = 60  # seconds per gh call
@@ -248,6 +251,7 @@ def scan_body(body, skip_fences=True):
     "code", so the body is reparsed without fence skipping (items are never silently dropped)."""
     heading, items, resolved = None, [], []
     fence = None
+    level = 0  # heading level of the first Raven marker heading; a later heading at or above it ends the section
     for raw in body.splitlines():
         stripped = raw.strip()
         if skip_fences:
@@ -268,13 +272,20 @@ def scan_body(body, skip_fences=True):
         text = raw
         hm = HEADING_RE.match(raw)
         if hm:
+            hlevel = len(raw.strip()) - len(raw.strip().lstrip("#"))
             if heading is None and MARKER_RE.search(hm.group(1)):
-                heading = _line(raw)
+                heading, level = _line(raw), hlevel
                 if not FAIL_RE.search(hm.group(1)):
                     continue
+            elif heading is not None and hlevel <= level and not MARKER_RE.search(hm.group(1)):
+                break  # another check's section (Commit Signing, Images, ...): its marks are not Raven items
             text = hm.group(1)
+        if heading is None:
+            continue
         if FAIL_RE.search(text):
             (resolved if is_resolved(text) else items).append(_line(raw))
+        elif OK_LEAD_RE.match(text):  # Raven rewrites a reviewed item as "✅ ... reviewed by", a clean scan as "✅ N checks pass"
+            resolved.append(_line(raw))
     if fence is not None:
         return scan_body(body, skip_fences=False)
     return heading, items, resolved
@@ -355,7 +366,7 @@ def _exclusions(text, strict=False):
         data = {}
     if not isinstance(data, dict):
         raise ValueError("top level is not a mapping")
-    known = {"version", "exclude", "exclude_rules"}
+    known = {"version", "exclude", "exclude_rules"} | set(MONITORED_KEYS)
     if strict and set(data) - known:
         raise ValueError("unsupported top-level keys: " + ", ".join(sorted(str(k) for k in set(data) - known)))
     ex = data.get("exclude")
@@ -366,14 +377,18 @@ def _exclusions(text, strict=False):
     return ex
 
 
-def _exclude_rules(text):
-    """exclude_rules entries as stable strings (the scanner documents the key; its entries suppress rules).
+MONITORED_KEYS = ("raven_monitored_files", "raven_monitored_keywords", "raven_monitored_classes",
+                  "raven_monitored_functions")  # what Raven watches; removing entries lowers coverage
+
+
+def _exclude_rules(text, key="exclude_rules"):
+    """Entries of a list-like key (exclude_rules, raven_monitored_*) as stable strings.
     Shape-tolerant: a list, a mapping or a scalar all work. Returns [] when text is None or has none."""
     if text is None:
         return []
     import yaml  # noqa: PLC0415 - _exclusions already ran and proved it imports
     data = _safe_yaml(yaml, text)
-    val = data.get("exclude_rules") if isinstance(data, dict) else None
+    val = data.get(key) if isinstance(data, dict) else None
     if val is None:
         return []
     if isinstance(val, dict):
@@ -488,6 +503,36 @@ def compile_pattern(pattern):
         raise ValueError(f"bad regex: {e}")
 
 
+MATCH_TIMEOUT = 2  # seconds for one pattern against all sample paths
+
+
+class _MatchTimeout(Exception):
+    pass
+
+
+def matches_sample_paths(pattern, rx):
+    """Whether compiled rx matches any sample production path, under a hard SIGALRM time bound so a
+    catastrophic-backtracking regex (which no denylist fully covers) cannot hang the audit. Raises ValueError
+    on timeout. Without SIGALRM (Windows, or not the main thread) there is no bound and the denylist is the guard."""
+    import signal  # noqa: PLC0415
+    import threading  # noqa: PLC0415
+    if not hasattr(signal, "setitimer") or threading.current_thread() is not threading.main_thread():
+        return any(rx.search(p) for p in SAMPLE_PROD_PATHS)
+
+    def _fire(signum, frame):
+        raise _MatchTimeout()
+
+    old = signal.signal(signal.SIGALRM, _fire)
+    signal.setitimer(signal.ITIMER_REAL, MATCH_TIMEOUT)
+    try:
+        return any(rx.search(p) for p in SAMPLE_PROD_PATHS)
+    except _MatchTimeout:
+        raise ValueError("pattern timed out (catastrophic backtracking)")
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, old)
+
+
 def is_broad(pattern):
     """(broad, invalid) for one exclusion pattern. Judged by what it matches: broad when it matches
     any representative production path (or is a match-everything pattern), whatever its text says."""
@@ -502,7 +547,10 @@ def is_broad(pattern):
         bare = bare[:-1]
     if bare in (".*", ".+", ".", ""):
         return True, False
-    return any(rx.search(p) for p in SAMPLE_PROD_PATHS), False
+    try:
+        return matches_sample_paths(pattern, rx), False
+    except ValueError:
+        return True, True
 
 
 def aviary_check_needed(files, changed_files):
@@ -523,7 +571,8 @@ def analyze_aviary(files, changed_files, base_text, head_text, fetch_failed=None
     out = {"checked": False, "verdict": "N/A", "detail": None, "changed": False, "added": [],
            "removed": [], "file_removed": False, "overly_broad": [], "invalid": [],
            "parse_error": None, "files_truncated": truncated, "file": name,
-           "exclude_rules_added": [], "exclude_rules_removed": []}
+           "exclude_rules_added": [], "exclude_rules_removed": [],
+           "raven_monitored_added": [], "raven_monitored_removed": []}
     if not needed:
         out["detail"] = f"{name} not modified"
         return out
@@ -535,8 +584,8 @@ def analyze_aviary(files, changed_files, base_text, head_text, fetch_failed=None
         out["detail"] = f"not evaluated: {name} not retrievable ({refs}); review manually"
         return out
     if base_text is None and head_text is None and any(
-            f.get("filename") == name and f.get("status") != "removed" for f in files):
-        # both fetches 404ed although the PR touches the file: not "unchanged", just unreadable
+            name in (f.get("filename"), f.get("previous_filename")) for f in files):
+        # both fetches 404ed although the PR touches the file (changed, removed or renamed away): not "unchanged", just unreadable
         out["parse_error"] = f"{name} not retrievable (changed in PR, absent at both refs)"
         out["verdict"] = "⚠️ Overly broad"
         out["detail"] = f"not evaluated: {name} not retrievable; review manually"
@@ -579,6 +628,12 @@ def analyze_aviary(files, changed_files, base_text, head_text, fetch_failed=None
     rules_base, rules_head = _exclude_rules(base_text), _exclude_rules(head_text)
     out["exclude_rules_added"] = [r for r in dict.fromkeys(rules_head) if r not in rules_base]
     out["exclude_rules_removed"] = [r for r in dict.fromkeys(rules_base) if r not in rules_head]
+    for key in MONITORED_KEYS:
+        mb, mh = _exclude_rules(base_text, key), _exclude_rules(head_text, key)
+        out["raven_monitored_added"] += [f"{key}: {x}" for x in dict.fromkeys(mh) if x not in mb]
+        out["raven_monitored_removed"] += [f"{key}: {x}" for x in dict.fromkeys(mb) if x not in mh]
+    if out["raven_monitored_removed"]:  # fewer files/keywords watched means less Raven coverage
+        out["verdict"] = "⚠️ raven_monitored coverage reduced — InfoSec approval required"
     if out["exclude_rules_added"]:  # suppresses scanner rules: InfoSec approves these, whatever the paths say
         out["verdict"] = "⚠️ exclude_rules changed — InfoSec approval required"
     return out
@@ -893,8 +948,10 @@ DOMAIN_LABELS = ("Raven Findings", "Cryptographic Hashing", "Secrets & Credentia
 def lint_report(text):
     """Raise UsageError unless every domain has one verdict line (no parentheticals) and Detailed findings exists."""
     lines = text.splitlines()
+    # verdict lines are the summary above "Detailed findings:"; detail lines below may repeat a domain name
+    cut = next((i for i, ln in enumerate(lines) if ln.strip() == "Detailed findings:"), len(lines))
     for label in DOMAIN_LABELS:
-        hits = [ln for ln in lines if re.match(rf"^\S+\s+{re.escape(label)}:\s", ln)]
+        hits = [ln for ln in lines[:cut] if re.match(rf"^\S+\s+{re.escape(label)}:\s", ln)]
         if len(hits) != 1:
             raise UsageError(f"report needs exactly one '{label}:' verdict line, found {len(hits)}")
         verdict = hits[0].split(":", 1)[1].strip()

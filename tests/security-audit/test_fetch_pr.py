@@ -248,6 +248,31 @@ class Raven(unittest.TestCase):
         r = self.verdict(issue(1, HEAD + "- ~~:x: a.py:1 old~~\n"))
         self.assertEqual((r["verdict"], r["items"], len(r["resolved"])), ("✅ All addressed", [], 1))
 
+    REAL = ("## Security Audit Results\n\nPlease direct questions to [#support](https://x).\n\n"
+            "## [Raven](https://github.com/Workiva/gha-security/blob/master/raven/README.md)\n\n")
+    SIGNING = ("\n<details>\n<summary>✅ Passing: Commit Signing</summary>\n\n## [Commit Signing](https://x)\n\n"
+               "%s\n</details>\n")
+
+    def test_real_format_clean_scan_is_all_addressed(self):
+        r = self.verdict(issue(1, self.REAL + "✅ 41 global file checks pass\n" + self.SIGNING % "✅ All commits are signed"))
+        self.assertEqual((r["verdict"], r["items"]), ("✅ All addressed", []))
+
+    def test_real_format_reviewed_items_are_resolved(self):
+        r = self.verdict(issue(1, self.REAL + "✅ 41 global file checks pass\n"
+                               "✅ `Cache-Control` match in `a.md` reviewed by `someone-wk`\n"))
+        self.assertEqual((r["verdict"], r["items"], len(r["resolved"])), ("✅ All addressed", [], 2))
+
+    def test_real_format_open_item_is_unresolved(self):
+        r = self.verdict(issue(1, self.REAL + "✅ 41 global file checks pass\n"
+                               "❌ `BucketEncryption` match in `a.md` requires `security +1` from InfoSec\n"
+                               "✅ `Cache-Control` match in `a.md` reviewed by `someone-wk`\n"))
+        self.assertEqual(r["verdict"], "⚠️ 1 unresolved")
+
+    def test_fail_mark_in_other_check_section_is_not_a_raven_item(self):
+        r = self.verdict(issue(1, self.REAL + "✅ 41 global file checks pass\n"
+                               + self.SIGNING % "❌ 2 unsigned commits"))
+        self.assertEqual((r["verdict"], r["items"]), ("✅ All addressed", []))
+
     def test_row4_not_parsed(self):
         r = self.verdict(issue(1, HEAD + "something unstructured\n"))
         self.assertEqual(r["verdict"], "⚠️ 0 unresolved")
@@ -369,6 +394,44 @@ class Aviary(unittest.TestCase):
         self.assertEqual(a["verdict"], "⚠️ Overly broad")
         self.assertIn("not retrievable", a["parse_error"])
         self.assertFalse(a["changed"])
+
+    def test_both_404_removed_or_renamed_file_is_unreadable(self):
+        for f in ({"filename": "aviary.yaml", "status": "removed"},
+                  {"filename": "old.yaml", "previous_filename": "aviary.yaml", "status": "renamed"}):
+            with self.subTest(f=f):
+                a = fp.analyze_aviary([f], 1, None, None)
+                self.assertEqual(a["verdict"], "⚠️ Overly broad")
+                self.assertIn("not retrievable", a["parse_error"])
+
+    def test_main_source_trees_are_broad(self):
+        for pat in (r"^lib/src/", r"^src/main/", r"\.dart$", r"\.tf$", r"\.kt$", "^web/", "^packages/", "helm/", "deploy/"):
+            with self.subTest(pat=pat):
+                self.assertEqual(fp.is_broad(pat), (True, False))
+        self.assertEqual(fp.is_broad("^tests/fixtures/"), (False, False))
+
+    def test_raven_monitored_keys_are_understood(self):
+        base = "version: 1\nexclude:\n  - ^vendor/\nraven_monitored_files:\n  - a.py\n  - b.py\nraven_monitored_keywords:\n  - kw\n"
+        head = base.replace("exclude:\n  - ^vendor/\n", "exclude:\n  - ^vendor/\n  - ^tests/fixtures/\n")
+        a = aviary_bundle(base, head)["aviary.json"]
+        self.assertEqual((a["parse_error"], a["added"], a["verdict"]), (None, ["^tests/fixtures/"], "✅ Appropriately scoped"))
+        self.assertEqual(a["raven_monitored_removed"], [])
+        removed = aviary_bundle(base, base.replace("  - b.py\n", "").replace("  - kw\n", "  - kw2\n"))["aviary.json"]
+        self.assertEqual(removed["verdict"], "⚠️ raven_monitored coverage reduced — InfoSec approval required")
+        self.assertEqual(removed["raven_monitored_removed"], ["raven_monitored_files: b.py", "raven_monitored_keywords: kw"])
+        self.assertEqual(removed["raven_monitored_added"], ["raven_monitored_keywords: kw2"])
+
+    def test_unknown_top_level_key_still_not_evaluated(self):
+        a = aviary_bundle("version: 1\n", "version: 1\nsomething_else: 1\n")["aviary.json"]
+        self.assertIn("unsupported top-level keys: something_else", a["parse_error"])
+
+    def test_group_wrapped_backtracking_is_cut_off_by_timeout(self):
+        import time
+        with mock.patch.object(fp, "MATCH_TIMEOUT", 0.5):
+            for pat in ("(.*)" * 9 + "Z", "(?:.*)" * 10 + "Z", ".{0,9}" * 10 + "Z"):
+                with self.subTest(pat=pat):
+                    t = time.time()
+                    self.assertEqual(fp.is_broad(pat), (True, True))
+                    self.assertLess(time.time() - t, 5)
 
     def test_binary_diff_files_listed(self):
         d = ("diff --git a/x.py b/x.py\n--- a/x.py\n+++ b/x.py\n@@ -1 +1 @@\n-a\n+b\n"
@@ -684,7 +747,11 @@ class ReportLint(unittest.TestCase):
         with self.assertRaises(fp.UsageError):
             fp.lint_report(report_text().replace("x CI Scripts & Workflows: ✅ ok\n", ""))
         with self.assertRaises(fp.UsageError):
-            fp.lint_report(report_text() + "x Supply Chain: ✅ ok\n")
+            fp.lint_report(report_text().replace("\nDetailed findings:", "x Supply Chain: ✅ ok\n\nDetailed findings:"))
+
+    def test_detail_lines_naming_a_domain_are_allowed(self):
+        fp.lint_report(report_text() + "- Raven Findings: no Raven comment was found\n"
+                       "Checked: Supply Chain: no manifests touched\n[low] Secrets & Credentials: src/a.py:3: token\n")
 
     def test_verdict_must_start_with_marker(self):
         with self.assertRaises(fp.UsageError):

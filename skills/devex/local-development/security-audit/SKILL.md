@@ -74,7 +74,7 @@ The script finds Raven comments; you report its verdict. A Raven comment is one 
 |---|---|
 | `found: false` | `🦅 Raven Findings: N/A`, plus one detail line: no Raven comment was found |
 | unresolved items (`verdict` `⚠️ N unresolved`) | `⚠️ [N] unresolved`; audit each item in `items` |
-| none unresolved, at least one resolved | `✅ All addressed` |
+| none unresolved, at least one resolved (a `✅ … reviewed by` item or a `✅ N checks pass` line counts; only the Raven section is read, not other checks such as Commit Signing) | `✅ All addressed` |
 | no item lines at all | `⚠️ 0 unresolved`, detail "Raven comment not parsed", review the comment manually |
 | `verdict` `⚠️ conflicting Raven comments, review manually` (an older trusted comment had more unresolved items than the newest) | `⚠️`, detail from `raven.json` with both URLs; review both comments manually; never `✅` |
 | `body_truncated: true` | `⚠️`, detail "Raven comment truncated, review manually"; never `✅` |
@@ -95,8 +95,9 @@ The repo-root `aviary.yaml` or `aviary.yml` is checked (`aviary.json` `file` say
 |---|---|
 | `checked: false`, or `checked: true` with `changed: false` and no `parse_error` (aviary.yaml unchanged) | `N/A` (detail "aviary.yaml unchanged" when checked) |
 | `file_removed: true` | `⚠️ aviary.yaml removed — review manually` |
-| `parse_error` set (invalid YAML, a non-mapping top level, or any top-level key other than `version`/`exclude`/`exclude_rules`; a file with only `version` has no exclusions; the strict top-level-key rule applies only when `aviary.yaml` changed, an unchanged file is `N/A`) | `⚠️ Overly broad`, detail "not evaluated: <error>; review manually" |
+| `parse_error` set (invalid YAML, a non-mapping top level, or any top-level key other than `version`/`exclude`/`exclude_rules`/`raven_monitored_files`/`raven_monitored_keywords`/`raven_monitored_classes`/`raven_monitored_functions`; a file with only `version` has no exclusions; the strict top-level-key rule applies only when `aviary.yaml` changed, an unchanged file is `N/A`) | `⚠️ Overly broad`, detail "not evaluated: <error>; review manually" |
 | `exclude_rules_added` non-empty (the key suppresses scanner rules and needs InfoSec approval; add `overly_broad`/`invalid` findings too if present) | `⚠️ exclude_rules changed — InfoSec approval required`; list every added rule, and any in `exclude_rules_removed`, under Detailed findings |
+| `raven_monitored_removed` non-empty (fewer files, keywords, classes or functions watched lowers Raven coverage; no `exclude_rules_added`) | `⚠️ raven_monitored coverage reduced — InfoSec approval required`; list every removed entry, and any in `raven_monitored_added`, under Detailed findings |
 | `overly_broad` or `invalid` non-empty | `⚠️ Overly broad`; name each pattern (an invalid regex counts as broad) |
 | otherwise | `✅ Appropriately scoped` |
 
