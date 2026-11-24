@@ -610,6 +610,11 @@ class AssembleTests(Base):
         self.assertEqual(proc.returncode, 4)
         self.assertIsNone(data)
 
+    def test_unanchored_finding_path_is_scrubbed(self):
+        secret = "ghp_" + "B" * 20
+        proc, data = self.assemble([self.cand(1, path=secret + ".py", line=None)], [{"id": "c1", "verdict": "CONFIRMED"}])
+        self.assertNotIn(secret, json.dumps(data))
+
     def test_plausible_evidence_is_listed_as_needs(self):
         proc, data = self.assemble([self.cand(1)], [{"id": "c1", "verdict": "PLAUSIBLE", "evidence": "needs a run"}])
         self.assertIn("\nNeeds: needs a run", data["findings"][0]["text"])

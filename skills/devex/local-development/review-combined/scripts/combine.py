@@ -442,11 +442,11 @@ def cmd_pin(args):
         if exc.status == 406:
             die(1, "the diff is too large for the compare API (HTTP 406; cap %d files)" % MAX_FILES)
         die(2, "compare %s failed: %s" % (basehead, exc))
-    if os.path.isdir(run_dir) and os.listdir(run_dir):
-        clean_dir(run_dir)
     n_files = len(changed_files(diff))
     if n_files >= MAX_FILES:
         die(1, "the diff reaches the compare API's %d-file cap and may be truncated; too large to review here" % MAX_FILES)
+    if os.path.isdir(run_dir) and os.listdir(run_dir):
+        clean_dir(run_dir)
 
     meta = {"owner": owner, "repo": repo, "pr": number, "head_sha": head_sha, "base_ref": base_ref,
             "current_head": current_head, "state": state, "head_repo": head_repo, "run_dir": run_dir}
@@ -831,7 +831,7 @@ def cmd_assemble(args):
         else:
             unanchored += 1
             findings.append({"path": None, "line": None, "side": side, "severity": sev,
-                             "text": cap("%s: %s" % (where(c), text), TEXT_CAP, "text")})
+                             "text": cap(scrub("%s: %s" % (where(c), text)), TEXT_CAP, "text")})
 
     lines = ["**review-combined** review of %s." % ref]
     rv = []
