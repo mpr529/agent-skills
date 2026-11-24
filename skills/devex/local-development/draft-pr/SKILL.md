@@ -69,10 +69,11 @@ Create a draft pull request for the current branch against master with proper co
 
 7. **Create draft PR**: Use `gh pr create --draft --base master` to create the pull request as a draft
 
-8. **Ask about a recording**: Every time this skill runs, ask the user with AskUserQuestion whether to add a video recording of the change to the PR ("Yes, record it" / "No, skip"). Never record without asking, and never skip the question.
-    - If the user says no, stop here.
-    - If yes and the repo is `sus-management-frontend`, invoke the `pr-recording` skill for the PR you just created. It records the flow, then gives the user the file and a "Recording" section to attach to the PR description.
-    - If yes and the repo is anything else, tell the user `pr-recording` only supports `sus-management-frontend` and skip it.
+8. **Ask about a recording (frontend changes only)**: Decide whether the PR changes the UI. Only a frontend change gives something to record, so a backend-only PR skips this step without asking.
+    - Run `git diff origin/master --name-only` and look for UI source changes: `.tsx`, `.jsx`, `.css`, `.scss`, `.less` or `.html` files, excluding tests (`*.test.*`, `*.spec.*`, `test/`, `__tests__/`) and generated files (`*.generated.*`).
+    - If there are none, or the repo is not `sus-management-frontend` (the only repo `pr-recording` supports), stop here without asking.
+    - Otherwise ask the user with AskUserQuestion whether to add a video recording of the change to the PR ("Yes, record it" / "No, skip"). Never record without asking.
+    - If the user says no, stop here. If yes, invoke the `pr-recording` skill for the PR you just created. It records the flow, then adds the video to the PR description.
 
 **Important**:
 - Always target the `master` branch as the base
