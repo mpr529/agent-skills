@@ -701,7 +701,7 @@ class ResolveTests(Base):
         self.addCleanup(lambda: os.environ.__setitem__("HOME", self.old_home) if self.old_home else os.environ.pop("HOME", None))
 
     def home_cfg(self, data):
-        path = os.path.join(self.home, ".config", "review-combined", "review-combined.json")
+        path = os.path.join(self.home, ".review-combined", "review-combined.json")
         os.makedirs(os.path.dirname(path), exist_ok=True)
         open(path, "w").write(json.dumps(data) if not isinstance(data, str) else data)
 

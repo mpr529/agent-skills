@@ -10,7 +10,7 @@ Without `out=` the findings go to `<run dir>/findings.json`. Read the session su
 
 ## Config precedence
 
-Per-reviewer `name@model` argument, then `reviewer_model=`, then the config file, then defaults (reviewers `code-review` and `skeptic-review` on `sonnet`, verifier `opus`, cap 30). The config file is `~/.config/review-combined/review-combined.json` if it exists, else `review-combined.json` in the skill directory, else the defaults. Copy `review-combined.example.json` to either place. `python3 scripts/combine.py resolve ...` prints the result. `max_candidates` may lower the cap of 30, never raise it. A model name the host does not know falls back to the host's default model; the body says so.
+Per-reviewer `name@model` argument, then `reviewer_model=`, then the config file, then defaults (reviewers `code-review` and `skeptic-review` on `sonnet`, verifier `opus`, cap 30). The config file is `~/.review-combined/review-combined.json` if it exists, else `review-combined.json` in the skill directory, else the defaults. Copy `review-combined.example.json` to either place. `python3 scripts/combine.py resolve ...` prints the result. `max_candidates` may lower the cap of 30, never raise it. A model name the host does not know falls back to the host's default model; the body says so.
 
 ## agent-review-ready `review_skills`
 

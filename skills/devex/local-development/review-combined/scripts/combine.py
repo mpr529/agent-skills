@@ -298,12 +298,12 @@ def parse_spec(spec):
 
 
 def load_config(config_arg=None, skill_dir=None):
-    """First of --config, ~/.config/review-combined/review-combined.json, <skill dir>/review-combined.json."""
+    """First of --config, ~/.review-combined/review-combined.json, <skill dir>/review-combined.json."""
     skill_dir = skill_dir or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     if config_arg:
         candidates = [os.path.expanduser(config_arg)]
     else:
-        candidates = [os.path.join(os.path.expanduser("~"), ".config", "review-combined", "review-combined.json"),
+        candidates = [os.path.join(os.path.expanduser("~"), ".review-combined", "review-combined.json"),
                       os.path.join(skill_dir, "review-combined.json")]
     for path in candidates:
         if not os.path.exists(path):
