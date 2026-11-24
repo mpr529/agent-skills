@@ -151,6 +151,12 @@ consumer must dedupe by `job_id` (a stalled job returns once more as `<job_id>#2
 7. `release <pr_url>` abandons a claim: it posts `released: <key>` and removes the emoji unless another live claim
    exists. A released PR is reclaimed when any newer top-level channel message links it; the old thread is not reclaimed.
 
+**Say where the review came from.** `post` adds an "Agent-generated review (agent-review-ready)" footer on its own.
+When you post a review from this process some other way (for example `gh api` with findings you merged by hand),
+end the body with the same attribution so other teams can see the process in use and find it:
+`_Triggered by the [agent-review-ready](https://github.com/Workiva/agent-skills/tree/master/skills/devex/local-development/agent-review-ready) process: an agent review of this PR, approved by the reviewer before posting._`
+Only say "approved by the reviewer" when a human did approve it.
+
 Skills that need a checkout or write to the repo (for example `pr-prepare`) cannot be used in `review_skills`.
 
 ## Exit codes
