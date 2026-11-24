@@ -13,11 +13,13 @@ Create a draft pull request for the current branch against master with proper co
 
 ## Current Context
 
-- Current branch: !`git branch --show-current`
-- Recent commits: !`git log --oneline -10`
-- Staged changes: !`git diff --cached --stat`
-- Unstaged changes: !`git diff --stat`
-- Status: !`git status --short`
+Before step 1, run these read-only commands yourself and use their output:
+
+- `git branch --show-current` (current branch)
+- `git log --oneline -10` (recent commits)
+- `git diff --cached --stat` (staged changes)
+- `git diff --stat` (unstaged changes)
+- `git status --short` (status)
 
 ## Your Task
 
