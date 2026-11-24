@@ -41,7 +41,8 @@ DEFAULT_REVIEWERS = ["code-review", "skeptic-review"]
 DEFAULT_REVIEWER_MODEL = "sonnet"
 DEFAULT_VERIFIER_MODEL = "opus"
 DEFAULT_OUT_DIR = "~/.cache/review-combined"
-SECURITY_WORDS = ("auth", "authn", "authz", "token", "secret", "injection", "xss", "csrf", "permission", "sanitize")
+SECURITY_WORDS = ("auth", "authn", "authz", "injection", "xss", "csrf", "sanitize")
+SECURITY_STEMS = ("authoriz", "authentic", "credential", "password", "token", "secret", "permission")
 
 PART_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 SHA_RE = re.compile(r"^[0-9a-fA-F]{40}$")
@@ -133,11 +134,12 @@ def norm_title(title):
     return " ".join(re.sub(r"[^a-z0-9]+", " ", title.lower()).split())
 
 
-SECURITY_RE = re.compile(r"(?<![A-Za-z0-9])(?:%s)(?![A-Za-z0-9])" % "|".join(SECURITY_WORDS), re.I)
+SECURITY_RE = re.compile(r"(?<![A-Za-z0-9])(?:(?:%s)(?![A-Za-z0-9])|(?:%s))" % (
+    "|".join(SECURITY_WORDS), "|".join(SECURITY_STEMS)), re.I)
 
 
 def security_match(*texts):
-    """True when any whole word from SECURITY_WORDS appears (case-insensitive); `author` never matches."""
+    """True when a SECURITY_WORDS word or a SECURITY_STEMS prefix appears (case-insensitive); `author` never matches."""
     blob = " ".join(t for t in texts if t)
     return SECURITY_RE.search(blob) is not None
 
@@ -276,9 +278,9 @@ def changed_files(diff_text):
             files.append(cur)
         elif cur is not None:
             if line.startswith("+++ b/") and cur["status"] != "deleted":
-                cur["path"] = line[len("+++ b/"):]
+                cur["path"] = _strip_diff_path(line[4:])
             elif line.startswith("--- a/"):
-                cur["old_path"] = line[len("--- a/"):]
+                cur["old_path"] = _strip_diff_path(line[4:])
             elif line.startswith("deleted file mode"):
                 cur["status"] = "deleted"
             elif line.startswith("rename to "):
@@ -424,13 +426,12 @@ def cmd_pin(args):
     if not head_repo:
         die(2, "the PR's head repository is gone (deleted fork); cannot compare")
 
-    run_dir = os.path.join(out_dir, "%s-%s-%d-%s" % (owner, repo, number, head_sha[:12]))
+    run_dir = os.path.join(out_dir, "%s__%s-%d-%s" % (owner, repo, number, head_sha[:12]))
     if os.path.islink(run_dir):
         die(1, "run dir %s is a symlink" % run_dir)
     if os.path.isdir(run_dir) and os.listdir(run_dir):
         if not args.force_clean:
             die(1, "run dir %s is not empty; pass --force-clean to start over" % run_dir)
-        clean_dir(run_dir)
 
     basehead = "%s...%s" % (quote(base_ref, safe="/"), head_sha)
     if head_repo.lower() != ("%s/%s" % (owner, repo)).lower():
@@ -441,6 +442,8 @@ def cmd_pin(args):
         if exc.status == 406:
             die(1, "the diff is too large for the compare API (HTTP 406; cap %d files)" % MAX_FILES)
         die(2, "compare %s failed: %s" % (basehead, exc))
+    if os.path.isdir(run_dir) and os.listdir(run_dir):
+        clean_dir(run_dir)
     n_files = len(changed_files(diff))
     if n_files >= MAX_FILES:
         die(1, "the diff reaches the compare API's %d-file cap and may be truncated; too large to review here" % MAX_FILES)
@@ -590,9 +593,9 @@ def validate_candidate(row, name):
     line = row.get("line")
     if line is not None and (isinstance(line, bool) or not isinstance(line, int) or line < 1):
         return "line must be a positive integer or null"
-    if row.get("side", "RIGHT") not in ("RIGHT", "LEFT"):
+    if (row.get("side") or "RIGHT") not in ("RIGHT", "LEFT"):
         return "side must be RIGHT or LEFT"
-    if not isinstance(row.get("failure_path", ""), str):
+    if row.get("failure_path") is not None and not isinstance(row["failure_path"], str):
         return "failure_path must be a string"
     return None
 
@@ -700,17 +703,13 @@ def load_verdicts(run_dir, cand_ids):
         for key in ("severity", "evidence", "text", "duplicate_of"):
             if row.get(key) is not None and not isinstance(row[key], str):
                 die(4, "verdict for %s: %s must be a string" % (row["id"], key))
-        if row.get("duplicate_of") and (row["duplicate_of"] not in cand_ids or row["duplicate_of"] == row["id"]):
-            die(4, "verdict for %s: duplicate_of names an unknown or the same candidate" % row["id"])
         out[row["id"]] = row
+    # A bad duplicate_of (unknown, self, rejected, chained) must not sink the run: the claim stays a candidate.
     for row in out.values():
         target = row.get("duplicate_of")
-        if not target:
-            continue
-        kept = out.get(target)
-        if kept is None or kept["verdict"] == "REJECTED" or kept.get("duplicate_of"):
-            die(4, "verdict for %s: duplicate_of %s must be a verified, non-rejected, non-duplicate candidate"
-                % (row["id"], target))
+        kept = out.get(target) if target else None
+        if target and (kept is None or target == row["id"] or kept["verdict"] == "REJECTED" or kept.get("duplicate_of")):
+            row["duplicate_of"] = None
     return out
 
 
@@ -821,6 +820,8 @@ def cmd_assemble(args):
                 text += "\nEvidence: " + evidence
         else:
             text = "PLAUSIBLE (not confirmed): " + text
+            if evidence:
+                text += "\nNeeds: " + evidence
         if evidence.startswith("restored:"):
             restored.append((c["id"], evidence[len("restored:"):].strip()))
         text = cap(scrub(text), TEXT_CAP, "text")

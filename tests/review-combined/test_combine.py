@@ -101,7 +101,7 @@ class Base(unittest.TestCase):
         return self.run_cli("pin", "--repo", "o/r", "--pr", str(number), "--out-dir", os.path.join(self.tmp, "runs"), *extra)
 
     def run_dir(self, number=7, sha=SHA):
-        return os.path.join(self.tmp, "runs", "o-r-%d-%s" % (number, sha[:12]))
+        return os.path.join(self.tmp, "runs", "o__r-%d-%s" % (number, sha[:12]))
 
     def write(self, rel, text, run_dir=None):
         path = os.path.join(run_dir or self.rd, rel)
@@ -450,7 +450,9 @@ class CandidateTests(Base):
     def test_security_words_match_whole_words_case_insensitively(self):
         for text in ("SQL Injection", "missing AUTH check", "uses a secret", "xss in title", "Permission denied", "CSRF"):
             self.assertTrue(cb.security_match(text), text)
-        for text in ("author field", "authorize the call", "authentic", "tokenize", "secretary"):
+        for text in ("authorization bypass", "weak password", "leaked credentials", "authentication", "tokens"):
+            self.assertTrue(cb.security_match(text), text)
+        for text in ("author field", "authority"):
             self.assertFalse(cb.security_match(text), text)
 
 
@@ -471,7 +473,7 @@ class AssembleTests(Base):
         self.assertEqual(sorted(by), [1, 2, 3])
         self.assertEqual(by[2]["severity"], "MAJOR")  # raised severity clamped to the candidate's own
         self.assertEqual(by[2]["text"], "one: x -> y\nEvidence: a.py:2 does X")
-        self.assertEqual(by[3]["text"], "PLAUSIBLE (not confirmed): Revised two.")
+        self.assertEqual(by[3]["text"], "PLAUSIBLE (not confirmed): Revised two.\nNeeds: needs a run")
         self.assertEqual(by[1]["severity"], "NIT")  # may fall
         self.assertNotIn("three", json.dumps(data["findings"]))
         self.assertIn("2 CONFIRMED, 1 PLAUSIBLE, 1 REJECTED", data["body"])
@@ -531,8 +533,7 @@ class AssembleTests(Base):
         for verdicts in (None, [],
                          [{"id": "c1", "verdict": "CONFIRMED"}, {"id": "c1", "verdict": "REJECTED"}],
                          [{"id": "c9", "verdict": "CONFIRMED"}],
-                         [{"id": "c1", "verdict": "MAYBE"}],
-                         [{"id": "c1", "verdict": "CONFIRMED", "duplicate_of": "c1"}]):
+                         [{"id": "c1", "verdict": "MAYBE"}]):
             proc, data = self.assemble(cands, verdicts)
             self.assertEqual(proc.returncode, 4, verdicts)
             self.assertIsNone(data)
@@ -587,20 +588,36 @@ class AssembleTests(Base):
         self.assertIn("c3 [MAJOR] a.py:4 - unverified", data["body"])
         self.assertEqual(json.load(open(os.path.join(self.rd, "findings.json")))["findings"][0]["line"], 2)
 
-    def test_bad_duplicate_of_targets_and_unhashable_ids_exit_4(self):
+    def test_bad_duplicate_of_targets_keep_the_claim_and_list_ids_exit_4(self):
         c1, c2 = self.cand(1), self.cand(2, line=3, title="two")
         cases = {
-            "cycle": [{"id": "c1", "verdict": "CONFIRMED", "duplicate_of": "c2"},
-                      {"id": "c2", "verdict": "CONFIRMED", "duplicate_of": "c1"}],
             "rejected target": [{"id": "c1", "verdict": "REJECTED"},
                                 {"id": "c2", "verdict": "CONFIRMED", "duplicate_of": "c1"}],
             "unverified target": [{"id": "c2", "verdict": "CONFIRMED", "duplicate_of": "c1"}],
-            "list id": [{"id": ["c1"], "verdict": "CONFIRMED"}],
+            "unknown target": [{"id": "c1", "verdict": "CONFIRMED"},
+                               {"id": "c2", "verdict": "CONFIRMED", "duplicate_of": "c9"}],
+            "self": [{"id": "c1", "verdict": "CONFIRMED"}, {"id": "c2", "verdict": "CONFIRMED", "duplicate_of": "c2"}],
         }
         for name, verdicts in cases.items():
             proc, data = self.assemble([c1, c2], verdicts)
-            self.assertEqual(proc.returncode, 4, name)
-            self.assertIsNone(data, name)
+            self.assertEqual(proc.returncode, 0, name)
+            self.assertTrue(any("two" in f["text"] for f in data["findings"]), name)
+        proc, data = self.assemble([c1, c2], [{"id": "c1", "verdict": "CONFIRMED", "duplicate_of": "c2"},
+                                              {"id": "c2", "verdict": "CONFIRMED", "duplicate_of": "c1"}])
+        self.assertEqual(proc.returncode, 0)
+        self.assertGreaterEqual(len(data["findings"]), 1)
+        proc, data = self.assemble([c1, c2], [{"id": ["c1"], "verdict": "CONFIRMED"}])
+        self.assertEqual(proc.returncode, 4)
+        self.assertIsNone(data)
+
+    def test_plausible_evidence_is_listed_as_needs(self):
+        proc, data = self.assemble([self.cand(1)], [{"id": "c1", "verdict": "PLAUSIBLE", "evidence": "needs a run"}])
+        self.assertIn("\nNeeds: needs a run", data["findings"][0]["text"])
+
+    def test_null_side_and_failure_path_are_accepted(self):
+        row = {"severity": "MINOR", "path": "a.py", "line": 1, "side": None, "title": "t", "failure_path": None}
+        self.assertIsNone(cb.validate_candidate(row, "r"))
+        self.assertEqual(cb.normalize_candidate(row, "r")["side"], "RIGHT")
 
     def test_stale_findings_file_is_removed_when_nothing_to_post(self):
         self.make_run()
@@ -635,6 +652,11 @@ class AssembleTests(Base):
     def test_header_path_with_space_b_slash_uses_plus_lines(self):
         diff = "diff --git a/x b/y.py b/x b/y.py\n--- a/x b/y.py\n+++ b/x b/y.py\n"
         self.assertEqual(cb.changed_files(diff)[0]["path"], "x b/y.py")
+
+    def test_tab_after_header_path_is_stripped(self):
+        diff = "diff --git a/my file.txt b/my file.txt\n--- a/my file.txt\t\n+++ b/my file.txt\t\n"
+        self.assertEqual(cb.changed_files(diff)[0]["path"], "my file.txt")
+        self.assertEqual(cb.changed_files(diff)[0]["old_path"], "my file.txt")
 
     def test_overflow_is_listed_as_not_verified(self):
         self.make_run()
