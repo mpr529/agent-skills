@@ -1498,3 +1498,60 @@ def test_non_github_host_is_logged_escaped(env, capsys):
     assert w.pending_prs({"text": "https://evil\x1b[2Jhost/o/r/pull/1", "ts": "1.0", "user": "U1"}) == []
     err = capsys.readouterr().err
     assert "\x1b" not in err and "ignoring non-github.com PR link host" in err
+
+
+def test_next_job_prints_gate_mode(env):
+    _, job = claim_job(env, gate_mode="session")
+    code, out, _ = env.run_cli("next-job", "--job", job["job_id"], gate_mode="session")
+    assert code == 0 and json.loads(out)["gate_mode"] == "session"
+
+
+def test_session_approval_refused_when_claim_moved_to_newer_job(env):
+    _, job = claim_job(env, gate_mode="session")
+    f = env.findings()
+    store = env.watch.Store(str(env.tmp / "state-rev"))
+
+    def move(state, jobs, out):
+        state["claims"]["workiva/widgets#1"]["current_job_id"] = job["job_id"] + "#9"
+    store.update(move)
+    code, _, _ = env.run_cli("post", "--job", job["job_id"], "--findings", f, "--approve-in-session", gate_mode="session")
+    assert code == 6 and env.reviews_posted() == []
+    assert not env.state()["claims"]["workiva/widgets#1"].get("pending_gate")
+
+
+def test_gate_open_needs_session_mode(env):
+    _, job = claim_job(env)
+    assert env.run_cli("gate-open", "--job", job["job_id"], "--findings", env.findings())[0] == 1
+
+
+def test_gate_open_records_open_session_gate_that_is_not_stalled(env):
+    _, job = claim_job(env, gate_mode="session")
+    code, out, _ = env.run_cli("gate-open", "--job", job["job_id"], "--findings", env.findings(), gate_mode="session")
+    assert (code, out.strip()) == (0, "pending")
+    c = env.state()["claims"]["workiva/widgets#1"]
+    assert c["status"] == "gated" and c["pending_gate"]["source"] == "session" and c["pending_gate"]["outcome"] is None
+    assert not env.watch.Watcher.stalled(c, c["current_job_id"])
+    # the approval then posts
+    code, out, _ = env.run_cli("post", "--job", job["job_id"], "--findings", env.findings(), "--approve-in-session",
+                               gate_mode="session")
+    assert code == 0 and "pullrequestreview" in out
+
+
+def test_gate_open_keeps_started_at_on_reopen_and_expires(env):
+    _, job = claim_job(env, gate_mode="session")
+    f = env.findings()
+    env.run_cli("gate-open", "--job", job["job_id"], "--findings", f, gate_mode="session")
+    first = env.state()["claims"]["workiva/widgets#1"]["pending_gate"]["started_at"]
+    f2 = env.findings(body="edited")
+    env.run_cli("gate-open", "--job", job["job_id"], "--findings", f2, gate_mode="session")
+    pg = env.state()["claims"]["workiva/widgets#1"]["pending_gate"]
+    assert pg["started_at"] == first and pg["findings_sha256"] == hashlib.sha256(open(f2, "rb").read()).hexdigest()
+    w = env.watch.Watcher(env.watch.load_config(env.config("rev", gate_mode="session")))
+    key = "workiva/widgets#1"
+
+    def age(state, jobs, out):
+        state["claims"][key]["pending_gate"]["started_at"] -= 25 * 3600
+    w.store.update(age)
+    w.expire_gate(key, w.claims()[key])
+    c = env.state()["claims"][key]
+    assert c["status"] == "done" and c["rounds"][-1]["outcome"] == "expired"

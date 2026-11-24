@@ -125,21 +125,26 @@ consumer must dedupe by `job_id` (a stalled job returns once more as `<job_id>#2
 3. Merge results into one findings file `{"body": str, "findings": [{"path","line","side","severity","text"}]}`.
    Findings without a path and integer line go in the review body.
 4. No findings: `ack <job_id> --outcome no-findings`. Every skill failed: `ack <job_id> --outcome all-skills-failed`.
-5. Otherwise, when `human_gate` is true and `gate_mode` is `dialog` (the default; for `session` see 5b) run `gate-wait --job <id> --findings <file>`. It opens a detached local
+5. Otherwise, when the job's `human_gate` is true and its `gate_mode` is `dialog` (both are in the job JSON; for `session` see 5b) run `gate-wait --job <id> --findings <file>`. It opens a detached local
    dialog (Discard / Post, with the job id, PR URL, per-file counts, each finding's text (long ones truncated), the body
    length and the first 1000 characters of the body; anything cut off is marked) and
    returns within 60 s with `post`, `discard`, `timeout` or `pending`. On `pending` rerun the same command with the
    same file; it reattaches. `gate-status --job <id>` prints the outcome immediately (`pending`, `post`, `discard`,
    `timeout`, `expired`). A dialog nobody answers within `gate_timeout_hours` ends as `timeout`.
-5b. **Session gate** (`"gate_mode": "session"` in the config; the default is `"dialog"`). Skip `gate-wait`. Print the
-   whole review in the session (body, then each finding with its path, line and severity) and ask the reviewer
-   to Post, Edit or Discard. Edit means rewrite the findings file and show it again; nothing is recorded until
-   the post. On Post run `post --job <id> --findings <file> --approve-in-session`, which records the approval
-   (bound to the file's sha256, replacing any older gate for the job) and posts in one call. Leave `post`
-   and `ack` out of the session's allow list so each one raises a permission prompt: that prompt is the human
-   gate, and an injected instruction cannot click it. With permission prompts off or auto-accept the gate is
-   gone, so do not use session mode there. On a gated job without `gate_mode: "session"` the flag exits 1; on an
-   ungated job (`human_gate: false`) it is ignored.
+5b. **Session gate** (job JSON `gate_mode` is `"session"`; set `"gate_mode": "session"` in the config, the default is
+   `"dialog"`). Skip `gate-wait`. Print the whole review in the session (body, then each finding with its path,
+   line and severity), then run `gate-open --job <id> --findings <file>`. It records an open gate, so the claim
+   is not stalled or released while the reviewer decides; `gate_timeout_hours` bounds the wait. Ask the reviewer
+   to Post, Edit or Discard. Edit means rewrite the findings file, show it again and rerun `gate-open`. On Post
+   run `post --job <id> --findings <file> --approve-in-session`, which records the approval (bound to the
+   file's sha256, replacing any older gate for the job) and posts in one call. On Discard run `ack <job_id>`.
+   Leave `post` and `ack` out of the session's allow list so each one raises a permission prompt: that prompt is
+   the human gate. With permission prompts off or auto-accept the gate is gone, so do not use session mode there.
+   **Known limit:** the agent that read the untrusted PR prints the review, can write the findings file and runs
+   `post`. The hash is taken at post time and the prompt shows only the command, so the text the reviewer read
+   need not be the text that is posted; an injected instruction could change the file in between. Dialog mode
+   has no such gap, since `gate-run` renders the dialog from the file whose hash it binds. On a gated job
+   without `gate_mode: "session"` the flag exits 1; on an ungated job (`human_gate: false`) it is ignored.
 6. On `post` (dialog mode, or an ungated job) run `post --job <id> --findings <file>`: one GitHub review (`event=COMMENT`, pinned to the job's
    `head_sha`, hidden marker so reruns never double-post). It prints the review URL. Then `ack <job_id>`. In session mode `post --approve-in-session` from 5b already
    posted, so skip this step and only `ack`.

@@ -9,7 +9,7 @@ Auth is the user's Baymax session token (~/.baymax_token, mode 600); no Slack to
 
 Modes:   watch.py --once | --loop [--max-cycles N]
 Agent:   next-job [--job ID] | heartbeat ID | ack ID [--outcome X] | gate-wait --job ID --findings F
-         gate-status --job ID | post --job ID --findings F | release PR_URL
+         gate-open --job ID --findings F | gate-status --job ID | post --job ID --findings F | release PR_URL
 Every command takes --config PATH (default ~/.agent-review-ready/config.json).
 stdout carries only job JSON lines (--once/--loop) or zero/one result line (commands); logs go to stderr.
 
@@ -1646,7 +1646,8 @@ class Watcher:
                 raise Exit(6, "claim for %s changed while confirming it; stop work on this job" % key)
             sha, base_ref = pinned
             gated = self.cfg.human_gate or bool(e["job"].get("human_gate"))
-            print(json.dumps(dict(e["job"], head_sha=sha, base_ref=base_ref, human_gate=gated),
+            print(json.dumps(dict(e["job"], head_sha=sha, base_ref=base_ref, human_gate=gated,
+                                  gate_mode=self.cfg.gate_mode),
                              sort_keys=True))
             return 0
         if job_id:
@@ -1868,24 +1869,46 @@ class Watcher:
         print(url)
         return 0
 
-    def record_session_approval(self, key, job_id, path, digest):
+    def record_session_gate(self, key, job_id, path, digest, approved):
+        """Record the session gate for `job_id`: open (`approved` False, waiting on the reviewer) or approved."""
         old = {}
 
-        def approve(state, jobs, out):
+        def write(state, jobs, out):
             c = state["claims"].get(key)
+            if c and c.get("current_job_id") != job_id:  # a watcher cycle moved the claim to a newer job
+                raise Exit(6, "job %s is not the current job for %s (%s); stop work on it"
+                           % (job_id, key, c.get("current_job_id")))
             if not (c and c.get("status") == "post_failed"):  # a failed post may be re-approved and retried
                 self.require_gate_status(c, key)
             old.update(c.get("pending_gate") or {})
-            c["pending_gate"] = {"job_id": job_id, "outcome": "post", "outcome_at": now(), "findings_path": path,
-                                 "findings_sha256": digest, "started_at": now(), "pid": None, "pid_start": None,
-                                 "error": None, "source": "session"}
+            keep = old.get("job_id") == job_id and old.get("source") == "session" and not old.get("outcome")
+            c["pending_gate"] = {"job_id": job_id, "outcome": "post" if approved else None,
+                                 "outcome_at": now() if approved else None, "findings_path": path,
+                                 "findings_sha256": digest, "started_at": old["started_at"] if keep else now(),
+                                 "pid": None, "pid_start": None, "error": None, "source": "session"}
             c.update(status="gated", updated_at=now())
-        self.store.update(approve)
+        self.store.update(write)
         if old.get("pid") and not old.get("outcome") and gate_alive(old):
             try:  # stop a still-open dialog so a late Discard or timeout cannot end the round mid-post
                 os.kill(int(old["pid"]), signal.SIGTERM)
             except OSError:
                 pass
+
+    def record_session_approval(self, key, job_id, path, digest):
+        self.record_session_gate(key, job_id, path, digest, True)
+
+    def cmd_gate_open(self, job_id, findings_path):
+        """Session mode: record an open gate while the reviewer reads the review, so the claim is not stalled
+        or released and `gate_timeout_hours` bounds the wait."""
+        entry, key = self.gate_claim(job_id)
+        _, digest = load_findings(findings_path)
+        if not (self.cfg.human_gate or entry["job"].get("human_gate")):
+            raise Exit(1, "human_gate is false in the config; skip gate-open and run post")
+        if self.cfg.gate_mode != "session":
+            raise Exit(1, "gate-open needs gate_mode \"session\" in the config")
+        self.record_session_gate(key, job_id, os.path.realpath(findings_path), digest, False)
+        print("pending")
+        return 0
 
     @staticmethod
     def build_bodies(data, footer, note):
@@ -2036,7 +2059,7 @@ def build_parser():
             s.add_argument("--outcome", choices=["no-findings", "all-skills-failed"])
     for name in ("gate-status", "gate-run"):
         sub.add_parser(name, parents=[common]).add_argument("--job", required=True)
-    for name in ("gate-wait", "post"):
+    for name in ("gate-wait", "gate-open", "post"):
         s = sub.add_parser(name, parents=[common])
         s.add_argument("--job", required=True)
         s.add_argument("--findings", required=True)
@@ -2064,6 +2087,8 @@ def dispatch(args):
         return w.cmd_ack(args.job_id, args.outcome)
     if args.cmd == "gate-wait":
         return w.cmd_gate_wait(args.job, args.findings)
+    if args.cmd == "gate-open":
+        return w.cmd_gate_open(args.job, args.findings)
     if args.cmd == "gate-status":
         return w.cmd_gate_status(args.job)
     if args.cmd == "gate-run":
