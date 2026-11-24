@@ -4,7 +4,7 @@ description: Look up Workiva Product & Technology team ownership in the P&T Taxo
 metadata:
   owner: thianpengter-wf
   domain: operations
-  version: "1.3.0"
+  version: "1.4.0"
 ---
 
 # Workiva P&T Taxonomy
@@ -29,6 +29,7 @@ If the sheet will not open, the user needs view access. They can ask Engineering
 
 **Teams**: one row per team.
 - `tier`, `pillar`, `team`: where the team sits (tier > pillar > team).
+- `abbreviation`: the team's short code, like `FeDX`. Unique, ignoring capitals. Blank when the team has not set one.
 - `team_description`: what the team does.
 - `engineering_managers`, `product_managers`, `program_managers`: `Name <email>`, comma-separated.
 - `pillar_leads`: the pillar's PM, Eng, UX, and TPMO leads.
