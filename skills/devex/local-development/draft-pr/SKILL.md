@@ -1,7 +1,7 @@
 ---
 name: draft-pr
 description: Create a draft pull request against master with proper formatting. Use when the user wants to create a PR for their current branch.
-allowed-tools: Bash(pnpm:*), Bash(git:*), Bash(gh:*)
+allowed-tools: Bash(pnpm:*), Bash(git:*), Bash(gh:*), AskUserQuestion, Skill
 metadata:
   owner: scottnedderman-wk
   version: "1.0.0"
@@ -68,6 +68,11 @@ Create a draft pull request for the current branch against master with proper co
    ```
 
 7. **Create draft PR**: Use `gh pr create --draft --base master` to create the pull request as a draft
+
+8. **Ask about a recording**: Every time this skill runs, ask the user with AskUserQuestion whether to add a video recording of the change to the PR ("Yes, record it" / "No, skip"). Never record without asking, and never skip the question.
+    - If the user says no, stop here.
+    - If yes and the repo is `sus-management-frontend`, invoke the `pr-recording` skill for the PR you just created. It records the flow, then gives the user the file and a "Recording" section to attach to the PR description.
+    - If yes and the repo is anything else, tell the user `pr-recording` only supports `sus-management-frontend` and skip it.
 
 **Important**:
 - Always target the `master` branch as the base
