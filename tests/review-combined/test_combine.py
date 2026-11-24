@@ -587,6 +587,21 @@ class AssembleTests(Base):
         self.assertIn("c3 [MAJOR] a.py:4 - unverified", data["body"])
         self.assertEqual(json.load(open(os.path.join(self.rd, "findings.json")))["findings"][0]["line"], 2)
 
+    def test_bad_duplicate_of_targets_and_unhashable_ids_exit_4(self):
+        c1, c2 = self.cand(1), self.cand(2, line=3, title="two")
+        cases = {
+            "cycle": [{"id": "c1", "verdict": "CONFIRMED", "duplicate_of": "c2"},
+                      {"id": "c2", "verdict": "CONFIRMED", "duplicate_of": "c1"}],
+            "rejected target": [{"id": "c1", "verdict": "REJECTED"},
+                                {"id": "c2", "verdict": "CONFIRMED", "duplicate_of": "c1"}],
+            "unverified target": [{"id": "c2", "verdict": "CONFIRMED", "duplicate_of": "c1"}],
+            "list id": [{"id": ["c1"], "verdict": "CONFIRMED"}],
+        }
+        for name, verdicts in cases.items():
+            proc, data = self.assemble([c1, c2], verdicts)
+            self.assertEqual(proc.returncode, 4, name)
+            self.assertIsNone(data, name)
+
     def test_overflow_is_listed_as_not_verified(self):
         self.make_run()
         self.write("candidates.jsonl", self.jl([self.cand(1)]))

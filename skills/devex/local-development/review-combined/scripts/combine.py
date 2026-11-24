@@ -93,7 +93,7 @@ def gh_json(path):
 _SCRUBS = [
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)", re.S),
     re.compile(r"github_pat_[A-Za-z0-9_]+"),
-    re.compile(r"gh[pos]_[A-Za-z0-9_]+"),
+    re.compile(r"gh[pousr]_[A-Za-z0-9_]+"),
     re.compile(r"AKIA[0-9A-Z]{4,}"),
     re.compile(r"xox[baprs]-[A-Za-z0-9-]+"),
     re.compile(r"Bearer\s+[A-Za-z0-9._~+/=-]+"),
@@ -670,7 +670,7 @@ def load_verdicts(run_dir, cand_ids):
         die(4, "verdicts.jsonl is empty")
     out = {}
     for row in rows:
-        if not isinstance(row, dict) or row.get("id") not in cand_ids:
+        if not isinstance(row, dict) or not isinstance(row.get("id"), str) or row["id"] not in cand_ids:
             die(4, "verdict for an unknown candidate id: %r" % (row.get("id") if isinstance(row, dict) else row))
         if row["id"] in out:
             die(4, "duplicate verdict for %s" % row["id"])
@@ -682,6 +682,14 @@ def load_verdicts(run_dir, cand_ids):
         if row.get("duplicate_of") and (row["duplicate_of"] not in cand_ids or row["duplicate_of"] == row["id"]):
             die(4, "verdict for %s: duplicate_of names an unknown or the same candidate" % row["id"])
         out[row["id"]] = row
+    for row in out.values():
+        target = row.get("duplicate_of")
+        if not target:
+            continue
+        kept = out.get(target)
+        if kept is None or kept["verdict"] == "REJECTED" or kept.get("duplicate_of"):
+            die(4, "verdict for %s: duplicate_of %s must be a verified, non-rejected, non-duplicate candidate"
+                % (row["id"], target))
     return out
 
 
@@ -714,7 +722,7 @@ def cmd_assemble(args):
     run_dir = args.run_dir
     if not os.path.isdir(run_dir):
         die(1, "run dir %s does not exist" % run_dir)
-    out_path = args.out or os.path.join(run_dir, "findings.json")
+    out_path = os.path.expanduser(args.out) if args.out else os.path.join(run_dir, "findings.json")
     if ".." in out_path.split(os.sep):
         die(1, "--out must not contain '..'")
     meta = load_meta(run_dir)
