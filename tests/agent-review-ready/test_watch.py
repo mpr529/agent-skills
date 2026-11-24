@@ -1,5 +1,4 @@
 """agent-review-ready watcher tests. Baymax, gh and osascript are all local stubs; nothing leaves the machine."""
-import hashlib
 import json
 import os
 import time
@@ -355,7 +354,7 @@ def test_post_approve_in_session_posts_and_binds_hash(env):
     assert len(env.reviews_posted()) == 1
     pg = env.state()["claims"]["workiva/widgets#1"]["pending_gate"]
     assert pg["source"] == "session"
-    assert pg["findings_sha256"] == hashlib.sha256(open(f, "rb").read()).hexdigest()
+    assert pg["findings_sha256"] == env.watch.load_findings(f)[1]
 
 
 def test_post_approve_in_session_supersedes_old_gate(env):
@@ -379,7 +378,7 @@ def test_late_dialog_outcome_cannot_end_a_session_approved_round(env, monkeypatc
         real(self, key, job_id, fn)
         if getattr(fn, "__name__", "") == "<lambda>" and (self.claims()[key].get("pending_gate") or {}).get("outcome") == "discard":
             monkeypatch.setattr(env.watch.Watcher, "update_gate", real)  # once: the outcome is stored, finish_round is next
-            digest = hashlib.sha256(open(f, "rb").read()).hexdigest()
+            digest = env.watch.load_findings(f)[1]
             self.record_session_approval(key, job_id, f, digest)  # the approval lands; its post has not finished yet
     monkeypatch.setattr(env.watch.Watcher, "update_gate", update_gate)
     env.run_gate()
@@ -1545,7 +1544,7 @@ def test_gate_open_keeps_started_at_on_reopen_and_expires(env):
     f2 = env.findings(body="edited")
     env.run_cli("gate-open", "--job", job["job_id"], "--findings", f2, gate_mode="session")
     pg = env.state()["claims"]["workiva/widgets#1"]["pending_gate"]
-    assert pg["started_at"] == first and pg["findings_sha256"] == hashlib.sha256(open(f2, "rb").read()).hexdigest()
+    assert pg["started_at"] == first and pg["findings_sha256"] == env.watch.load_findings(f2)[1]
     w = env.watch.Watcher(env.watch.load_config(env.config("rev", gate_mode="session")))
     key = "workiva/widgets#1"
 
