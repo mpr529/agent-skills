@@ -22,7 +22,7 @@ and passes `--force-clean` to `pin` every time, so a re-run starts clean. Run `h
 
 | combine.py outcome | agent-review-ready action |
 |---|---|
-| 0 and a findings file | `gate-wait`, `post`, `ack` as usual |
+| 0 and a findings file (possibly body-only, `findings: []`) | `gate-wait`, `post`, `ack` as usual |
 | 0 and no file | `ack <job_id> --outcome no-findings` |
 | 0, no file, a reviewer failed | the same `ack --outcome no-findings`; the failure is in the session summary only |
 | 3 (every reviewer failed) | `ack <job_id> --outcome all-skills-failed` |

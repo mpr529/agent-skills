@@ -275,7 +275,11 @@ def changed_files(diff_text):
             cur = {"path": m.group(2), "old_path": m.group(1), "status": "modified"}
             files.append(cur)
         elif cur is not None:
-            if line.startswith("deleted file mode"):
+            if line.startswith("+++ b/") and cur["status"] != "deleted":
+                cur["path"] = line[len("+++ b/"):]
+            elif line.startswith("--- a/"):
+                cur["old_path"] = line[len("--- a/"):]
+            elif line.startswith("deleted file mode"):
                 cur["status"] = "deleted"
             elif line.startswith("rename to "):
                 cur["path"] = line[len("rename to "):]
@@ -470,6 +474,7 @@ def cmd_fetch(args):
         die(1, "diff.patch unreadable: %s" % exc)
     head_repo = meta.get("head_repo") or "%s/%s" % (meta["owner"], meta["repo"])
     out = {"not_reviewed_in_full": [], "contents_404": []}
+    written = set()
     files_root = os.path.realpath(os.path.join(run_dir, "files"))
     os.makedirs(files_root, exist_ok=True)
 
@@ -507,9 +512,18 @@ def cmd_fetch(args):
             except ValueError:
                 skip(path, "undecodable")
                 continue
-            os.makedirs(os.path.dirname(target), exist_ok=True)
-            with open(target, "wb") as fh:
-                fh.write(raw)
+            folded = target.lower()
+            if folded in written:
+                skip(path, "path collision (case-insensitive)")
+                continue
+            try:
+                os.makedirs(os.path.dirname(target), exist_ok=True)
+                with open(target, "wb") as fh:
+                    fh.write(raw)
+            except OSError as exc:
+                skip(path, "cannot write (%s)" % exc.__class__.__name__)
+                continue
+            written.add(folded)
     write_text(os.path.join(run_dir, "fetch.json"), json.dumps(out, indent=2) + "\n")
     print("fetched; not reviewed in full: %d; contents 404: %d" % (len(out["not_reviewed_in_full"]), len(out["contents_404"])))
     return 0
@@ -652,6 +666,9 @@ def cmd_candidates(args):
                                                      c["line"] if c["line"] is not None else 10 ** 9, c["title"]))
     kept, overflow = ordered[:limit], ordered[limit:]
     rows = [{"id": "c%d" % i, **cand} for i, cand in enumerate(kept, 1)]
+    for stale in ("verdicts.jsonl", "findings.json"):  # ids are renumbered: old verdicts would hit the wrong candidates
+        if os.path.exists(os.path.join(run_dir, stale)):
+            os.remove(os.path.join(run_dir, stale))
     write_text(os.path.join(run_dir, "candidates.jsonl"), "".join(json.dumps(r) + "\n" for r in rows))
     write_text(os.path.join(run_dir, "overflow.jsonl"), "".join(json.dumps(c) + "\n" for c in overflow))
     print(len(rows))

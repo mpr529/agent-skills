@@ -623,6 +623,19 @@ class AssembleTests(Base):
         diff = 'diff --git "a/caf\\303\\251.py" "b/caf\\303\\251.py"\n--- "a/caf\\303\\251.py"\n+++ "b/caf\\303\\251.py"\n'
         self.assertEqual([f["path"] for f in cb.changed_files(diff)], ["caf\u00e9.py"])
 
+    def test_candidates_rerun_removes_stale_verdicts(self):
+        self.make_run()
+        self.write("reviewers/r1.candidates.jsonl", self.jl([{"severity": "MAJOR", "path": "a.py", "line": 2, "side": "RIGHT",
+                                                              "title": "t", "failure_path": "x -> y", "reviewer": "r1"}]))
+        self.write("verdicts.jsonl", self.jl([{"id": "c1", "verdict": "CONFIRMED"}]))
+        proc = self.run_cli("candidates", "--run-dir", self.rd)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.rd, "verdicts.jsonl")))
+
+    def test_header_path_with_space_b_slash_uses_plus_lines(self):
+        diff = "diff --git a/x b/y.py b/x b/y.py\n--- a/x b/y.py\n+++ b/x b/y.py\n"
+        self.assertEqual(cb.changed_files(diff)[0]["path"], "x b/y.py")
+
     def test_overflow_is_listed_as_not_verified(self):
         self.make_run()
         self.write("candidates.jsonl", self.jl([self.cand(1)]))
