@@ -69,11 +69,13 @@ Create a draft pull request for the current branch against master with proper co
 
 7. **Create draft PR**: Use `gh pr create --draft --base master` to create the pull request as a draft
 
-8. **Ask about a recording (frontend changes only)**: Decide whether the PR changes the UI. Only a frontend change gives something to record, so a backend-only PR skips this step without asking.
-    - Run `git diff origin/master --name-only` and look for UI source changes: `.tsx`, `.jsx`, `.css`, `.scss`, `.less` or `.html` files, excluding tests (`*.test.*`, `*.spec.*`, `test/`, `__tests__/`) and generated files (`*.generated.*`).
-    - If there are none, or the repo is not `sus-management-frontend` (the only repo `pr-recording` supports), stop here without asking.
+8. **Ask about a recording (frontend changes only)**: Decide whether the PR changes the UI. Only a frontend change gives something to record, so a backend-only PR skips this step without asking. This applies in any repo.
+    - Run `git diff origin/master --name-only` and look for UI source changes: `.tsx`, `.jsx`, `.vue`, `.svelte`, `.css`, `.scss`, `.less` or `.html` files, plus `.dart` files under component, view, page or UI directories. Exclude tests (`*.test.*`, `*.spec.*`, `*_test.dart`, `test/`, `__tests__/`) and generated files (`*.generated.*`). If it is unclear whether a change is visible in the UI, ask the user rather than guessing.
+    - If there is no UI change, stop here without asking.
     - Otherwise ask the user with AskUserQuestion whether to add a video recording of the change to the PR ("Yes, record it" / "No, skip"). Never record without asking.
-    - If the user says no, stop here. If yes, invoke the `pr-recording` skill for the PR you just created. It records the flow, then adds the video to the PR description.
+    - If the user says no, stop here.
+    - If yes and a `pr-recording` skill is available for the repo, invoke it for the PR you just created. It records the flow, then adds the video to the PR description.
+    - If yes and there is no `pr-recording` skill, tell the user so and offer to record with the repo's own tooling: start the dev server from its `package.json` scripts or README, record a short flow that ends on the screen showing the change (Playwright's video recording works if the repo has it), check the result before keeping it, and keep it under 10 MB. Attach it with `gh pr edit <n> --attach <file>` when `gh pr edit --help` lists `--attach` (gh 2.99+), otherwise give the user the file and ask them to drag it into the PR description. If the recording uses stubbed or mocked data, say so in the PR text.
 
 **Important**:
 - Always target the `master` branch as the base
