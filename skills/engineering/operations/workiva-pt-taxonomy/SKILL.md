@@ -68,6 +68,7 @@ If the sheet will not open, the user needs view access. They can ask Engineering
 
 - **Who owns component X?** Search the Components tab's `component` and `title`. Use `owner`, then look the team up on the Teams tab for contacts. If `owner` is blank, report `catalog_team` and say it does not match a taxonomy team.
 - **Who owns Jira project X?** Search the Jira Projects tab by `project_key` or `project_name`, then look up `owner` on the Teams tab. If `status` is not `Mapped`, say so. Do not treat `jira_lead` as the owner.
+- **Which team is `fedx`?** Match the Teams tab's `abbreviation`, ignoring capitals, before searching names. If none matches, say no team uses that abbreviation and search `team` instead.
 - **Who owns an area or topic?** Search the Teams tab's `team` and `team_description`. Match case-insensitively and allow partial matches. If several teams match, list each one and say which column matched.
 - **Who do I talk to about X?** Find the owning team. Give its engineering and product managers with emails, then its Slack channels. For an incident, give the on-call team and link first. If the team lists no managers, give the pillar leads.
 - **What team is this person on?** Search the People tab by name or email. Report every row.
