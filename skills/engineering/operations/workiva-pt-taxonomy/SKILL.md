@@ -1,6 +1,6 @@
 ---
 name: workiva-pt-taxonomy
-description: Look up Workiva Product & Technology team ownership in the P&T Taxonomy sheet, which syncs hourly from the Taxonomy Editor. Use when someone asks who owns a service catalog component, Jira project, or area; who to talk to about something; what team a person is on; whether someone is a contractor or intern; who is on a team; who someone reports to; or who leads a pillar or tier. Also covers team Slack channels, wikis, on-call, and Workday departments.
+description: Look up Workiva Product & Technology team ownership in the P&T Taxonomy sheet, which syncs hourly from the Taxonomy Editor. Use when someone asks who owns a service catalog component, Jira project, or area; who to talk to about something; what team a person is on; whether someone is a contractor or intern; who is on a team; who someone reports to; who leads a pillar or tier; or which team a short code or abbreviation like FeDX refers to. Also covers team Slack channels, wikis, on-call, and Workday departments.
 metadata:
   owner: thianpengter-wf
   domain: operations
@@ -68,7 +68,7 @@ If the sheet will not open, the user needs view access. They can ask Engineering
 
 - **Who owns component X?** Search the Components tab's `component` and `title`. Use `owner`, then look the team up on the Teams tab for contacts. If `owner` is blank, report `catalog_team` and say it does not match a taxonomy team.
 - **Who owns Jira project X?** Search the Jira Projects tab by `project_key` or `project_name`, then look up `owner` on the Teams tab. If `status` is not `Mapped`, say so. Do not treat `jira_lead` as the owner.
-- **Which team is `fedx`?** Match the Teams tab's `abbreviation`, ignoring capitals, before searching names. If none matches, say no team uses that abbreviation and search `team` instead.
+- **Which team is `fedx`?** Match the Teams tab's `abbreviation`, ignoring capitals. If none matches, check `jira_projects` on the Teams tab, then search `team`, both ignoring capitals. If still nothing, say no team uses that code.
 - **Who owns an area or topic?** Search the Teams tab's `team` and `team_description`. Match case-insensitively and allow partial matches. If several teams match, list each one and say which column matched.
 - **Who do I talk to about X?** Find the owning team. Give its engineering and product managers with emails, then its Slack channels. For an incident, give the on-call team and link first. If the team lists no managers, give the pillar leads.
 - **What team is this person on?** Search the People tab by name or email. Report every row.
