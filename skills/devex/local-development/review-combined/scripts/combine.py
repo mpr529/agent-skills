@@ -133,10 +133,13 @@ def norm_title(title):
     return " ".join(re.sub(r"[^a-z0-9]+", " ", title.lower()).split())
 
 
+SECURITY_RE = re.compile(r"(?<![A-Za-z0-9])(?:%s)(?![A-Za-z0-9])" % "|".join(SECURITY_WORDS), re.I)
+
+
 def security_match(*texts):
     """True when any whole word from SECURITY_WORDS appears (case-insensitive); `author` never matches."""
     blob = " ".join(t for t in texts if t)
-    return any(re.search(r"(?<![A-Za-z0-9])%s(?![A-Za-z0-9])" % w, blob, re.I) for w in SECURITY_WORDS)
+    return SECURITY_RE.search(blob) is not None
 
 
 def stem(name):
@@ -148,11 +151,11 @@ def read_text(path):
         return fh.read()
 
 
-def read_json_file(path, what, code=1):
+def read_json_file(path, what):
     try:
         return json.loads(read_text(path))
     except (OSError, ValueError) as exc:
-        die(code, "%s unreadable (%s): %s" % (what, path, exc))
+        die(1, "%s unreadable (%s): %s" % (what, path, exc))
 
 
 def write_text(path, text):
@@ -348,12 +351,8 @@ def resolve_config(reviewers_arg=None, reviewer_model=None, verifier_model=None,
         if value is not None and not MODEL_RE.match(value):
             die(1, "%s= %r is not a valid model name" % (label, value))
 
-    entries = []
     if reviewers_arg is not None:
-        specs = [s.strip() for s in reviewers_arg.split(",") if s.strip()]
-        for spec in specs:
-            name, model = parse_spec(spec)
-            entries.append((name, model))
+        entries = [parse_spec(s.strip()) for s in reviewers_arg.split(",") if s.strip()]
     else:
         entries = [(n, None) for n in (cfg_list or DEFAULT_REVIEWERS)]
     if not entries:
@@ -413,10 +412,9 @@ def cmd_pin(args):
     except (KeyError, TypeError):
         die(2, "PR response has no head sha or base ref")
     head_sha = head_arg or current_head
-    head_full = ((pr.get("head") or {}).get("repo") or {}).get("full_name")
-    if not head_full:
+    head_repo = ((pr.get("head") or {}).get("repo") or {}).get("full_name")
+    if not head_repo:
         die(2, "the PR's head repository is gone (deleted fork); cannot compare")
-    head_repo = head_full
 
     run_dir = os.path.join(out_dir, "%s-%s-%d-%s" % (owner, repo, number, head_sha[:12]))
     if os.path.islink(run_dir):
@@ -614,7 +612,12 @@ def cmd_candidates(args):
         except ValueError as exc:
             write_text(base + ".failed", "unparsable candidates: %s" % exc)
             continue
-        bad = next(((i + 1, validate_candidate(r, name)) for i, r in enumerate(rows) if validate_candidate(r, name)), None)
+        bad = None
+        for i, r in enumerate(rows, 1):
+            err = validate_candidate(r, name)
+            if err:
+                bad = (i, err)
+                break
         if bad:
             write_text(base + ".failed", "invalid candidate %d: %s" % bad)
             continue
@@ -639,17 +642,12 @@ def cmd_candidates(args):
         if cand["reviewer"] not in cur["sources"]:
             cur["sources"].append(cand["reviewer"])
         if RANK[cand["severity"]] < RANK[cur["severity"]]:
-            keep_sources = cur["sources"]
-            cand["sources"] = keep_sources
+            cand["sources"] = cur["sources"]
             by_key[key] = cand
     ordered = sorted(by_key.values(), key=lambda c: (RANK[c["severity"]], c["path"],
                                                      c["line"] if c["line"] is not None else 10 ** 9, c["title"]))
     kept, overflow = ordered[:limit], ordered[limit:]
-    rows = []
-    for i, cand in enumerate(kept, 1):
-        rows.append({"id": "c%d" % i, "severity": cand["severity"], "path": cand["path"], "line": cand["line"],
-                     "side": cand["side"], "title": cand["title"], "failure_path": cand["failure_path"],
-                     "reviewer": cand["reviewer"], "sources": cand["sources"]})
+    rows = [{"id": "c%d" % i, **cand} for i, cand in enumerate(kept, 1)]
     write_text(os.path.join(run_dir, "candidates.jsonl"), "".join(json.dumps(r) + "\n" for r in rows))
     write_text(os.path.join(run_dir, "overflow.jsonl"), "".join(json.dumps(c) + "\n" for c in overflow))
     print(len(rows))
@@ -717,7 +715,7 @@ def cmd_assemble(args):
     if not os.path.isdir(run_dir):
         die(1, "run dir %s does not exist" % run_dir)
     out_path = args.out or os.path.join(run_dir, "findings.json")
-    if ".." in os.path.normpath(out_path).split(os.sep) or ".." in out_path.split(os.sep):
+    if ".." in out_path.split(os.sep):
         die(1, "--out must not contain '..'")
     meta = load_meta(run_dir)
     run = load_run(run_dir)
@@ -735,7 +733,11 @@ def cmd_assemble(args):
             overflow = read_jsonl(os.path.join(run_dir, "overflow.jsonl"))
         except ValueError:
             overflow = []
-    failed = [(n, r) for n in reviewer_names(run_dir, run) for r in [failed_reason(run_dir, n)] if r]
+    failed = []
+    for n in reviewer_names(run_dir, run):
+        reason = failed_reason(run_dir, n)
+        if reason:
+            failed.append((n, reason))
     ref = "%s/%s#%s at %s" % (meta["owner"], meta["repo"], meta["pr"], meta["head_sha"][:12])
 
     def summary(lines):
