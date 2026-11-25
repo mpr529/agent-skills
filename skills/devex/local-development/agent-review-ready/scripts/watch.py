@@ -1558,7 +1558,8 @@ class Watcher:
                    "repo": "%s/%s" % (owner, repo), "number": number, "head_sha": head_sha or c["head_sha"],
                    "base_ref": base_ref or c["base_ref"], "channel": c["channel"], "thread_ts": c["thread_ts"],
                    "claim_ts": c["claim_ts"], "review_skills": list(self.cfg.review_skills),
-                   "human_gate": self.cfg.human_gate, "trigger_comment_id": trigger_id}
+                   "human_gate": self.cfg.human_gate, "gate_mode": self.cfg.gate_mode,
+                   "trigger_comment_id": trigger_id}
             c.update(status="reviewing" if self.mode == "once" else "won", current_job_id=job_id,
                      head_sha=job["head_sha"], base_ref=job["base_ref"], updated_at=now())
             out.append({"rec": "job", "job_id": job_id, "job": job, "at": now()})
@@ -1647,7 +1648,7 @@ class Watcher:
             sha, base_ref = pinned
             gated = self.cfg.human_gate or bool(e["job"].get("human_gate"))
             print(json.dumps(dict(e["job"], head_sha=sha, base_ref=base_ref, human_gate=gated,
-                                  gate_mode=self.cfg.gate_mode),
+                                  gate_mode=self.job_gate_mode(e["job"])),
                              sort_keys=True))
             return 0
         if job_id:
@@ -1806,7 +1807,8 @@ class Watcher:
         entry, key = self.gate_claim(job_id)
         pg = self.claims()[key].get("pending_gate") or {}
         start = proc_start(os.getpid())
-        self.update_gate(key, job_id, lambda g: g.update(pid=os.getpid(), pid_start=start))
+        self.update_gate(key, job_id, lambda g: g.get("source") == "session"
+                         or g.update(pid=os.getpid(), pid_start=start))
         try:
             data, digest = load_findings(pg["findings_path"])
             if not same_digest(digest, pg["findings_sha256"]):
@@ -1816,7 +1818,9 @@ class Watcher:
         except (GateError, Exit) as exc:
             self.update_gate(key, job_id, lambda g: g.update(error=str(exc)))
             return 1
-        self.update_gate(key, job_id, lambda g: g.update(outcome=g.get("outcome") or outcome, outcome_at=now()))
+        # A session gate replaced this dialog's gate: its outcome is stale and must not close the session gate.
+        self.update_gate(key, job_id, lambda g: g.get("source") == "session"
+                         or g.update(outcome=g.get("outcome") or outcome, outcome_at=now()))
         if outcome in ("discard", "timeout"):
             if self.finish_round(key, job_id, outcome, not_if_session_gate=True):
                 self.notify("agent-review-ready: review for %s %s; nothing was posted" % (job_id, outcome))
@@ -1843,8 +1847,8 @@ class Watcher:
         if gated and approve_in_session:
             # The reviewer approved these exact findings in the Claude session; the permission prompt on this
             # command is the human gate. Record it as the gate outcome, bound to the findings hash like a dialog click.
-            if self.cfg.gate_mode != "session":
-                raise Exit(1, "--approve-in-session needs gate_mode \"session\" in the config")
+            if self.job_gate_mode(job) != "session":
+                raise Exit(1, "--approve-in-session needs a job claimed with gate_mode \"session\"")
             self.record_session_approval(key, job_id, os.path.realpath(findings_path), digest)
             claim = self.claims().get(key)
             if not claim:
@@ -1889,10 +1893,15 @@ class Watcher:
             c.update(status="gated", updated_at=now())
         self.store.update(write)
         if old.get("pid") and not old.get("outcome") and gate_alive(old):
-            try:  # stop a still-open dialog so a late Discard or timeout cannot end the round mid-post
-                os.kill(int(old["pid"]), signal.SIGTERM)
+            try:  # stop the dialog process and its osascript child (own session, so pgid == pid)
+                os.killpg(int(old["pid"]), signal.SIGTERM)
             except OSError:
                 pass
+
+    def job_gate_mode(self, job):
+        """The mode the job was claimed under; a config given later cannot switch it. Jobs from before the
+        field existed fall back to the config."""
+        return job.get("gate_mode") or self.cfg.gate_mode
 
     def record_session_approval(self, key, job_id, path, digest):
         self.record_session_gate(key, job_id, path, digest, True)
@@ -1904,8 +1913,8 @@ class Watcher:
         _, digest = load_findings(findings_path)
         if not (self.cfg.human_gate or entry["job"].get("human_gate")):
             raise Exit(1, "human_gate is false in the config; skip gate-open and run post")
-        if self.cfg.gate_mode != "session":
-            raise Exit(1, "gate-open needs gate_mode \"session\" in the config")
+        if self.job_gate_mode(entry["job"]) != "session":
+            raise Exit(1, "gate-open needs a job claimed with gate_mode \"session\"")
         self.record_session_gate(key, job_id, os.path.realpath(findings_path), digest, False)
         print("pending")
         return 0

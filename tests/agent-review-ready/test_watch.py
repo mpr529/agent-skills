@@ -1554,3 +1554,49 @@ def test_gate_open_keeps_started_at_on_reopen_and_expires(env):
     w.expire_gate(key, w.claims()[key])
     c = env.state()["claims"][key]
     assert c["status"] == "done" and c["rounds"][-1]["outcome"] == "expired"
+
+
+def test_job_keeps_the_gate_mode_it_was_claimed_under(env):
+    _, job = claim_job(env)  # dialog
+    assert job["gate_mode"] == "dialog"
+    f = env.findings()
+    code, _, _ = env.run_cli("post", "--job", job["job_id"], "--findings", f, "--approve-in-session", gate_mode="session")
+    assert code == 1 and env.reviews_posted() == []
+    assert env.run_cli("gate-open", "--job", job["job_id"], "--findings", f, gate_mode="session")[0] == 1
+    out = env.run_cli("next-job", "--job", job["job_id"], gate_mode="session")[1]
+    assert json.loads(out)["gate_mode"] == "dialog"
+
+
+def test_late_dialog_discard_leaves_an_open_session_gate_open(env, monkeypatch):
+    _, job = claim_job(env, gate_mode="session")
+    env.hang_gate = True
+    monkeypatch.setattr(env.watch, "GATE_WAIT", 0.2)
+    monkeypatch.setattr(os, "killpg", lambda pid, sig: None)  # the fake gate's pid is the test process itself
+    f = env.findings()
+    env.run_cli("gate-wait", "--job", job["job_id"], "--findings", f)
+    env.run_cli("gate-open", "--job", job["job_id"], "--findings", f, gate_mode="session")
+    monkeypatch.setenv("OSASCRIPT_RESULT", "Discard")
+    env.run_gate()
+    c = env.state()["claims"]["workiva/widgets#1"]
+    assert c["status"] == "gated" and c["pending_gate"]["source"] == "session"
+    assert c["pending_gate"]["outcome"] is None
+    w = env.watcher(gate_mode="session")
+    w.store.update(lambda state, jobs, out: state["claims"]["workiva/widgets#1"]["pending_gate"].update(
+        started_at=state["claims"]["workiva/widgets#1"]["pending_gate"]["started_at"] - 25 * 3600))
+    w.expire_gate("workiva/widgets#1", w.claims()["workiva/widgets#1"])
+    assert env.state()["claims"]["workiva/widgets#1"]["status"] == "done"
+
+
+def test_session_gate_stops_the_dialog_process_group(env, monkeypatch):
+    _, job = claim_job(env, gate_mode="session")
+    f = env.findings()
+    key = "workiva/widgets#1"
+    w = env.watcher(gate_mode="session")
+    w.store.update(lambda state, jobs, out: state["claims"][key].update(
+        status="gated", pending_gate={"job_id": job["job_id"], "outcome": None, "findings_path": f,
+                                      "findings_sha256": env.watch.load_findings(f)[1], "started_at": env.watch.now(),
+                                      "pid": os.getpid(), "pid_start": None, "error": None}))
+    calls = []
+    monkeypatch.setattr(os, "killpg", lambda pid, sig: calls.append((pid, sig)))
+    env.run_cli("gate-open", "--job", job["job_id"], "--findings", f, gate_mode="session")
+    assert calls == [(os.getpid(), env.watch.signal.SIGTERM)]
