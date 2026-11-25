@@ -78,6 +78,11 @@ def set_field(text: str, key: str, value: str) -> str:
     )
 
 
+def add_field(text: str, key: str, value: str) -> str:
+    """Append a top-level frontmatter field."""
+    return _rewrite_head(text, lambda head: "{0}{1}: {2}\n".format(head, key, value))
+
+
 def set_nested_field(text: str, key: str, value: str) -> str:
     """Replace a frontmatter value indented under a parent key."""
     return _rewrite_head(

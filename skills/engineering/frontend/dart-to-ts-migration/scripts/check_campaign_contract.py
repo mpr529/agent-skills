@@ -4,14 +4,16 @@
 The campaign contract (``.agents/work/campaigns/dart-to-typescript/config.json``)
 carries every repo-specific value a campaign needs: branch names, build and test
 commands, the campaign root, the design system, the behavior oracle, and who to
-ask for approval. Most
-keys have a built-in default, but several defaults ship as ``<placeholder>``
-values that no default could know, such as the setup command, and the two
-reviewer handles have no default at all.
+ask for approval. Every key has a built-in default, but several defaults ship
+as ``<placeholder>`` values that no default could know, such as the setup
+command. The two reviewer handles default to null, which means the person who
+starts each campaign.
 
 Without this check, an unusable contract is invisible until a campaign runs
 ``pnpm -F <ts-package> run check`` and fails with a confusing shell error, or
-until an approval request goes nowhere because no reviewer is named.
+until an approval request goes nowhere because a reviewer is not a handle. A
+question limit that is not a whole number is caught here too, before the
+planner relies on it.
 
 The checks are deliberately cheap: the configured commands are never executed,
 because a build command can take minutes and this runs at kickoff.
@@ -112,15 +114,55 @@ def _check_placeholders(config: dict) -> Check:
 
 
 def _check_reviewers(config: dict) -> Check:
-    missing = campaign_config.missing_required(config)
-    if not missing:
-        return Check("reviewers", True, "both reviewer handles are set")
+    invalid = campaign_config.invalid_reviewers(config)
+    if invalid:
+        return Check(
+            "reviewers",
+            False,
+            "these values are not a GitHub handle or null: {0}".format(
+                ", ".join(invalid)
+            ),
+            "Set each one to a GitHub handle, or to null so that the person who "
+            "starts each campaign is asked.",
+        )
+    reviewers = campaign_config.CampaignConfig.from_mapping(config)
+    director = "the person who starts each campaign"
+    approver = reviewers.plan_approval_reviewer
+    blocked = reviewers.blocked_reviewer
+    if approver is None and blocked is None:
+        return Check("reviewers", True, "plan approval and blockers go to " + director)
     return Check(
         "reviewers",
-        False,
-        "these values are not set: {0}".format(", ".join(missing)),
-        "Add the GitHub handle for each. The agent requests plan approval from "
-        "reviewers.planApproval and escalates blockers to reviewers.blocked.",
+        True,
+        "plan approval goes to {0}; blockers go to {1}".format(
+            approver or director, blocked or director
+        ),
+    )
+
+
+def _check_question_limit(config: dict) -> Check:
+    try:
+        limit = campaign_config.question_limit(config)
+    except ValueError as error:
+        return Check(
+            "questionLimit",
+            False,
+            str(error),
+            "Use a whole number such as 10. Zero means the planner asks only "
+            "stop-the-line questions and records every other decision as an "
+            "assumption.",
+        )
+    if limit == 0:
+        return Check(
+            "questionLimit",
+            True,
+            "the planner asks only stop-the-line questions and records every "
+            "other decision as an assumption",
+        )
+    return Check(
+        "questionLimit",
+        True,
+        "the planner asks at most {0} architectural questions".format(limit),
     )
 
 
@@ -138,15 +180,15 @@ def _check_ref(root: Path, name: str, key: str, ref: Any) -> Check:
 
 def _check_campaign_root(root: Path, config: dict) -> Check:
     relative = str(config["campaignRoot"])
-    directory = root / relative
-    if directory.is_dir() or directory.parent.is_dir():
+    if (root / relative).is_dir():
         return Check("campaignRoot", True, "campaignRoot is {0}".format(relative))
+    # Planning creates nothing before the person confirms the kickoff, so a
+    # repo's first campaign always finds the folder missing.
     return Check(
         "campaignRoot",
-        False,
-        "campaignRoot is set to {0}, which does not exist".format(relative),
-        "Create the directory, or set campaignRoot to where campaign state "
-        "should live.",
+        True,
+        "campaignRoot is {0}. The folder does not exist yet, and is created at "
+        "registration.".format(relative),
     )
 
 
@@ -328,6 +370,7 @@ def run_checks(root: Path) -> List[Check]:
     return [
         _check_placeholders(config),
         _check_reviewers(config),
+        _check_question_limit(config),
         _check_ref(root, "defaultBranch", "branches.defaultBranch", branches["defaultBranch"]),
         _check_ref(root, "prBase", "branches.prBase", branches["prBase"]),
         _check_campaign_root(root, config),

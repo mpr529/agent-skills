@@ -25,12 +25,13 @@ freezes the bytes established by each approved revision.
 
 ## Guidance
 
-Repo guidance this plan was built on, and the commit each document was read at.
-Write `None configured.` instead of a table when the contract lists no guidance.
+The documents this plan was built on, the commit each one was read at, and its
+role. Write `None configured.` instead of a table when the contract lists no
+documents.
 
-| Guidance file | Read at SHA |
-|---|---|
-| TODO(repo-relative path from docs.guidance) | TODO(short SHA) |
+| Document | Read at SHA | Role |
+|---|---|---|
+| TODO(repo-relative path from docs) | TODO(short SHA) | TODO(architecture or guidance) |
 
 **Reconciled against campaign rules:** TODO(date, and what it found: no
 conflicts, or the decisions that recorded them)
@@ -73,10 +74,9 @@ inputs, tested commit, and artifact or result URL. Do not require a local
 functional-test harness.
 
 If no case exercises the candidate's production routing, or no environment can
-run one, do not leave this table empty without a word. Name the gap here as an
-exception, state what acceptance becomes instead, and carry it to the approver
-as a plan-approval decision: waive the requirement, or add a slice that authors
-the case. This is a decision for a person, not a `BLOCKED` result.
+run one, that is a question for a person, not a `BLOCKED` result: ask it as a
+`browser test` or `source proof` stop-the-line question, and record the answer
+in the plan. Name the gap here, and state what acceptance becomes instead.
 
 ## Target decisions
 

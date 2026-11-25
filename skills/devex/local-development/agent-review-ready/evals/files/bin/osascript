@@ -1,0 +1,28 @@
+#!/usr/bin/env python3
+"""Fake osascript for agent-review-ready tests and evals. Never opens a dialog.
+Logs argv as one JSON line to $OSASCRIPT_LOG. For a `display dialog` script it answers from
+$OSASCRIPT_RESULT: Post (default) | Discard | timeout | cancel | nogui. $OSASCRIPT_DELAY sleeps first.
+`display notification` calls just log and exit 0."""
+import json
+import os
+import sys
+import time
+
+argv = sys.argv[1:]
+with open(os.environ.get("OSASCRIPT_LOG", os.devnull), "a") as fh:
+    fh.write(json.dumps(argv) + "\n")
+time.sleep(float(os.environ.get("OSASCRIPT_DELAY", "0")))
+script = "\n".join(argv)
+if "display dialog" not in script:
+    sys.exit(0)
+result = os.environ.get("OSASCRIPT_RESULT", "Post")
+if result == "cancel":
+    sys.stderr.write("execution error: User canceled. (-128)\n")
+    sys.exit(1)
+if result == "nogui":
+    sys.stderr.write("execution error: no window server connection (-1713)\n")
+    sys.exit(1)
+if result == "timeout":
+    print("Discard|true")
+else:
+    print("%s|false" % result)

@@ -7,9 +7,8 @@ migration campaign needs. It lives at:
 .agents/work/campaigns/dart-to-typescript/config.json
 ```
 
-Every key has a built-in default except the two reviewer handles. Four of those
-defaults are placeholders that you must replace. You change only the values
-that differ for your repo.
+Every key has a built-in default. Four of those defaults are placeholders that
+you must replace. You change only the values that differ for your repo.
 
 ## How to change it
 
@@ -35,10 +34,11 @@ Then check your work:
 python3 <skill-dir>/scripts/check_campaign_contract.py
 ```
 
-The checker looks for unresolved placeholders, missing reviewers, branches that
-do not exist, and paths that are not there. It warns about document lists that
-are not set yet, and about keys that no longer do anything. It does not run
-your build commands.
+The checker looks for unresolved placeholders, reviewer values that are not a
+handle, a question limit that is not a whole number, branches that do not
+exist, and paths that are not there. It warns about document lists that are not
+set yet, and about keys that no longer do anything. It does not run your build
+commands.
 
 ## Two things stop a campaign
 
@@ -50,9 +50,9 @@ placeholders: `commands.setup`, `commands.generate`, `commands.tsCheck`, and
 browser tests live. A campaign that starts with one of these fails later with a
 confusing shell error.
 
-**A reviewer handle is missing.** `reviewers.planApproval` and
-`reviewers.blocked` have no defaults. Without them, the agent cannot ask anyone
-to approve a plan or help with a blocker.
+**Nobody can be asked to review.** When a reviewer key is null, the agent asks
+the person who started the campaign, and it does not start until it has their
+GitHub handle.
 
 ---
 
@@ -126,9 +126,13 @@ recorded.
 plan, settling a review finding the agent cannot repair, and approving final
 readiness.
 
-**Default** none. You must set it.
+**Default** `null`, which means the person who starts the campaign. The agent
+records that person's GitHub handle in `WORK.md` as `Directed by`. With null,
+the person who directs the campaign approves their own plan.
 
-**Change it when** the person or team responsible for those decisions changes.
+**Change it when** your repo needs a second person to approve. Set the handle
+of the person or team who must approve every campaign in this repo, whoever
+starts it.
 
 **In the campaign** when a cycle ends needing a human decision, the agent
 requests review from this handle on the campaign pull request and stops. Only a
@@ -138,14 +142,14 @@ technical blocker goes elsewhere, to `reviewers.blocked`.
 
 **Controls** who the agent escalates a blocker to.
 
-**Default** none. You must set it.
+**Default** `null`, which means the person who starts the campaign, as
+recorded in `WORK.md`.
 
-**Change it when** your escalation path changes.
+**Change it when** blockers in this repo go to a named escalation contact,
+such as a platform team.
 
 **In the campaign** when the agent cannot resolve a technical or external
-blocker, it requests review from this handle and stops. This is usually a
-different person from the plan approver, because "approve this plan" and "this
-is stuck" are different asks.
+blocker, it requests review from this handle and stops.
 
 ---
 
@@ -197,6 +201,18 @@ plans need more passes.
 **In the campaign** the plan reviewer returns findings, the agent repairs them,
 and the reviewer rereads. After this many rounds, anything still unresolved is
 escalated to you instead of tried again.
+
+### `thresholds.maxArchitecturalQuestions`
+
+**Controls** the repo's default for the most architectural questions the
+planner may ask you before a plan is first approved.
+
+**Default** `10`. The value must be a whole number of `0` or more.
+
+**In the campaign** the kickoff tells you the limit, and a number you choose
+there applies to that campaign only.
+[Planning](../playbooks/planning.md#what-counts-toward-the-limit) says what
+counts.
 
 ---
 
