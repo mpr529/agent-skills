@@ -308,6 +308,15 @@ def test_the_skill_states_the_campaign_rules():
     assert "## Model routing" not in text
 
 
+def test_dispatch_finds_an_agent_a_plugin_install_namespaced():
+    """A plugin install prefixes each agent with the plugin name, so dispatching
+    only the bare name finds nothing there."""
+    text = _prose(SKILL)
+
+    assert "ends in `:<name>`" in text
+    assert "dispatch a general-purpose subagent whose prompt is the body of `<skill-dir>/agents/<name>.md`" in text
+
+
 def _prose(path):
     """A document's text with each run of whitespace collapsed to one space."""
     return " ".join(path.read_text(encoding="utf-8").split())

@@ -8,7 +8,7 @@ description: >-
 disable-model-invocation: true
 metadata:
   owner: kirkrichardson-wk
-  version: "0.7.0"
+  version: "0.7.1"
 ---
 
 # Dart-to-TypeScript Migration
@@ -283,6 +283,15 @@ Load these only when the slice needs them:
   accessibility, or browser behavior.
 
 ## Subagents
+
+Each agent this skill dispatches is a file in `agents/`, and its name is the
+file stem. A plugin install registers it with the plugin's name as a prefix,
+such as `eng-dart-to-typescript-migration:dart-to-ts-migration-worker`. So
+dispatch the available agent type whose name is the bare name or ends in
+`:<name>`. When neither is available, as after an install that copies
+`agents/` without registering it, dispatch a general-purpose subagent whose
+prompt is the body of `<skill-dir>/agents/<name>.md` (everything after the
+frontmatter) followed by the assignment.
 
 Cursor gives a plugin agent every tool, whatever its file says. So check every
 subagent result yourself before you use it.
