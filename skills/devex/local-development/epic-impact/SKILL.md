@@ -30,10 +30,10 @@ For each key, in order. Uppercase it and require `^[A-Z][A-Z0-9_]+-[0-9]+$`; oth
 5. **Show.** Show the exact file with a link `$JIRA_BASE_URL/browse/KEY`, plus a chat-only note of open and not-delivered children and the number of `TODO` lines (they post verbatim unless edited out). Ask for approval. Do not post.
 6. **Post.** Only after the user's reply, given after the draft was shown, approves that key's text. Approval or "post it" in the invocation never counts, and approval naming another key does not cover this one. Any edit means save, re-show and re-ask. Then post exactly the shown file, once:
    ```bash
-   jq -Rs '{body: .}' < "$DIR/KEY.txt" | curl -sS --max-time 30 -H "Authorization: Bearer $JIRA_TOKEN" \
+   jq -Rs '{body: .}' < "<draft folder path>/KEY.txt" | curl -sS --max-time 30 -w '\n%{http_code}' -H "Authorization: Bearer $JIRA_TOKEN" \
      -H "Content-Type: application/json" --data-binary @- "$JIRA_BASE_URL/rest/api/2/issue/KEY/comment"
    ```
-   Report the comment id. If the call fails or times out, the comment may exist: re-fetch `/rest/api/2/issue/KEY/comment`, compare with `KEY.txt`, and never repost a match. If the epic already has an impact comment (first line `Net impact` or `Net Effect`), warn and ask before posting.
+   Shell state does not persist between calls, so write the real draft folder path into the command. Success is HTTP 201 with a comment id; report the id. Any other status, an empty reply or a timeout means the comment may exist: re-fetch `/rest/api/2/issue/KEY/comment`, compare with `KEY.txt`, and never repost a match. Before posting, if the epic already has an impact comment (first line `Net impact` or `Net Effect`, with any leading `h2. ` ignored), warn and ask first.
 
 ## Format
 
