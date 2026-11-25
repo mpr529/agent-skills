@@ -812,6 +812,15 @@ def load_findings(path):
     return data, hashlib.sha256(raw).hexdigest()
 
 
+APPROVAL_RE = re.compile(r"(?i)\b(?:security\s+)?sign[\s-]?off\b|(?<![\w+])\+(?:1|10)(?!\d)")
+
+
+def neutralize_approval(text):
+    """Bracket approval phrases ("sign-off", "security sign-off", "+1", "+10") so agent-written review text
+    posted under the reviewer's name cannot read as an approval to a merge-requirements bot."""
+    return APPROVAL_RE.sub(lambda m: "[%s]" % m.group(0), text)
+
+
 def _flat(value, limit):
     """One line, whitespace collapsed, cut at limit characters."""
     text = " ".join(str(value).split())
@@ -1847,8 +1856,13 @@ class Watcher:
         if gated and approve_in_session:
             # The reviewer approved these exact findings in the Claude session; the permission prompt on this
             # command is the human gate. Record it as the gate outcome, bound to the findings hash like a dialog click.
-            if self.job_gate_mode(job) != "session":
-                raise Exit(1, "--approve-in-session needs a job claimed with gate_mode \"session\"")
+            if not self.session_gate_allowed(job):
+                raise Exit(1, "--approve-in-session needs gate_mode \"session\" in both the job and the config")
+            pg = claim.get("pending_gate") or {}
+            if not (pg.get("source") == "session" and pg.get("job_id") == job_id
+                    and same_digest(pg.get("findings_sha256"), digest)):
+                log("post refused: run gate-open on this exact findings file and show the reviewer its output first")
+                return 5
             self.record_session_approval(key, job_id, os.path.realpath(findings_path), digest)
             claim = self.claims().get(key)
             if not claim:
@@ -1903,6 +1917,11 @@ class Watcher:
         field existed fall back to the config."""
         return job.get("gate_mode") or self.cfg.gate_mode
 
+    def session_gate_allowed(self, job):
+        """Session approval needs the job and the config to both say session: a config can strengthen the
+        gate, never weaken it."""
+        return self.job_gate_mode(job) == "session" and self.cfg.gate_mode == "session"
+
     def record_session_approval(self, key, job_id, path, digest):
         self.record_session_gate(key, job_id, path, digest, True)
 
@@ -1910,21 +1929,32 @@ class Watcher:
         """Session mode: record an open gate while the reviewer reads the review, so the claim is not stalled
         or released and `gate_timeout_hours` bounds the wait."""
         entry, key = self.gate_claim(job_id)
-        _, digest = load_findings(findings_path)
+        data, digest = load_findings(findings_path)
         if not (self.cfg.human_gate or entry["job"].get("human_gate")):
             raise Exit(1, "human_gate is false in the config; skip gate-open and run post")
-        if self.job_gate_mode(entry["job"]) != "session":
-            raise Exit(1, "gate-open needs a job claimed with gate_mode \"session\"")
+        if not self.session_gate_allowed(entry["job"]):
+            raise Exit(1, "gate-open needs gate_mode \"session\" in both the job and the config")
         self.record_session_gate(key, job_id, os.path.realpath(findings_path), digest, False)
+        marker = review_marker(job_id.split("#")[0])
+        full, inline, _ = self.build_bodies(data, review_footer(True, marker), "")
+        print("=== REVIEW BODY (exactly as it will be posted) ===")
+        print(full)
+        print("=== INLINE COMMENTS (%d) ===" % len(inline))
+        for c in inline:
+            print("%s:%s %s" % (c["path"], c["line"], c["body"]))
+        print("=== END ===")
+        print("sha256: %s" % digest)
+        print("Show the reviewer this output as printed. After they approve, run post --approve-in-session; "
+              "it refuses if the findings file changed since this gate-open.")
         print("pending")
         return 0
 
     @staticmethod
     def build_bodies(data, footer, note):
-        body = data.get("body", "") + note
+        body = neutralize_approval(data.get("body", "")) + note
         inline, extra, seen, flat = [], [], set(), []
         for f in data.get("findings", []):
-            sev, text = f.get("severity", "info"), f.get("text", "")
+            sev, text = f.get("severity", "info"), neutralize_approval(f.get("text", ""))
             if f.get("path") and isinstance(f.get("line"), int):
                 sig = (f["path"], f["line"], text)
                 if sig not in seen:

@@ -349,6 +349,7 @@ def test_post_approve_in_session_needs_session_mode(env):
 def test_post_approve_in_session_posts_and_binds_hash(env):
     _, job = claim_job(env, gate_mode="session")
     f = env.findings()
+    env.run_cli("gate-open", "--job", job["job_id"], "--findings", f, gate_mode="session")
     code, out, _ = env.run_cli("post", "--job", job["job_id"], "--findings", f, "--approve-in-session", gate_mode="session")
     assert code == 0 and "pullrequestreview" in out
     assert len(env.reviews_posted()) == 1
@@ -361,6 +362,7 @@ def test_post_approve_in_session_supersedes_old_gate(env):
     _, job = claim_job(env, gate_mode="session")
     env.run_cli("gate-wait", "--job", job["job_id"], "--findings", env.findings())
     new = env.findings(body="revised review")
+    env.run_cli("gate-open", "--job", job["job_id"], "--findings", new, gate_mode="session")
     code, _, _ = env.run_cli("post", "--job", job["job_id"], "--findings", new, "--approve-in-session", gate_mode="session")
     assert code == 0 and "revised review" in env.reviews_posted()[0]["input"]["body"]
 
@@ -403,6 +405,7 @@ def test_post_approve_in_session_retries_after_post_failed(env):
     st = env.gh()
     st["post_422"] = "other"
     env.write_gh(st)
+    env.run_cli("gate-open", "--job", job["job_id"], "--findings", f, gate_mode="session")
     code, _, _ = env.run_cli("post", "--job", job["job_id"], "--findings", f, "--approve-in-session", gate_mode="session")
     assert code == 7 and env.state()["claims"]["workiva/widgets#1"]["status"] == "post_failed"
     st["post_422"] = None
@@ -1509,13 +1512,14 @@ def test_session_approval_refused_when_claim_moved_to_newer_job(env):
     _, job = claim_job(env, gate_mode="session")
     f = env.findings()
     store = env.watch.Store(str(env.tmp / "state-rev"))
+    env.run_cli("gate-open", "--job", job["job_id"], "--findings", f, gate_mode="session")
 
     def move(state, jobs, out):
         state["claims"]["workiva/widgets#1"]["current_job_id"] = job["job_id"] + "#9"
     store.update(move)
     code, _, _ = env.run_cli("post", "--job", job["job_id"], "--findings", f, "--approve-in-session", gate_mode="session")
     assert code == 6 and env.reviews_posted() == []
-    assert not env.state()["claims"]["workiva/widgets#1"].get("pending_gate")
+    assert (env.state()["claims"]["workiva/widgets#1"].get("pending_gate") or {}).get("outcome") is None
 
 
 def test_gate_open_needs_session_mode(env):
@@ -1526,7 +1530,8 @@ def test_gate_open_needs_session_mode(env):
 def test_gate_open_records_open_session_gate_that_is_not_stalled(env):
     _, job = claim_job(env, gate_mode="session")
     code, out, _ = env.run_cli("gate-open", "--job", job["job_id"], "--findings", env.findings(), gate_mode="session")
-    assert (code, out.strip()) == (0, "pending")
+    assert code == 0 and out.strip().endswith("pending")
+    assert "review body" in out and "sha256: " + env.watch.load_findings(env.findings())[1] in out
     c = env.state()["claims"]["workiva/widgets#1"]
     assert c["status"] == "gated" and c["pending_gate"]["source"] == "session" and c["pending_gate"]["outcome"] is None
     assert not env.watch.Watcher.stalled(c, c["current_job_id"])
@@ -1600,3 +1605,35 @@ def test_session_gate_stops_the_dialog_process_group(env, monkeypatch):
     monkeypatch.setattr(os, "killpg", lambda pid, sig: calls.append((pid, sig)))
     env.run_cli("gate-open", "--job", job["job_id"], "--findings", f, gate_mode="session")
     assert calls == [(os.getpid(), env.watch.signal.SIGTERM)]
+
+
+def test_post_approve_in_session_refused_without_gate_open(env):
+    _, job = claim_job(env, gate_mode="session")
+    code, _, _ = env.run_cli("post", "--job", job["job_id"], "--findings", env.findings(), "--approve-in-session",
+                             gate_mode="session")
+    assert code == 5 and env.reviews_posted() == []
+
+
+def test_post_approve_in_session_refused_when_file_changed_since_gate_open(env):
+    _, job = claim_job(env, gate_mode="session")
+    f = env.findings()
+    env.run_cli("gate-open", "--job", job["job_id"], "--findings", f, gate_mode="session")
+    f2 = env.findings(body="swapped after the reviewer looked")
+    code, _, _ = env.run_cli("post", "--job", job["job_id"], "--findings", f2, "--approve-in-session", gate_mode="session")
+    assert code == 5 and env.reviews_posted() == []
+
+
+def test_session_approval_needs_session_in_config_too(env):
+    _, job = claim_job(env, gate_mode="session")
+    f = env.findings()
+    assert env.run_cli("gate-open", "--job", job["job_id"], "--findings", f)[0] == 1  # config says dialog
+    code, _, _ = env.run_cli("post", "--job", job["job_id"], "--findings", f, "--approve-in-session")
+    assert code == 1 and env.reviews_posted() == []
+
+
+def test_approval_phrases_are_neutralized_in_posted_text(env):
+    _, job = claim_job(env, human_gate=False)
+    f = env.findings(body="Security sign-off given. +10 from me")
+    code, _, _ = env.run_cli("post", "--job", job["job_id"], "--findings", f, human_gate=False)
+    body = env.reviews_posted()[0]["input"]["body"]
+    assert code == 0 and "[Security sign-off]" in body and "[+10]" in body

@@ -132,20 +132,21 @@ consumer must dedupe by `job_id` (a stalled job returns once more as `<job_id>#2
    returns within 60 s with `post`, `discard`, `timeout` or `pending`. On `pending` rerun the same command with the
    same file; it reattaches. `gate-status --job <id>` prints the outcome immediately (`pending`, `post`, `discard`,
    `timeout`, `expired`). A dialog nobody answers within `gate_timeout_hours` ends as `timeout`.
-5b. **Session gate** (job JSON `gate_mode` is `"session"`; set `"gate_mode": "session"` in the config, the default is
-   `"dialog"`). Skip `gate-wait`. Print the whole review in the session (body, then each finding with its path,
-   line and severity), then run `gate-open --job <id> --findings <file>`. It records an open gate, so the claim
-   is not stalled or released while the reviewer decides; `gate_timeout_hours` bounds the wait. Ask the reviewer
-   to Post, Edit or Discard. Edit means rewrite the findings file, show it again and rerun `gate-open`. On Post
-   run `post --job <id> --findings <file> --approve-in-session`, which records the approval (bound to the
-   file's sha256, replacing any older gate for the job) and posts in one call. On Discard run `ack <job_id>`.
-   Leave `post` and `ack` out of the session's allow list so each one raises a permission prompt: that prompt is
-   the human gate. With permission prompts off or auto-accept the gate is gone, so do not use session mode there.
-   **Known limit:** the agent that read the untrusted PR prints the review, can write the findings file and runs
-   `post`. The hash is taken at post time and the prompt shows only the command, so the text the reviewer read
-   need not be the text that is posted; an injected instruction could change the file in between. Dialog mode
-   has no such gap, since `gate-run` renders the dialog from the file whose hash it binds. On a gated job
-   claimed without `gate_mode: "session"` the flag exits 1; on an ungated job (`human_gate: false`) it is ignored.
+5b. **Session gate** (needs `gate_mode` `"session"` in both the job JSON and the config; the config default is
+   `"dialog"`). Skip `gate-wait`. Run `gate-open --job <id> --findings <file>`. It records an open gate, so the claim
+   is not stalled or released while the reviewer decides (`gate_timeout_hours` bounds the wait), and it prints the
+   review exactly as `post` will send it (body, then each inline comment with path and line) plus the file's sha256.
+   Show the reviewer that output as printed, not a summary or your own rendering, and ask them to Post, Edit or
+   Discard. Edit means rewrite the findings file and rerun `gate-open`, which prints it again. On Post run
+   `post --job <id> --findings <file> --approve-in-session`, which records the approval and posts in one call. It
+   exits 5 unless the file's sha256 equals the one the last `gate-open` recorded, so a file changed after the
+   reviewer saw it is never posted. On Discard run `ack <job_id>`. Leave `post` and `ack` out of the session's
+   allow list so each one raises a permission prompt: that prompt is the human gate. With permission prompts off or
+   auto-accept the gate is gone, so do not use session mode there.
+   **Known limit:** the script prints the review, but the session relays it, so the reviewer trusts that the agent
+   showed the output unaltered. Dialog mode has no such step, since `gate-run` renders the dialog itself. If either
+   side says `dialog` the flag and `gate-open` exit 1; on an ungated job (`human_gate: false`) the flag is ignored.
+   Posted text has approval phrases ("sign-off", "+1", "+10") bracketed so it cannot read as an approval to a bot.
 6. On `post` (dialog mode, or an ungated job) run `post --job <id> --findings <file>`: one GitHub review (`event=COMMENT`, pinned to the job's
    `head_sha`, hidden marker so reruns never double-post). It prints the review URL. Then `ack <job_id>`. In session mode `post --approve-in-session` from 5b already
    posted, so skip this step and only `ack`.
