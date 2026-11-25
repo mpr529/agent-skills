@@ -851,6 +851,39 @@ class ResolveTests(Base):
         self.assertEqual([r["skill"] for r in example["reviewers"]], ["code-review", "skeptic-review"])
 
 
+class HardeningTests(unittest.TestCase):
+    def test_neutralize_mentions_and_approvals(self):
+        out = cb.scrub("@Workiva/release-management-p security sign-off, Looks good LGTM \U0001F44D :+1:")
+        self.assertNotIn("@W", out)
+        for phrase in ("sign-off", "looks good", "lgtm"):
+            self.assertNotIn(phrase, out.lower())
+        self.assertNotIn("\U0001F44D", out)
+        self.assertNotIn(":+1:", out)
+
+    def test_added_line_cannot_redirect_changed_file(self):
+        diff = ("diff --git a/a.py b/a.py\n--- a/a.py\n+++ b/a.py\n@@ -1,1 +1,2 @@\n x\n"
+                "+++ b/README.md\n")
+        self.assertEqual([f["path"] for f in cb.changed_files(diff)], ["a.py"])
+
+    def test_credential_warnings(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d)
+        path = os.path.join(d, "settings.json")
+        self.assertEqual(len(cb.credential_warnings([path])), len(cb.CREDENTIAL_PATHS))
+        with open(path, "w") as fh:
+            json.dump({"permissions": {"deny": ["Read(~/.ssh/**)", "Read(~/.aws/**)"]}}, fh)
+        left = cb.credential_warnings([path])
+        self.assertEqual(len(left), len(cb.CREDENTIAL_PATHS) - 2)
+        self.assertFalse(any("~/.ssh" in w for w in left))
+
+    def test_skill_grants_no_bash_or_write(self):
+        text = open(os.path.join(SKILL, "SKILL.md")).read()
+        front = text.split("---")[1]
+        line = [l for l in front.splitlines() if l.startswith("allowed-tools")][0]
+        self.assertNotIn("Bash", line)
+        self.assertNotIn("Write", line)
+
+
 class StaticTests(unittest.TestCase):
     def test_script_has_no_write_paths_and_one_subprocess_call(self):
         text = open(SCRIPT).read()

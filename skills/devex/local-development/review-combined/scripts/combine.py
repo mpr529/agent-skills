@@ -101,10 +101,25 @@ _SCRUBS = [
 ]
 
 
+ZWSP = "\u200b"
+# Words and emoji that a downstream bot or reviewer could read as an approval or a merge request.
+_APPROVALS = re.compile(
+    r"(sign[\s-]*off|looks\s+good|lgtm|approved?|ship\s+it|automerge|auto-merge)", re.I)
+_EMOJI = re.compile("[\U0001F44D\u2705\u2714\U0001F680\U0001F389]\ufe0f?|:(?:\\+1|thumbsup|white_check_mark|heavy_check_mark|shipit|rocket|tada):")
+_MENTION = re.compile(r"@(?=[A-Za-z0-9_])")
+
+
+def neutralize(text):
+    """Break @-mentions and approval phrases quoted from PR content so a posted finding cannot act as one."""
+    text = _MENTION.sub("@" + ZWSP, text)
+    text = _EMOJI.sub("", text)
+    return _APPROVALS.sub(lambda m: m.group(0)[:1] + ZWSP + m.group(0)[1:], text)
+
+
 def scrub(text):
     for pattern in _SCRUBS:
         text = pattern.sub("[redacted]", text)
-    return text
+    return neutralize(text)
 
 
 def cap(text, limit, what):
@@ -266,16 +281,21 @@ def parse_unified_diff(diff_text):
 
 def changed_files(diff_text):
     """[{path, old_path, status}] per `diff --git` block; status is modified, deleted, binary or renamed."""
-    files, cur = [], None
+    files, cur, in_hunk = [], None, False
     for line in normalize_text(diff_text).split("\n"):
         m = re.match(r"^diff --git a/(.+) b/(.+)$", line)
         q = re.match(r'^diff --git ("a/(?:[^"\\]|\\.)*") ("b/(?:[^"\\]|\\.)*")$', line)
+        if q or m:
+            in_hunk = False
         if q:
             cur = {"path": _strip_diff_path(q.group(2)), "old_path": _strip_diff_path(q.group(1)), "status": "modified"}
             files.append(cur)
         elif m:
             cur = {"path": m.group(2), "old_path": m.group(1), "status": "modified"}
             files.append(cur)
+        elif cur is not None and (in_hunk or line.startswith("@@")):
+            # Past the first hunk header every line is content; an added "++ b/x" must not rewrite the path.
+            in_hunk = True
         elif cur is not None:
             if line.startswith("+++ b/") and cur["status"] != "deleted":
                 cur["path"] = _strip_diff_path(line[4:])
@@ -884,8 +904,31 @@ def cmd_assemble(args):
     return 0
 
 
+CREDENTIAL_PATHS = ("~/.config/gh", "~/.ssh", "~/.aws", "~/.netrc", "~/.claude")
+
+
+def credential_warnings(settings_paths=None):
+    """Warn for each credential path that no Read deny rule in the user or project settings covers."""
+    if settings_paths is None:
+        settings_paths = [os.path.expanduser("~/.claude/settings.json"),
+                          os.path.join(os.getcwd(), ".claude", "settings.json"),
+                          os.path.join(os.getcwd(), ".claude", "settings.local.json")]
+    denied = []
+    for path in settings_paths:
+        try:
+            with open(path, encoding="utf-8") as fh:
+                rules = (json.load(fh).get("permissions") or {}).get("deny") or []
+        except (OSError, ValueError, AttributeError):
+            continue
+        denied += [r for r in rules if isinstance(r, str) and r.startswith("Read(")]
+    return ["no Read deny rule covers %s; reviewers can read it. Add Read(%s/**) to permissions.deny "
+            "and run with human_gate on." % (c, c) for c in CREDENTIAL_PATHS
+            if not any(c in r or c.replace("~", "") in r for r in denied)]
+
+
 def cmd_resolve(args):
     result = resolve_config(args.reviewers, args.reviewer_model, args.verifier_model, args.config)
+    result["warnings"] = credential_warnings()
     print(json.dumps(result, indent=2))
     return 0
 
