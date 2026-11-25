@@ -124,8 +124,9 @@ When the service has a job system, deletion runs in the recurring job described 
 
 1. In the handler, record the request with the serialized event (`event.SerializeToString()`).
 2. Publish `queued_event(event, source=EVENT_SOURCE)` and return. If recording fails, publish FAILED.
-3. In each run of the recurring job, do one bounded slice of the delete or count. When it's finished, parse the original event and publish `complete_event` (total count) or `failed_event`, so the operation ID matches. Use `LifecycleOperationEventBuilder(event).with_start_time(...)` to keep the original start time.
-4. Make the job idempotent: retries and duplicate events must be safe.
+3. At the start of each run, for a non-dry-run request, ask identity-services again. `DefaultValidator.validate` raises `SafetyCheckError` both for a refusal and when identity-services can't be reached, so call the identity client directly to tell them apart: `client.workspace_is_inactive(org_id, workspace_id)` and `client.workspace_has_members(org_id, workspace_id)` on an `HttpIdentityClient()` (inject an `IdentityClient` for tests). If either call raises, skip the run without deleting; it counts as a run without progress. If the workspace is no longer inactive or has members, publish `failed_event` with a fixed reason and what was deleted so far, and finish the request.
+4. Do one bounded slice of the delete or count. When it's finished, parse the original event and publish `complete_event` (total count) or `failed_event`, so the operation ID matches. Use `LifecycleOperationEventBuilder(event).with_start_time(...)` to keep the original start time.
+5. Make the job idempotent: retries and duplicate events must be safe.
 
 ## Wiring
 

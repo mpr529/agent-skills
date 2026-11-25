@@ -175,8 +175,11 @@ When the service has a job system, deletion runs in the recurring job described 
 
 1. In the handler, record the request (the request table, or the service's existing work queue). Include the serialized `LifecycleDomainEvent`, or at least the org ID, workspace ID, correlation ID, and dry-run flag.
 2. Publish `WORKIVA_OPERATION_QUEUED` and return. If enqueueing fails, publish FAILED.
-3. In each run of the recurring job, do one bounded slice of the delete or count. When it's finished, rebuild the operation event with `NewLifecycleOperationEventBuilder(originalEvent)` so the operation ID matches, and publish COMPLETE (with the total count) or FAILED.
-4. Make the task idempotent: retries and duplicate events must be safe.
+3. At the start of each run, for a non-dry-run request, re-run the safety check on the stored event: `ok, err := consumer.NewDefaultValidator().Validate(ctx, originalEvent)` (inject a `consumer.Validator` so tests can stub it). If `err != nil`, skip the run without deleting; it counts as a run without progress. If `!ok`, publish FAILED with a fixed reason ("workspace is no longer inactive or has members") and what was deleted so far, and finish the request.
+4. Do one bounded slice of the delete or count. When it's finished, rebuild the operation event with `NewLifecycleOperationEventBuilder(originalEvent)` so the operation ID matches, and publish COMPLETE (with the total count) or FAILED.
+5. Make the task idempotent: retries and duplicate events must be safe.
+
+Session settings (`foreign_key_checks`, trigger guards, isolation, timeouts) go on a connection from `db.Conn(ctx)`, reset in a `defer` before `conn.Close()`; `*sql.DB` may run each statement on a different pooled connection. See [database-safety.md](database-safety.md#mysql-and-aurora-mysql).
 
 ## Wiring
 

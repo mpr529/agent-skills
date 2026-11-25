@@ -113,8 +113,9 @@ kafkajs runs the handler inside `eachMessage`; work that takes minutes risks the
 
 1. In the handler, record the request with `domainEventToJson(e)`.
 2. Publish `queuedEvent(e, { source: SOURCE })` and return. If recording fails, publish FAILED.
-3. In each run of the recurring job, do one bounded slice of the delete or count. When it's finished, rebuild the event with `domainEventFromJson(...)` and publish `completeEvent` (total count) or `failedEvent`, so the operation ID matches. Pass `startTime` to keep the original start time.
-4. Make the job idempotent: retries and duplicate events must be safe.
+3. At the start of each run, for a non-dry-run request, ask identity-services again with an `HttpIdentityClient` configured like the consumer's (inject an `IdentityClient` for tests): `await client.workspaceIsInactive(orgId, workspaceId)` and `await client.workspaceHasMembers(orgId, workspaceId)`. If either call throws, skip the run without deleting; it counts as a run without progress. If the workspace is no longer inactive or has members, publish `failedEvent` with a fixed reason and what was deleted so far, and finish the request.
+4. Do one bounded slice of the delete or count. When it's finished, rebuild the event with `domainEventFromJson(...)` and publish `completeEvent` (total count) or `failedEvent`, so the operation ID matches. Pass `startTime` to keep the original start time.
+5. Make the job idempotent: retries and duplicate events must be safe.
 
 Respect `ctx.signal`: when the consumer is stopping, stop work and either hand off or publish FAILED.
 
@@ -147,7 +148,7 @@ Configuration (all defaulted inside a cluster):
 |---|---|
 | Kafka TLS files | `/run/secrets/kafka/ges/<kafkaUser>/user.{crt,key}` |
 | Kafka brokers | `KAFKA_GES_ADDR` |
-| Skip TLS locally | `GES_SKIP_TLS` |
+| Skip TLS locally (never set in deployed environments) | `GES_SKIP_TLS` |
 | identity-services base URL | `IDENTITY_SERVICES_URL`, else the in-cluster address |
 | Service token secret | `WORKIVA_SECRET_PATH` (default `/run/secrets/workiva/servicetoken/default/`, mounted by `serviceToken: enabled`) |
 | IAM token endpoint outside a cluster | `IAM_HOST` |
@@ -196,7 +197,7 @@ Add these under the service entry. If the service already has a GES user, append
 
 The group ACL must name the consumer group ID exactly as passed to `LifecycleConsumer`. Unlike the JVM GES client, which prefixes group IDs with `group.`, kafkajs uses the ID as given, so a `group.` prefix ACL doesn't match it. If the service's Kafka user already has a group ACL that covers this ID, reuse it.
 
-A new group with no committed offsets may replay retained lifecycle events the first time the consumer is enabled. That's safe when deletes are idempotent, but expect the burst.
+The library starts a new consumer group at the newest offset (`fromBeginning` defaults to `false`), so enabling the consumer doesn't replay retained lifecycle events. Leave `fromBeginning` unset: `true` replays every retained deletion event the first time the consumer is enabled.
 
 Add the enable flag to each environment's config, matching the repo's convention. Leave it off locally.
 

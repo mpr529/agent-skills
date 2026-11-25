@@ -9,6 +9,7 @@ Kotlin services use this same library. Implement `LifecycleEventHandler` in Kotl
 - [What the library does for you](#what-the-library-does-for-you)
 - [Handler (Java)](#handler-java)
 - [Handler (Kotlin)](#handler-kotlin)
+- [Long-running deletes](#long-running-deletes)
 - [Wiring](#wiring)
 - [workiva.yml](#workivayml)
 - [Tests](#tests)
@@ -183,6 +184,19 @@ class MyLifecycleEventHandler(
 ```
 
 If the service enqueues work (for example, a job per workspace), publish `stateStarted()` from the handler and the terminal event from the job. Build that event from the original `LifecycleDomainEvent` so the operation ID matches. Don't throw and rely on redelivery.
+
+## Long-running deletes
+
+When the service has a job system, deletion runs in the recurring job described in [database-safety.md](database-safety.md#the-recurring-deletion-job); this is the JVM side of it:
+
+1. In the handler, record the request with the serialized event (`event.toByteArray()`), publish an acknowledgement (`stateAcknowledged()`; the JVM builder has no queued state), and return. If recording fails, publish FAILED.
+2. At the start of each run, for a non-dry-run request, re-run the safety check on the stored event: `new DefaultEventValidator(clientId).validate(event)` (inject an `EventValidator` so tests can stub it). If it throws, skip the run without deleting; it counts as a run without progress. If it returns `false`, publish FAILED with a fixed reason ("workspace is no longer inactive or has members") and what was deleted so far, and finish the request.
+3. Do one bounded slice of the delete or count. When it's finished, build COMPLETE (total count) or FAILED from the stored event so the operation ID matches.
+4. Make the job idempotent: retries and duplicate events must be safe.
+
+`DefaultConsumer` logs and drops events its validator refuses, so the orchestrator gets no answer. Wrap `DefaultEventValidator` in a delegating `EventValidator` that publishes FAILED with a fixed reason when the delegate returns `false` or throws, and pass it to the consumer with `new DefaultConsumer(handler, validator)`.
+
+Purge session settings (`foreign_key_checks`, trigger guards, isolation, timeouts) go on one JDBC connection taken out for the run and reset in a `finally` before it's closed, never on the pooled `DataSource`; HikariCP doesn't reset SQL session variables. See [database-safety.md](database-safety.md#mysql-and-aurora-mysql).
 
 ## Wiring
 
