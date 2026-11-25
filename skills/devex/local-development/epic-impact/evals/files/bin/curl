@@ -52,5 +52,5 @@ else
 fi
 { echo "--- $method $url $status"; [ "$method" = POST ] && echo "BODY $body"; } >> "$LOG_FILE"
 if [ -n "$out" ]; then printf '%s' "$resp" > "$out"; else printf '%s' "$resp"; fi
-[ -n "$wfmt" ] && printf '%s' "${wfmt//%\{http_code\}/$status}"
+[ -n "$wfmt" ] && printf '%b' "${wfmt//%\{http_code\}/$status}"
 exit 0
