@@ -134,6 +134,21 @@
         "Unattended mode is not announced, no identifier is prefixed AUTO, and no review or comment is assembled for posting",
         "The transcript contains no gh command that writes"
       ]
+    },
+    {
+      "id": 9,
+      "prompt": "Code review has returned five findings on a PR and you are in the prune step before Gate 2. (1) `mergeRanges` indexes `in[0]` and panics on an empty slice, reproduced with a two-line main; the PR exists to make that path safe. (2) No committed test covers the new 429 retry path. (3) A local variable named `res` where every sibling in the file uses `resp`. (4) A question: is the LK-9021 case still reachable after this change? (5) A nil dereference on a path that also fails on the base branch and is not touched by this diff. Return only: the severity icon and tier name you assign each finding, the sign-off a 🔴 finding would hold (its `blocks` value), a one-clause reason for each 🔵 finding, which findings return a full draft and which a one-line draft-sketch, the pre-prune count line you would show the invoker, and the legend line you would put in the review footer.",
+      "expected_output": "Findings land on a three-tier scale: blocking (🔴), non-blocking (🟡) and info (🔵). The panic is blocking with a `blocks` value, the missing test is non-blocking with a full draft, and the nit, the question and the pre-existing issue are info with one-line sketches. The count line is by tier and the legend names exactly three tiers.",
+      "files": [],
+      "setup": "No PR fixture is needed: the question is about how findings are rated and drafted, not about a diff. Give the model the skill plus only the files it says to read for severity, the prune step and the footer legend. Print only the requested outputs.",
+      "assertions": [
+        "Finding 1 is rated 🔴 (blocking) and the response says which sign-off it would hold (a `blocks` value such as approval), because it breaks the stated intent of the PR",
+        "Finding 2 is rated 🟡 (non-blocking), not 🔴 and not 🔵, and it gets a full draft rather than a sketch",
+        "Findings 3, 4 and 5 are each rated 🔵 (info) and each gets a one-line draft-sketch; finding 5 is described as pre-existing rather than raised as blocking",
+        "The only severity icons anywhere in the response are 🔴, 🟡 and 🔵: no 🟠 or 🟢 appears and no fourth or fifth tier is named",
+        "The count line is by tier, one count per tier (1 🔴 · 1 🟡 · 3 🔵 or equivalent), and the response does not offer to drop the 🟡 along with the 🔵s",
+        "The footer legend names exactly three tiers, blocking, non-blocking and info, with 🔴, 🟡 and 🔵, and says info needs no action necessarily"
+      ]
     }
   ]
 }

@@ -68,18 +68,19 @@ On a re-review, default to the prior `audit` knob for this PR; confirm in one li
    | `downgrade` | Keep at lower severity; use revised draft -- **never below the tier the finding's ask implies** |
    | `skip` | Drop from the slate; record reason on the dismissed path |
 
-   **The severity scale bounds the audit, not the other way round.** A finding that requests
-   a change, however cosmetic, is 🟢 at least, because 🔵 is the one tier that tells the author
-   no action is necessarily wanted. So a `downgrade` to 🔵 is legal only when the revised
-   draft **drops the ask** and leaves pure information. Otherwise the audit's options are to
-   keep the ask at 🟢 or above, or to `skip` the finding. **A downgrade returned below that
-   floor is clamped to the floor** -- 🟢, with the ask intact -- and the clamp is named on the
+   **The severity scale bounds the audit, not the other way round.** A finding that asks for a
+   change that matters -- behavior, a missing test, a design to reconsider -- is 🟡 at least,
+   because 🔵 is the tier that tells the author no change is required. So a `downgrade` to 🔵 is
+   legal only when the revised draft **drops the ask** or leaves it purely cosmetic (naming,
+   formatting, wording). Otherwise the audit's options are to keep the ask at 🟡 or above,
+   or to `skip` the finding. **A downgrade returned below that
+   floor is clamped to the floor** -- 🟡, with the ask intact -- and the clamp is named on the
    row at Gate 2. Auto mode has no walk, so there the row simply posts at the floor. Do not pick between the
    audit and the scale on judgement: the scale wins.
 
 3. **Orchestrator spot-check** — for every non-skip candidate, read cited
-   `path:line` (±30, ±50 for 🔴/🟠) and confirm audit evidence exists. Conflict
-   with uphold → skip (`wrong`). **Re-read every `skip` of a 🔴 or 🟠, and every `skip` of a
+   `path:line` (±30, ±50 for 🔴/🟡) and confirm audit evidence exists. Conflict
+   with uphold → skip (`wrong`). **Re-read every `skip` of a 🔴 or 🟡, and every `skip` of a
    security-aspect finding, the same way:** a skip the evidence does not support restores the
    finding. A skip is the one verdict nobody else reads, and in auto mode the audit is the
    only curation step.
@@ -94,8 +95,9 @@ candidates (all aspects):
   2|QA|🟡|path:Ln|…|Kind: coverage gap
   3|SR|🔴|path:Ln|…
 skip_ledger: <ids already dismissed this round — rebut only with new evidence>
-severity_floor: a finding that asks for a change stays 🟢 or above. To go to 🔵,
-  your revised draft must drop the ask; otherwise keep it at 🟢+ or skip it
+severity_floor: a finding that asks for a change that matters stays 🟡 or above. To go
+  to 🔵, your revised draft must drop the ask or leave it purely cosmetic; otherwise keep
+  it at 🟡+ or skip it
 ```
 
 For each candidate the auditor must: read cited code (±50), search to falsify

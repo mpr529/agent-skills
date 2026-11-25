@@ -123,7 +123,7 @@ both.*
 >
 > | Placement | Verdict |
 > |---|---|
-> | **A review comment** | **Rejected.** All three inputs are *common*, so this puts a 🟢 on a large share of PRs — [FA1](#author-side--my-goal-is-to-fix-the-important-things-and-get-my-change-shipped) and [P15](#p15-the-form-of-the-review-is-part-of-its-quality) — and dilutes the scale [P11](#p11-severity-is-how-the-reviewer-communicates-importance-and-the-strength-of-the-ask) depends on. The author also cannot act on it for the change in front of them |
+> | **A review comment** | **Rejected.** All three inputs are *common*, so this puts a 🔵 on a large share of PRs — [FA1](#author-side--my-goal-is-to-fix-the-important-things-and-get-my-change-shipped) and [P15](#p15-the-form-of-the-review-is-part-of-its-quality) — and dilutes the scale [P11](#p11-severity-is-how-the-reviewer-communicates-importance-and-the-strength-of-the-ask) depends on. The author also cannot act on it for the change in front of them |
 > | **The coverage map** | **Rejected.** It was a Gate-1 artifact about what *will* be covered, and it was offered rather than certain, so conditioning this on an unrelated yes is how a rule ends up not firing. It no longer exists: [F3](invariants.md#f-posting) pins Gate 1 to posting nothing |
 > | **The footer's `Context:` line** | **Chosen.** It already carries what the review rested on, it already receives the no-ticket case, it is folded, and it costs no severity tier — [P18](#p18-the-review-record-is-a-living-body-of-knowledge-and-negative-results-are-results) on existence, [P15](#p15-the-form-of-the-review-is-part-of-its-quality) on placement. It had been referenced by `setup.md` and specified nowhere, which is the [F3](invariants.md#f-posting) shape and was fixed at the same time |
 >

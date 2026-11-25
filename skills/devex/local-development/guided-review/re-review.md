@@ -309,7 +309,7 @@ On a re-review, **scope first, severity second**:
 | Code introduced or changed since the last review | **Full review, every severity.** No ratchet |
 | A fix that is incomplete or wrong | Thread triage, as today. No ratchet |
 | A regression the delta caused, even in unchanged code | **Full review** -- but it must name the delta line causing it |
-| Code that was already there last pass | **🔴 critical only.** Anything below it goes to a follow-up ticket |
+| Code that was already there last pass | **🔴 blocking only.** Anything below it goes to a follow-up ticket |
 
 The ratchet suppresses exactly one class: **findings the previous pass could have
 made and did not.** That class is drift by definition.

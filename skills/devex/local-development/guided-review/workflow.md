@@ -82,7 +82,7 @@ finding is malformed when the field is absent, and equally when its value is not
 full `draft` is present that does not carry both a `<details>` block and the complete
 language-tagged source of that test. Re-ask once, naming the test.
 
-**A sketched 🟢 or 🔵 names its test and owes no fold yet.** `draft-sketch` carries no fold by
+**A sketched 🔵 names its test and owes no fold yet.** `draft-sketch` carries no fold by
 design, so a named `scratch-test` beside one is well-formed -- do not re-ask for a body the
 format has no room for. The source is owed on the full `draft` you resume the aspect for when
 the finding survives the prune or gets promoted; validate it there, on the terms above.
@@ -169,7 +169,7 @@ Three normalizations, applied without asking:
   rewrite forbidden below** -- an aspect drafts icon-first because it does not know
   whether triage will make its finding a reply.
 - **An aspect proposing 🔴 for something that blocks no sign-off is corrected down to
-  🟠**, and the correction is visible during curation. **A sign-off that is merely
+  🟡**, and the correction is visible during curation. **A sign-off that is merely
   *suppressed* -- your own PR, an untrained invoker -- is still blocked**, so this
   normalization never fires on that basis. Getting it wrong deletes every security blocker
   on the pass's most common mode, and the ratchet finishes the job next round.
@@ -299,7 +299,9 @@ still sum** -- nothing in them knows about the total. So:
   one. The author's attention is fixed; the number of aspects that noticed something
   does not increase it.
 - **Aim for a slate the human will finish** -- roughly a dozen rows. Past that, keep
-  cutting from the bottom.
+  cutting from the bottom. **Once only 🟡s remain, cut by the ask:** keep the ones you
+  would push for, and cut first the ones the author could as easily take as a follow-up.
+  Every cut 🟡 lands in the dismissed block, below.
 - **Everything cut lands in [the dismissed block](posting.md#the-considered-and-dismissed-block)
   with a folded count**, so the reduction is visible and reversible.
 - **Report the pre-prune count.** *"31 findings across two aspects, showing 12."* That
@@ -308,8 +310,8 @@ still sum** -- nothing in them knows about the total. So:
 - **An invoker-requested finding gets the same bar as every other finding; if it would be cut, retain it on the curation slate as `proposed omit` until the invoker keeps or omits it.** Their inquiry is not the aspect's to discard.
 
 **Offer the cheapest bulk reduction with the pre-prune count, before you resume anything.** A
-🟢 or 🔵 arrives as a one-line `draft-sketch`
-([the contract](aspect-contract.md#sketch-only-the-bottom-two-tiers)), and turning each
+🔵 arrives as a one-line `draft-sketch`
+([the contract](aspect-contract.md#sketch-only-the-bottom-tier)), and turning each
 survivor into a full comment costs a resume round-trip per finding. So make the offer that
 removes whole tiers first, and pay for drafts only on what is left. A slate noisy enough to
 be worth bulk-dropping is precisely the slate where those round-trips are most wasted.
@@ -319,7 +321,7 @@ this point -- the slate table is [6a](gates.md#6a-show-the-slate)'s, and it come
 resumes:
 
 ```
-31 findings across two aspects, 12 after my cut: 1 🔴 · 2 🟠 · 3 🟡 · 0 🟢 · 6 🔵.
+31 findings across two aspects, 12 after my cut: 1 🔴 · 5 🟡 · 6 🔵.
 Drop all six 🔵s before I ask for their drafts? You have not seen them written up.
 ```
 
@@ -352,7 +354,7 @@ step imposes on step 4, and **the earlier bulk offer does not relax it** -- an a
 alive across that offer, because everything surviving it still owes a draft.
 
 **Resume for a promoted finding too.** If a merge normalization or a rebuttal moved a sketched
-🟢 or 🔵 up to 🟡 or above, it now owes a full draft on the same rule -- ask for it, rather
+🔵 up to 🟡 or above, it now owes a full draft on the same rule -- ask for it, rather
 than walking a sketch because the tier changed after the aspect had returned.
 
 - **You do not write those drafts.** The aspect read the code and its context is still
@@ -752,7 +754,7 @@ Three clarifications, since "do not change anything" is too broad to be true:
 
 | Allowed | Not allowed |
 |---|---|
-| Writing the fix list, notes, or a ticket | Editing the code under review, however small -- including "just the 🟢s" |
+| Writing the fix list, notes, or a ticket | Editing the code under review, however small -- including "just the 🔵s" |
 | Editing the review, replying on threads, resolving, unresolving | Committing or pushing anything to the branch |
 | An aspect's scratch tests, in the pass's trees | Porting a worktree edit onto the branch. **A fix drafted in a worktree is still a fix** |
 

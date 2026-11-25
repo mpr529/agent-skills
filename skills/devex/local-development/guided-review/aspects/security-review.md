@@ -252,7 +252,7 @@ future PR over that code rather than this one.
 
 | What you found | The finding |
 |---|---|
-| A security-relevant mechanism Raven does not cover | 🟠, `artifact: security-review` -- ask for an `aviary.yaml` rule, and propose the pattern and the `reason:` line |
+| A security-relevant mechanism Raven does not cover | 🟡, `artifact: security-review` -- ask for an `aviary.yaml` rule, and propose the pattern and the `reason:` line |
 | A **repo-local** rule flagged something genuinely not security-relevant | 🟡 -- ask for a `not:` narrowing on that rule, quoting its **pattern** |
 | A **global** rule did | 🟡, and the ask is a different one -- see below |
 
@@ -352,9 +352,9 @@ Per [the contract](../aspect-contract.md): `## FINDING` blocks, one `## COVERAGE
 `## RATCHETED` on a re-review, `## PLAN` in phase 1. Set `aspect: security-review` and
 `artifact: security-review` on every finding.
 
-**Full `draft` on 🔴, 🟠 and 🟡; a one-line `draft-sketch` on 🟢 and 🔵 only**
-([the contract](../aspect-contract.md#sketch-only-the-bottom-two-tiers)) -- which means an
-`aviary.yaml` rule proposal, at 🟠 or 🟡, always arrives with its tested pattern rather than as
+**Full `draft` on 🔴 and 🟡; a one-line `draft-sketch` on 🔵 only**
+([the contract](../aspect-contract.md#sketch-only-the-bottom-tier)) -- which means an
+`aviary.yaml` rule proposal, at 🟡, always arrives with its tested pattern rather than as
 a sketch. **The disclosure test runs on every tier regardless** -- a sketch is still text that could reach the
 PR, so `withheld:` still holds anything [test 1 or test 2](#disclosure) keeps off the page,
 and a sketch never carries an exploit path.
@@ -366,7 +366,7 @@ and a sketch never carries an exploit path.
   **Fill it in even when nobody on this pass can grant the marker.** On the invoker's own
   PR, or with an untrained invoker, it is suppressed -- and `blocks` records what *would*
   hold it, not what is going to be posted. A finding left with an empty `blocks` on that
-  basis gets [normalized down to 🟠](../aspect-contract.md#severity), which is how a
+  basis gets [normalized down to 🟡](../aspect-contract.md#severity), which is how a
   suppressed marker would come to delete the very blockers that justify suppressing it.
 - **`claim` is the matching key.** Code review will phrase the same defect as a
   correctness bug; write the claim so its version reads almost identically, or the

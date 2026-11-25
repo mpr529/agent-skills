@@ -1473,8 +1473,8 @@ PHRASES = [
     ("D10", "workflow.md", r"A conversation note is a reply and nothing else",
      "the note does not resolve the thread it is asking about"),
 
-    ("E1", "aspect-contract.md", r"#+ Sketch only the bottom two tiers",
-     "only the bottom two tiers sketch"),
+    ("E1", "aspect-contract.md", r"#+ Sketch only the bottom tier",
+     "only the bottom tier sketches"),
     ("E1", "aspect-contract.md", r"it resumes you for a full draft before the walk",
      "a promoted tier resumes the aspect"),
     # The earlier bulk offer must not let an aspect be released before its drafts are in.
@@ -2207,12 +2207,12 @@ PHRASES = [
      r"\| `downgrade` \|[^\n]*never below the tier the finding's ask implies",
      "the audit verdict table bounds downgrade by the ask"),
     ("C5", "intensifiers.md",
-     r"severity scale bounds the audit, not the other way round[\s\S]{0,400}drops the ask",
-     "a downgrade to info requires dropping the ask"),
+     r"severity scale bounds the audit, not the other way round[\s\S]{0,500}drops the ask\*\* or leaves it purely cosmetic",
+     "a downgrade to info requires dropping the ask or leaving it cosmetic"),
     ("C5", "intensifiers.md", r"below that\s+floor is clamped to the floor",
      "an out-of-bounds downgrade is clamped, not adjudicated"),
     ("C5", "intensifiers.md",
-     r"severity_floor: a finding that asks for a change stays 🟢 or above",
+     r"severity_floor: a finding that asks for a change that matters stays 🟡 or above",
      "the audit worker brief carries the floor"),
 
     # E10: one session-owned directory for every working file.
@@ -2336,8 +2336,8 @@ PHRASES = [
      "the audit worker may downgrade but never skip a trust-boundary finding on author intent"),
     ("E11", "aspects/security-review.md", r"What the author explained does not retire a security finding",
      "the security aspect says an explanation does not retire its findings"),
-    ("B21", "intensifiers.md", r"Re-read every `skip` of a 🔴 or 🟠, and every `skip` of a\s+security-aspect finding",
-     "the orchestrator re-reads the audit's skips of 🔴, 🟠 and security findings"),
+    ("B21", "intensifiers.md", r"Re-read every `skip` of a 🔴 or 🟡, and every `skip` of a\s+security-aspect finding",
+     "the orchestrator re-reads the audit's skips of 🔴, 🟡 and security findings"),
     ("B20", "aspects/qa-running-tests.md", r"an empty list narrows the exposure, it does\s+not remove it",
      "QA is told a clean build-surface list does not make a run safe"),
     ("B20", "aspects/qa-running-tests.md", r"dependency manifests and lockfiles, test\s+files the diff adds, and any script the command you chose calls",
