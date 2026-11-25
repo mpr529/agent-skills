@@ -35,8 +35,6 @@ For each key, in order. Uppercase it and require `^[A-Z][A-Z0-9_]+-[0-9]+$`; oth
    ```
    Report the comment id. If the call fails or times out, the comment may exist: re-fetch `/rest/api/2/issue/KEY/comment`, compare with `KEY.txt`, and never repost a match. If the epic already has an impact comment (first line `Net impact` or `Net Effect`), warn and ask before posting.
 
-With several keys, each is drafted, shown and approved on its own.
-
 ## Format
 
 ```
