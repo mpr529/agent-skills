@@ -1,9 +1,0 @@
-[
-  {
-    "repository": {
-      "name": "capsvc-4",
-      "nameWithOwner": "Workiva/capsvc-4"
-    },
-    "path": "src/sync-delta.go"
-  }
-]

@@ -1,5 +1,85 @@
 [
   {
+    "key": "QAF-20011",
+    "fields": {
+      "summary": "Add exponential-backoff retry to webhook sender",
+      "status": {
+        "name": "Done",
+        "statusCategory": {
+          "key": "done"
+        }
+      },
+      "resolution": {
+        "name": "Fixed"
+      },
+      "resolutiondate": "2026-09-02T10:00:00.000+0000"
+    }
+  },
+  {
+    "key": "QAF-20012",
+    "fields": {
+      "summary": "Add dead-letter queue for failed deliveries",
+      "status": {
+        "name": "Done",
+        "statusCategory": {
+          "key": "done"
+        }
+      },
+      "resolution": {
+        "name": "Fixed"
+      },
+      "resolutiondate": "2026-09-03T10:00:00.000+0000"
+    }
+  },
+  {
+    "key": "QAF-20013",
+    "fields": {
+      "summary": "Retry up to 5 times over 24 hours before dead-lettering",
+      "status": {
+        "name": "Done",
+        "statusCategory": {
+          "key": "done"
+        }
+      },
+      "resolution": {
+        "name": "Fixed"
+      },
+      "resolutiondate": "2026-09-04T10:00:00.000+0000"
+    }
+  },
+  {
+    "key": "QAF-20014",
+    "fields": {
+      "summary": "Add delivery success and failure dashboard",
+      "status": {
+        "name": "Done",
+        "statusCategory": {
+          "key": "done"
+        }
+      },
+      "resolution": {
+        "name": "Fixed"
+      },
+      "resolutiondate": "2026-09-05T10:00:00.000+0000"
+    }
+  },
+  {
+    "key": "QAF-20015",
+    "fields": {
+      "summary": "Document the retry schedule for partners",
+      "status": {
+        "name": "Done",
+        "statusCategory": {
+          "key": "done"
+        }
+      },
+      "resolution": {
+        "name": "Fixed"
+      },
+      "resolutiondate": "2026-09-06T10:00:00.000+0000"
+    }
+  },
+  {
     "key": "QAF-20016",
     "fields": {
       "summary": "Alert on-call when the dead-letter queue grows",
