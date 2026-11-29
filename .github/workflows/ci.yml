@@ -25,7 +25,7 @@ jobs:
     runs-on: small-al2023
     timeout-minutes: 10
     steps:
-      - uses: Workiva/gha-setup-credentials/python@v3.0.6
+      - uses: Workiva/gha-setup-credentials/python@v3.0.9
         with:
           package-manager: pip
       - uses: actions/checkout@v7
@@ -52,7 +52,7 @@ jobs:
     # The guided-review suite is about two minutes; a hung subprocess should not hold a runner.
     timeout-minutes: 20
     steps:
-      - uses: Workiva/gha-setup-credentials/python@v3.0.6
+      - uses: Workiva/gha-setup-credentials/python@v3.0.9
         with:
           package-manager: pip
       - uses: actions/checkout@v7
@@ -77,5 +77,5 @@ jobs:
           exit $rc
       - name: Upload Test Artifacts
         if: always()
-        uses: Workiva/gha-upload-test-reports@v2.0.53
+        uses: Workiva/gha-upload-test-reports@v2.0.54
     
