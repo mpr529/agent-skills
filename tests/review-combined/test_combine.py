@@ -822,7 +822,7 @@ class ResolveTests(Base):
         self.assertEqual(cb.parse_spec("plugin:skill"), ("plugin:skill", None))
         self.assertEqual(cb.parse_spec("plugin:skill@opus"), ("plugin:skill", "opus"))
         self.assertEqual(cb.parse_spec("skill@opus"), ("skill", "opus"))
-        for bad in ("a__b", "a@b@c", "a@", "a b", "", "a:b:c", "../x"):
+        for bad in ("Skill", "a@b@c", "a@", "a b", "", "a:b:c", "../x"):
             with self.assertRaises(cb.Exit, msg=bad):
                 cb.parse_spec(bad)
 
@@ -847,7 +847,7 @@ class ResolveTests(Base):
         self.assertEqual(self.resolve()["max_candidates"], 30)
 
     def test_invalid_or_unreadable_config_exits_1_naming_the_file(self):
-        for bad in ("{nope", "[]", json.dumps({"reviewers": "x"}), json.dumps({"reviewers": [{"skill": "bad name"}]}),
+        for bad in ("{nope", "[]", json.dumps({"reviewers": "x"}), json.dumps({"reviewers": [{"skill": "BAD"}]}),
                     json.dumps({"max_candidates": 0})):
             self.home_cfg(bad)
             with self.assertRaises(cb.Exit) as ctx:
@@ -869,7 +869,7 @@ class ResolveTests(Base):
         proc = self.run_cli("resolve", "--reviewers", "x@opus,y")
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(json.loads(proc.stdout)["reviewers"][0], {"skill": "x", "model": "opus"})
-        self.assertEqual(self.run_cli("resolve", "--reviewers", "a b").returncode, 1)
+        self.assertEqual(self.run_cli("resolve", "--reviewers", "X").returncode, 1)
 
     def test_default_reviewers_have_readable_briefs(self):
         got = self.resolve()
@@ -881,14 +881,6 @@ class ResolveTests(Base):
 
 
 class HardeningTests(unittest.TestCase):
-    def test_reviewer_names_allow_underscores_and_uppercase(self):
-        for ok in ("code_review", "Code-Review", "plug_in:Skill_2"):
-            self.assertEqual(cb.parse_spec(ok)[0], ok)
-        with self.assertRaises(cb.Exit):
-            cb.parse_spec("a__b")
-        with self.assertRaises(cb.Exit):
-            cb.parse_spec("a b")
-
     def test_neutralize_leaves_code_and_words_alone(self):
         text = "`@pytest.fixture` @types/node a@b.com unapproved @alice"
         out = cb.neutralize(text)

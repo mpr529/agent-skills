@@ -46,7 +46,7 @@ SECURITY_STEMS = ("authoriz", "authentic", "credential", "password", "token", "s
 
 PART_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 SHA_RE = re.compile(r"^[0-9a-fA-F]{40}$")
-SPEC_NAME_RE = re.compile(r"^(?!.*__)[A-Za-z0-9_-]+(:[A-Za-z0-9_-]+)?$")  # "__" is reserved: stem() maps ":" to it
+SPEC_NAME_RE = re.compile(r"^[a-z0-9-]+(:[a-z0-9-]+)?$")
 MODEL_RE = re.compile(r"^[A-Za-z0-9._\[\]-]+$")
 
 
@@ -327,7 +327,7 @@ def parse_spec(spec):
         die(1, "reviewer spec %r has more than one '@'" % spec)
     name, _, model = spec.partition("@")
     if not SPEC_NAME_RE.match(name):
-        die(1, "reviewer name %r must be letters, digits, '-' and '_' (no '__'), optionally plugin:skill" % name)
+        die(1, "reviewer name %r must match [a-z0-9-]+ or plugin:skill" % name)
     if "@" in spec and not (model and MODEL_RE.match(model)):
         die(1, "reviewer spec %r has an empty or invalid model" % spec)
     return name, (model or None)
