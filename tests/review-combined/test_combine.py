@@ -153,6 +153,11 @@ class PinTests(Base):
         self.assertEqual(sorted(os.listdir(self.run_dir())), ["diff.patch", "meta.json"])
         self.assertEqual(json.load(open(os.path.join(self.run_dir(), "meta.json"))), meta)
 
+    def test_run_dir_is_private(self):
+        self.set_routes(self.pr_routes())
+        self.assertEqual(self.pin().returncode, 0)
+        self.assertEqual(os.stat(self.run_dir()).st_mode & 0o777, 0o700)
+
     def test_every_gh_call_is_a_plain_get(self):
         self.set_routes(self.pr_routes())
         self.pin()
@@ -396,6 +401,20 @@ class CandidateTests(Base):
             self.assertTrue(os.path.exists(os.path.join(self.rd, "reviewers", "r1.failed")))
             os.remove(os.path.join(self.rd, "reviewers", "r1.failed"))
 
+    def test_one_bad_row_is_dropped_and_noted_not_the_whole_reviewer(self):
+        self.put("r1", [self.base(title="keep"), self.base(line="12", title="str line"),
+                        self.base(title="extra", confidence=0.9)])
+        self.put("r2", [])
+        proc, got = self.cands()
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual([r["title"] for r in got], ["keep"])
+        self.assertFalse(os.path.exists(os.path.join(self.rd, "reviewers", "r1.failed")))
+        self.assertIn("dropped 2 of 3", open(os.path.join(self.rd, "reviewers", "r1.dropped")).read())
+        self.write("verdicts.jsonl", self.jl([{"id": "c1", "verdict": "CONFIRMED", "evidence": ""}]))
+        self.run_cli("assemble", "--run-dir", self.rd)
+        body = json.load(open(os.path.join(self.rd, "findings.json")))["body"]
+        self.assertIn("invalid rows dropped", body)
+
     def test_reviewer_key_must_match_the_spawn(self):
         self.put("r1", [dict(self.base(), reviewer="someone-else")], stamp=False)
         self.put("r2", [self.base(title="ok")])
@@ -587,6 +606,16 @@ class AssembleTests(Base):
         self.assertIn("Not verified (1)", data["body"])
         self.assertIn("c3 [MAJOR] a.py:4 - unverified", data["body"])
         self.assertEqual(json.load(open(os.path.join(self.rd, "findings.json")))["findings"][0]["line"], 2)
+
+    def test_duplicate_lifts_target_verdict_and_severity(self):
+        c1 = self.cand(1, sev="MINOR", reviewer="r1", fp="")
+        c2 = self.cand(2, sev="CRITICAL", line=3, title="same", reviewer="r2")
+        verdicts = [{"id": "c1", "verdict": "PLAUSIBLE", "severity": "MINOR", "evidence": "e"},
+                    {"id": "c2", "verdict": "CONFIRMED", "severity": "CRITICAL", "duplicate_of": "c1"}]
+        proc, data = self.assemble([c1, c2], verdicts, reviewers=("r1", "r2"))
+        self.assertEqual(len(data["findings"]), 1)
+        self.assertEqual(data["findings"][0]["severity"], "CRITICAL")
+        self.assertIn("1 CONFIRMED", data["body"])
 
     def test_bad_duplicate_of_targets_keep_the_claim_and_list_ids_exit_4(self):
         c1, c2 = self.cand(1), self.cand(2, line=3, title="two")
@@ -852,6 +881,15 @@ class ResolveTests(Base):
 
 
 class HardeningTests(unittest.TestCase):
+    def test_neutralize_leaves_code_and_words_alone(self):
+        text = "`@pytest.fixture` @types/node a@b.com unapproved @alice"
+        out = cb.neutralize(text)
+        self.assertIn("`@pytest.fixture`", out)
+        self.assertIn("a@b.com", out)
+        self.assertIn("unapproved", out)
+        self.assertIn("@\u200balice", out)
+        self.assertNotIn("approved", cb.neutralize("it is approved"))
+
     def test_neutralize_mentions_and_approvals(self):
         out = cb.scrub("@Workiva/release-management-p security sign-off, Looks good LGTM \U0001F44D :+1:")
         self.assertNotIn("@W", out)

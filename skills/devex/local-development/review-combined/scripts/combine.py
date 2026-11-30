@@ -104,15 +104,21 @@ _SCRUBS = [
 ZWSP = "\u200b"
 # Words and emoji that a downstream bot or reviewer could read as an approval or a merge request.
 _APPROVALS = re.compile(
-    r"(sign[\s-]*off|looks\s+good|lgtm|approved?|ship\s+it|automerge|auto-merge)", re.I)
+    r"\b(sign[\s-]*off|looks\s+good|lgtm|approved?|ship\s+it|automerge|auto-merge)\b", re.I)
 _EMOJI = re.compile("[\U0001F44D\u2705\u2714\U0001F680\U0001F389]\ufe0f?|:(?:\\+1|thumbsup|white_check_mark|heavy_check_mark|shipit|rocket|tada):")
-_MENTION = re.compile(r"@(?=[A-Za-z0-9_])")
+_MENTION = re.compile(r"(?<![A-Za-z0-9_.+-])@(?=[A-Za-z0-9_])")
+_CODE_SPAN = re.compile(r"(`+)(?:(?!\1).)*?\1", re.S)
 
 
 def neutralize(text):
     """Break @-mentions and approval phrases quoted from PR content so a posted finding cannot act as one."""
-    text = _MENTION.sub("@" + ZWSP, text)
-    text = _EMOJI.sub("", text)
+    out, pos = [], 0
+    for m in _CODE_SPAN.finditer(text):
+        out.append(_MENTION.sub("@" + ZWSP, text[pos:m.start()]))
+        out.append(m.group(0))
+        pos = m.end()
+    out.append(_MENTION.sub("@" + ZWSP, text[pos:]))
+    text = _EMOJI.sub("", "".join(out))
     return _APPROVALS.sub(lambda m: m.group(0)[:1] + ZWSP + m.group(0)[1:], text)
 
 
@@ -470,7 +476,9 @@ def cmd_pin(args):
 
     meta = {"owner": owner, "repo": repo, "pr": number, "head_sha": head_sha, "base_ref": base_ref,
             "current_head": current_head, "state": state, "head_repo": head_repo, "run_dir": run_dir}
-    os.makedirs(run_dir, exist_ok=True)
+    os.makedirs(os.path.expanduser(out_dir), mode=0o700, exist_ok=True)
+    os.makedirs(run_dir, mode=0o700, exist_ok=True)
+    os.chmod(run_dir, 0o700)
     write_text(os.path.join(run_dir, "diff.patch"), diff)
     write_text(os.path.join(run_dir, "meta.json"), json.dumps(meta, indent=2) + "\n")
     print(json.dumps(meta, indent=2))
@@ -653,17 +661,23 @@ def cmd_candidates(args):
         except ValueError as exc:
             write_text(base + ".failed", "unparsable candidates: %s" % exc)
             continue
-        bad = None
+        good, bad = [], []
         for i, r in enumerate(rows, 1):
             err = validate_candidate(r, name)
             if err:
-                bad = (i, err)
-                break
-        if bad:
-            write_text(base + ".failed", "invalid candidate %d: %s" % bad)
+                bad.append((i, err))
+            else:
+                good.append(r)
+        if os.path.exists(base + ".dropped"):
+            os.remove(base + ".dropped")
+        if bad and not good:
+            write_text(base + ".failed", "invalid candidate %d: %s" % bad[0])
             continue
+        if bad:
+            write_text(base + ".dropped", "dropped %d of %d rows: %s" % (
+                len(bad), len(rows), "; ".join("row %d: %s" % b for b in bad[:5])))
         ok += 1
-        merged.extend(normalize_candidate(r, name) for r in rows)
+        merged.extend(normalize_candidate(r, name) for r in good)
     if ok == 0:
         for stale in ("candidates.jsonl", "overflow.jsonl"):
             if os.path.exists(os.path.join(run_dir, stale)):
@@ -793,7 +807,13 @@ def cmd_assemble(args):
     def summary(lines):
         print("\n".join(["review-combined: " + ref] + lines))
 
+    dropped = []
+    for n in reviewer_names(run_dir, run):
+        dpath = os.path.join(run_dir, "reviewers", stem(n) + ".dropped")
+        if os.path.exists(dpath):
+            dropped.append((n, scrub(" ".join(read_text(dpath).split()))[:300]))
     failed_lines = ["reviewer %s failed: %s" % (n, r) for n, r in failed]
+    failed_lines += ["reviewer %s partly dropped: %s" % (n, r) for n, r in dropped]
     if not cands:
         summary(["0 candidates; verifier skipped; no findings file written"] + failed_lines)
         return 0
@@ -810,6 +830,16 @@ def cmd_assemble(args):
     for v in verdicts.values():
         target = v.get("duplicate_of")
         if target:
+            tv = verdicts.get(target)
+            if tv is not None and v.get("verdict") in VERDICTS:
+                if VERDICTS.index(v["verdict"]) < VERDICTS.index(tv["verdict"]):
+                    tv["verdict"] = v["verdict"]
+                dsev = (v.get("severity") or "").upper()
+                if dsev not in RANK or RANK[dsev] < RANK[by_id[v["id"]]["severity"]]:
+                    dsev = by_id[v["id"]]["severity"]
+                if RANK[dsev] < RANK[by_id[target]["severity"]]:
+                    by_id[target]["severity"] = dsev
+                    tv["severity"] = dsev
             src = by_id[target]["sources"]
             for r in by_id[v["id"]].get("sources", []):
                 if r not in src:
@@ -864,6 +894,8 @@ def cmd_assemble(args):
                  (counts["CONFIRMED"], counts["PLAUSIBLE"], counts["REJECTED"]))
     for n, r in failed:
         lines.append("Reviewer `%s` did not contribute: %s." % (n, r))
+    for n, r in dropped:
+        lines.append("Reviewer `%s` had invalid rows dropped: %s." % (n, r))
     for w in run.get("warnings") or []:
         lines.append("Warning: %s" % one_line(w))
     for fb in run.get("model_fallbacks") or []:

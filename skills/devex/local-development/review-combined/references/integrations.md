@@ -18,13 +18,15 @@ Add `review-combined` to `review_skills`. For a job, the reviewing session runs:
 
 `review-combined <pr_url> head_sha=<job head_sha> base_ref=<job base_ref> out=<findings file>`
 
+**Permissions for unattended runs.** The skill no longer pre-approves `Bash` or `Write`, but the workflow needs both (`python3 .../combine.py` and writes under the run directory and `out=`). A headless job has nobody to answer the prompt, so this integration does not work unattended until the host config allows them. Grant only `Bash(python3 <absolute path to this skill>/scripts/combine.py:*)` and `Write` limited to the run directory and the `out=` path, and keep the credential `Read` deny rules from `SKILL.md` in place. Until the host has that config, run it interactively.
+
 and passes `--force-clean` to `pin` every time, so a re-run starts clean. Run `heartbeat <job_id>` during the run. Then act on the exit code:
 
 | combine.py outcome | agent-review-ready action |
 |---|---|
 | 0 and a findings file (possibly body-only, `findings: []`) | `gate-wait`, `post`, `ack` as usual |
 | 0 and no file | `ack <job_id> --outcome no-findings` |
-| 0, no file, a reviewer failed | the same `ack --outcome no-findings`; the failure is in the session summary only |
+| 0, no file, a reviewer failed or had rows dropped | `release <pr_url>` once; never `ack --outcome no-findings`, because part of the review is missing and the session summary is the only trace |
 | 3 (every reviewer failed) | `ack <job_id> --outcome all-skills-failed` |
 | 4 (verifier) or 2 (gh) | `release <pr_url>` once; do not retry in a loop. An un-acked job is re-run, and released after about 4 hours |
 | 1, argument error | fix the arguments and rerun |
