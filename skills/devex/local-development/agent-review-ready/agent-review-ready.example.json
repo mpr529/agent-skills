@@ -10,6 +10,7 @@
   "launch_mode": "iterm",
   "notify": true,
   "human_gate": true,
+  "gate_mode": "dialog",
   "gate_timeout_hours": 24,
   "settle_seconds": 20,
   "claim_lookback_hours": 24,
