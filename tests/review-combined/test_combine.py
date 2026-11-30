@@ -903,16 +903,9 @@ class HardeningTests(unittest.TestCase):
                 "+++ b/README.md\n")
         self.assertEqual([f["path"] for f in cb.changed_files(diff)], ["a.py"])
 
-    def test_credential_warnings(self):
-        d = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, d)
-        path = os.path.join(d, "settings.json")
-        self.assertEqual(len(cb.credential_warnings([path])), len(cb.CREDENTIAL_PATHS))
-        with open(path, "w") as fh:
-            json.dump({"permissions": {"deny": ["Read(~/.ssh/**)", "Read(~/.aws/**)"]}}, fh)
-        left = cb.credential_warnings([path])
-        self.assertEqual(len(left), len(cb.CREDENTIAL_PATHS) - 2)
-        self.assertFalse(any("~/.ssh" in w for w in left))
+    def test_resolve_prints_the_credential_warning_without_reading_settings(self):
+        self.assertIn("Read deny rules", cb.CREDENTIAL_WARNING)
+        self.assertNotIn("credential_warnings", open(SCRIPT).read())
 
     def test_skill_grants_no_bash_or_write(self):
         text = open(os.path.join(SKILL, "SKILL.md")).read()

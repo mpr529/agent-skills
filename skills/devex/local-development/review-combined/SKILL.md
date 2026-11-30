@@ -69,7 +69,7 @@ Diffs of 300 or more files or too large for the compare API exit 1; there is no 
 ## Limits
 
 - Each run directory under `~/.cache/review-combined` (or `out_dir`) holds `diff.patch` and fetched file contents from the PR, which may be private source. It is created `0700` and is not cleaned up automatically except when the same PR is pinned again; delete old runs when you are done.
-- Read, Grep and Glob can still read any file on the host; the brief restricts them to the run directory. A host that ignores an agent's tool list is not covered. Add `Read` deny rules for `~/.config/gh`, `~/.ssh`, `~/.aws`, `~/.netrc` and `~/.claude`; `resolve` warns when they are missing.
+- Read, Grep and Glob can still read any file on the host; the brief restricts them to the run directory. A host that ignores an agent's tool list is not covered. Add `Read` deny rules for `~/.config/gh`, `~/.ssh`, `~/.aws`, `~/.netrc` and `~/.claude`; `resolve` always prints a reminder to add them.
 - Agreement between reviewers is never a filter: every capped candidate is verified.
 - Candidates beyond the cap of 30 are listed in the body as not verified. Findings anchor to single lines only.
 - Findings text is built from PR content, so the scrub is a floor, not a guarantee.

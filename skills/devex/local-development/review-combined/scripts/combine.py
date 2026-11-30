@@ -936,31 +936,13 @@ def cmd_assemble(args):
     return 0
 
 
-CREDENTIAL_PATHS = ("~/.config/gh", "~/.ssh", "~/.aws", "~/.netrc", "~/.claude")
-
-
-def credential_warnings(settings_paths=None):
-    """Warn for each credential path that no Read deny rule in the user or project settings covers."""
-    if settings_paths is None:
-        settings_paths = [os.path.expanduser("~/.claude/settings.json"),
-                          os.path.join(os.getcwd(), ".claude", "settings.json"),
-                          os.path.join(os.getcwd(), ".claude", "settings.local.json")]
-    denied = []
-    for path in settings_paths:
-        try:
-            with open(path, encoding="utf-8") as fh:
-                rules = (json.load(fh).get("permissions") or {}).get("deny") or []
-        except (OSError, ValueError, AttributeError):
-            continue
-        denied += [r for r in rules if isinstance(r, str) and r.startswith("Read(")]
-    return ["no Read deny rule covers %s; reviewers can read it. Add Read(%s/**) to permissions.deny "
-            "and run with human_gate on." % (c, c) for c in CREDENTIAL_PATHS
-            if not any(c in r or c.replace("~", "") in r for r in denied)]
+CREDENTIAL_WARNING = ("reviewers can read any file the host allows; add Read deny rules for the credential "
+                      "directories listed under Limits in SKILL.md and run with human_gate on.")
 
 
 def cmd_resolve(args):
     result = resolve_config(args.reviewers, args.reviewer_model, args.verifier_model, args.config)
-    result["warnings"] = credential_warnings()
+    result["warnings"] = [CREDENTIAL_WARNING]
     print(json.dumps(result, indent=2))
     return 0
 
