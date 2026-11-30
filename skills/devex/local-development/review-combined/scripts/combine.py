@@ -476,9 +476,9 @@ def cmd_pin(args):
 
     meta = {"owner": owner, "repo": repo, "pr": number, "head_sha": head_sha, "base_ref": base_ref,
             "current_head": current_head, "state": state, "head_repo": head_repo, "run_dir": run_dir}
-    os.makedirs(os.path.expanduser(out_dir), mode=0o700, exist_ok=True)
-    os.makedirs(run_dir, mode=0o700, exist_ok=True)
-    os.chmod(run_dir, 0o700)
+    os.makedirs(os.path.expanduser(out_dir), mode=0o700, exist_ok=True)  # nosemgrep: python.lang.security.audit.insecure-file-permissions.insecure-file-permissions
+    os.makedirs(run_dir, mode=0o700, exist_ok=True)  # nosemgrep: python.lang.security.audit.insecure-file-permissions.insecure-file-permissions
+    os.chmod(run_dir, 0o700)  # nosemgrep: python.lang.security.audit.insecure-file-permissions.insecure-file-permissions
     write_text(os.path.join(run_dir, "diff.patch"), diff)
     write_text(os.path.join(run_dir, "meta.json"), json.dumps(meta, indent=2) + "\n")
     print(json.dumps(meta, indent=2))
