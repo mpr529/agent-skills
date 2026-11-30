@@ -812,7 +812,7 @@ def load_findings(path):
     return data, hashlib.sha256(raw).hexdigest()
 
 
-APPROVAL_RE = re.compile(r"(?i)\b(?:security\s+)?sign[\s-]?off\b|(?<![\w+])\+(?:1|10)(?!\d)")
+APPROVAL_RE = re.compile(r"(?i)\b(?:security\s+)?sign[\s-]?off\b|\b(?:qa|security)\s?\+(?:1|10)(?!\d)|(?<![\w+])\+(?:1|10)(?!\d)")
 
 
 def neutralize_approval(text):

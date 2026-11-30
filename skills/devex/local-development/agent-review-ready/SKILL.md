@@ -146,7 +146,7 @@ consumer must dedupe by `job_id` (a stalled job returns once more as `<job_id>#2
    **Known limit:** the script prints the review, but the session relays it, so the reviewer trusts that the agent
    showed the output unaltered. Dialog mode has no such step, since `gate-run` renders the dialog itself. If either
    side says `dialog` the flag and `gate-open` exit 1; on an ungated job (`human_gate: false`) the flag is ignored.
-   Posted text has approval phrases ("sign-off", "+1", "+10") bracketed so it cannot read as an approval to a bot.
+   Posted text has approval phrases ("sign-off", "+1", "+10", "QA+1", "Security+1") bracketed so it cannot read as an approval to a bot.
 6. On `post` (dialog mode, or an ungated job) run `post --job <id> --findings <file>`: one GitHub review (`event=COMMENT`, pinned to the job's
    `head_sha`, hidden marker so reruns never double-post). It prints the review URL. Then `ack <job_id>`. In session mode `post --approve-in-session` from 5b already
    posted, so skip this step and only `ack`.

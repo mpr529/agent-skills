@@ -1637,3 +1637,11 @@ def test_approval_phrases_are_neutralized_in_posted_text(env):
     code, _, _ = env.run_cli("post", "--job", job["job_id"], "--findings", f, human_gate=False)
     body = env.reviews_posted()[0]["input"]["body"]
     assert code == 0 and "[Security sign-off]" in body and "[+10]" in body
+
+
+def test_approval_phrases_with_qa_and_security_prefix_are_neutralized(env):
+    watch = env.watch
+    for phrase in ("QA+1", "qa+1", "QA+10", "qa+10", "Security+1"):
+        assert watch.neutralize_approval("ok " + phrase + " done") == "ok [" + phrase + "] done"
+    for plain in ("i+1", "QA+11", "x+10", "C++1"):
+        assert watch.neutralize_approval(plain) == plain
