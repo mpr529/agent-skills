@@ -8,6 +8,14 @@ plugins:
 
     skills:
       - engineering/frontend/typescript-development
+      - engineering/frontend/ts-standards-base
+      - engineering/frontend/ts-standards-network
+      - engineering/frontend/ts-standards-hooks
+      - engineering/frontend/ts-standards-react
+      - engineering/frontend/scoped-ts-implementation
+
+    agents:
+      - engineering/frontend/scoped-ts-implementation/agents/scoped-ts-implementation-coder-subagent.md
 
   agent-readiness:
     name: Agent Readiness
