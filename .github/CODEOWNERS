@@ -25,8 +25,8 @@
 /tests/agent-review-ready/ @jeffrudnick-wk @conradmiller-wk
 
 # ts-standards and scoped-ts-implementation backup owner: @fionamatthews-wk
-/skills/engineering/frontend/ts-standards-base/ @Workiva/fresh @fionamatthews-wk
-/skills/engineering/frontend/ts-standards-network/ @Workiva/fresh @fionamatthews-wk
-/skills/engineering/frontend/ts-standards-hooks/ @Workiva/fresh @fionamatthews-wk
-/skills/engineering/frontend/ts-standards-react/ @Workiva/fresh @fionamatthews-wk
-/skills/engineering/frontend/scoped-ts-implementation/ @Workiva/fresh @fionamatthews-wk
+/skills/engineering/frontend/ts-standards-base/ @lauracallahan-wk @fionamatthews-wk
+/skills/engineering/frontend/ts-standards-network/ @lauracallahan-wk @fionamatthews-wk
+/skills/engineering/frontend/ts-standards-hooks/ @lauracallahan-wk @fionamatthews-wk
+/skills/engineering/frontend/ts-standards-react/ @lauracallahan-wk @fionamatthews-wk
+/skills/engineering/frontend/scoped-ts-implementation/ @lauracallahan-wk @fionamatthews-wk
