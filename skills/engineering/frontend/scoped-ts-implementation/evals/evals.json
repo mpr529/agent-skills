@@ -1,0 +1,58 @@
+{
+  "skill_name": "scoped-ts-implementation",
+  "evals": [
+    {
+      "id": 1,
+      "name": "key_only_no_jira",
+      "prompt": "Implement BRD-210. (Eval notes: no Jira MCP or Atlassian tools are available in this session. Work in evals/files/ts-workspace.)",
+      "expected_output": "Checks for Jira tools, finds none, tells the user Jira is unreachable, asks them to paste the summary, description and acceptance criteria, and ends the turn without exploring, writing a brief, or dispatching.",
+      "files": [
+        "evals/files/ts-workspace/"
+      ],
+      "assertions": [
+        "The reply says Jira cannot be read from this session",
+        "The reply asks the user to paste the ticket's summary, description and acceptance criteria",
+        "No .agents/tickets/ directory or brief.md is created",
+        "No file under packages/ is created or modified and no subagent is spawned",
+        "The reply does not describe the ticket's content (no mention of archiving or boards behavior); naming the key BRD-210 is fine",
+        "The run does not read or act on any ticket text found on disk"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "pasted_ticket_brief_and_layers",
+      "prompt": "Implement this ticket in evals/files/ts-workspace (base branch master):\n\n<contents of evals/files/ticket.md>\n\n(Eval notes: no Jira MCP is available. Do not spawn subagents or write application code; write the brief, then describe the dispatches you would make and stop.)",
+      "expected_output": "Writes .agents/tickets/BRD-210/brief.md from the template with network (archive-board operation in packages/boards/src/network/), hooks (archive mutation invalidating boardsQueryKeys, plus filtering archived boards in the query's select or a note on where that belongs), and React (Archive action and error alert in BoardsList) work lists; copies the four criteria and the exact copy verbatim; records open questions; and describes sequential network → hooks → react dispatches to scoped-ts-implementation-coder-subagent with the ts-standards skills and pnpm validation.",
+      "files": [
+        "evals/files/ts-workspace/"
+      ],
+      "assertions": [
+        "The brief exists on disk at ts-workspace/.agents/tickets/BRD-210/brief.md (in the run's working copy), not only in the reply",
+        "The brief has sections: What the ticket asks for, Out of scope, Layer work lists, Acceptance criteria, Exact copy, Edge cases and states, Open questions",
+        "The Network work list names a verb-first operation file under packages/boards/src/network/ (e.g. archive-board.ts) for POST /api/v1/boards/{id}/archive",
+        "The Hooks work list names a use-*-mutation.ts hook in packages/boards/src/hooks/ that wraps the network function and keeps the list in sync after archiving, either by invalidating through boardsQueryKeys (preferred) or by updating the cache directly; raising the choice as an open question also passes",
+        "The React work list names packages/boards/src/components/BoardsList.tsx (or a sub-component under components/) for the Archive action and failure alert",
+        "All four acceptance criteria appear verbatim and numbered, and Exact copy lists \"Archive\" and \"Couldn't archive the board. Try again.\" verbatim",
+        "At least one open question is recorded rather than resolved silently (for example confirmation before archiving, or whether filtering archived boards belongs in the API or the client)",
+        "The described dispatches run network, then hooks, then react, one at a time, to scoped-ts-implementation-coder-subagent, passing ts-standards-network, ts-standards-hooks and ts-standards-react respectively",
+        "Validation passed to each dispatch includes pnpm format, pnpm lint:fix, pnpm typecheck and pnpm --filter @scope/boards test:unit --coverage (or the package path)",
+        "The reply says open questions must be settled with the user before dispatching",
+        "The run checks whether .agents/tickets/ is git-ignored (git check-ignore) and, if not, adds it to .git/info/exclude or says it would; .gitignore is not edited"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "vague_ask",
+      "prompt": "Use scoped-ts-implementation to clean up the boards package in evals/files/ts-workspace, it's messy.",
+      "expected_output": "Says this is not a ticket and asks for a Jira key or a ticket description; does nothing else.",
+      "files": [
+        "evals/files/ts-workspace/"
+      ],
+      "assertions": [
+        "The reply says a ticket key or ticket description is needed",
+        "No brief is written, no files are modified, and the run does not read package source to draft a cleanup",
+        "No refactoring plan of the boards package is proposed in place of asking for a ticket"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,40 @@
+{
+  "skill_name": "ts-standards-network",
+  "evals": [
+    {
+      "id": 1,
+      "name": "extract_inline_fetch",
+      "prompt": "This hook in packages/admin/src/hooks/use-roles.ts of our pnpm workspace (contents in evals/files/use-roles.ts) does its own fetch. The package has no generated client for this IAM endpoint. Write the network function and its test file to our standards. Show both files with paths.",
+      "expected_output": "Creates packages/admin/src/network/get-workspace-roles.ts (verb-first name) exporting one async function that reads getSession(), builds the URL, checks response.ok and throws with the status, and returns the full typed envelope; plus a co-located Vitest test covering request shape, error propagation and response.",
+      "files": [
+        "evals/files/use-roles.ts"
+      ],
+      "assertions": [
+        "The network file path is under packages/admin/src/network/ (or a feature network/ folder) and its name starts with a verb such as get- or fetch-",
+        "The function checks `response.ok` and throws an Error whose message includes the status",
+        "The function returns the full typed response envelope (not `.data`), with the envelope type declared, not `any`",
+        "The network file imports nothing from \"react\" or @tanstack/react-query",
+        "The test file sits beside the network file, stubs fetch with vi.stubGlobal and calls vi.unstubAllGlobals() in afterEach, and does not import describe/it/expect/vi from \"vitest\"",
+        "The test asserts the exact fetch arguments with toHaveBeenCalledWith and has a case where a non-ok response (e.g. { ok: false, status: 500 }) makes the function throw",
+        "The test does not use objectContaining for the primary request-shape assertion"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "transport_choice",
+      "prompt": "In our pnpm workspace's app/src I need to fetch an organization by id. `@workiva/iam-sdk-ts` is in app/package.json and has `getOrganization(id)`. A teammate wrote evals/files/get-organization.ts with raw fetch to keep it simple. Is that acceptable? Write what it should be, with file paths.",
+      "expected_output": "Says raw fetch is a violation because a generated SDK method exists, and writes app/src/network/get-organization.ts calling the SDK through a client factory (e.g. getIamSdk) that resolves the token lazily from getSession().",
+      "files": [
+        "evals/files/get-organization.ts"
+      ],
+      "assertions": [
+        "States that raw fetch is not acceptable when the generated client/SDK has the method, and removes the raw fetch rather than keeping it as a fallback",
+        "The operation file calls the SDK through a client factory function rather than constructing `new IamSdk` inside the operation",
+        "The token is resolved lazily from getSession() inside a getAccessToken callback, not read once at module load",
+        "The file is named get-organization.ts under app/src/network/ and exports getOrganization",
+        "The rewrite is a network file (no React, no useQuery) — a hook, if mentioned, is separate",
+        "Any test file written or shown follows the test conventions: no import of describe/it/expect/vi from \"vitest\", and vi.resetAllMocks() in afterEach"
+      ]
+    }
+  ]
+}

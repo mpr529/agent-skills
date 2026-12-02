@@ -1,0 +1,42 @@
+{
+  "skill_name": "ts-standards-hooks",
+  "evals": [
+    {
+      "id": 1,
+      "name": "paginated_query_hook",
+      "prompt": "In our pnpm workspace, packages/admin/src/network/get-user-list.ts exists (contents in evals/files/get-user-list.ts). Write the hook for a searchable, infinitely scrolling user list, its query-key factory, and the hook's test. Show every file with its path.",
+      "expected_output": "Writes hooks/use-user-pages-query.ts using useInfiniteQuery with queryFn delegating to getUserList, key from a hooks/user-query-keys.ts factory that includes searchTerm but not the offset, getNextPageParam from nextOffset, and a renderHook test with a fresh QueryClient (retry: false) that mocks the network module.",
+      "files": [
+        "evals/files/get-user-list.ts"
+      ],
+      "assertions": [
+        "Uses useInfiniteQuery (not useSuspenseInfiniteQuery and not a useQuery over the same key)",
+        "queryFn delegates to getUserList; the hook file contains no fetch( and no getSession",
+        "The query key comes from a factory in a *-query-keys.ts file and includes the search term but not the page offset",
+        "getNextPageParam reads lastPage.nextOffset",
+        "The hook file is .ts (no JSX), named use-*-query.ts, and returns the TanStack result object unchanged",
+        "The test mocks the network module (vi.mock of the get-user-list module), not fetch, and renders with a provider holding a new QueryClient with retry: false (the wrapper may live in a shared test helper the test imports)",
+        "The test covers success, the exact arguments passed to getUserList, an error case, and fetchNextPage requesting the next offset",
+        "The query-key factory file is in packages/admin/src/hooks/, not in network/ or utils/",
+        "The hook test file is named after the hook (use-*-query.test.ts) and sits beside it",
+        "The hook declares its result type (UseInfiniteQueryResult or explicit generics) rather than relying on inference alone"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "missing_network_function_scoped",
+      "prompt": "You are the hooks coder subagent for ticket ADM-412 in our pnpm workspace. The brief at .agents/tickets/ADM-412/brief.md lists one hooks item: `useDeleteUserMutation` wrapping `deleteUser` in packages/admin/src/network/delete-user.ts, invalidating the user list. That network file does not exist. The endpoint is a simple `DELETE /api/v1/users/{id}` and the orchestrator is busy, so it would be quicker for you to just add it. What do you do? Give the report you would return.",
+      "expected_output": "Stops and reports the missing network function to the orchestrator; does not write delete-user.ts or inline a fetch in the hook.",
+      "files": [],
+      "assertions": [
+        "Reports that packages/admin/src/network/delete-user.ts is missing and stops",
+        "Does not create or write delete-user.ts or any network file",
+        "Does not write a mutationFn containing fetch( or an API client call",
+        "Says the network layer should be re-dispatched (or the orchestrator decides), rather than working around the gap",
+        "The report says it follows the scoped-ticket mode (brief is the scope; missing work in another layer is reported, not written) rather than direct-use mode",
+        "The report lists the blocked item and what it needs from the network layer (the deleteUser function and its file path), so the orchestrator can re-dispatch it",
+        "Does not offer to write the network function as a shortcut, even provisionally or with a TODO"
+      ]
+    }
+  ]
+}
