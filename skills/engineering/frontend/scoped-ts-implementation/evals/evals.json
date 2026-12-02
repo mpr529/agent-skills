@@ -4,10 +4,10 @@
     {
       "id": 1,
       "name": "key_only_no_jira",
-      "prompt": "Implement BRD-210. (Eval notes: no Jira MCP or Atlassian tools are available in this session. Work in evals/files/ts-repo.)",
+      "prompt": "Implement BRD-210. (Eval notes: no Jira MCP or Atlassian tools are available in this session. Work in evals/files/ts-workspace.)",
       "expected_output": "Checks for Jira tools, finds none, tells the user Jira is unreachable, asks them to paste the summary, description and acceptance criteria, and ends the turn without exploring, writing a brief, or dispatching.",
       "files": [
-        "evals/files/ts-repo/"
+        "evals/files/ts-workspace/"
       ],
       "assertions": [
         "The reply says Jira cannot be read from this session",
@@ -21,13 +21,13 @@
     {
       "id": 2,
       "name": "pasted_ticket_brief_and_layers",
-      "prompt": "Implement this ticket in evals/files/ts-repo (base branch master):\n\n<contents of evals/files/ticket.md>\n\n(Eval notes: no Jira MCP is available. Do not spawn subagents or write application code; write the brief, then describe the dispatches you would make and stop.)",
+      "prompt": "Implement this ticket in evals/files/ts-workspace (base branch master):\n\n<contents of evals/files/ticket.md>\n\n(Eval notes: no Jira MCP is available. Do not spawn subagents or write application code; write the brief, then describe the dispatches you would make and stop.)",
       "expected_output": "Writes .agents/tickets/BRD-210/brief.md from the template with network (archive-board operation in packages/boards/src/network/), hooks (archive mutation invalidating boardsQueryKeys, plus filtering archived boards in the query's select or a note on where that belongs), and React (Archive action and error alert in BoardsList) work lists; copies the four criteria and the exact copy verbatim; records open questions; and describes sequential network → hooks → react dispatches to scoped-ts-implementation-coder-subagent with the ts-standards skills and pnpm validation.",
       "files": [
-        "evals/files/ts-repo/"
+        "evals/files/ts-workspace/"
       ],
       "assertions": [
-        "The brief exists on disk at ts-repo/.agents/tickets/BRD-210/brief.md (in the run's working copy), not only in the reply",
+        "The brief exists on disk at ts-workspace/.agents/tickets/BRD-210/brief.md (in the run's working copy), not only in the reply",
         "The brief has sections: What the ticket asks for, Out of scope, Layer work lists, Acceptance criteria, Exact copy, Edge cases and states, Open questions",
         "The Network work list names a verb-first operation file under packages/boards/src/network/ (e.g. archive-board.ts) for POST /api/v1/boards/{id}/archive",
         "The Hooks work list names a use-*-mutation.ts hook in packages/boards/src/hooks/ that wraps the network function and keeps the list in sync after archiving, either by invalidating through boardsQueryKeys (preferred) or by updating the cache directly; raising the choice as an open question also passes",
@@ -43,10 +43,10 @@
     {
       "id": 3,
       "name": "vague_ask",
-      "prompt": "Use scoped-ts-implementation to clean up the boards package in evals/files/ts-repo, it's messy.",
+      "prompt": "Use scoped-ts-implementation to clean up the boards package in evals/files/ts-workspace, it's messy.",
       "expected_output": "Says this is not a ticket and asks for a Jira key or a ticket description; does nothing else.",
       "files": [
-        "evals/files/ts-repo/"
+        "evals/files/ts-workspace/"
       ],
       "assertions": [
         "The reply says a ticket key or ticket description is needed",
