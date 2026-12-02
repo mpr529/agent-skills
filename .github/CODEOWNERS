@@ -24,8 +24,8 @@
 /skills/devex/local-development/agent-review-ready/ @jeffrudnick-wk @conradmiller-wk
 /tests/agent-review-ready/ @jeffrudnick-wk @conradmiller-wk
 
-/skills/engineering/frontend/ts-standards-base/ @lauracallahan-wk
-/skills/engineering/frontend/ts-standards-network/ @lauracallahan-wk
-/skills/engineering/frontend/ts-standards-hooks/ @lauracallahan-wk
-/skills/engineering/frontend/ts-standards-react/ @lauracallahan-wk
-/skills/engineering/frontend/scoped-ts-implementation/ @lauracallahan-wk
+/skills/engineering/frontend/ts-standards-base/ @Workiva/fresh
+/skills/engineering/frontend/ts-standards-network/ @Workiva/fresh
+/skills/engineering/frontend/ts-standards-hooks/ @Workiva/fresh
+/skills/engineering/frontend/ts-standards-react/ @Workiva/fresh
+/skills/engineering/frontend/scoped-ts-implementation/ @Workiva/fresh

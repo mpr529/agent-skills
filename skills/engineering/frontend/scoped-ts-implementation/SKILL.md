@@ -2,7 +2,7 @@
 name: scoped-ts-implementation
 description: Orchestrates the implementation of ONE Jira ticket in a TypeScript React pnpm workspace — taking a Jira ticket key (read through a Jira MCP when it is reachable, locally or in a cloud agent) or a pasted ticket description, stopping to ask for the ticket when it cannot be read, writing the ticket into a brief the subagents read, dispatching the network, hooks, and React layers as separate subagents held to the ts-standards skills, verifying against the acceptance criteria, and deleting the brief at the end. Use when asked to implement, build, or fix a specific ticket, story, or bug in a TypeScript React frontend repo, and when deciding whether a ticket is ready to enter implementation.
 metadata:
-  owner: lauracallahan-wk
+  owner: "@Workiva/fresh"
   version: "1.0.0"
 ---
 

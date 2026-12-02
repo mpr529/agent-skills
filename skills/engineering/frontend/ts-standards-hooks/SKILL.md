@@ -2,7 +2,7 @@
 name: ts-standards-hooks
 description: Definitive standards for the TypeScript React hooks layer in TypeScript pnpm workspaces (an `app/` plus `packages/*`) — every `hooks/` directory under app/src/ and packages/*/src/ — TanStack Query data hooks, query keys, cache invalidation, and hook tests. Use when writing, reviewing, or fixing hooks.
 metadata:
-  owner: lauracallahan-wk
+  owner: "@Workiva/fresh"
   version: "1.0.0"
 ---
 
