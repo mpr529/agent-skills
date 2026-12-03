@@ -81,6 +81,7 @@ def test_defaults_match_reference_contract_values():
     assert defaults["thresholds"] == {
         "continueMaxAttempts": 3,
         "planReviewRounds": 3,
+        "maxArchitecturalQuestions": 10,
     }
     assert defaults["commands"] == {
         "setup": "<setup-command>",
@@ -344,6 +345,51 @@ def test_reviewer_and_capability_accessors(tmp_path):
 
 
 # --------------------------------------------------------------------------- #
+# 6b. The architectural question limit
+# --------------------------------------------------------------------------- #
+
+def test_the_question_limit_defaults_to_ten(tmp_path):
+    """A contract that never mentions the limit gets the documented default."""
+    config = campaign_config.load_config(root=tmp_path)
+
+    assert campaign_config.question_limit(config) == 10
+    assert not hasattr(campaign_config.CampaignConfig, "max_architectural_questions")
+
+
+def test_a_partial_thresholds_block_keeps_the_default_limit(tmp_path):
+    _write_config(tmp_path, {"thresholds": {"planReviewRounds": 5}})
+
+    assert campaign_config.question_limit(campaign_config.load_config(root=tmp_path)) == 10
+
+
+@pytest.mark.parametrize("value", [0, 1, 10, 25])
+def test_the_question_limit_accepts_a_whole_number(tmp_path, value):
+    """Zero is legal: the planner asks only stop-the-line questions."""
+    _write_config(tmp_path, {"thresholds": {"maxArchitecturalQuestions": value}})
+
+    assert campaign_config.question_limit(campaign_config.load_config(root=tmp_path)) == value
+
+
+@pytest.mark.parametrize("value", [-1, 2.5, 10.0, True, False, "10", None, [10]])
+def test_the_question_limit_refuses_anything_but_a_whole_number(tmp_path, value):
+    """``True`` would compare as 1 and ``10.0`` as 10, so both are refused."""
+    _write_config(tmp_path, {"thresholds": {"maxArchitecturalQuestions": value}})
+
+    with pytest.raises(ValueError, match="maxArchitecturalQuestions is"):
+        campaign_config.question_limit(campaign_config.load_config(root=tmp_path))
+
+
+def test_an_unmerged_contract_without_the_limit_gets_the_default():
+    assert campaign_config.question_limit({}) == 10
+    assert campaign_config.question_limit({"thresholds": {}}) == 10
+
+
+def test_the_question_limit_survives_a_thresholds_block_that_is_not_an_object():
+    with pytest.raises(ValueError, match="thresholds is 10"):
+        campaign_config.question_limit({"thresholds": 10})
+
+
+# --------------------------------------------------------------------------- #
 # 7. Unresolved placeholders
 # --------------------------------------------------------------------------- #
 
@@ -431,38 +477,52 @@ def test_unresolved_placeholders_scans_guidance(tmp_path):
 
 
 # --------------------------------------------------------------------------- #
-# 8. Missing required values
+# 8. Reviewers
 # --------------------------------------------------------------------------- #
 
-def test_missing_required_reports_both_reviewers(tmp_path):
-    """Reviewer handles have no sensible default, so they start missing."""
+def test_reviewers_default_to_the_person_who_starts_the_campaign(tmp_path):
+    """Null is a usable value: the campaign asks whoever started it."""
     config = campaign_config.load_config(root=tmp_path)
 
-    assert campaign_config.missing_required(config) == [
-        "reviewers.planApproval",
-        "reviewers.blocked",
-    ]
+    assert campaign_config.invalid_reviewers(config) == []
+    assert campaign_config.CampaignConfig(config).plan_approval_reviewer is None
+    assert campaign_config.CampaignConfig(config).blocked_reviewer is None
 
 
-def test_missing_required_empty_when_reviewers_set(tmp_path):
-    """Setting both handles clears the report."""
+def test_reviewer_handles_are_valid(tmp_path):
     _write_config(
         tmp_path,
         {"reviewers": {"planApproval": "someone-wf", "blocked": "someone-else-wf"}},
     )
 
     config = campaign_config.load_config(root=tmp_path)
-    assert campaign_config.missing_required(config) == []
+    assert campaign_config.invalid_reviewers(config) == []
 
 
-def test_missing_required_treats_blank_as_missing(tmp_path):
-    """A whitespace-only handle is missing, not set."""
+def test_a_blank_reviewer_means_the_person_who_starts_the_campaign(tmp_path):
     _write_config(
         tmp_path, {"reviewers": {"planApproval": "   ", "blocked": "someone-wf"}}
     )
 
+    config = campaign_config.CampaignConfig.load(root=tmp_path)
+    assert campaign_config.invalid_reviewers(config.data) == []
+    assert config.plan_approval_reviewer is None
+    assert config.blocked_reviewer == "someone-wf"
+
+
+@pytest.mark.parametrize("value", [5, True, ["someone-wf"], {"login": "someone-wf"}])
+def test_a_reviewer_that_cannot_be_a_handle_is_invalid(tmp_path, value):
+    _write_config(tmp_path, {"reviewers": {"planApproval": value}})
+
     config = campaign_config.load_config(root=tmp_path)
-    assert campaign_config.missing_required(config) == ["reviewers.planApproval"]
+    assert campaign_config.invalid_reviewers(config) == ["reviewers.planApproval"]
+
+
+def test_a_reviewers_block_that_is_not_an_object_is_invalid(tmp_path):
+    _write_config(tmp_path, {"reviewers": "someone-wf"})
+
+    config = campaign_config.load_config(root=tmp_path)
+    assert campaign_config.invalid_reviewers(config) == ["reviewers"]
 
 
 # --------------------------------------------------------------------------- #
@@ -572,7 +632,11 @@ def test_removed_keys_are_dropped_from_the_merged_contract(tmp_path):
         "campaignPrefix": "integration/dart-to-ts/",
         "prBase": "main",
     }
-    assert config["thresholds"] == {"continueMaxAttempts": 4, "planReviewRounds": 3}
+    assert config["thresholds"] == {
+        "continueMaxAttempts": 4,
+        "planReviewRounds": 3,
+        "maxArchitecturalQuestions": 10,
+    }
     assert "gitNamespace" not in config
     assert "candidates" not in config
 

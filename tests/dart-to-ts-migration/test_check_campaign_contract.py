@@ -4,19 +4,21 @@ Written first (TDD). The verifier answers one question before a campaign starts:
 is this contract usable? It never executes the configured commands, because a
 build command can take minutes and the point is a fast gate at kickoff.
 
-The nine checks are:
+The ten checks are:
 
 1. no unresolved ``<placeholder>`` values,
-2. both reviewer handles set,
-3. ``branches.defaultBranch`` resolves as a ref,
-4. ``branches.prBase`` resolves as a ref,
-5. ``campaignRoot`` exists, or its parent does,
-6. ``oracle.location`` exists, or is null for a repo with no browser tests,
-7. both document lists are set, and every architecture document exists,
-8. every ``docs.guidance`` entry can be read, and
-9. the contract sets no key that no longer does anything.
+2. each reviewer is a GitHub handle, or null for the person who starts the
+   campaign,
+3. ``thresholds.maxArchitecturalQuestions`` is a whole number of 0 or more,
+4. ``branches.defaultBranch`` resolves as a ref,
+5. ``branches.prBase`` resolves as a ref,
+6. ``campaignRoot`` exists, or is only noted as created at registration,
+7. ``oracle.location`` exists, or is null for a repo with no browser tests,
+8. both document lists are set, and every architecture document exists,
+9. every ``docs.guidance`` entry can be read, and
+10. the contract sets no key that no longer does anything.
 
-Checks 7, 8, and 9 can also warn. A warning says the contract works and something
+Checks 8, 9, and 10 can also warn. A warning says the contract works and something
 about it will not age well, so it never changes the exit code.
 """
 
@@ -107,7 +109,7 @@ def test_complete_contract_passes_every_check(tmp_path):
     root = _repo(tmp_path)
     checks = check_campaign_contract.run_checks(root)
 
-    assert len(checks) == 9
+    assert len(checks) == 10
     assert all(check.ok for check in checks), [c.detail for c in checks if not c.ok]
     assert not any(check.warn for check in checks)
 
@@ -121,13 +123,13 @@ def test_complete_contract_exits_zero(tmp_path, capsys):
 # 1. Placeholders
 # --------------------------------------------------------------------------- #
 
-def test_no_contract_file_reports_placeholders_and_reviewers(tmp_path):
-    """The built-in defaults alone are not a usable contract."""
+def test_no_contract_file_reports_placeholders_but_not_reviewers(tmp_path):
+    """The built-in defaults alone are not a usable contract, but who reviews is."""
     root = _repo(tmp_path, config=None)
     names = {check.name for check in _failures(root)}
 
     assert "placeholders" in names
-    assert "reviewers" in names
+    assert "reviewers" not in names
 
 
 def test_placeholder_failure_names_every_key(tmp_path):
@@ -142,16 +144,72 @@ def test_placeholder_failure_names_every_key(tmp_path):
 # 2. Reviewers
 # --------------------------------------------------------------------------- #
 
-def test_missing_reviewer_fails_and_names_the_key(tmp_path):
-    root = _repo(tmp_path, _merge({"reviewers": {"planApproval": None}}))
+def test_null_reviewers_pass_and_say_who_is_asked(tmp_path):
+    root = _repo(tmp_path, _merge({"reviewers": {"planApproval": None, "blocked": None}}))
+    check = _check(root, "reviewers")
+
+    assert check.ok and not check.warn
+    assert check.detail == (
+        "plan approval and blockers go to the person who starts each campaign"
+    )
+
+
+def test_set_reviewers_pass_and_name_each_destination(tmp_path):
+    check = _check(_repo(tmp_path), "reviewers")
+    assert check.detail == "plan approval goes to someone-wf; blockers go to someone-else-wf"
+
+    (tmp_path / "one").mkdir()
+    root = _repo(tmp_path / "one", _merge({"reviewers": {"planApproval": None}}))
+    check = _check(root, "reviewers")
+    assert check.ok
+    assert check.detail == (
+        "plan approval goes to the person who starts each campaign; blockers go "
+        "to someone-else-wf"
+    )
+
+
+def test_a_reviewer_that_is_not_a_handle_fails_and_names_the_key(tmp_path):
+    root = _repo(tmp_path, _merge({"reviewers": {"planApproval": 42}}))
     failure = next(c for c in _failures(root) if c.name == "reviewers")
 
     assert "reviewers.planApproval" in failure.detail
     assert "reviewers.blocked" not in failure.detail
+    assert "null" in failure.action
 
 
 # --------------------------------------------------------------------------- #
-# 3 and 4. Branch refs
+# 3. The architectural question limit
+# --------------------------------------------------------------------------- #
+
+def test_the_default_question_limit_passes_and_says_what_it_means(tmp_path):
+    check = _check(_repo(tmp_path), "questionLimit")
+
+    assert check.ok and not check.warn
+    assert "at most 10 architectural questions" in check.detail
+
+
+def test_a_question_limit_of_zero_passes(tmp_path):
+    """Zero is a choice, not a mistake: only stop-the-line questions are asked."""
+    root = _repo(tmp_path, _merge({"thresholds": {"maxArchitecturalQuestions": 0}}))
+    check = _check(root, "questionLimit")
+
+    assert check.ok and not check.warn
+    assert "asks only stop-the-line questions" in check.detail
+
+
+@pytest.mark.parametrize("value", [-1, 2.5, True, "10", None])
+def test_a_question_limit_that_is_not_a_whole_number_fails(tmp_path, value):
+    root = _repo(tmp_path, _merge({"thresholds": {"maxArchitecturalQuestions": value}}))
+    failures = _failures(root)
+
+    assert [check.name for check in failures] == ["questionLimit"]
+    assert "maxArchitecturalQuestions" in failures[0].detail
+    assert failures[0].action
+    assert check_campaign_contract.main([str(root)]) == 1
+
+
+# --------------------------------------------------------------------------- #
+# 4 and 5. Branch refs
 # --------------------------------------------------------------------------- #
 
 def test_unknown_default_branch_fails(tmp_path):
@@ -182,20 +240,20 @@ def test_remote_tracking_branch_counts_as_resolvable(tmp_path):
 
 
 # --------------------------------------------------------------------------- #
-# 5 and 6. Paths
+# 6 and 7. Paths
 # --------------------------------------------------------------------------- #
 
-def test_missing_campaign_root_parent_fails(tmp_path):
+def test_a_missing_campaign_root_is_a_note(tmp_path):
+    """Planning creates the folder at registration, after the kickoff."""
     root = _repo(tmp_path, _merge({"campaignRoot": "nowhere/near/here"}))
-    failure = next(c for c in _failures(root) if c.name == "campaignRoot")
+    check = next(
+        c for c in check_campaign_contract.run_checks(root) if c.name == "campaignRoot"
+    )
 
-    assert "nowhere/near/here" in failure.detail
-
-
-def test_campaign_root_passes_when_only_the_parent_exists(tmp_path):
-    """A first campaign has not created the slug directory yet."""
-    root = _repo(tmp_path, _merge({"campaignRoot": ".agents/work/items/other"}))
-    assert [c.name for c in _failures(root)] == []
+    assert check.ok and not check.warn
+    assert "nowhere/near/here" in check.detail
+    assert "created at registration" in check.detail
+    assert _failures(root) == []
 
 
 def test_missing_oracle_location_fails(tmp_path):
@@ -242,7 +300,7 @@ def test_a_blank_oracle_fails(tmp_path, location):
 
 
 # --------------------------------------------------------------------------- #
-# 7. Document lists
+# 8. Document lists
 # --------------------------------------------------------------------------- #
 
 def _without_docs() -> dict:
@@ -309,24 +367,24 @@ def test_architecture_written_as_a_string_warns(tmp_path):
 # --------------------------------------------------------------------------- #
 
 def test_failure_exits_one_and_explains_in_plain_language(tmp_path, capsys):
-    root = _repo(tmp_path, _merge({"reviewers": {"planApproval": None}}))
+    root = _repo(tmp_path, _merge({"commands": {"tsCheck": "pnpm -F <ts-package> run check"}}))
 
     assert check_campaign_contract.main([str(root)]) == 1
 
     output = capsys.readouterr().out
-    assert "reviewers.planApproval" in output
+    assert "commands.tsCheck" in output
     # The report tells the reader what to do, not just what is wrong.
     assert "Add" in output or "Set" in output
 
 
 def test_json_report_shape(tmp_path, capsys):
-    root = _repo(tmp_path, _merge({"reviewers": {"blocked": None}}))
+    root = _repo(tmp_path, _merge({"reviewers": {"blocked": ["someone-else-wf"]}}))
 
     assert check_campaign_contract.main([str(root), "--json"]) == 1
 
     report = json.loads(capsys.readouterr().out)
     assert report["ok"] is False
-    assert len(report["checks"]) == 9
+    assert len(report["checks"]) == 10
     failed = [check for check in report["checks"] if not check["ok"]]
     assert [check["name"] for check in failed] == ["reviewers"]
     assert failed[0]["action"]
@@ -375,7 +433,7 @@ def test_a_contract_that_relied_on_the_old_defaults_stops_on_placeholders(tmp_pa
 
 
 # --------------------------------------------------------------------------- #
-# 8. Guidance documents
+# 9. Guidance documents
 # --------------------------------------------------------------------------- #
 
 def _with_guidance(tmp_path: Path, entries, files=()) -> Path:
@@ -461,7 +519,7 @@ def test_guidance_at_the_cap_does_not_warn(tmp_path):
 
 
 # --------------------------------------------------------------------------- #
-# 9. Removed keys
+# 10. Removed keys
 # --------------------------------------------------------------------------- #
 
 def test_removed_keys_warn_and_name_each_one(tmp_path):
