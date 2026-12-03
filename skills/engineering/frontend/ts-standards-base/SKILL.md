@@ -2,7 +2,8 @@
 name: ts-standards-base
 description: Shared foundation for every layer of TypeScript work in TypeScript pnpm workspaces (an `app/` plus `packages/*`) — the cross-cutting code comment, export, logging, and test policy, the package layout and which skill owns each path, and where new and shared code goes. Use alongside the layer skill whenever writing, reviewing, or fixing TypeScript in such a repo, and read it before deciding where a piece of code belongs or how much to comment it.
 metadata:
-  owner: "@Workiva/fresh"
+  owner: lauracallahan-wk
+  backup-owner: fionamatthews-wk
   version: "1.0.0"
 ---
 
@@ -29,9 +30,7 @@ The default should be to leave no comments at all; only add them for cases where
 **A wrong comment is worse than none.** When you change code, update or delete the comments it makes untrue.
 
 #### JSDoc
-JSDoc documents what consumers of a symbol need to know, whether the symbol is internal to its file or exported across file or library boundaries. Write it in the context of the symbol's usage, and keep it opaque to the implementation.
-
-Add a JSDoc block only when the name and signature leave a consumer guessing. Keep it to:
+Add a JSDoc block only when the name, signature, and logic leave a consumer guessing. If absolutely needed, format:
 
 - **What it does**, from the consumer's point of view.
 - **How to use it**, when that is not obvious: what a parameter means beyond its type (units, accepted values, who owns a callback), a required provider, or call order ("Call after the session is initialized").
@@ -50,34 +49,9 @@ JSDoc must not contain:
 - **A restated signature.** `@param` or `@returns` tags that repeat the types, and `Name - description` openers.
 - **A redundant `@example`.** Include one only when it shows usage the sentence cannot.
 
-```ts
-// Bad: name opener, implementation detail, a caller, a negative case, a restated signature
-/**
- * buildBoardHref - Builds the board URL. Reads the base path from the router
- * context and joins it with the board id using `encodeURIComponent`. Used by
- * `BoardCard` and the sidebar. Does not validate the id.
- * @param boardId - the board id
- * @returns the URL
- */
-
-// Good
-/** Returns the app-relative URL for a board, including the deployment base path. */
-```
-
 #### Inline comments
 
-Inline `//` comments are for maintainers. Use one only for a constraint the code cannot show: an ordering requirement, an upstream API quirk, a workaround, or a value another system dictates. Put it on the line it concerns, never in the JSDoc. On a constant, that means on its value, below the JSDoc:
-
-```ts
-/** Design-system stylesheet version loaded from the CDN. */
-const STYLESHEET_VERSION =
-  // Keep in sync with the version the host app pins in its lockfile.
-  "2.2.8";
-```
-
-- **Cross-system constraints.** Name the counterpart and what must match.
-- **Whole-module rationale.** When the reason is why the file exists, use one short `//` at the top of the file.
-- **Tests.** The `it` name carries the intent. Comment only a setup quirk or a step whose purpose isn't clear from the code.
+Inline `//` comments are for maintainers. Use one only for a constraint the code cannot show: an ordering requirement, an upstream API quirk, a workaround, or a value another system dictates. Put it on the line it concerns, never in the JSDoc. 
 
 #### Never write
 
@@ -96,6 +70,8 @@ Ticket work produces a lot of code in a short time, which is exactly when explan
 ### Logging
 
 Never log tokens, and never log to the console unless code runs before `configureLogger()` is called. Logging should be handled through `@workiva/logging`. If a logger does not yet exist for a package, stop and ask if one should be added. Do not add a new logger without confirming.
+
+**Severity:** a violation here is an **Important** finding, not a Critical one. It does not block a layer from advancing, but it is a defect to fix rather than a matter of taste.
 
 ### Exports
 
@@ -137,7 +113,7 @@ export type { HotkeyBinding, HotkeyBindingUi } from "./hotkey-binding";
 - **Respect the dependency graph.** A package imports only the internal packages its `package.json` declares as `workspace:*` dependencies. A library package never imports from the app package, and never imports another package's internals — only the entry points its `package.json` `exports` field publishes (the root barrel, such as `@scope/boards`, or a subpath barrel, such as `@scope/shell/sidebar`).
 - **Exports:** see [Exports](#exports).
 - **Navigation from a library package goes through callback props** supplied by the app, never through the router directly.
-- **Session comes from the workspace's session package** (`getSession()`), called in the function that uses it, at the moment it needs it, so the session is as current as possible when the request is made. Do not read it earlier and pass it down as an argument or prop, or hold it in state.
+- **Session should be as up to date as possible** Calling the session in the function that uses it, at the moment it needs it, so the session is as current as possible when the request is made. Do not read it earlier and pass it down as an argument or prop, or hold it in state.
 
 ## Package layout
 
