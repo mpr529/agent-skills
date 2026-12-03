@@ -43,7 +43,7 @@ from __future__ import annotations
 import datetime
 import re
 from pathlib import Path
-from typing import Any, Dict, List, NamedTuple, Optional
+from typing import Any, Dict, List, NamedTuple, Optional, Set, Type
 
 FRONTMATTER = re.compile(r"\A---\r?\n(.*?)^---\r?\n", re.MULTILINE | re.DOTALL)
 
@@ -406,27 +406,34 @@ class Decisions(NamedTuple):
         return self.meta.get("first_approved")
 
 
-def _parse_meta(text: str, path: Path) -> Dict[str, Any]:
+def parse_meta(
+    text: str,
+    path: Path,
+    required: Set[str],
+    optional: Set[str] = frozenset(),
+    error: Type[Exception] = DecisionError,
+) -> Dict[str, Any]:
+    """Read flat frontmatter that holds the required fields and any optional ones."""
     match = FRONTMATTER.match(text)
     if not match:
-        raise DecisionError("{0}: missing or invalid YAML frontmatter".format(path))
+        raise error("{0}: missing or invalid YAML frontmatter".format(path))
     meta: Dict[str, Any] = {}
     for line in match.group(1).splitlines():
         field = re.fullmatch(r"([a-z_]+):[ \t]*(.*)", line)
         if not field:
-            raise DecisionError("{0}: invalid frontmatter line: {1}".format(path, line))
+            raise error("{0}: invalid frontmatter line: {1}".format(path, line))
         key, value = field.groups()
         if key in meta:
-            raise DecisionError("{0}: duplicate field {1}".format(path, key))
+            raise error("{0}: duplicate field {1}".format(path, key))
         value = value.strip()
         meta[key] = int(value) if value.isdigit() else value
 
-    missing = sorted(DECISION_FIELDS - meta.keys())
-    extra = sorted(meta.keys() - DECISION_FIELDS - OPTIONAL_DECISION_FIELDS)
+    missing = sorted(required - meta.keys())
+    extra = sorted(meta.keys() - required - optional)
     if missing:
-        raise DecisionError("{0}: missing fields: {1}".format(path, ", ".join(missing)))
+        raise error("{0}: missing fields: {1}".format(path, ", ".join(missing)))
     if extra:
-        raise DecisionError(
+        raise error(
             "{0}: unsupported fields: {1}. A newer version of this skill may have "
             "written them. Update the skill at {2}, or run this command from the "
             "agent's copy.".format(
@@ -455,7 +462,7 @@ def read_decisions(campaign: Path) -> Decisions:
     except OSError as error:
         raise DecisionError("{0}: {1}".format(path, error)) from error
 
-    meta = _parse_meta(text, path)
+    meta = parse_meta(text, path, DECISION_FIELDS, OPTIONAL_DECISION_FIELDS)
     if meta["schema_version"] != 2:
         raise DecisionError("{0}: expected schema_version 2".format(path))
     if meta["planning_mode"] not in MODES:
