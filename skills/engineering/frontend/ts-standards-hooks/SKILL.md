@@ -45,9 +45,9 @@ Work outward from the network layer: one data hook per network function.
 - **No JSX.** Hook files are `.ts`, never `.tsx`.
 - **Unwrap with `select`.** The network function returns the response and `select` returns the data subset the component consumes (`select: (response) => response.data`). `select` narrows; it does not convert into a new object type — that is the network layer's responsibility.
 - **Return the entire TanStack result object.** Components need the whole state machine (`isPending`, `isError`, `error`, `data`). Do not reshape it into a bespoke `{ items, loading }` object.
-- **No module-level mutable state.** No `let xxxOverride` with `setXxxForTesting()`.
 - **No reflexive memoization if using React Compiler.** When using React Compiler, do not wrap hook internals in `useMemo` / `useCallback` unless a measured need exists.
 - **Every hook is exported, consumed, and tested.** `knip` fails on an unused hook.
+
 ## Directory layout and naming
 
 ```
@@ -147,7 +147,7 @@ From the repo root, run typecheck, linting, unit tests, depcheck, and formatting
 ```
 pnpm typecheck
 pnpm lint
-pnpm test # double check the comment in `package.json`
+pnpm test # double check the alias in `package.json`
 pnpm depcheck
 pnpm format
 ```

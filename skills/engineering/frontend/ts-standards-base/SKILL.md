@@ -214,7 +214,8 @@ New code targets **80%+ coverage** and must not drop a package below its configu
 All new automated tests run in **Vitest**, using `@testing-library/react` for anything that renders. In every layer:
 
 - Never use conditional logic, including ternaries, in a test. Use matrix testing (`it.each`) where needed.
-- `globals: true` is set; never import `describe`, `it`, `expect`, `vi`, `beforeEach`, or `afterEach` from `"vitest"`.
+- **No module-level mutable state.** No `let xxxOverride` with `setXxxForTesting()`.
+- If `globals: true` is set, never import `describe`, `it`, `expect`, `vi`, `beforeEach`, or `afterEach` from `"vitest"`.
 - `vi.resetAllMocks()` in `afterEach`.
 - Prefer `getByRole()` over `getByTestId()`.
 - Never `user.type()`, which fires an event per keystroke; `user.click()` the input, then `user.paste()` the text.
