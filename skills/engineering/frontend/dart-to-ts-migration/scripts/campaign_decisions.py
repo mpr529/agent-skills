@@ -427,7 +427,11 @@ def _parse_meta(text: str, path: Path) -> Dict[str, Any]:
         raise DecisionError("{0}: missing fields: {1}".format(path, ", ".join(missing)))
     if extra:
         raise DecisionError(
-            "{0}: unsupported fields: {1}".format(path, ", ".join(extra))
+            "{0}: unsupported fields: {1}. A newer version of this skill may have "
+            "written them. Update the skill at {2}, or run this command from the "
+            "agent's copy.".format(
+                path, ", ".join(extra), Path(__file__).resolve().parents[1]
+            )
         )
     return meta
 

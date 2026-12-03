@@ -587,6 +587,18 @@ def test_approval_records_the_first_approval_in_the_decision_log(repo):
     assert "+first_approved: 2026-09-16" in shown
 
 
+def test_approval_accepts_the_question_limit_that_planning_records(repo):
+    """Copies of this command older than 0.7.0 refuse the field."""
+    root, campaign, git = repo
+    text = read(campaign, "DECISIONS.md").replace(
+        "planning_mode: together\n", "planning_mode: together\nquestion_limit: 15\n"
+    )
+    (campaign / "DECISIONS.md").write_text(text, encoding="utf-8")
+    git("commit", "-am", "set the question limit")
+
+    assert approve_it(campaign) == 0
+
+
 def _amend(campaign, git):
     """Return an approved plan to draft and review it again, as an amendment does."""
     baseline = field(read(campaign, "MIGRATION.md"), "modernization_baseline_sha")
