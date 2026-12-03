@@ -174,7 +174,8 @@ class TestGhStub(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("jq"), "jq is required by the stub's --jq")
     def test_review_threads_through_setups_own_jq(self):
-        setup = (fixture_repo.SKILL / "setup.md").read_text(encoding="utf-8")
+        # setup.md sits at the skill root or under references/, depending on the layout.
+        setup = next(fixture_repo.SKILL.rglob("setup.md")).read_text(encoding="utf-8")
         jq = re.search(r"--jq '(\.data\.repository\.pullRequest\.reviewThreads[^']*)'", setup).group(1)
         query = re.search(r"-f query='([^']*)'", setup).group(1)
         code, out, _ = run_stub(self.env, "api", "graphql", "--paginate", "-F", "owner={owner}",
