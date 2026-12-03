@@ -20,15 +20,15 @@ These rules apply to new code. Existing code that breaks them is not a pattern t
 - **A function you edit:** bring it up to standard. Add the tests it is missing and bring its comments up to the [Comments](#comments) standard.
 
 ### Comments
+The default should be to leave no comments at all; only add them for cases where an engineer familiar with these systems would be surprised.
 
-**Audience:** a mid-level engineer familiar with TypeScript, React, Unify, the TanStack family of libraries, and the Vite, Vitest, and Playwright dev tooling. All code should be self-documenting through names and types. The default should be to leave no comments at all; only add them for cases where an engineer familiar with these systems would be surprised.
+**Audience:** a mid-level engineer familiar with TypeScript, React, Unify, the TanStack family of libraries, and the Vite, Vitest, and Playwright dev tooling. All code should be self-documenting through names and types. 
 
 **Be concise.** Say it in a few sentences. A comment that needs more is a smell: the code needs a better name or a smaller function, or the comment covers more than its reader needs.
 
 **A wrong comment is worse than none.** When you change code, update or delete the comments it makes untrue.
 
 #### JSDoc
-
 JSDoc documents what consumers of a symbol need to know, whether the symbol is internal to its file or exported across file or library boundaries. Write it in the context of the symbol's usage, and keep it opaque to the implementation.
 
 Add a JSDoc block only when the name and signature leave a consumer guessing. Keep it to:
@@ -95,10 +95,7 @@ Ticket work produces a lot of code in a short time, which is exactly when explan
 
 ### Logging
 
-Never log tokens, and never log to the console.
-
-- **`packages/*`:** Log through the package's own logger (for example `boardsLogger` for `packages/boards`), a child of `@workiva/logging`. If a logger does not yet exist for a package, stop and ask if one should be added. Do not add a new logger without confirming.
-- **`app/src`:** There is no app-wide logger. Each module creates its own at module scope with `getLogger("<area>")` from `@workiva/logging`, named for the area it logs for (for example `const log = getLogger("intl");` in an `app/src/intl/` module). Reuse the area's existing logger when the module already has one. The only exception to not logging to console is code in `app/src` that runs before `configureLogger()` is called.
+Never log tokens, and never log to the console unless code runs before `configureLogger()` is called. Logging should be handled through `@workiva/logging`. If a logger does not yet exist for a package, stop and ask if one should be added. Do not add a new logger without confirming.
 
 ### Exports
 
@@ -144,7 +141,7 @@ export type { HotkeyBinding, HotkeyBindingUi } from "./hotkey-binding";
 
 ## Package layout
 
-These skills assume a pnpm workspace: the deployable app in `app/` and library packages in `packages/*`. The `ts-standards-*` skills cover `app/src/`, `app/server/`, and every `packages/*/src/`. Code is split into `components/`, `hooks/`, `network/`, and `utils/` (see [Path ownership](#path-ownership) for what each holds). Never use `api/`.
+These skills assume a pnpm workspace: the deployable app in `app/` and library packages in `packages/*`. The `ts-standards-*` skills cover all TS/TSX code. Code is split into `components/`, `hooks/`, `network/`, and `utils/` (see [Path ownership](#path-ownership) for what each holds). Never use `api/`.
 
 ```
   app/server/                         ← app wiring (Nitro server routes)
@@ -236,8 +233,5 @@ All new automated tests run in **Vitest**, using `@testing-library/react` for an
 - Never use conditional logic, including ternaries, in a test. Use matrix testing (`it.each`) where needed.
 - `globals: true` is set; never import `describe`, `it`, `expect`, `vi`, `beforeEach`, or `afterEach` from `"vitest"`.
 - `vi.resetAllMocks()` in `afterEach`.
-- `vi.unstubAllGlobals()` in `afterEach` whenever a test calls `vi.stubGlobal()`.
 - Prefer `getByRole()` over `getByTestId()`.
 - Never `user.type()`, which fires an event per keystroke; `user.click()` the input, then `user.paste()` the text.
-
-**Storybook** is for interactive UI sandbox stories (`*.stories.tsx`), not for new automated UI tests. Never add storybook play tests.
