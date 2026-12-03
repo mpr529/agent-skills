@@ -22,6 +22,18 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 CHECK = HERE / "check.py"
 SKILL_SRC = HERE.parents[1] / "skills" / "devex" / "local-development" / "guided-review"
+
+
+def _p(root, rel):
+    """Real path of a skill file named by its logical name (check.py's `phys`).
+
+    Markdown other than SKILL.md lives in references/; scripts/ and SKILL.md sit
+    at the skill root.
+    """
+    rel = str(rel)
+    if rel == "SKILL.md" or not rel.endswith(".md"):
+        return Path(root) / rel
+    return Path(root) / "references" / rel
 SCENARIOS_SRC = HERE / "auto-mode-scenarios.md"
 
 # One check.py run is seconds (about a minute with F14); a hang should fail, not stall CI.
@@ -358,7 +370,7 @@ class TestF17WatermarkGovernance(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             skill_copy = Path(tmp) / "guided-review"
             shutil.copytree(SKILL_SRC, skill_copy)
-            posting_copy = skill_copy / "posting-to-github.md"
+            posting_copy = _p(skill_copy, "posting-to-github.md")
             original = posting_copy.read_text(encoding="utf-8")
             mutated = original.replace(
                 'assemble --mode auto \\\n'
@@ -380,7 +392,7 @@ class TestF17WatermarkGovernance(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             skill_copy = Path(tmp) / "guided-review"
             shutil.copytree(SKILL_SRC, skill_copy)
-            posting_copy = skill_copy / "posting-to-github.md"
+            posting_copy = _p(skill_copy, "posting-to-github.md")
             original = posting_copy.read_text(encoding="utf-8")
             mutated = original.replace(
                 "gh pr comment <n> --body-file $REVIEW_DIR/post-body.watermarked.md",
@@ -397,7 +409,7 @@ class TestF17WatermarkGovernance(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             skill_copy = Path(tmp) / "guided-review"
             shutil.copytree(SKILL_SRC, skill_copy)
-            posting_copy = skill_copy / "posting-to-github.md"
+            posting_copy = _p(skill_copy, "posting-to-github.md")
             original = posting_copy.read_text(encoding="utf-8")
             mutated = original.replace(
                 "gh pr comment <n> --body-file $REVIEW_DIR/post-body.watermarked.md",
@@ -414,7 +426,7 @@ class TestF17WatermarkGovernance(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             skill_copy = Path(tmp) / "guided-review"
             shutil.copytree(SKILL_SRC, skill_copy)
-            posting_copy = skill_copy / "posting-to-github.md"
+            posting_copy = _p(skill_copy, "posting-to-github.md")
             original = posting_copy.read_text(encoding="utf-8")
             mutated = original.replace(
                 '-X POST -f body="$(cat $REVIEW_DIR/post-body.watermarked.md)" \\\n'
@@ -496,7 +508,7 @@ class TestF4OnePostingMoment(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             skill_copy = Path(tmp) / "guided-review"
             shutil.copytree(SKILL_SRC, skill_copy)
-            target = skill_copy / rel
+            target = _p(skill_copy, rel)
             original = target.read_text(encoding="utf-8")
             mutated = mutate(original)
             self.assertNotEqual(original, mutated, "fixture assumption moved")
@@ -561,7 +573,7 @@ class TestF4OnePostingMoment(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             skill_copy = Path(tmp) / "guided-review"
             shutil.copytree(SKILL_SRC, skill_copy)
-            (skill_copy / "early-post.md").write_text("# Posting part of a pass early\n", encoding="utf-8")
+            (_p(skill_copy, "early-post.md")).write_text("# Posting part of a pass early\n", encoding="utf-8")
             result = _run_check(skill_copy)
         assert_check_fails(self, result, "F4", r"early-post\.md is back")
 
@@ -574,7 +586,7 @@ class TestE10SharedTempPaths(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             skill_copy = Path(tmp) / "guided-review"
             shutil.copytree(SKILL_SRC, skill_copy)
-            target = skill_copy / rel
+            target = _p(skill_copy, rel)
             original = target.read_text(encoding="utf-8")
             mutated = mutate(original)
             self.assertNotEqual(original, mutated, "fixture assumption moved")
@@ -649,7 +661,7 @@ class TestRoundThreePins(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             skill_copy = Path(tmp) / "guided-review"
             shutil.copytree(SKILL_SRC, skill_copy)
-            target = skill_copy / rel
+            target = _p(skill_copy, rel)
             original = target.read_text(encoding="utf-8")
             mutated = mutate(original)
             self.assertNotEqual(original, mutated, "fixture assumption moved")
@@ -733,7 +745,7 @@ class TestPostAuditChecks(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         skill_copy = Path(tmp.name) / "guided-review"
         shutil.copytree(SKILL_SRC, skill_copy)
-        target = skill_copy / rel
+        target = _p(skill_copy, rel)
         original = target.read_text(encoding="utf-8")
         self.assertIn(old, original, f"fixture assumption about {rel} moved")
         target.write_text(original.replace(old, new, 1), encoding="utf-8")
@@ -921,7 +933,10 @@ class TestE12ClaimGuard(unittest.TestCase):
         for path in sorted(SKILL_SRC.rglob("*.md")):
             text = path.read_text(encoding="utf-8")
             for i in range(text.count(self.GUARD)):
-                yield path.relative_to(SKILL_SRC).as_posix(), i
+                refs = SKILL_SRC / "references"
+                logical = (path.relative_to(refs) if path.is_relative_to(refs)
+                           else path.relative_to(SKILL_SRC))
+                yield logical.as_posix(), i
 
     def test_each_unguarded_claim_recipe_fails_e12(self):
         recipes = list(self._recipes())
@@ -932,7 +947,7 @@ class TestE12ClaimGuard(unittest.TestCase):
                 with tempfile.TemporaryDirectory() as tmp:
                     skill_copy = Path(tmp) / "guided-review"
                     shutil.copytree(SKILL_SRC, skill_copy)
-                    target = skill_copy / rel
+                    target = _p(skill_copy, rel)
                     text = target.read_text(encoding="utf-8")
                     idx = -1
                     for _ in range(nth + 1):
@@ -961,7 +976,7 @@ class TestPostAuditPinsEachFailWhenTheirSentenceIsRemoved(unittest.TestCase):
                 with tempfile.TemporaryDirectory() as tmp:
                     skill_copy = Path(tmp) / "guided-review"
                     shutil.copytree(SKILL_SRC, skill_copy)
-                    target = skill_copy / rel
+                    target = _p(skill_copy, rel)
                     text = target.read_text(encoding="utf-8")
                     match = re.search(pattern, text, re.S)
                     self.assertIsNotNone(match, "pin does not match the unmutated skill")
@@ -1001,7 +1016,7 @@ class TestReReviewReviewPinsEachFailWhenTheirSentenceIsRemoved(unittest.TestCase
                 with tempfile.TemporaryDirectory() as tmp:
                     skill_copy = Path(tmp) / "guided-review"
                     shutil.copytree(SKILL_SRC, skill_copy)
-                    target = skill_copy / rel
+                    target = _p(skill_copy, rel)
                     text = target.read_text(encoding="utf-8")
                     match = re.search(pattern, text, re.S)
                     self.assertIsNotNone(match, "pin does not match the unmutated skill")

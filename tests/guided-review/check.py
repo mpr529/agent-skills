@@ -33,18 +33,58 @@ EDITOR_INSTRUCTION_FILES = frozenset({"AGENTS.md", "CLAUDE.md"})
 FENCE = re.compile(r"^\s*(```|~~~)")
 
 
+REFS = SKILL / "references"
+
+
+def phys(rel):
+    """The real path of a skill file named by its logical name.
+
+    Every markdown file except SKILL.md lives in references/, but the checks, the
+    layer table and the invariants name them without that prefix (`workflow.md`,
+    `aspects/qa-review.md`), because that is how the skill's own prose names
+    them. Anything that is not markdown (scripts/) is addressed from the root.
+    """
+    if isinstance(rel, Path):
+        return rel
+    if rel == "SKILL.md" or not rel.endswith(".md"):
+        return SKILL / rel
+    return REFS / rel
+
+
+def logical(path):
+    """Inverse of `phys`: the logical name of a path inside the skill, else None."""
+    path = Path(path).resolve()
+    if path == (SKILL / "SKILL.md").resolve():
+        return "SKILL.md"
+    try:
+        return path.relative_to(REFS.resolve()).as_posix()
+    except ValueError:
+        return None
+
+
 def read(rel):
-    path = rel if isinstance(rel, Path) else SKILL / rel
-    return path.read_text(encoding="utf-8")
+    return phys(rel).read_text(encoding="utf-8")
 
 
 def md_files():
-    """Every markdown file in the skill, as paths relative to the skill root."""
+    """Every markdown file in the skill, by logical name (see `phys`)."""
     # AGENTS.md and CLAUDE.md are instructions for people editing the skill, not
     # skill content the model reads at run time, so they are outside the layer
     # table, the budgets and the link sweep.
-    return sorted(p.relative_to(SKILL).as_posix() for p in SKILL.rglob("*.md")
-                  if p.name not in EDITOR_INSTRUCTION_FILES)
+    names = [p.relative_to(REFS).as_posix() for p in REFS.rglob("*.md")]
+    if (SKILL / "SKILL.md").is_file():
+        names.append("SKILL.md")
+    return sorted(names)
+
+
+def stray_md_files():
+    """Markdown in the skill root other than SKILL.md and the editor files.
+
+    References live in references/; a file left beside SKILL.md is invisible to
+    md_files(), so A6 reports it rather than letting it dodge the layer table.
+    """
+    return sorted(p.name for p in SKILL.glob("*.md")
+                  if p.name != "SKILL.md" and p.name not in EDITOR_INSTRUCTION_FILES)
 
 
 def outside_fences(text):
@@ -87,21 +127,18 @@ SAME_FILE_LINK = re.compile(r"\]\((#[^)\s]+)\)")
 def links(rel):
     """Yield (lineno, abs_path, display, anchor_or_None) for one file.
 
-    `display` is the path relative to the skill root where the target is inside
-    it, and the literal link text where it is not -- links out of the skill (to
+    `display` is the logical name where the target is a skill file, and the
+    literal link text where it is not -- links out of the skill (to
     the design doc, say) are legal and are checked on disk instead.
     """
-    base = (SKILL / rel).parent
+    base = phys(rel).parent
     for n, line in outside_fences(read(rel)):
         for m in LINK.finditer(line):
             target = (base / m.group(1)).resolve()
-            try:
-                display = target.relative_to(SKILL).as_posix()
-            except ValueError:
-                display = m.group(1)
+            display = logical(target) or m.group(1)
             yield n, target, display, (m.group(2)[1:] if m.group(2) else None)
         for m in SAME_FILE_LINK.finditer(line):
-            yield n, (SKILL / rel).resolve(), rel, m.group(1)[1:]
+            yield n, phys(rel).resolve(), rel, m.group(1)[1:]
 
 
 # ---------------------------------------------------------------- reporting
@@ -176,6 +213,9 @@ def check_manifest(r):
     basenames = {Path(p).name for p in actual}
     clean = True
 
+    for stray in stray_md_files():
+        r.fail("A6", f"{stray} sits beside SKILL.md -- supporting markdown belongs in references/")
+        clean = False
     for rel in sorted(actual):
         if rel.startswith("aspects/"):
             if "aspects/*.md" not in listed:
@@ -280,7 +320,7 @@ def head_sizes():
     sizes = {}
     for rel in md_files():
         try:
-            res = subprocess.run(["git", "cat-file", "-s", f"HEAD:{prefix}/{rel}"],
+            res = subprocess.run(["git", "cat-file", "-s", f"HEAD:{prefix}/{phys(rel).relative_to(SKILL).as_posix()}"],
                                  capture_output=True, text=True, cwd=str(root), timeout=30)
             if res.returncode == 0:
                 sizes[rel] = int(res.stdout.strip())
@@ -307,7 +347,7 @@ def budget_rows():
     rows = []
     for label, files in BUDGETS:
         files = files if files else md_files()
-        size = sum((SKILL / f).stat().st_size for f in files)
+        size = sum(phys(f).stat().st_size for f in files)
         was = (sum(at_head[f] for f in files)
                if at_head and all(f in at_head for f in files) else None)
         rows.append((label, size, was))
@@ -348,7 +388,7 @@ def check_workflow_split(r):
                       "workflow.md, which that pass reads at the setup stop")
         clean = False
 
-    if not (SKILL / "workflow.md").is_file():
+    if not phys("workflow.md").is_file():
         r.fail("A11", "workflow.md is missing")
         return
 
@@ -422,7 +462,7 @@ def check_gates_split(r):
     that replaces a gate silently still loads the gate.
     """
     clean = True
-    if not (SKILL / "gates.md").is_file():
+    if not phys("gates.md").is_file():
         r.fail("A12", "gates.md is missing")
         return
 
@@ -675,7 +715,7 @@ def check_review_payload_tool(r):
         clean = False
 
     posting_rel = "posting-to-github.md"
-    if not (SKILL / posting_rel).is_file():
+    if not phys(posting_rel).is_file():
         r.fail("F13", f"{posting_rel} is missing")
         return
     text = read(posting_rel)
@@ -772,7 +812,7 @@ def check_anchor_verification(r):
         clean = False
 
     for rel, expected in ANCHOR_CALL_SITES:
-        if not (SKILL / rel).is_file():
+        if not phys(rel).is_file():
             r.fail("F18", f"{rel} is missing")
             clean = False
             continue
@@ -1100,7 +1140,7 @@ def check_watermark(r):
         clean = False
 
     posting_rel = "posting-to-github.md"
-    if not (SKILL / posting_rel).is_file():
+    if not phys(posting_rel).is_file():
         r.fail("F17", f"{posting_rel} is missing")
         clean = False
     else:
@@ -1131,7 +1171,7 @@ def check_watermark(r):
             clean = False
 
     skill_rel = "SKILL.md"
-    if not (SKILL / skill_rel).is_file():
+    if not phys(skill_rel).is_file():
         r.fail("F17", f"{skill_rel} is missing")
         clean = False
     else:
@@ -1164,7 +1204,7 @@ def check_watermark(r):
             r.fail("F3", f"{rel}: a coverage-map recipe is back -- Gate 1 posts nothing")
             clean = False
     # F4: a pass has one posting moment. The early-post machinery stays deleted.
-    if (SKILL / "early-post.md").is_file():
+    if phys("early-post.md").is_file():
         r.fail("F4", "early-post.md is back -- a pass has one posting moment")
         clean = False
     # Unanchored on purpose: the sections this replaced were headed with a backticked
@@ -1182,7 +1222,7 @@ def check_watermark(r):
             r.fail("F4", f"{rel}: early-post machinery is back -- a pass has one posting moment")
             clean = False
     gates_rel = "gates.md"
-    if not (SKILL / gates_rel).is_file():
+    if not phys(gates_rel).is_file():
         r.fail("F17", f"{gates_rel} is missing")
         clean = False
     else:
@@ -1205,7 +1245,7 @@ def check_watermark(r):
             clean = False
 
     workflow_rel = "workflow.md"
-    if not (SKILL / workflow_rel).is_file():
+    if not phys(workflow_rel).is_file():
         r.fail("F17", f"{workflow_rel} is missing")
         clean = False
     else:
@@ -1218,7 +1258,7 @@ def check_watermark(r):
             clean = False
 
     setup_rel = "setup.md"
-    if not (SKILL / setup_rel).is_file():
+    if not phys(setup_rel).is_file():
         r.fail("F17", f"{setup_rel} is missing")
         clean = False
     else:
@@ -1240,7 +1280,7 @@ def check_watermark(r):
             clean = False
 
     rereview_rel = "re-review.md"
-    if not (SKILL / rereview_rel).is_file():
+    if not phys(rereview_rel).is_file():
         r.fail("F17", f"{rereview_rel} is missing")
         clean = False
     else:
@@ -1388,7 +1428,7 @@ PHRASES = [
     # Step 5's bulk offer is a question in a file auto mode reads unchanged; an
     # orchestrator answering it itself would curate before the audit does.
     ("B15", "workflow.md",
-     r"Under \[explicit auto-mode activation\]\(SKILL\.md#explicit-auto-mode-activation\) the offer is\s+not made",
+     r"Under \[explicit auto-mode activation\]\(\.\./SKILL\.md#explicit-auto-mode-activation\) the offer is\s+not made",
      "auto mode does not make step 5's bulk offer, so the audit sees the full post-prune slate"),
     ("B15", "scripts/review_payload.py", r"AUTO_WITHHELD_STATUS\s*=",
      "auto withheld status is a named constant"),
@@ -2680,7 +2720,7 @@ def check_no_shared_tmp(r):
 
 def check_phrases(r):
     for cid, rel, pattern, meaning in PHRASES:
-        if (SKILL / rel).exists() and re.search(pattern, read(rel), re.S):
+        if phys(rel).exists() and re.search(pattern, read(rel), re.S):
             r.ok(cid, f"{rel}: {meaning}")
         else:
             r.fail(cid, f"{rel}: {meaning} -- /{pattern}/ no longer matches")

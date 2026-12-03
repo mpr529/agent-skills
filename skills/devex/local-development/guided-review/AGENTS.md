@@ -11,4 +11,6 @@ Before your first edit to this directory, read in full:
 After every edit run `python3 tests/guided-review/check.py` (seconds), and before pushing
 `python3 -m unittest discover -s tests/guided-review` (about a minute). Never edit `check.py`
 to turn a red run green; change the skill, or change `invariants.md` and `check.py` together.
-Every `.md` file here must be in `SKILL.md`'s layer table, so do not add files casually.
+Supporting markdown lives in `references/` (aspect files in `references/aspects/`); only `SKILL.md`
+sits at the skill root. Every `.md` file there must be in `SKILL.md`'s layer table, so do not add
+files casually.
