@@ -71,7 +71,7 @@ jobs:
             if [ -f "${dir}conftest.py" ]; then
               # Only suites known to be xdist-safe run in parallel.
               case "$dir" in
-                tests/guided-review/) par="-n auto --dist worksteal" ;;
+                tests/guided-review/) par="-n 4 --dist worksteal" ;;
                 *) par="" ;;
               esac
               python3 -m pytest "$dir" -q $par || rc=1

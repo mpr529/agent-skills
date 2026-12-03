@@ -1,7 +1,8 @@
 """Its presence makes CI run this directory with pytest instead of unittest (see
-.github/workflows/ci.yml), which also passes `-n auto --dist worksteal` here to spread the
+.github/workflows/ci.yml), which also passes `-n 4 --dist worksteal` here (a fixed count: `-n auto` counts the CI host's cores, not the
+runner's share, and started 70+ workers that crashed) to spread the
 suite across processes with pytest-xdist. Run it the same way locally:
-`python3 -m pytest tests/guided-review -q -n auto --dist worksteal`; without the flags it runs
+`python3 -m pytest tests/guided-review -q -n 4 --dist worksteal`; without the flags it runs
 serially and needs no xdist.
 
 The slow tests copy the skill into their own `tempfile.TemporaryDirectory()` and point
