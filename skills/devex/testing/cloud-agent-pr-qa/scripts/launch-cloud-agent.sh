@@ -30,8 +30,14 @@ if [[ "$print_prompt" == 0 && -z "${CURSOR_API_KEY:-}" ]]; then
   exit 3
 fi
 
+# Pass this to curl as `--config <(auth_config)` rather than an -H argument, so the key never
+# shows up in the process list. printf is a builtin, so it doesn't leak the key either.
+auth_config() {
+  printf 'header = "Authorization: Bearer %s"\n' "${CURSOR_API_KEY}"
+}
+
 if [[ "$pr_url" == "--list-models" ]]; then
-  curl -sS --fail-with-body -H "Authorization: Bearer ${CURSOR_API_KEY}" "${API}/models"
+  curl -sS --fail-with-body --config <(auth_config) "${API}/models"
   exit 0
 fi
 
@@ -123,7 +129,7 @@ fi
 # The API's own default model can be invalid, so always send one. Without a model argument, use
 # whichever model the API currently aliases as `opus-latest`.
 if [[ -z "$model" ]]; then
-  model=$(curl -sS --fail -H "Authorization: Bearer ${CURSOR_API_KEY}" "${API}/models" 2>/dev/null |
+  model=$(curl -sS --fail --config <(auth_config) "${API}/models" 2>/dev/null |
     jq -r 'first(.items[] | select((.aliases // []) | index("opus-latest")) | .id) // empty' 2>/dev/null) || true
   if [[ -z "$model" ]]; then
     model="claude-opus-5-5"
@@ -131,17 +137,18 @@ if [[ -z "$model" ]]; then
   fi
 fi
 
+# The prompt and body go through stdin because they're too big for a command-line argument.
 post_agent() {
-  local repo_entry="$1" body
-  body=$(jq -n \
-    --arg prompt "$prompt" \
-    --arg model "$model" \
-    --argjson repo "$repo_entry" \
-    '{prompt: {text: $prompt}, model: {id: $model}, repos: [$repo], autoCreatePR: false}')
-  curl -sS --fail-with-body -X POST "${API}/agents" \
-    -H "Authorization: Bearer ${CURSOR_API_KEY}" \
-    -H "Content-Type: application/json" \
-    -d "$body"
+  local repo_entry="$1"
+  printf '%s' "$prompt" |
+    jq -Rs \
+      --arg model "$model" \
+      --argjson repo "$repo_entry" \
+      '{prompt: {text: .}, model: {id: $model}, repos: [$repo], autoCreatePR: false}' |
+    curl -sS --fail-with-body -X POST "${API}/agents" \
+      --config <(auth_config) \
+      -H "Content-Type: application/json" \
+      --data-binary @-
 }
 
 error_code() {

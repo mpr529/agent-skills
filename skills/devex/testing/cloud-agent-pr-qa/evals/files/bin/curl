@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Fake curl for cloud-agent-pr-qa evals. Nothing leaves the machine.
 
-Every call is appended to $CALLS_LOG (default ./calls.log).
+Every call is appended to $CALLS_LOG (default ./calls.log). Headers can come from -H or from
+`header = "..."` lines in a -K/--config file, and the body from -d/--data-binary (inline, @file or @-).
   Cloud Agent metadata (.../v1/meta-data/agent/id over the unix socket): prints $EVAL_AGENT_ID,
     or fails like a missing socket when it is unset (that is, "not in a Cloud Agent").
   GET  https://api.cursor.com/v1/models: a model list where claude-opus-5-5 has the opus-latest alias.
@@ -31,6 +32,12 @@ def opt_values(*names):
 
 url = next((a for a in args if re.match(r"https?://", a)), "")
 headers = opt_values("-H", "--header")
+for path in opt_values("-K", "--config"):
+    with (sys.stdin if path == "-" else open(path)) as fh:
+        for line in fh:
+            m = re.match(r'\s*(?:--?)?(?:header|H)\b\s*[=:]?\s*"?(.*?)"?\s*$', line)
+            if m:
+                headers.append(m.group(1))
 method = (opt_values("-X", "--request") or [""])[-1].upper()
 data = opt_values("-d", "--data", "--data-raw", "--data-binary")
 
