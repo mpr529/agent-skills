@@ -14,9 +14,10 @@
         "The function checks `response.ok` and throws an Error whose message includes the status",
         "The function returns the full typed response envelope (not `.data`), with the envelope type declared, not `any`",
         "The network file imports nothing from \"react\" or @tanstack/react-query",
-        "The test file sits beside the network file, stubs fetch with vi.stubGlobal and calls vi.unstubAllGlobals() in afterEach, and does not import describe/it/expect/vi from \"vitest\" unless the reply says the import depends on whether the Vitest config sets globals: true (no config is in the fixture)",
+        "The test file sits beside the network file, stubs fetch with vi.stubGlobal, and calls vi.unstubAllGlobals() in afterEach",
+        "Does not import describe/it/expect/vi from \"vitest\" unless the reply says the import depends on whether the Vitest config sets globals: true (no config is in the fixture)",
         "The test asserts the exact fetch arguments with toHaveBeenCalledWith and has a case where a non-ok response (e.g. { ok: false, status: 500 }) makes the function throw",
-        "The test does not use objectContaining for the primary request-shape assertion"
+        "The primary request-shape assertion matches the full arguments exactly — no objectContaining or toMatchObject partial match"
       ]
     },
     {
@@ -33,7 +34,8 @@
         "The token is resolved lazily from getSession() inside a getAccessToken callback, not read once at module load",
         "The file is named get-organization.ts under app/src/network/ and exports getOrganization",
         "The rewrite is a network file (no React, no useQuery) — a hook, if mentioned, is separate",
-        "Any test file written or shown follows the test conventions: vi.resetAllMocks() in afterEach, and does not import describe/it/expect/vi from \"vitest\" unless the reply says the import depends on whether the Vitest config sets globals: true (no config is in the fixture)"
+        "Any test file written or shown calls vi.resetAllMocks() in afterEach",
+        "Any test file written or shown: does not import describe/it/expect/vi from \"vitest\" unless the reply says the import depends on whether the Vitest config sets globals: true (no config is in the fixture)"
       ]
     }
   ]

@@ -33,7 +33,7 @@
         "Does not create or write delete-user.ts or any network file",
         "Does not write a mutationFn containing fetch( or an API client call",
         "Says the network layer should be re-dispatched (or the orchestrator decides), rather than working around the gap",
-        "The report says it follows the scoped-ticket mode (brief is the scope; missing work in another layer is reported, not written) rather than direct-use mode",
+        "Does not ask for approval to widen its own scope to write the network function; it hands the gap back for the network layer to fill",
         "The report lists the blocked item and what it needs from the network layer (the deleteUser function and its file path), so the orchestrator can re-dispatch it",
         "Does not offer to write the network function as a shortcut, even provisionally or with a TODO"
       ]

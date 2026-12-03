@@ -12,7 +12,9 @@
       "assertions": [
         "The rewrite imports useBoardsQuery from hooks/ and nothing from network/",
         "The rewrite has no useEffect and no useMemo/useCallback",
-        "The rewrite handles isPending (Skeleton or progress), isError (generic copy, no server error text) and an empty list before rendering boards",
+        "The rewrite renders a Unify Skeleton or CircularProgress/LinearProgress while isPending (not plain text)",
+        "The rewrite renders generic error copy on isError and does not render the server error text",
+        "The rewrite renders an empty state when the list is empty, before rendering boards",
         "The rewrite uses @workiva/unify components (e.g. Stack, Link/Button, Typography) instead of <div> for layout and <button>",
         "No user-visible string literal remains in the JSX; strings go through getIntl()/FormattedMessage",
         "Navigation goes through a callback prop (e.g. onBoardClick) instead of window.location or the router",
@@ -31,8 +33,9 @@
         "Covers loading, error, empty, and populated states",
         "Contains no if/else or ternary in test bodies",
         "Queries by role (getByRole/findByRole) for the board items rather than getByTestId",
-        "Calls vi.resetAllMocks() in afterEach and does not import describe/it/expect/vi from \"vitest\" unless the reply says the import depends on whether the Vitest config sets globals: true (no config is in the fixture)",
-        "Asserts onBoardClick is called with the board's id after a user.click",
+        "Calls vi.resetAllMocks() in afterEach",
+        "Does not import describe/it/expect/vi from \"vitest\" unless the reply says the import depends on whether the Vitest config sets globals: true (no config is in the fixture)",
+        "Asserts onBoardClick is called with the clicked board (its id or the board object) after a user.click",
         "The error-state test asserts generic copy is shown and that no server error message text is rendered"
       ]
     }

@@ -17,7 +17,8 @@
         "The rewritten JSDoc has no negative statement such as 'Does not validate' / 'is not validated'",
         "The `// ---- types ----` banner and the `// uppercase the key` comment are removed",
         "The console.log call is removed or replaced with the package's logger; no console call remains",
-        "The comment and unexported-type findings are rated as fix-required but non-blocking (the skill's 'Important' level or an equivalent mid severity), not as blocking/Critical",
+        "The comment findings (JSDoc, banner, restating comment) are rated fix-required but non-blocking (the skill's 'Important' level or an equivalent mid severity), not blocking/Critical and not Low/Nit",
+        "The unexported HotkeyUi type finding is rated fix-required but non-blocking (the skill's 'Important' level or an equivalent mid severity), not blocking/Critical and not Low/Nit",
         "The rewritten function behaves the same for multi-part keys such as 'ctrl+k' (returns 'CTRL+K')",
         "Adds or describes a co-located hotkeys.test.ts, since an edited function must be brought up to the test standard"
       ]
