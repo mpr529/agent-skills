@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Starts a Cursor Cloud Agent that QAs the given PR. The prompt carries the whole skill and its
 # recorder scripts, because personal skills aren't available in Cloud Agents.
-# Usage: launch-cloud-agent.sh <pr-url> [model-id]
+# Usage: launch-cloud-agent.sh <pr-url> [model-id]   (the model defaults to the latest Claude Opus)
 #        launch-cloud-agent.sh --list-models
 #        launch-cloud-agent.sh --print-prompt <pr-url>
 # Needs CURSOR_API_KEY (https://cursor.com/dashboard/api), curl, and jq.
@@ -9,7 +9,7 @@
 # The results comment @mentions QA_REQUESTER_GITHUB (a GitHub login), or `git config github.user`.
 # QA_EXTRA_INSTRUCTIONS, if set, is added to the agent's prompt (e.g. setup hints from the requester).
 # If Cursor can't look up the PR (it's often rate-limited), it launches on the PR's head commit instead.
-# Rate limits are retried in rounds 3 minutes apart for up to QA_LAUNCH_MAX_WAIT seconds (default 2700).
+# Rate limits are retried in rounds 3 minutes apart for up to QA_LAUNCH_MAX_WAIT seconds (default 600).
 # Exit codes: 1 = an error waiting won't fix, 2 = bad arguments, 3 = no API key, 4 = still rate-limited.
 set -euo pipefail
 
@@ -23,8 +23,7 @@ if [[ "${1:-}" == "--print-prompt" ]]; then
 fi
 
 pr_url="${1:-}"
-# The API's own default model can be invalid, so always send one.
-model="${2:-claude-opus-5-5}"
+model="${2:-}"
 
 if [[ "$print_prompt" == 0 && -z "${CURSOR_API_KEY:-}" ]]; then
   echo "error: CURSOR_API_KEY is not set. Create a key at https://cursor.com/dashboard/api and export it." >&2
@@ -121,6 +120,17 @@ if [[ "$print_prompt" == 1 ]]; then
   exit 0
 fi
 
+# The API's own default model can be invalid, so always send one. Without a model argument, use
+# whichever model the API currently aliases as `opus-latest`.
+if [[ -z "$model" ]]; then
+  model=$(curl -sS --fail -H "Authorization: Bearer ${CURSOR_API_KEY}" "${API}/models" 2>/dev/null |
+    jq -r 'first(.items[] | select((.aliases // []) | index("opus-latest")) | .id) // empty' 2>/dev/null) || true
+  if [[ -z "$model" ]]; then
+    model="claude-opus-5-5"
+    echo "Couldn't look up the latest Claude Opus; using ${model}." >&2
+  fi
+fi
+
 post_agent() {
   local repo_entry="$1" body
   body=$(jq -n \
@@ -199,7 +209,7 @@ fail_launch() {
 
 # GitHub's org-wide rate limits on Cursor often last several minutes, longer than the backoff in
 # `launch`, so keep running whole rounds until one gets through.
-max_wait="${QA_LAUNCH_MAX_WAIT:-2700}"
+max_wait="${QA_LAUNCH_MAX_WAIT:-600}"
 round_delay=180
 deadline=$(( SECONDS + max_wait ))
 round=1

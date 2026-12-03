@@ -61,7 +61,7 @@ QA_REQUESTER_GITHUB=<login> "<this skill's directory>/scripts/launch-cloud-agent
 
 ### Run it in the background
 
-With rate limits, the script can take up to 45 minutes, which is longer than most agents let a foreground command run. Start it in the background and wait on its output until it prints the JSON with the agent's `url`, or exits:
+With rate limits, the script can take up to 10 minutes, which is longer than most agents let a foreground command run. Start it in the background and wait on its output until it prints the JSON with the agent's `url`, or exits:
 
 - **Cursor (CLI or IDE):** start it with `block_until_ms: 0`, then wait with `AwaitShell` and a pattern on `"url"`.
 - **Claude Code:** start it with the Bash tool's `run_in_background: true`, then check its output with `BashOutput` until the JSON appears.
@@ -75,9 +75,9 @@ With rate limits, the script can take up to 45 minutes, which is longer than mos
 
 ### How the script behaves
 
-- **Model:** the script defaults to `claude-opus-5-5`. Only pass a different ID if the user asked for one; `launch-cloud-agent.sh --list-models` lists the valid IDs.
-- **Rate limits:** GitHub often rate-limits Cursor for the whole Workiva org for several minutes. The script retries in rounds for up to 45 minutes (`QA_LAUNCH_MAX_WAIT`, in seconds), falling back to launching on the PR's head commit with `startingRef`, and prints a line per round. Tell the user it's waiting out a GitHub rate limit, then keep waiting.
-- **Exit code 4** means it was still rate-limited after 45 minutes. Run it again, once. Only if that run also exits with 4, tell the user the launch failed and include the last API error.
+- **Model:** the script defaults to the latest Claude Opus, the model the Cursor API aliases as `opus-latest`. Only pass a different ID if the user asked for one; `launch-cloud-agent.sh --list-models` lists the valid IDs.
+- **Rate limits:** GitHub often rate-limits Cursor for the whole Workiva org for several minutes. The script retries in rounds for up to 10 minutes (`QA_LAUNCH_MAX_WAIT`, in seconds), falling back to launching on the PR's head commit with `startingRef`, and prints a line per round. Tell the user it's waiting out a GitHub rate limit, then keep waiting.
+- **Exit code 4** means it was still rate-limited after 10 minutes. Run it again, once. Only if that run also exits with 4, tell the user the launch failed and include the last API error.
 - **Exit code 1** means an error that waiting won't fix, such as an invalid model or a PR that doesn't exist. Read the API error and fix what you can before giving up: for example, pick a valid ID from `--list-models`, or correct the PR URL. If you can't fix it, tell the user the API error and stop.
 - **Result:** the script prints the new agent's `id` and `url`, and whether it fell back to `startingRef`. Reply with the URL and say that the agent will post the results on the PR, then stop.
 - **Prompt:** the PR comment credits the requester as `git config user.name`, or `QA_REQUESTED_BY` if set, and the results comment @mentions `QA_REQUESTER_GITHUB`. `--print-prompt <pr-url>` shows exactly what the script sends.
@@ -113,9 +113,7 @@ Say "and videos" only if videos apply. Otherwise say "and the requests and respo
 
 `<requester>` is the person named in your prompt's "This QA was requested by ..." line. If your prompt doesn't name anyone, use "A Cursor Cloud Agent is QAing this PR." instead of guessing. Write their name without an `@` here; only the final comment mentions them, so they get one notification, when the results are ready.
 
-**Check the comment right after posting it.** Fetch the comment you just posted (`gh api repos/<owner>/<repo>/issues/<number>/comments --jq '.[-1].body'`, or the GitHub MCP equivalent) and confirm it starts with `**AI (` and contains the "Follow along" link. If it doesn't, for example because it starts with `$file:` or is empty, post the corrected full comment right away. Start it with a one-line note asking readers to ignore the broken comment above it, and tell the user in chat that the broken one needs deleting by hand, since your GitHub access may not allow you to delete it.
-
-If every option fails with a permissions error, keep going with the QA. In that case, put the final comment in chat instead and tell the user why: the Cloud Agent's GitHub token can't write comments. A `GH_TOKEN` runtime secret fixes that.
+If every option fails with a permissions error, stop without QAing anything, since the PR comments are how the requester gets the results. Tell the user in chat that the Cloud Agent's GitHub token can't write PR comments, and that a `GH_TOKEN` runtime secret with write access fixes that.
 
 ## 2. Work out what the PR should do
 
@@ -124,7 +122,7 @@ Read the PR title and description, any linked Jira tickets (use the `atlassian` 
 - Every behavior the PR description or ticket promises.
 - Edge cases the diff clearly handles, such as invalid input, empty states, editing an existing value, going back and forward, reloading, or permissions.
 - State that has to survive navigation. When the diff adds component-local state, such as a flag, a "touched" or "edited" marker, or a draft value, to something that can unmount (a wizard step, a tab, a conditionally rendered panel, or a dialog that closes and reopens), read how the parent renders it. If it unmounts, add a check that goes forward and back, or switches away and back, and then uses the state.
-- One or two nearby behaviors the diff could plausibly break.
+- Nearby behaviors the diff could plausibly break.
 
 When the expected behavior is ambiguous, pick the most reasonable reading and state that assumption in the final comment. Don't stop to ask.
 
@@ -561,9 +559,7 @@ If step 2 found nothing left to QA beyond what CI covers, post this short commen
 <One or two sentences on why: what the PR changes, and which CI checks or tests cover it, with links to the tests pinned to the PR head SHA.> <If any CI check is failing or still running, say which one.>
 ```
 
-**Check the comment right after posting it.** This is required, for the full results comment and the CI-only one, before you do anything else. Fetch the comment you just posted (`gh api repos/<owner>/<repo>/issues/<number>/comments --jq '.[-1].body'`, or the GitHub MCP equivalent) and confirm it starts with `**AI (` and contains the `**Verdict:` line. If it doesn't, for example because it starts with `$file:` or is empty, post the corrected full comment right away. Start it with a one-line note asking readers to ignore the broken comment above it, and tell the user in chat that the broken one needs deleting by hand, since your GitHub access may not allow you to delete it.
-
-After the check passes, get the comment's URL so you can give it to the user:
+After posting, get the comment's URL so you can give it to the user:
 
 ```bash
 gh api repos/<owner>/<repo>/issues/<number>/comments --jq '.[-1].html_url'
