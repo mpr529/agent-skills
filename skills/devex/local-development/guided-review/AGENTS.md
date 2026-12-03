@@ -9,6 +9,6 @@ Before your first edit to this directory, read in full:
 [`editing.md`](../../../../tests/guided-review/editing.md), all in `tests/guided-review/`.
 
 After every edit run `python3 tests/guided-review/check.py` (seconds), and before pushing
-`python3 -m unittest discover -s tests/guided-review` (about a minute). Never edit `check.py`
+`python3 -m pytest tests/guided-review -q` (parallel via pytest-xdist, about 30s; `python3 -m unittest discover -s tests/guided-review` runs it serially in about 80s). Never edit `check.py`
 to turn a red run green; change the skill, or change `invariants.md` and `check.py` together.
 Every `.md` file here must be in `SKILL.md`'s layer table, so do not add files casually.

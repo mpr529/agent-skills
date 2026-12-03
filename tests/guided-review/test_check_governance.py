@@ -944,40 +944,61 @@ class TestE12ClaimGuard(unittest.TestCase):
 
 
 
+def _assert_pin_goes_red_when_its_text_is_removed(tc, cid, rel, pattern, meaning):
+    """Delete exactly the text a phrase pin matches, in a throwaway copy of the skill, and
+    require that pin, and that pin's own message, to go red."""
+    with tempfile.TemporaryDirectory() as tmp:
+        skill_copy = Path(tmp) / "guided-review"
+        shutil.copytree(SKILL_SRC, skill_copy)
+        target = skill_copy / rel
+        text = target.read_text(encoding="utf-8")
+        match = re.search(pattern, text, re.S)
+        tc.assertIsNotNone(match, "pin does not match the unmutated skill")
+        target.write_text(text[:match.start()] + text[match.end():], encoding="utf-8")
+        result = _run_check(skill_copy)
+        tc.assertRegex(
+            result.stdout,
+            rf"FAIL\s+{cid} {re.escape(rel)}: {re.escape(meaning)} -- ",
+            result.stdout[-800:],
+        )
+
+
+def _add_one_test_per_pin(cls, pins):
+    """One test method per pin rather than one test looping over them with subTest.
+
+    Each pin costs a full check.py run, so a loop is a single multi-second test that
+    pytest-xdist cannot split across workers. Generating the methods keeps the class a plain
+    unittest.TestCase, so `python3 -m unittest discover` still runs them (serially)."""
+    for index, (cid, rel, pattern, meaning) in enumerate(pins):
+        def test(self, cid=cid, rel=rel, pattern=pattern, meaning=meaning):
+            _assert_pin_goes_red_when_its_text_is_removed(self, cid, rel, pattern, meaning)
+        slug = re.sub(r"\W+", "_", f"{cid}_{rel}")
+        test.__name__ = f"test_pin_{index:02d}_{slug}_goes_red_when_its_text_is_removed"
+        test.__doc__ = f"{cid} {rel}: {meaning}"
+        setattr(cls, test.__name__, test)
+
+
+_CHECK = _load_check_module()
+
+
 class TestPostAuditPinsEachFailWhenTheirSentenceIsRemoved(unittest.TestCase):
     """A pin nobody has watched fail is not a check. For every phrase pin added by the
     post-merge audit work, delete exactly the text it matches and require that pin, and
-    that pin's own message, to go red."""
+    that pin's own message, to go red. One generated test per pin, below."""
 
-    IDS = {"B20", "B21", "E11", "E12", "F22", "F23", "F24"}
+    def test_the_audit_pins_are_present(self):
+        self.assertGreaterEqual(len(_AUDIT_PINS), 20, "expected the audit pins to be present")
 
-    def test_every_pin_goes_red_when_its_own_text_is_removed(self):
-        check = _load_check_module()
-        pins = [p for p in check.PHRASES
-                if p[0] in self.IDS and isinstance(p[1], str)]
-        self.assertGreaterEqual(len(pins), 20, "expected the audit pins to be present")
-        for cid, rel, pattern, meaning in pins:
-            with self.subTest(pin=f"{cid} {rel}: {meaning}"):
-                with tempfile.TemporaryDirectory() as tmp:
-                    skill_copy = Path(tmp) / "guided-review"
-                    shutil.copytree(SKILL_SRC, skill_copy)
-                    target = skill_copy / rel
-                    text = target.read_text(encoding="utf-8")
-                    match = re.search(pattern, text, re.S)
-                    self.assertIsNotNone(match, "pin does not match the unmutated skill")
-                    target.write_text(text[:match.start()] + text[match.end():],
-                                      encoding="utf-8")
-                    result = _run_check(skill_copy)
-                    self.assertRegex(
-                        result.stdout,
-                        rf"FAIL\s+{cid} {re.escape(rel)}: {re.escape(meaning)} -- ",
-                        result.stdout[-800:],
-                    )
+
+_AUDIT_PIN_IDS = {"B20", "B21", "E11", "E12", "F22", "F23", "F24"}
+_AUDIT_PINS = [p for p in _CHECK.PHRASES if p[0] in _AUDIT_PIN_IDS and isinstance(p[1], str)]
+_add_one_test_per_pin(TestPostAuditPinsEachFailWhenTheirSentenceIsRemoved, _AUDIT_PINS)
 
 
 class TestReReviewReviewPinsEachFailWhenTheirSentenceIsRemoved(unittest.TestCase):
     """Each pin added in answer to the second review of the re-review PR goes red when
-    exactly the text it matches is removed, and says which pin it was."""
+    exactly the text it matches is removed, and says which pin it was. One generated test
+    per pin, below."""
 
     MEANINGS = (
         "the rm -rf sits inside the guarded branch",
@@ -991,28 +1012,16 @@ class TestReReviewReviewPinsEachFailWhenTheirSentenceIsRemoved(unittest.TestCase
         "on a labelled PR a rebase still posts row two",
     )
 
-    def test_every_pin_goes_red_when_its_own_text_is_removed(self):
-        check = _load_check_module()
-        pins = [p for p in check.PHRASES
-                if isinstance(p[1], str) and p[3].startswith(self.MEANINGS)]
-        self.assertEqual(len(pins), len(self.MEANINGS), [p[3] for p in pins])
-        for cid, rel, pattern, meaning in pins:
-            with self.subTest(pin=f"{cid} {rel}: {meaning}"):
-                with tempfile.TemporaryDirectory() as tmp:
-                    skill_copy = Path(tmp) / "guided-review"
-                    shutil.copytree(SKILL_SRC, skill_copy)
-                    target = skill_copy / rel
-                    text = target.read_text(encoding="utf-8")
-                    match = re.search(pattern, text, re.S)
-                    self.assertIsNotNone(match, "pin does not match the unmutated skill")
-                    target.write_text(text[:match.start()] + text[match.end():],
-                                      encoding="utf-8")
-                    result = _run_check(skill_copy)
-                    self.assertRegex(
-                        result.stdout,
-                        rf"FAIL\s+{cid} {re.escape(rel)}: {re.escape(meaning)} -- ",
-                        result.stdout[-800:],
-                    )
+    def test_every_meaning_names_exactly_one_pin(self):
+        self.assertEqual(len(_REREVIEW_PINS), len(self.MEANINGS), [p[3] for p in _REREVIEW_PINS])
+
+
+_REREVIEW_PINS = [
+    p for p in _CHECK.PHRASES
+    if isinstance(p[1], str)
+    and p[3].startswith(TestReReviewReviewPinsEachFailWhenTheirSentenceIsRemoved.MEANINGS)
+]
+_add_one_test_per_pin(TestReReviewReviewPinsEachFailWhenTheirSentenceIsRemoved, _REREVIEW_PINS)
 
 
 class TestNamedConfigFileExclusion(unittest.TestCase):
