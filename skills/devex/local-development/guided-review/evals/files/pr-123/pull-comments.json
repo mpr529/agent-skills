@@ -1,0 +1,18 @@
+[
+  {"id": 5001, "node_id": "PRRC_kwDOfixture5001", "pull_request_review_id": 4001,
+   "path": "retry/client.go", "line": 18, "original_line": 18, "side": "RIGHT",
+   "commit_id": "1dcb686cabf0276724687286936867b998acfff8",
+   "original_commit_id": "1dcb686cabf0276724687286936867b998acfff8",
+   "user": {"login": "alice-reviewer", "type": "User"},
+   "body": "Retry covers 5xx but a 429 with Retry-After is still unhandled.",
+   "created_at": "2026-11-02T12:00:00Z",
+   "html_url": "https://github.com/acme/widgets/pull/123#discussion_r5001"},
+  {"id": 5002, "node_id": "PRRC_kwDOfixture5002", "pull_request_review_id": 4002,
+   "path": "retry/client.go", "line": 13, "original_line": 13, "side": "RIGHT",
+   "commit_id": "1dcb686cabf0276724687286936867b998acfff8",
+   "original_commit_id": "1dcb686cabf0276724687286936867b998acfff8",
+   "user": {"login": "github-actions[bot]", "type": "Bot"},
+   "body": "Coverage for this file dropped by 2%.",
+   "created_at": "2026-11-02T12:05:00Z",
+   "html_url": "https://github.com/acme/widgets/pull/123#discussion_r5002"}
+]

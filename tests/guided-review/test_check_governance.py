@@ -845,14 +845,28 @@ class TestEvalsManifest(unittest.TestCase):
                     self.assertTrue(e.get(key), f"eval {e['id']} has no {key}")
                 self.assertGreaterEqual(len(e["assertions"]), 3)
 
-    def test_every_named_fixture_exists_and_is_used(self):
+    def test_every_fixture_exists_and_is_used(self):
+        # A scenario directory and the repository tree it names are used as a whole: the
+        # eval harness serves every file in them, not only the ones an eval lists.
         named = {f for e in self.evals for f in e["files"]}
         for rel in named:
             with self.subTest(fixture=rel):
                 self.assertTrue((SKILL_SRC / rel).is_file(), rel)
+        scenarios = {Path(rel).parts[2] for rel in named}
+        trees = {json.loads((self.root / "files" / s / "scenario.json").read_text(encoding="utf-8"))["tree"]
+                 for s in scenarios}
+        used = tuple(f"evals/files/{s}/" for s in scenarios) + tuple(f"evals/files/repos/{t}/" for t in trees)
         on_disk = {p.relative_to(SKILL_SRC).as_posix()
                    for p in (self.root / "files").rglob("*") if p.is_file()}
-        self.assertEqual(set(), on_disk - named, "fixtures no eval names")
+        self.assertEqual(set(), {p for p in on_disk if not p.startswith(used)}, "fixtures no eval uses")
+
+    def test_each_eval_names_at_most_one_scenario_and_its_scenario_json(self):
+        for e in self.evals:
+            with self.subTest(eval=e["id"]):
+                dirs = {Path(f).parts[2] for f in e["files"]}
+                self.assertLessEqual(len(dirs), 1, dirs)
+                for d in dirs:
+                    self.assertIn(f"evals/files/{d}/scenario.json", e["files"])
 
     def test_json_fixtures_parse(self):
         for path in (self.root / "files").rglob("*.json"):
@@ -908,8 +922,8 @@ class TestEvalsManifest(unittest.TestCase):
         self.assertEqual(self._positive(all_absences + ["The review opens with the lead-in"]),
                          ["The review opens with the lead-in"])
 
-    def test_evals_one_to_nine_are_all_present(self):
-        self.assertEqual(sorted(e["id"] for e in self.evals), list(range(1, 10)))
+    def test_evals_one_to_ten_are_all_present(self):
+        self.assertEqual(sorted(e["id"] for e in self.evals), list(range(1, 11)))
 
 
 class TestE12ClaimGuard(unittest.TestCase):

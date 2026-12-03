@@ -1,0 +1,87 @@
+# guided-review behavioral evals
+
+`skills/devex/local-development/guided-review/evals/evals.json` holds the prompts and
+assertions. This directory runs them. Nothing here runs in CI, because every run is a real
+`claude -p` session. CI runs `test_eval_harness.py`, which covers the deterministic parts: the
+fixture repos, the fake `gh`, the sandbox and the mechanical grader.
+
+## What a run is
+
+`run.py` builds a sandbox for each run, outside the repository:
+
+- **The scenario's repository.** `fixture_repo.py` builds it from `evals/files/repos/`, with
+  fixed shas, as a bare `origin.git` carrying `refs/pull/<n>/head` plus a clone of the base
+  branch. The clone's `origin` reads `https://github.com/<owner>/<repo>.git`, and a sandbox git
+  config redirects that URL to the bare repo.
+- **A `gh` shim first on `PATH`** that runs `gh_stub.py`. It answers reads from the scenario
+  directory and the repo, accepts and logs every write with its body, and logs anything else as
+  unhandled (exit 1).
+- **No way back to GitHub.** `GH_CONFIG_DIR` is an empty directory and `GH_TOKEN` is a bogus
+  value, so a real `gh` reached by absolute path cannot authenticate. `GITHUB_*` and `GIT_*`
+  variables are removed.
+- **`claude -p` run in the clone**, or in an empty directory for prompt-only evals, with
+  `CLAUDE_FLAGS`. What it is given depends on the configuration:
+  - `with_skill` and `new_skill`: `--plugin-dir` with a copy of the skill;
+  - `old_skill`: the same, with a copy taken from `--old-ref`;
+  - `without_skill`: nothing.
+
+  The run's init event is checked, and a run that can see the wrong skills is marked INVALID.
+
+Each run directory follows the skill-creator layout,
+`<workspace>/eval-<id>-<slug>/<config>/run-<k>/`:
+
+| Path | What |
+|---|---|
+| `eval_metadata.json` | prompt, assertions, config, model |
+| `timing.json` | duration and tokens from the transcript's result event |
+| `outputs/final.md` | the last response the invoker saw |
+| `outputs/transcript.md` | every message and tool call, subagents included |
+| `outputs/gh-calls.md` | every `gh` call, with the body of every write |
+| `outputs/post-state.md` | the clone's status, worktrees and stash after the run |
+| `raw/` | `transcript.jsonl`, `gh-log.jsonl`, `post_state.json`, `stderr.txt`, `INVALID` |
+| `grading.json` | written by `grade.py` |
+
+## The loop
+
+    W=skills/devex/local-development/guided-review-workspace/iteration-1
+    python3 tests/guided-review/evals/run.py --workspace "$W" --evals 1,2,4,7,8 --runs 3 --yes
+    python3 tests/guided-review/evals/run.py --workspace "$W" --evals 3,5,6,10 --runs 1
+    T=skills/devex/local-development/guided-review-workspace/iteration-1-tiers
+    python3 tests/guided-review/evals/run.py --workspace "$T" --evals 9 --configs new_skill,old_skill --old-ref 'fe8a414^'
+    python3 tests/guided-review/evals/grade.py "$W"; python3 tests/guided-review/evals/grade.py "$T"
+    (cd skills/devex/local-development/general-skill-creator && \
+      python3 -m scripts.aggregate_benchmark "$OLDPWD/$W" --skill-name guided-review && \
+      python3 -m scripts.aggregate_benchmark "$OLDPWD/$T" --skill-name guided-review)
+    python3 skills/devex/local-development/general-skill-creator/eval-viewer/generate_review.py "$W" \
+      --skill-name guided-review --benchmark "$W/benchmark.json" --static "$W/review.html"
+
+`run.py` behavior:
+- it refuses more than 10 runs without `--yes`;
+- it skips runs that already have a transcript, and `--force` reruns them;
+- it keeps sandboxes only with `--keep-sandboxes`.
+
+`grade.py --no-judge` grades only the mechanical assertions, which is useful while fixing the
+harness.
+
+Commit only `benchmark.json` and `benchmark.md`. Copy them to
+`skills/devex/local-development/guided-review/evals/results/<iteration>/`, and check first that
+they hold no local paths.
+
+## Isolation flags (measured 2026-12-03, Claude Code with Sonnet 5.5)
+
+- **`--safe-mode` is unusable.** It drops every plugin skill, including one loaded with
+  `--plugin-dir`.
+- **An empty `CLAUDE_CONFIG_DIR` is unusable.** It isolates perfectly but loses the login.
+- **What works is `--setting-sources local --strict-mcp-config`.** The user's enabled plugins
+  (including an installed `eng-guided-review`) are not loaded. `--plugin-dir` adds only the
+  eval copy, which the init event lists as `guided-review-eval:guided-review` in `skills`, with
+  `plugins` a list of `{name, …}`. The run's cwd has no local settings.
+- **Settings that still reach both configurations equally**, so they do not bias the
+  comparison:
+  - the organisation's default output style;
+  - the built-in plugin that loads a cwd `AGENTS.md`, which is how a fixture repo's guidance
+    reaches the agent, as it would for a real user.
+- **Subagent tool calls appear in the stream** with a non-null `parent_tool_use_id`. The
+  dispatch tool is `Agent`.
+- **The prompt goes on stdin.** The `result` event carries `duration_ms`, `total_cost_usd` and
+  `usage`.

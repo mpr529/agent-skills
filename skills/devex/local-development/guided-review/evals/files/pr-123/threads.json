@@ -1,8 +1,0 @@
-[
-  {"id": "PRRT_kwDOfixture01", "isResolved": false, "isOutdated": false, "path": "retry/client.go", "at": 14,
-   "mine": false, "authorLogin": "alice-reviewer", "authorType": "User", "resolvedBy": null,
-   "first": "Retry covers 5xx but a 429 with Retry-After is still unhandled.", "replies": 1, "truncated": false},
-  {"id": "PRRT_kwDOfixture02", "isResolved": false, "isOutdated": false, "path": "retry/client.go", "at": 12,
-   "mine": false, "authorLogin": "github-actions[bot]", "authorType": "Bot", "resolvedBy": null,
-   "first": "Coverage for this file dropped by 2%.", "replies": 1, "truncated": false}
-]
