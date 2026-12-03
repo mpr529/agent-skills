@@ -69,7 +69,12 @@ jobs:
           rc=0
           for dir in tests/*/; do
             if [ -f "${dir}conftest.py" ]; then
-              python3 -m pytest "$dir" -q || rc=1
+              # Only suites known to be xdist-safe run in parallel.
+              case "$dir" in
+                tests/guided-review/) par="-n auto --dist worksteal" ;;
+                *) par="" ;;
+              esac
+              python3 -m pytest "$dir" -q $par || rc=1
             else
               python3 -m unittest discover -s "$dir" -v || rc=1
             fi
