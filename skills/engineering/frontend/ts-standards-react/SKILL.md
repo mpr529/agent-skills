@@ -42,7 +42,7 @@ Then read the package's `hooks/` and shared type modules that are needed for thi
 - **Every user-visible string is internationalized.** No literals in JSX.
 - **No dead code.** No commented-out JSX, unused imports, or placeholder TODOs. `knip` enforces this.
 - **Avoid `useEffect`.** Prefer event handlers for user-driven effects, TanStack Query for data, plain expressions for derived values.
-- **Library/app boundary.** All navigation from a library package goes through callback props (for example `onBack`, `onBoardClick`) that the consuming app supplies, typically from its router.
+- **Library/app boundary.** All navigation from a library package goes through callback props that the consuming app supplies, typically from its router.
 - **Never work around another layer's gap.** A component never fetches or inlines a missing hook. Under a scoped ticket, a missing hook or network function gets reported, not built, even when it is on the brief — the owning layer is re-dispatched to write it. In direct use, write it to the owning layer's skill when the request covers it; otherwise report it. UX outside your work list is reported, not built.
 
 ## Decomposition

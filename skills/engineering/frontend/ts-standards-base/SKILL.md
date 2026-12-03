@@ -59,7 +59,7 @@ Inline `//` comments are for maintainers. Use one only for a constraint the code
 - **Section banners.** `// ---- helpers ----`, `// === Types ===`, and other decorative dividers.
 - **Provenance.** `// ported from roles_service_impl.dart`, `// was rolesReducer`, `// per ABC-1234`, `// AC2:`. It is stale the moment the ticket closes.
 - **Task commentary.** Anything that only makes sense alongside the current story or PR: what changed, what is planned next, notes to the reviewer, and time-relative words such as "for now" or "currently". It belongs in the PR description. When the reason behind a choice still holds after the PR merges, it is a constraint: state it on the line as a fact about the code ("`to` would escape the query string"), not as the story of the change.
-- **Past behavior.** How this code, or the Dart code it replaced, used to work. Describe the code as it is now. A constraint a live system still imposes is not past behavior; state it as an inline comment (see [Inline comments](#inline-comments)).
+- **Past behavior.** How this code, or the Dart code it replaced, used to work. Describe the code as it is now. A constraint a live system still imposes is not past behavior.
 - **That something matches other code** as a description ("mirrors `X`", "same as the Files page"). If the two must change together, write it as a constraint instead.
 - **Commented-out code**, and any `TODO` without a ticket reference. A ticketed `TODO` is an inline comment on the code it concerns, never part of JSDoc.
 
