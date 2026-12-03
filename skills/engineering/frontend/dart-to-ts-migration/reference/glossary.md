@@ -69,8 +69,9 @@ finishing means. A human owns it.
 **Freeze** — write something into the plan so it cannot change without a new
 approval.
 
-**Named approval** — a specific person approves, by name and date, in writing.
-Not a thumbs-up, and never the agent.
+**Named approval** — a specific person approves the current plan revision, in
+the agent's conversation or with the approval command, which records their name
+and the date. The agent does not approve its own plan.
 
 **Plan revision** — approved plans are numbered. Changing an approved plan
 creates the next revision and needs another approval.

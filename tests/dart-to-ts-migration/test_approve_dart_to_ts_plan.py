@@ -1,12 +1,12 @@
-"""Tests for ``approve_dart_to_ts_plan`` (the human approval command).
+"""Tests for ``approve_dart_to_ts_plan`` (the plan approval command).
 
 Approval is the safety property the whole methodology rests on, so these tests
 are mostly about refusing. The command must not approve a plan that has not been
 reviewed, that changed after review, that still has open findings, or that is
 not itself complete.
 
-The override path matters too: a human who disagrees with a finding records that
-decision in their own commit, rather than the agent recording it for them.
+The override path matters too: an approver who disagrees with a finding has
+that decision recorded under their name, in the approval commit.
 """
 
 import re
@@ -782,7 +782,7 @@ def test_reopening_a_guided_decision_refuses_the_approval(repo, capsys):
     )
     out = capsys.readouterr().out
     assert "Sent D4 back" in out
-    assert out.rstrip().endswith("Push the branch now, so the agent sees what you sent back.")
+    assert out.rstrip().endswith("Push the branch now, so the agent sees what was sent back.")
     assert git("log", "-1", "--format=%s") == "dart-to-ts(widgets): reopen D4"
     assert not git("status", "--porcelain")
 

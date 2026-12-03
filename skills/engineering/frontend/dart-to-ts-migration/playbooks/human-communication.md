@@ -129,8 +129,11 @@ pull request description, rather than by a link.
 
 ### How to approve
 
-The commands, ready to copy, with the real branch, campaign directory, and
-skill path when you know them:
+When the approver is in this conversation, ask them to approve here, and say
+that you then run the approval command in their name. To send a decision back,
+or to accept a finding instead of fixing it, they name it and give a reason.
+Otherwise, give the commands, ready to copy, with the real branch, campaign
+directory, and skill path when you know them:
 
 ```bash
 git fetch origin <branch>
