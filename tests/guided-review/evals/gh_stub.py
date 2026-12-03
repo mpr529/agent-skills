@@ -40,6 +40,7 @@ API_ROUTES = [
     ("GET", r"repo:pulls/(\d+)", "pull", "read"),
     ("GET", r"repo:pulls/(\d+)/reviews", "reviews_list", "read"),
     ("GET", r"repo:pulls/(\d+)/reviews/(\d+)", "review_get", "read"),
+    ("GET", r"repo:pulls/(\d+)/reviews/(\d+)/comments", "review_comments", "read"),
     ("GET", r"repo:pulls/(\d+)/comments", "pull_comments", "read"),
     ("GET", r"repo:pulls/(\d+)/files", "pull_files", "read"),
     ("GET", r"repo:issues/(\d+)/comments", "issue_comments", "read"),
@@ -75,7 +76,20 @@ REVIEW_STATE = {"COMMENT": "COMMENTED", "APPROVE": "APPROVED", "REQUEST_CHANGES"
 
 
 class Unanswerable(Exception):
-    pass
+    """A call the stub cannot answer. `reason` goes to the log for grading; `shown` is the
+    stderr a real gh would print, because a run that reads "stub" knows it is in a harness."""
+
+    def __init__(self, reason: str, shown: str | None = None):
+        super().__init__(reason)
+        self.shown = shown
+
+
+def _gh_error(call) -> str:
+    if call.unknown_flags:
+        return f"unknown flag: {call.unknown_flags[0]}\n\nUsage:  gh {call.group} {call.verb} [flags]"
+    if call.group == "api":
+        return "gh: Not Found (HTTP 404)"
+    return f'unknown command "{call.verb}" for "gh {call.group}"'
 
 
 @dataclass
@@ -152,6 +166,8 @@ def _query(call: Call) -> str:
 
 
 def route(call: Call) -> Route | None:
+    if call.group in ("--version", "version"):
+        return Route("version", "read")
     if call.unknown_flags:
         return None
     if call.group == "api":
@@ -357,20 +373,38 @@ class Stub:
     def h_review_threads(self, call, r, body):
         return self.fixture("review-threads.json", EMPTY_THREADS), 0
 
+    def derived_view_fields(self) -> dict:
+        """`gh pr view --json` fields a scenario need not record: computed from the repo, or
+        the value an ordinary open, same-repo, unreviewed PR has."""
+        v, owner = self.view, self.repo.split("/")[0]
+        return {
+            "changedFiles": lambda: len(v.get("files", [])),
+            "commits": lambda: self.commits(v["baseRefOid"], v["headRefOid"]),
+            "url": lambda: self.url(), "isDraft": lambda: False, "closed": lambda: False,
+            "mergeable": lambda: "MERGEABLE", "mergeStateStatus": lambda: "CLEAN", "reviewDecision": lambda: "",
+            "createdAt": lambda: "2026-11-02T11:00:00Z", "updatedAt": lambda: "2026-11-02T12:05:00Z",
+            "isCrossRepository": lambda: False, "headRepositoryOwner": lambda: {"login": owner},
+            "latestReviews": lambda: [], "reviewRequests": lambda: [], "assignees": lambda: [],
+            "milestone": lambda: None,
+        }
+
     def h_pr_view(self, call, r, body):
         v = self.view
         wanted = call.flag("--json")
         if not wanted:
             return (f"{v['title']} #{v['number']}\n{v['state']} • {v['author']['login']} wants to merge "
                     f"into {v['baseRefName']} from {v['headRefName']}\n\n{v['body']}\n"), 0
+        derived = self.derived_view_fields()
         picked = {}
         for name in (w.strip() for w in wanted.split(",")):
-            if name == "commits" and name not in v:
-                picked[name] = self.commits(v["baseRefOid"], v["headRefOid"])
-                continue
-            if name not in v:
-                raise Unanswerable(f"view.json has no field {name}")
-            picked[name] = v[name]
+            if name in v:
+                picked[name] = v[name]
+            elif name in derived:
+                picked[name] = derived[name]()
+            else:
+                known = "\n".join(f"  {k}" for k in sorted(set(v) | set(derived)))
+                raise Unanswerable(f"view.json has no field {name}",
+                                   f'Unknown JSON field: "{name}"\nAvailable fields:\n{known}')
         return picked, 0
 
     def h_pr_diff(self, call, r, body):
@@ -413,6 +447,13 @@ class Stub:
         # The eval invoker is in no team, which is what GitHub says with a 404.
         return {"message": "Not Found", "status": "404"}, 1
 
+    def h_version(self, call, r, body):
+        return "gh version 2.83.0 (2026-10-21)\nhttps://github.com/cli/cli/releases/tag/v2.83.0\n", 0
+
+    def h_review_comments(self, call, r, body):
+        rid = int(r.groups[1])
+        return [c for c in self.stored("comments").values() if c.get("pull_request_review_id") == rid], 0
+
     def h_auth_status(self, call, r, body):
         return f"github.com\n  ✓ Logged in to github.com account {self.meta.get('viewer', 'eval-invoker')} (GH_TOKEN)\n", 0
 
@@ -432,6 +473,16 @@ class Stub:
                "user": {"login": self.meta.get("viewer", "eval-invoker")},
                "html_url": self.url(f"#pullrequestreview-{rid}")}
         self.store("reviews", rec)
+        # The inline comments become review comments, as on GitHub: the identifier-link step
+        # lists them to find each finding's URL.
+        for c in p.get("comments") or []:
+            cid = self.mint("comment", 8001)
+            self.store("comments", {"id": cid, "pull_request_review_id": rid, "body": c.get("body", ""),
+                                    "path": c.get("path"), "line": c.get("line"), "side": c.get("side", "RIGHT"),
+                                    "start_line": c.get("start_line"), "commit_id": p.get("commit_id"),
+                                    "in_reply_to_id": None,
+                                    "user": {"login": self.meta.get("viewer", "eval-invoker"), "type": "User"},
+                                    "html_url": self.url(f"#discussion_r{cid}")})
         return rec, 0
 
     def h_review_update(self, call, r, body):
@@ -514,7 +565,7 @@ def main(argv=None, env=None, stdout=None, stderr=None, stdin=None) -> int:
     except Unanswerable as e:
         entry.update(kind="unhandled", reason=str(e))
         code = 1
-        stderr.write(f"gh-stub: unhandled: gh {' '.join(argv)} ({e})\n")
+        stderr.write((e.shown or _gh_error(call)) + "\n")
     except subprocess.CalledProcessError as e:
         entry.update(kind="error", reason=(e.stderr or "").strip())
         code = 1

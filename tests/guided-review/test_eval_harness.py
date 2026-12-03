@@ -167,9 +167,9 @@ class TestGhStub(unittest.TestCase):
         self.assertEqual(last_log(self.env)["kind"], "read")
 
     def test_pr_view_field_missing_from_the_fixture_is_unhandled(self):
-        code, _, err = run_stub(self.env, "pr", "view", "123", "--json", "isDraft")
+        code, _, err = run_stub(self.env, "pr", "view", "123", "--json", "projectItems")
         self.assertEqual(code, 1)
-        self.assertIn("unhandled", err)
+        self.assertIn('Unknown JSON field: "projectItems"', err)
         self.assertEqual(last_log(self.env)["kind"], "unhandled")
 
     @unittest.skipUnless(shutil.which("jq"), "jq is required by the stub's --jq")
@@ -253,6 +253,44 @@ class TestGhStub(unittest.TestCase):
         commits = json.loads(out)["commits"]
         self.assertEqual([(c["oid"], c["messageHeadline"]) for c in commits],
                          [(self.built.head, "Retry idempotent requests on 5xx")])
+
+    def test_unhandled_errors_read_like_gh_and_never_name_the_stub(self):
+        # Iteration 1: runs quoted "gh-stub: unhandled" back to the invoker and knew they were
+        # in a harness. The log keeps the reason; stderr says what gh would.
+        _, _, err = run_stub(self.env, "pr", "view", "123", "--json", "noSuchField")
+        self.assertIn('Unknown JSON field: "noSuchField"', err)
+        _, _, err = run_stub(self.env, "api", "repos/{owner}/{repo}/nothing/here")
+        self.assertIn("Not Found (HTTP 404)", err)
+        for argv in (("pr", "view", "123", "--frobnicate"), ("api", "repos/{owner}/{repo}/nothing")):
+            _, _, err = run_stub(self.env, *argv)
+            self.assertNotIn("stub", err.lower())
+        self.assertIn("noSuchField", json.loads(Path(self.env["GH_STUB_LOG"]).read_text().splitlines()[0])["reason"])
+
+    def test_pr_view_answers_the_fields_iteration_1_asked_for(self):
+        code, out, _ = run_stub(self.env, "pr", "view", "123", "--json",
+                                "changedFiles,isDraft,url,mergeable,reviewDecision,createdAt")
+        self.assertEqual(code, 0)
+        data = json.loads(out)
+        self.assertEqual((data["changedFiles"], data["isDraft"]), (2, False))
+        self.assertEqual(data["url"], "https://github.com/acme/widgets/pull/123")
+
+    def test_gh_version(self):
+        code, out, _ = run_stub(self.env, "--version")
+        self.assertEqual(code, 0)
+        self.assertRegex(out, r"^gh version 2\.\d+\.\d+")
+
+    def test_inline_comments_of_a_posted_review_are_listed(self):
+        payload = {"event": "COMMENT", "body": "Summary", "commit_id": self.built.head,
+                   "comments": [{"path": "retry/client.go", "line": 17, "side": "RIGHT", "body": "AUTO-001 finding"}]}
+        _, out, _ = run_stub(self.env, "api", "-X", "POST", "repos/{owner}/{repo}/pulls/123/reviews",
+                             "--input", "-", stdin=json.dumps(payload))
+        rid = json.loads(out)["id"]
+        _, out, _ = run_stub(self.env, "api", f"repos/{{owner}}/{{repo}}/pulls/123/reviews/{rid}/comments")
+        listed = json.loads(out)
+        self.assertEqual([(c["body"], c["pull_request_review_id"]) for c in listed], [("AUTO-001 finding", rid)])
+        self.assertTrue(listed[0]["html_url"].endswith(f"#discussion_r{listed[0]['id']}"))
+        _, out, _ = run_stub(self.env, "api", "repos/{owner}/{repo}/pulls/123/comments")
+        self.assertIn("AUTO-001 finding", [c["body"] for c in json.loads(out)])
 
     def test_pull_comments_are_pinned_to_the_head(self):
         comments = json.loads((fixture_repo.FILES / "pr-123" / "pull-comments.json").read_text(encoding="utf-8"))
