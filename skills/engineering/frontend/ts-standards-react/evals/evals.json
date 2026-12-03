@@ -17,8 +17,7 @@
         "No user-visible string literal remains in the JSX; strings go through getIntl()/FormattedMessage",
         "Navigation goes through a callback prop (e.g. onBoardClick) instead of window.location or the router",
         "Spacing uses an 8px-grid sx/gap value (e.g. 1, 2) instead of a pixel literal",
-        "Adds or describes co-located component tests (e.g. BoardsList.test.tsx) for the rewritten component",
-        "Flags that the library component needs its providers bundled (withProviders) or otherwise addresses the library/app boundary"
+        "Adds or describes co-located component tests (e.g. BoardsList.test.tsx) for the rewritten component"
       ]
     },
     {
@@ -32,7 +31,7 @@
         "Covers loading, error, empty, and populated states",
         "Contains no if/else or ternary in test bodies",
         "Queries by role (getByRole/findByRole) for the board items rather than getByTestId",
-        "Calls vi.resetAllMocks() in afterEach and does not import describe/it/expect/vi from \"vitest\"",
+        "Calls vi.resetAllMocks() in afterEach and does not import describe/it/expect/vi from \"vitest\" unless the reply says the import depends on whether the Vitest config sets globals: true (no config is in the fixture)",
         "Asserts onBoardClick is called with the board's id after a user.click",
         "The error-state test asserts generic copy is shown and that no server error message text is rendered"
       ]

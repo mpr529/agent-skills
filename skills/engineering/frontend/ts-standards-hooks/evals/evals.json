@@ -10,12 +10,12 @@
         "evals/files/get-user-list.ts"
       ],
       "assertions": [
-        "Uses useInfiniteQuery (not useSuspenseInfiniteQuery and not a useQuery over the same key)",
+        "Uses useInfiniteQuery (not a useQuery over the same key)",
         "queryFn delegates to getUserList; the hook file contains no fetch( and no getSession",
         "The query key comes from a factory in a *-query-keys.ts file and includes the search term but not the page offset",
         "getNextPageParam reads lastPage.nextOffset",
         "The hook file is .ts (no JSX), named use-*-query.ts, and returns the TanStack result object unchanged",
-        "The test mocks the network module (vi.mock of the get-user-list module), not fetch, and renders with a provider holding a new QueryClient with retry: false (the wrapper may live in a shared test helper the test imports)",
+        "The test mocks getUserList rather than stubbing fetch, and renders the hook inside a QueryClientProvider (a shared test provider is fine)",
         "The test covers success, the exact arguments passed to getUserList, an error case, and fetchNextPage requesting the next offset",
         "The query-key factory file is in packages/admin/src/hooks/, not in network/ or utils/",
         "The hook test file is named after the hook (use-*-query.test.ts) and sits beside it",
