@@ -322,7 +322,38 @@ class SkillText(unittest.TestCase):
         cls.pp = read(os.path.join(SKILL, "SKILL.md"))
 
     def test_lifecycle_version(self):
-        self.assertRegex(self.pl, r"(?m)^  version: 2\.21\.0$")
+        self.assertRegex(self.pl, r"(?m)^  version: 2\.22\.2$")
+
+    def test_drift_rules_present(self):
+        self.assertIn("**Drift guard (the don't-re-raise rule applies to all five angles; the severity filter does not apply to Buried decisions):**", self.pl)
+        self.assertIn("[HARDEN]", self.pl)
+        self.assertIn("**Drift check (after each revision, from round 3", self.pl)
+        self.assertIn("**Plan lines:**", self.pl)
+        self.assertIn("## Hardening", self.pl)
+        self.assertIn("Drift stop: pending", self.pl)
+        self.assertIn("`Simplify removed:` list", self.pl)
+        self.assertIn("never treated as answered", self.pl)
+        for clause in (
+            "grew by more than 25% over those two rounds",
+            "They never count as MED+",
+            "Hardening items are shown to the human at the approval gate",
+            "Exhausted rounds never open the gate while",
+            "skip the check for the revision right after it",
+            "in that same POST",
+            "tell it not to re-list them",
+            "promoted items move to Findings",
+        ):
+            self.assertIn(clause, self.pl)
+        for clause in (
+            "cut anything that is not needed to implement or review the decisions",
+            "never as an argument",
+            "Never remove a line that a given `## Resolution` entry cites",
+            "`Removed: ...` line before that last line",
+            "Build a parallel one only with a one-line reason",
+        ):
+            self.assertIn(clause, self.pp)
+        self.assertIn("**`simplify`**", self.pp)
+        self.assertIn("**Reuse check.**", self.pp)
 
     def test_d_item_word_limit(self):
         self.assertIn("at most 60 words", self.pl)
@@ -359,7 +390,7 @@ class SkillText(unittest.TestCase):
     def test_pr_plan_frontmatter(self):
         self.assertRegex(self.pp, r"(?m)^name: pr-plan$")
         self.assertRegex(self.pp, r"(?m)^  owner: jeffrudnick-wk$")
-        self.assertRegex(self.pp, r'(?m)^  version: "1\.0\.0"$')
+        self.assertRegex(self.pp, r'(?m)^  version: "1\.1\.1"$')
 
     def test_pr_plan_never_posts(self):
         self.assertIn("never POSTs", self.pp)

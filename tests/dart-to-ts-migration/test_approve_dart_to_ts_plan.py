@@ -9,6 +9,7 @@ The override path matters too: a human who disagrees with a finding records that
 decision in their own commit, rather than the agent recording it for them.
 """
 
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -22,11 +23,14 @@ if str(SCRIPTS_DIR) not in sys.path:
 import approve_dart_to_ts_plan as approve  # noqa: E402
 import campaign_decisions  # noqa: E402
 import campaign_review  # noqa: E402
+import validate_dart_to_ts_campaign as validator  # noqa: E402
 from campaign_text import field  # noqa: E402
 
 CAMPAIGN_RELPATH = ".agents/work/items/dart-to-typescript/widgets"
 
 WORK = """# Convert widgets
+
+**Directed by:** `octocat`
 
 ## Goal
 Move widgets to TypeScript.
@@ -149,9 +153,9 @@ ASSUMED_DECISION = """### D2 — assumed — Which commit finished the Dart clea
 """
 
 GUIDANCE_FILE = "guidance/how-we-migrate.md"
-GUIDANCE_TABLE = """| Guidance file | Read at SHA |
-|---|---|
-| `{0}` | `a1b2c3d` |
+GUIDANCE_TABLE = """| Document | Read at SHA | Role |
+|---|---|---|
+| `{0}` | `a1b2c3d` | guidance |
 
 **Reconciled against campaign rules:** 2026-09-16, no conflicts""".format(
     GUIDANCE_FILE
@@ -465,11 +469,13 @@ def test_a_failed_commit_leaves_no_half_applied_approval(repo, capsys, monkeypat
     assert field(read(campaign, "MIGRATION.md"), "plan_status") == "draft"
 
 
-def test_invalid_date_is_refused(repo, capsys):
+@pytest.mark.parametrize("date", ["yesterday", "20260916"])
+def test_invalid_date_is_refused(repo, capsys, date):
+    """A date the decision log could not read back must never be written."""
     root, campaign, _ = repo
 
-    assert approve.main([str(campaign), "--identity", "Someone", "--date", "yesterday"]) == 1
-    assert "must be a date" in capsys.readouterr().err
+    assert approve.main([str(campaign), "--identity", "Someone", "--date", date]) == 1
+    assert "must be a date, as YYYY-MM-DD" in capsys.readouterr().err
 
 
 # --------------------------------------------------------------------------- #
@@ -545,6 +551,158 @@ def test_approval_makes_the_agents_assumptions_the_approvers(repo):
 
 
 # --------------------------------------------------------------------------- #
+# The first approval ends the question limit
+#
+# The approval commit records it in DECISIONS.md, so the record travels with the
+# campaign and disappears with a revert. Git history does neither.
+# --------------------------------------------------------------------------- #
+
+def answered_questions(count):
+    """``count`` answered decisions, numbered after the fixture's D1."""
+    return "".join(
+        "### D{0} — answered — Question {0}\n\n- **Question:** Question {0}?\n"
+        "- **Answer:** Keep it.\n- **Answered by:** Kirk Richardson, 2026-09-16\n\n".format(
+            number
+        )
+        for number in range(2, 2 + count)
+    )
+
+
+def _add_answers(campaign, git, count, message):
+    text = read(campaign, "DECISIONS.md").replace(
+        "## Still to ask", answered_questions(count) + "## Still to ask"
+    )
+    (campaign / "DECISIONS.md").write_text(text, encoding="utf-8")
+    git("add", "-A")
+    git("commit", "-m", message)
+
+
+def test_approval_records_the_first_approval_in_the_decision_log(repo):
+    root, campaign, git = repo
+
+    assert approve_it(campaign) == 0
+
+    assert field(read(campaign, "DECISIONS.md"), "first_approved") == "2026-09-16"
+    shown = git("show", "--format=", "HEAD", "--", CAMPAIGN_RELPATH + "/DECISIONS.md")
+    assert "+first_approved: 2026-09-16" in shown
+
+
+def _amend(campaign, git):
+    """Return an approved plan to draft and review it again, as an amendment does."""
+    baseline = field(read(campaign, "MIGRATION.md"), "modernization_baseline_sha")
+    (campaign / "MIGRATION.md").write_text(
+        plan(baseline=baseline, extra="\nAn accepted amendment.\n"), encoding="utf-8"
+    )
+    (campaign / "REVIEW.md").write_text(
+        review(digest=campaign_review.digest_of(campaign)), encoding="utf-8"
+    )
+    (campaign / "RUN.md").write_text(run(), encoding="utf-8")
+    git("add", "-A")
+    git("commit", "-m", "amend and review")
+
+
+def test_a_later_approval_keeps_the_first_approval_date(repo):
+    root, campaign, git = repo
+    assert approve_it(campaign) == 0
+    _amend(campaign, git)
+
+    assert approve.main(
+        [str(campaign), "--identity", "Kirk Richardson", "--date", "2026-09-20"]
+    ) == 0
+
+    assert field(read(campaign, "MIGRATION.md"), "plan_revision") == "2"
+    assert field(read(campaign, "DECISIONS.md"), "first_approved") == "2026-09-16"
+
+
+def test_a_first_approval_on_a_plan_never_approved_is_refused(repo, capsys):
+    """Written by anyone but this command, it would hide every question asked."""
+    root, campaign, git = repo
+    text = read(campaign, "DECISIONS.md").replace(
+        "planning_mode: together\n", "planning_mode: together\nfirst_approved: 2026-09-01\n"
+    )
+    (campaign / "DECISIONS.md").write_text(text, encoding="utf-8")
+    git("add", "-A")
+    git("commit", "-m", "plan ready")
+    head = git("rev-parse", "HEAD")
+
+    assert approve_it(campaign) == 1
+
+    assert "records first_approved, but this plan has never been approved" in (
+        capsys.readouterr().err
+    )
+    assert git("rev-parse", "HEAD") == head
+    assert field(read(campaign, "MIGRATION.md"), "plan_status") == "draft"
+
+
+def test_a_plan_approved_under_0_6_0_amends_once_the_upgrade_note_is_followed(repo):
+    """0.6.0 wrote no first_approved, so the amendment counted its old questions."""
+    root, campaign, git = repo
+    assert approve_it(campaign) == 0
+    text = re.sub(r"^first_approved: .*\n", "", read(campaign, "DECISIONS.md"), flags=re.M)
+    (campaign / "DECISIONS.md").write_text(text, encoding="utf-8")
+    git("commit", "-am", "an approval as 0.6.0 recorded it")
+    baseline = field(read(campaign, "MIGRATION.md"), "modernization_baseline_sha")
+    (campaign / "MIGRATION.md").write_text(
+        plan(baseline=baseline, extra="\nAn accepted amendment.\n"), encoding="utf-8"
+    )
+    (campaign / "RUN.md").write_text(
+        run(phase="planning", result="PROGRESSED"), encoding="utf-8"
+    )
+    _add_answers(campaign, git, 10, "amend, with the questions 0.6.0 asked")
+    with pytest.raises(validator.ValidationError, match="11 architectural questions"):
+        validator.validate_campaign(campaign, root)
+
+    text = read(campaign, "DECISIONS.md").replace(
+        "planning_mode: together\n", "planning_mode: together\nfirst_approved: 2026-09-16\n"
+    )
+    (campaign / "DECISIONS.md").write_text(text, encoding="utf-8")
+    git("commit", "-am", "record the 0.6.0 approval date, as the upgrade note says")
+    validator.validate_campaign(campaign, root)
+
+    (campaign / "RUN.md").write_text(run(), encoding="utf-8")
+    (campaign / "REVIEW.md").write_text(
+        review(digest=campaign_review.digest_of(campaign)), encoding="utf-8"
+    )
+    git("commit", "-am", "review the amendment")
+    assert approve.main(
+        [str(campaign), "--identity", "Kirk Richardson", "--date", "2026-09-20"]
+    ) == 0
+    assert field(read(campaign, "MIGRATION.md"), "plan_revision") == "2"
+    assert field(read(campaign, "DECISIONS.md"), "first_approved") == "2026-09-16"
+
+
+def test_an_amendment_is_not_counted_after_the_campaign_is_renamed(repo):
+    root, campaign, git = repo
+    assert approve_it(campaign) == 0
+    baseline = field(read(campaign, "MIGRATION.md"), "modernization_baseline_sha")
+    (campaign / "MIGRATION.md").write_text(plan(baseline=baseline), encoding="utf-8")
+    (campaign / "RUN.md").write_text(
+        run(phase="planning", result="PROGRESSED"), encoding="utf-8"
+    )
+    _add_answers(campaign, git, 10, "amend the plan")
+    git("mv", CAMPAIGN_RELPATH, CAMPAIGN_RELPATH + "-v2")
+    git("commit", "-m", "rename the campaign")
+
+    validator.validate_campaign(root / (CAMPAIGN_RELPATH + "-v2"), root)
+
+
+def test_reverting_an_approval_brings_the_question_limit_back(repo):
+    """Reverting a self-approval is the documented repair, so it must count again."""
+    root, campaign, git = repo
+    assert approve_it(campaign) == 0
+    git("revert", "--no-edit", "HEAD")
+    assert field(read(campaign, "DECISIONS.md"), "first_approved") is None
+
+    _add_answers(campaign, git, 10, "ask ten more questions")
+
+    with pytest.raises(
+        validator.ValidationError,
+        match="11 architectural questions count toward the limit of 10",
+    ):
+        validator.validate_campaign(campaign, root)
+
+
+# --------------------------------------------------------------------------- #
 # Guided decisions and sending them back
 #
 # A guided decision came from guidance the team wrote down, so it already has a
@@ -602,6 +760,7 @@ def test_reopening_a_guided_decision_refuses_the_approval(repo, capsys):
     reopened = {item.identifier: item for item in log.decisions}["D4"]
     assert reopened.status == "open"
     assert reopened.answer == "pending"
+    assert reopened.reopened and not reopened.counts_toward_limit
     assert log.open_decisions
 
     text = read(campaign, "DECISIONS.md")
@@ -609,7 +768,9 @@ def test_reopening_a_guided_decision_refuses_the_approval(repo, capsys):
         "- **Reopened:** Kirk Richardson, 2026-09-16 - not right for a "
         "streaming response" in text
     )
-    assert "Sent D4 back" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "Sent D4 back" in out
+    assert out.rstrip().endswith("Push the branch now, so the agent sees what you sent back.")
     assert git("log", "-1", "--format=%s") == "dart-to-ts(widgets): reopen D4"
     assert not git("status", "--porcelain")
 
@@ -622,6 +783,66 @@ def test_a_reopened_decision_blocks_the_next_approval(repo, capsys):
 
     assert approve_it(campaign) == 1
     assert "still unanswered: D4" in capsys.readouterr().err
+
+
+SKILL_DIR = Path(approve.__file__).resolve().parents[1]
+
+
+def _approval_block(campaign_dir):
+    """The commands the approval request gives the person, filled in for this repo."""
+    playbook = (SKILL_DIR / "playbooks/human-communication.md").read_text(encoding="utf-8")
+    section = playbook.split("### How to approve", 1)[1]
+    block = re.search(r"```bash\n(.*?)```", section, re.DOTALL).group(1)
+    return (
+        block.replace("<branch>", "master")
+        .replace("python3 <skill-dir>", "{0} {1}".format(sys.executable, SKILL_DIR))
+        .replace("<campaign-dir>", campaign_dir)
+        .replace("Their Name", "Kirk Richardson")
+    )
+
+
+def test_the_approval_block_approves_what_the_agent_pushed_last(repo, tmp_path, monkeypatch):
+    """Whoever sent a decision back still holds the branch from before its answer."""
+    root, campaign, git = repo
+    _write_guided(repo)
+    origin = tmp_path / "origin.git"
+    git("init", "--quiet", "--bare", "--initial-branch=master", str(origin))
+    git("remote", "add", "origin", str(origin))
+    git("push", "--quiet", "--set-upstream", "origin", "master")
+    person = tmp_path / "person"
+    git("clone", "--quiet", str(origin), str(person))
+
+    def shell(script):
+        return subprocess.run(
+            ["bash", "-c", "set -e\n" + script], cwd=person, capture_output=True, text=True
+        )
+
+    shell('git config user.name "Kirk Richardson"\ngit config user.email kirk@example.com')
+    monkeypatch.setenv("CURSOR_PROJECT_DIR", str(person))
+    assert reopen_it(person / CAMPAIGN_RELPATH, 'D4="not for this streaming case"') == 1
+    assert shell("git push --quiet").returncode == 0
+
+    git("pull", "--quiet", "--ff-only")
+    text = (
+        read(campaign, "DECISIONS.md")
+        .replace("### D4 — open —", "### D4 — answered —")
+        .replace("- **Answer:** pending", "- **Answer:** TanStack Query, with a stream adapter.")
+        .replace("- **Answered by:** pending", "- **Answered by:** Kirk Richardson, 2026-09-17")
+    )
+    (campaign / "DECISIONS.md").write_text(text, encoding="utf-8")
+    git("commit", "--quiet", "-am", "record the answer to D4")
+    git("push", "--quiet")
+
+    block = _approval_block(CAMPAIGN_RELPATH)
+    stale = shell(block.replace("git merge --ff-only origin/master\n", ""))
+    assert stale.returncode == 1
+    assert "still unanswered: D4" in stale.stderr
+
+    result = shell(block)
+    assert result.returncode == 0, result.stderr
+    assert git("--git-dir", str(origin), "log", "-1", "--format=%s", "master") == (
+        "dart-to-ts(widgets): approve migration plan revision 1"
+    )
 
 
 def test_an_assumed_decision_can_also_be_sent_back(repo):

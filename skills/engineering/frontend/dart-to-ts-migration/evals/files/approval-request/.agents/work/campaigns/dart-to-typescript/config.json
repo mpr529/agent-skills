@@ -1,0 +1,15 @@
+{
+  "commands": {
+    "setup": "dart pub get",
+    "analyze": "dart analyze",
+    "generate": "dart run build_runner build --delete-conflicting-outputs",
+    "tsCheck": "pnpm -F @example/ui-ts run check"
+  },
+  "docs": {
+    "architecture": ["doc/wrapping_js_components.md"],
+    "guidance": []
+  },
+  "oracle": {
+    "location": null
+  }
+}
