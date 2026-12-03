@@ -36,28 +36,31 @@ FENCE = re.compile(r"^\s*(```|~~~)")
 REFS = SKILL / "references"
 
 
-def phys(rel):
+def phys(rel, root=None):
     """The real path of a skill file named by its logical name.
 
     Every markdown file except SKILL.md lives in references/, but the checks, the
     layer table and the invariants name them without that prefix (`workflow.md`,
     `aspects/qa-review.md`), because that is how the skill's own prose names
     them. Anything that is not markdown (scripts/) is addressed from the root.
+    `root` defaults to the skill under test; a test passes its throwaway copy.
     """
     if isinstance(rel, Path):
         return rel
+    root = SKILL if root is None else Path(root)
     if rel == "SKILL.md" or not rel.endswith(".md"):
-        return SKILL / rel
-    return REFS / rel
+        return root / rel
+    return root / "references" / rel
 
 
-def logical(path):
+def logical(path, root=None):
     """Inverse of `phys`: the logical name of a path inside the skill, else None."""
+    root = SKILL if root is None else Path(root)
     path = Path(path).resolve()
-    if path == (SKILL / "SKILL.md").resolve():
+    if path == (root / "SKILL.md").resolve():
         return "SKILL.md"
     try:
-        return path.relative_to(REFS.resolve()).as_posix()
+        return path.relative_to((root / "references").resolve()).as_posix()
     except ValueError:
         return None
 
@@ -78,13 +81,16 @@ def md_files():
 
 
 def stray_md_files():
-    """Markdown in the skill root other than SKILL.md and the editor files.
+    """Markdown anywhere in the skill outside references/, other than SKILL.md and
+    the editor files, as paths relative to the skill root.
 
-    References live in references/; a file left beside SKILL.md is invisible to
-    md_files(), so A6 reports it rather than letting it dodge the layer table.
+    References live in references/; a file left anywhere else (beside SKILL.md, or
+    in a leftover aspects/) is invisible to md_files(), so A6 reports it rather
+    than letting it dodge the layer table.
     """
-    return sorted(p.name for p in SKILL.glob("*.md")
-                  if p.name != "SKILL.md" and p.name not in EDITOR_INSTRUCTION_FILES)
+    return sorted(p.relative_to(SKILL).as_posix() for p in SKILL.rglob("*.md")
+                  if REFS not in p.parents and p != SKILL / "SKILL.md"
+                  and p.name not in EDITOR_INSTRUCTION_FILES)
 
 
 def outside_fences(text):
@@ -214,7 +220,7 @@ def check_manifest(r):
     clean = True
 
     for stray in stray_md_files():
-        r.fail("A6", f"{stray} sits beside SKILL.md -- supporting markdown belongs in references/")
+        r.fail("A6", f"{stray} is outside references/ -- supporting markdown belongs there")
         clean = False
     for rel in sorted(actual):
         if rel.startswith("aspects/"):

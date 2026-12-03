@@ -13,15 +13,16 @@ while the comment can still be changed.
 Anchor checking, assembly, verification and identifier linking run through the committed
 [`scripts/review_payload.py`](../scripts/review_payload.py) -- covered by its own
 unittest suite (`tests/guided-review/test_review_payload.py`) -- rather than a script
-hand-written fresh on every pass. Set `GUIDED_REVIEW_DIR` to the directory that holds *this
-exact loaded copy* of `SKILL.md` and this file -- wherever the skill was loaded from on this
+hand-written fresh on every pass. Set `GUIDED_REVIEW_DIR` to the skill root of *this exact
+loaded copy* -- the directory that holds `SKILL.md` and `scripts/`, one level above this
+file's `references/` -- wherever the skill was loaded from on this
 machine or in this session, not a path inside the repository under review, which has no
 relationship to where the skill lives. Name it once, directly, and reuse the one path for
 every subcommand below; there is no portable shell trick for a running instruction file
 to report its own location, so this is a value you supply, not one you derive:
 
 ```bash
-GUIDED_REVIEW_DIR=/absolute/path/to/the/loaded/guided-review   # holds this file and SKILL.md
+GUIDED_REVIEW_DIR=/absolute/path/to/the/loaded/guided-review   # holds SKILL.md and scripts/
 PAYLOAD_TOOL="$GUIDED_REVIEW_DIR/scripts/review_payload.py"
 ```
 

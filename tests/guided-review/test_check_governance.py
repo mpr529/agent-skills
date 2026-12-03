@@ -22,18 +22,6 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 CHECK = HERE / "check.py"
 SKILL_SRC = HERE.parents[1] / "skills" / "devex" / "local-development" / "guided-review"
-
-
-def _p(root, rel):
-    """Real path of a skill file named by its logical name (check.py's `phys`).
-
-    Markdown other than SKILL.md lives in references/; scripts/ and SKILL.md sit
-    at the skill root.
-    """
-    rel = str(rel)
-    if rel == "SKILL.md" or not rel.endswith(".md"):
-        return Path(root) / rel
-    return Path(root) / "references" / rel
 SCENARIOS_SRC = HERE / "auto-mode-scenarios.md"
 
 # One check.py run is seconds (about a minute with F14); a hang should fail, not stall CI.
@@ -47,6 +35,15 @@ def _load_check_module():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def _p(root, rel):
+    """Real path under `root` of a skill file named by its logical name.
+
+    The mapping is check.py's own `phys`, so there is one place that knows
+    markdown other than SKILL.md lives in references/.
+    """
+    return _load_check_module().phys(str(rel), root)
 
 
 def _run_check(skill_dir, *, scenarios_path=None, verbose=True, run_f14=False):
@@ -668,6 +665,32 @@ class TestRoundThreePins(unittest.TestCase):
             target.write_text(mutated, encoding="utf-8")
             return _run_check(skill_copy)
 
+    def _check_with_stray_file(self, rel):
+        with tempfile.TemporaryDirectory() as tmp:
+            skill_copy = Path(tmp) / "guided-review"
+            shutil.copytree(SKILL_SRC, skill_copy)
+            stray = skill_copy / rel
+            stray.parent.mkdir(parents=True, exist_ok=True)
+            stray.write_text("# Left behind by a branch cut before the move\n", encoding="utf-8")
+            return _run_check(skill_copy)
+
+    def test_markdown_beside_skill_md_fails_a6(self):
+        # Review of #259 (ME-003): the stray-file rule had no committed test.
+        assert_check_fails(self, self._check_with_stray_file("stray.md"), "A6",
+                           r"stray\.md is outside references/")
+
+    def test_markdown_in_a_leftover_subdirectory_fails_a6(self):
+        # Review of #259 (AUTO-002): a root-level aspects/ is how a branch cut before
+        # the move would land, and a root-only glob misses it.
+        assert_check_fails(self, self._check_with_stray_file("aspects/stray.md"), "A6",
+                           r"aspects/stray\.md is outside references/")
+
+    def test_a_link_to_a_missing_reference_fails_a7(self):
+        # links() resolves from the real location, so a dangling target must still be reported.
+        result = self._check_mutated(
+            "setup.md", lambda text: text.replace("](workflow.md", "](no-such-file.md", 1))
+        assert_check_fails(self, result, "A7", r"setup\.md:\d+ -> no-such-file\.md \(no such file\)")
+
     def test_activation_model_agrees_with_the_session_description_rule(self):
         # AUTO-003 follow-up: the executable model returned True for eval 4's exact
         # prompt while SKILL.md said the opposite.
@@ -933,10 +956,7 @@ class TestE12ClaimGuard(unittest.TestCase):
         for path in sorted(SKILL_SRC.rglob("*.md")):
             text = path.read_text(encoding="utf-8")
             for i in range(text.count(self.GUARD)):
-                refs = SKILL_SRC / "references"
-                logical = (path.relative_to(refs) if path.is_relative_to(refs)
-                           else path.relative_to(SKILL_SRC))
-                yield logical.as_posix(), i
+                yield _load_check_module().logical(path, SKILL_SRC), i
 
     def test_each_unguarded_claim_recipe_fails_e12(self):
         recipes = list(self._recipes())
