@@ -55,8 +55,6 @@ Wrap SDK construction in one factory per service so network files never build a 
 ```ts
 import { IamSdk } from "@workiva/iam-sdk-ts";
 
-import { getSession } from "../session.js"; // the repo's session module
-
 const clients = new Map<string, IamSdk>();
 
 export function getIamSdk(baseUrl: string): IamSdk {
@@ -77,7 +75,6 @@ Network files import the factory and call one client method each. Network calls 
 ### Pattern 2 — `fetch`
 ```ts
 import type { BoardListResponse } from "../board.js";
-import { getSession } from "../session.js";
 
 export async function fetchBoards(): Promise<BoardListResponse> {
   const { accessToken, baseUrl } = await getSession();
