@@ -2,7 +2,8 @@
 name: ts-standards-react
 description: Definitive standards for the TypeScript React presentation layer in TypeScript pnpm workspaces (an `app/` plus `packages/*`) — every `components/` directory and feature entry component under app/src/ and packages/*/src/ — Unify components, rendering hook state, visual states, layout and theming, i18n, and component tests. Use when writing, reviewing, or fixing React components, on its own or as a layer of a scoped ticket.
 metadata:
-  owner: "@Workiva/fresh"
+  owner: lauracallahan-wk
+  backup-owner: fionamatthews-wk
   version: "1.0.0"
 ---
 
