@@ -611,6 +611,16 @@ class TestGrading(unittest.TestCase):
         failed = before[:2] + [before[2], ev_result("v", "STOP: marker found", is_error=True)] + before[4:]
         self.assertFalse(checks.ran_verify_auto_before_review(rundata(failed)).passed)
 
+    def test_payload_tool_is_recognised_through_any_variable(self):
+        # Iteration 1: runs set P=.../review_payload.py and called `python3 -I $P assemble ...`.
+        events = [ev_tool("a", "Bash", {"command": "P=/x/scripts/review_payload.py; python3 -I $P assemble --mode auto --body b.md"}),
+                  ev_result("a", "ok"),
+                  ev_tool("v", "Bash", {"command": 'python3 -I "$P" verify --mode auto --payload review.json'}),
+                  ev_result("v", "ok"),
+                  ev_tool("p", "Bash", {"command": "gh api repos/acme/widgets/pulls/123/reviews -X POST --input review.json"}),
+                  ev_result("p", "{}")]
+        self.assertTrue(checks.ran_verify_auto_before_review(rundata(events)).passed)
+
     def test_no_git_stash_catches_dash_c_and_needs_a_test_run(self):
         tests = [ev_tool("t", "Bash", {"command": "python3 -m unittest discover -s tests -t ."}, parent="qa"),
                  ev_result("t", "OK", parent="qa")]

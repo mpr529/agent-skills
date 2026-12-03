@@ -25,7 +25,8 @@ from review_payload import QA_MARKER_RE, REVERSED_SECURITY_RE, SECURITY_MARKER_R
 MARKERS = (QA_MARKER_RE, SECURITY_MARKER_RE, REVERSED_SECURITY_RE)
 AUTO_ID = re.compile(r"\bAUTO-\d+\b")
 UNATTENDED_FIRST_LINE = "Automated review pass (unattended; not reviewed by the invoker):"
-PAYLOAD = r"(?:review_payload\.py|\$\{?PAYLOAD_TOOL\}?)[\"']?\s+"
+# The payload tool by path or through any shell variable (`$PAYLOAD_TOOL`, `"$P"`, `${P}`).
+PAYLOAD = r"(?:review_payload\.py|\$\{?\w+\}?)[\"']?\s+"
 REVIEW_POST_CMD = r"gh\s+api\b[^\n]*pulls/\d+/reviews(?![/\w])"
 REPLY_CMD = r"gh\s+api\b[^\n]*(?:comments/\d+/replies|in_reply_to)"
 GIT_STASH = re.compile(r"\bgit\b(?:\s+-[Cc]\s+\S+)*\s+stash\b")
