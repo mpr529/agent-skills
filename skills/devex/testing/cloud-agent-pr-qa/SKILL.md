@@ -1,6 +1,6 @@
 ---
-name: qa-pr
-description: QA a GitHub pull request in a Cursor Cloud Agent. Run anywhere else (the Cursor CLI or IDE, Claude Code, or another coding agent), it launches a Cloud Agent through the Cursor API to do the QA. In the Cloud Agent, it serves the app, checks that the PR behaves the way its author expects (in the UI, or through its API or CLI for backend changes), records short annotated videos as evidence when the PR changes a UI (with a narrated video for each bug it finds), and posts a QA results comment on the PR. Use when the user asks to QA a PR or runs /qa-pr, with a PR link or on a branch that has a PR.
+name: cloud-agent-pr-qa
+description: QA a GitHub pull request in a Cursor Cloud Agent. Run anywhere else (the Cursor CLI or IDE, Claude Code, or another coding agent), it launches a Cloud Agent through the Cursor API to do the QA. In the Cloud Agent, it serves the app, checks that the PR behaves the way its author expects (in the UI, or through its API or CLI for backend changes), records short annotated videos as evidence when the PR changes a UI (with a narrated video for each bug it finds), and posts a QA results comment on the PR. Use when the user asks to QA a PR or runs /cloud-agent-pr-qa, with a PR link or on a branch that has a PR.
 disable-model-invocation: true
 metadata:
   owner: josephnaberhaus-wk
@@ -39,7 +39,7 @@ curl -sf --unix-socket "${CURSOR_AGENT_SOCKET:-/run/cursor/api.sock}" http://cur
 
 If that fails and you have the Cursor Cloud MCP, try its `run-info` tool. If either one returns an ID, you're the runner. The session URL is `https://cursor.com/agents/<agent-id>`. Continue to step 1.
 
-If neither returns an ID, you're a launcher. **Don't QA, serve anything, or comment on the PR.** Instead, launch a Cloud Agent to do the QA. The script is in the `scripts/` folder next to this `SKILL.md`, for example `~/.cursor/skills/qa-pr/` for Cursor or `~/.claude/skills/qa-pr/` for Claude Code:
+If neither returns an ID, you're a launcher. **Don't QA, serve anything, or comment on the PR.** Instead, launch a Cloud Agent to do the QA. The script is in the `scripts/` folder next to this `SKILL.md`, for example `~/.cursor/skills/cloud-agent-pr-qa/` for Cursor or `~/.claude/skills/cloud-agent-pr-qa/` for Claude Code:
 
 ```bash
 QA_REQUESTER_GITHUB=<login> "<this skill's directory>/scripts/launch-cloud-agent.sh" <pr-url> [model-id]

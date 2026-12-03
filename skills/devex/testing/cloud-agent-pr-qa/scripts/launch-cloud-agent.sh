@@ -101,11 +101,11 @@ prompt=$(jq -rn \
 \(if $requesterLine == "" then "" else "\n\($requesterLine)\n" end)
 \($headLine)
 \(if $extraLine == "" then "" else "\n\($extraLine)\n" end)
-Follow the qa-pr skill below. It is included inline because personal skills are not available in Cloud Agents. You are running in a Cloud Agent, so step 0 will find your agent ID. Never run launch-cloud-agent.sh.
+Follow the cloud-agent-pr-qa skill below. It is included inline because personal skills are not available in Cloud Agents. You are running in a Cloud Agent, so step 0 will find your agent ID. Never run launch-cloud-agent.sh.
 
 The skill'"'"'s recorder scripts are included after the skill. In step 5, write each file to the path shown, with exactly the contents shown, instead of copying them from the skill'"'"'s directory.
 
-<skill name=\"qa-pr\">
+<skill name=\"cloud-agent-pr-qa\">
 \($skill)
 </skill>
 
