@@ -6,6 +6,8 @@
 #        launch-cloud-agent.sh --print-prompt <pr-url>
 # Needs CURSOR_API_KEY (https://cursor.com/dashboard/api), curl, and jq.
 # The requester named in the PR comment is `git config user.name`, or QA_REQUESTED_BY if set.
+# The results comment @mentions QA_REQUESTER_GITHUB (a GitHub login), or `git config github.user`.
+# QA_EXTRA_INSTRUCTIONS, if set, is added to the agent's prompt (e.g. setup hints from the requester).
 # If Cursor can't look up the PR (it's often rate-limited), it launches on the PR's head commit instead.
 # Rate limits are retried in rounds 3 minutes apart for up to QA_LAUNCH_MAX_WAIT seconds (default 2700).
 # Exit codes: 1 = an error waiting won't fix, 2 = bad arguments, 3 = no API key, 4 = still rate-limited.
@@ -67,22 +69,38 @@ fi
 skill_body=$(awk 'n >= 2 { print; next } /^---$/ { n++ }' "${SKILL_DIR}/SKILL.md")
 
 requester="${QA_REQUESTED_BY:-$(git config user.name 2>/dev/null || true)}"
+requester_login="${QA_REQUESTER_GITHUB:-$(git config github.user 2>/dev/null || true)}"
+requester_login="${requester_login#@}"
+if [[ -n "$requester_login" && ! "$requester_login" =~ ^[A-Za-z0-9-]+$ ]]; then
+  echo "error: QA_REQUESTER_GITHUB must be a GitHub login, got '${requester_login}'" >&2
+  exit 2
+fi
 requester_line=""
-if [[ -n "$requester" ]]; then
+if [[ -n "$requester" && -n "$requester_login" ]]; then
+  requester_line="This QA was requested by ${requester}, whose GitHub login is @${requester_login}."
+elif [[ -n "$requester" ]]; then
   requester_line="This QA was requested by ${requester}."
+elif [[ -n "$requester_login" ]]; then
+  requester_line="This QA was requested by the GitHub user @${requester_login}."
+fi
+
+extra_line=""
+if [[ -n "${QA_EXTRA_INSTRUCTIONS:-}" ]]; then
+  extra_line="Additional instructions from the requester: ${QA_EXTRA_INSTRUCTIONS}"
 fi
 
 prompt=$(jq -rn \
   --arg prUrl "$pr_url" \
   --arg requesterLine "$requester_line" \
   --arg headLine "$head_line" \
+  --arg extraLine "$extra_line" \
   --arg skill "$skill_body" \
   --rawfile overlay "${SKILL_DIR}/scripts/overlay.js" \
   --rawfile recorder "${SKILL_DIR}/scripts/recorder.mjs" \
   '"QA this pull request: \($prUrl)
 \(if $requesterLine == "" then "" else "\n\($requesterLine)\n" end)
 \($headLine)
-
+\(if $extraLine == "" then "" else "\n\($extraLine)\n" end)
 Follow the qa-pr skill below. It is included inline because personal skills are not available in Cloud Agents. You are running in a Cloud Agent, so step 0 will find your agent ID. Never run launch-cloud-agent.sh.
 
 The skill'"'"'s recorder scripts are included after the skill. In step 5, write each file to the path shown, with exactly the contents shown, instead of copying them from the skill'"'"'s directory.
