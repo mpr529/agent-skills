@@ -39,14 +39,13 @@ Work outward from the network layer: one data hook per network function.
 
 - **Hooks never perform transport.** No `fetch(`, no `new XxxApi(`, no API-client method call inside a hook file. Every `queryFn` and `mutationFn` delegates to a function in a `network/` directory. If the network function does not exist, never inline the call to unblock yourself. Under a scoped ticket, **stop and report it as missing** — the network layer is sent back to write it. In direct use, follow the `ts-standards-network` skill and write it in `network/` when the request covers it; otherwise report it. This covers the transforms the call needs as much as the call itself: a `build*Request`, `map*`, or filter-builder function belongs in the network file it feeds, never in a hook file.
 - **One hook per network function.** Reads → `useQuery` (or `useInfiniteQuery` for paginated lists). Writes → `useMutation`.
-- **Never suspend.** No `useSuspenseQuery` or `useSuspenseInfiniteQuery`. Components render loading and error from the result's status flags; a suspense query needs a custom error boundary to surface errors, and one deep in the tree can blank an unrelated `Suspense` boundary above it.
-- **Dependencies resolve inside `queryFn` / `mutationFn`.** Session data is read by the network function via `getSession()`; no separate accessor hook per dependency.
-- **No `useEffect` in a data hook.** Data fetching is TanStack Query's job. `useEffect` is permitted only in a UI-only hook. Give the one-line reason in your report back, not as a code comment.
+- **Dependencies resolve inside `queryFn` / `mutationFn`.** Session data is read by the network function.
+- **No `useEffect` in a data hook.** Data fetching is TanStack Query's job. `useEffect` is permitted only in a UI-only hook.
 - **No JSX.** Hook files are `.ts`, never `.tsx`.
-- **Unwrap with `select`.** The network function returns the full envelope and `select` returns the subset the component consumes (`select: (response) => response.data`). `select` narrows; it does not convert into a new object type — that is the network layer's responsibility. Declare all three type parameters: `useQuery<TQueryFnData, TError, TData>`.
+- **Unwrap with `select`.** The network function returns the response and `select` returns the data subset the component consumes (`select: (response) => response.data`). `select` narrows; it does not convert into a new object type — that is the network layer's responsibility.
 - **Return the entire TanStack result object.** Components need the whole state machine (`isPending`, `isError`, `error`, `data`). Do not reshape it into a bespoke `{ items, loading }` object.
 - **No module-level mutable state.** No `let xxxOverride` with `setXxxForTesting()`.
-- **No reflexive memoization.** The repo uses React Compiler; do not wrap hook internals in `useMemo` / `useCallback` unless a measured need exists.
+- **No reflexive memoization if using React Compiler.** When using React Compiler, do not wrap hook internals in `useMemo` / `useCallback` unless a measured need exists.
 - **Every hook is exported, consumed, and tested.** `knip` fails on an unused hook.
 ## Directory layout and naming
 
@@ -59,9 +58,7 @@ hooks/
   boards-query-keys.ts          ← query-key factory for the resource
 ```
 
-Kebab-case filenames matching the hook: `use-{noun}-query.ts` for reads, `use-{verb-noun}-mutation.ts` for writes.
-
-The query-key factory for a resource lives in its own `{resource}-query-keys.ts` file in `hooks/`. Hooks key their queries with it, and network messaging subscriptions invalidate through it. The factory holds keys only — no fetching, no invalidation calls, no React — so `network/` may import it without pulling in hook code.
+Kebab-case filenames matching the hook: `use-{noun}-query.ts` for reads, `use-{verb-noun}-mutation.ts` for writes. The query-key factory for a resource lives in its own `{resource}-query-keys.ts` file in `hooks/`.
 
 UI-only hooks holding local state (debounce, selection, confirmation) live here too; they touch no server data and no query cache.
 
@@ -96,35 +93,22 @@ export function useBoardsQuery(): UseQueryResult<BoardWithAssignments[], Error> 
 ## Query keys
 
 - **Derive one key per distinct response shape.** Two hooks may share a key only when they share a `queryFn` and differ solely by `select` — that is how specialized hooks reuse the cache.
-- **Static keys only for session context.** Never put workspace, user, or other session values in a key; the network function reads them via `getSession()`.
+- **Do not add session values to keys.** Never put workspace, user, or other session values in a key.
 - **Every scoping and shaping parameter the `queryFn` passes to the network function is in the key.** A filter, search term, or id that changes the response but is missing from the key serves stale data for the wrong input.
 - Keys hold serializable values — primitives and plain objects. No functions, class instances, or `Date` objects.
-- Never hand-write a key literal at a call site. Go through the factory so a rename cannot silently orphan an invalidation.
-- Export the factory when another file invalidates against it or a test asserts on it; keep it module-private otherwise.
+- Export the key when another file invalidates against it or a test asserts on it; keep it module-private otherwise.
 
 ## Query options
 
-The `QueryClient` sets `defaultStaleTime` via `defaultOptions`, so most hooks omit `staleTime`. Read the package's `query-config.ts` before writing hooks so you know what you are inheriting.
+The `QueryClient` sets `defaultStaleTime` via `defaultOptions`, so most hooks omit `staleTime`. Read the package's `QueryClient` configuration before writing hooks so you know what you are inheriting.
 
-Override a default when this query's data has a different shelf life or failure profile than the app's typical query — data that cannot change while the page is loaded can use `pageLifetimeStaleTime`, a running job needs a `refetchInterval`. Always use a named constant from `query-config.ts` rather than a literal, and say why in a one-line comment when the reason is not obvious from the resource name.
+Override a default when a query's data has a different shelf life or failure profile than the repo's typical query. Always use a named constant defined in `QueryClient` config file rather than a literal.
 
-What to avoid is the **reflexive** override: copying `staleTime` and `refetchOnWindowFocus` into every hook restates the default in a dozen places and makes the real per-resource decisions invisible. If an option ends up on every hook in the feature, it belongs in `query-config.ts` instead.
+What to avoid is the **reflexive** override: copying `staleTime` and `refetchOnWindowFocus` into every hook restates the default in a dozen places and makes the real per-resource decisions invisible. If an option ends up on every hook in the feature, it belongs in config file instead.
 
 ## Pagination
 
-Offset-paginated lists use `useInfiniteQuery` with the network function returning its own next cursor:
-
-```ts
-export function useUserPagesQuery(searchTerm: string) {
-  return useInfiniteQuery({
-    queryKey: userKeys.list(searchTerm),
-    queryFn: ({ pageParam }) => getUserList({ searchTerm, offset: pageParam }),
-    initialPageParam: 0,
-    getNextPageParam: (lastPage) => lastPage.nextOffset ?? undefined,
-    placeholderData: keepPreviousData,
-  });
-}
-```
+Offset-paginated lists use `useInfiniteQuery` with the network function returning its own next cursor.
 
 The page offset stays out of the key — `useInfiniteQuery` holds every page under one entry and tracks the cursor through `pageParam`. A resource is paginated one way or the other: do not also ship a `useQuery` over the same key, or the two write incompatible shapes to one cache entry.
 
@@ -132,7 +116,7 @@ Parsing the next offset out of a `@nextLink` or envelope is the network layer's 
 
 ## Mutations and cache invalidation
 
-- **Invalidate in `onSuccess`** through the key factory or a shared invalidation helper (e.g. `invalidateBoardQueries`), never a re-typed literal. Invalidate the narrowest key that covers the now-stale data.
+- **Invalidate in `onSuccess`** through the key factory or a shared invalidation helper, never a re-typed literal. Invalidate the narrowest key that covers the now-stale data.
 - **Do not double-invalidate.** When a messaging subscription (`ts-standards-network`) already invalidates the same keys on the backend event for this write, do not also invalidate in `onSuccess` unless the user's own change must be reflected before the event arrives — and then say so in one line.
 - Prefer invalidation over `setQueryData`. Write to the cache directly only when the mutation response is the authoritative new value and a refetch would be wasteful, or for an optimistic update with an `onError` rollback.
 - **Log failures in `onError`** with the package or area logger (`ts-standards-base` — Logging). User-facing error copy belongs to the component, not the hook.
@@ -140,15 +124,13 @@ Parsing the next offset out of a `@nextLink` or envelope is the network layer's 
 
 ### What the hook does not own
 
-The hook returns the mutation. Pending state, confirmation dialogs, and form-level error copy belong to components.
+Pending state, confirmation dialogs, and form-level error copy belong to components.
 
 ## Hook tests
 
-Every hook gets a test file beside it: `use-boards-query.ts` → `use-boards-query.test.ts`. Mock the network module the hook imports (`vi.mock("../network/fetch-boards.js")`), never the transport underneath it.
-
 Hook tests are additive. They do not replace the component tests required by the `ts-standards-react` skill — components still have to prove they render each state.
 
-Render with `renderHook` inside a wrapper that provides a fresh `QueryClient` per test with `retry: false`. Reuse the package's shared test providers (e.g. `test/TestProviders.tsx`) when it has them. If none exists in the package, create one in the package's `test/` (or `src/test-utils/`) helpers rather than redefining it in every test file.
+Reuse the package's shared test providers when it has them. If none exists in the package, create one in the package's `test/` (or `src/test-utils/`) helpers rather than redefining it in every test file.
 Cover, per hook:
 
 - **Success** — `await waitFor(() => expect(result.current.isSuccess).toBe(true))`, then assert the shape the component consumes (post-`select`).
@@ -159,13 +141,13 @@ Cover, per hook:
 
 ## Validation
 
-From the repo root:
+From the repo root, run typecheck, linting, unit tests, depcheck, and formatting. See the repo's `package.json` for the correct aliases.
 
 ```
 pnpm typecheck
-pnpm --filter <pkg> test:unit
 pnpm lint
-pnpm depcheck   # runs knip: flags an unused hook or an unimported network file
+pnpm test # double check the comment in `package.json`
+pnpm depcheck
 pnpm format
 ```
 
