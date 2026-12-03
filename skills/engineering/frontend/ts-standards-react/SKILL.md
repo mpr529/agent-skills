@@ -62,7 +62,7 @@ Extract a sub-component when it has its own state, is reused, or when the parent
 
 Use compound components with context enforcement for groups of related parts. Use the pattern when a group of components depends on each other: they share remote or local state, or a part only makes sense inside its parent. Do not use it when the components are independent, could reasonably be used elsewhere, or the relationship is only visual.
 
-- **Flat namespace per component group.** The group's `index.ts` exports one object of its parts — `export const Sidebar = { Root: SidebarRoot, NavList: SidebarNavList, NavItem: SidebarNavItem }`. Do not nest independent groups under an umbrella namespace (`Shell.Sidebar.Root`).
+- **Flat namespace per component group.** Only a group consumed outside its package needs an `index.ts`; there it exports one object of its parts — `export const Sidebar = { Root: SidebarRoot, NavList: SidebarNavList, NavItem: SidebarNavItem }`. Do not nest independent groups under an umbrella namespace (`Shell.Sidebar.Root`). A group used only inside its package imports its parts directly.
 - **The Root provides context; the parts enforce it.** `{Group}Root` owns the group's state (it may act as the container and call the data hooks) and provides it through a context created with an `undefined` default. Each part that needs it reads it through a `use{Group}Context()` hook that throws a descriptive error when the context is `undefined`, naming the Root it must be used inside.
 - **Parts read shared state from context**, rather than having the Root prop-drill it. A part that needs no shared state does not call the hook.
 - **No strict ordering or slot extraction.** Render `children` as given.
