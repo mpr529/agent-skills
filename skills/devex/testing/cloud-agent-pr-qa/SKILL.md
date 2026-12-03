@@ -61,14 +61,14 @@ QA_REQUESTER_GITHUB=<login> "<this skill's directory>/scripts/launch-cloud-agent
 
 ### Run it in the background
 
-With rate limits, the script can take up to 10 minutes, which is longer than most agents let a foreground command run. Start it in the background and wait on its output until it prints the JSON with the agent's `url`, or exits:
+With rate limits, the script can take up to 10 minutes, which is longer than most agents let a foreground command run. Start it in the background and wait on its output until it prints the JSON with the agent's `url`, or exits. Whichever way you start it, keep the `QA_REQUESTER_GITHUB=<login>` prefix, or the results comment won't mention the requester:
 
 - **Cursor (CLI or IDE):** start it with `block_until_ms: 0`, then wait with `AwaitShell` and a pattern on `"url"`.
 - **Claude Code:** start it with the Bash tool's `run_in_background: true`, then check its output with `BashOutput` until the JSON appears.
 - **Any other agent,** or if those don't work: detach it and poll a log file with short commands.
 
   ```bash
-  nohup bash -c '"<this skill's directory>/scripts/launch-cloud-agent.sh" <pr-url>; echo "launcher exit code: $?"' \
+  QA_REQUESTER_GITHUB=<login> nohup bash -c '"<this skill's directory>/scripts/launch-cloud-agent.sh" <pr-url>; echo "launcher exit code: $?"' \
     > /tmp/qa-pr-launch-<number>.log 2>&1 &
   tail -n 20 /tmp/qa-pr-launch-<number>.log   # repeat every minute or so until the exit code line appears
   ```
