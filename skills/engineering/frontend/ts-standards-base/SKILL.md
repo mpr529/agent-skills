@@ -219,3 +219,19 @@ All new automated tests run in **Vitest**, using `@testing-library/react` for an
 - `vi.resetAllMocks()` in `afterEach`.
 - Prefer `getByRole()` over `getByTestId()`.
 - Never `user.type()`, which fires an event per keystroke; `user.click()` the input, then `user.paste()` the text.
+- Reuse the package's shared test providers when it has them. If none exists in the package, create one in the package's `test/` directory rather than redefining it in every test file.
+- No skipped tests. No test over 3 seconds.
+
+## Memoization
+- **No reflexive memoization if repo uses React Compiler.** If the repo uses React Compiler; do not add `useMemo`, `useCallback`, or `memo` unless a measured need exists.
+
+## Validation
+From the repo root, run typecheck, linting, unit tests, depcheck, and formatting. See the repo's `package.json` for the correct aliases.
+
+```
+pnpm typecheck
+pnpm lint
+pnpm test # double check the alias in `package.json`
+pnpm depcheck
+pnpm format
+```

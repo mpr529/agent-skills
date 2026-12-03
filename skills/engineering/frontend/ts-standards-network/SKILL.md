@@ -157,15 +157,9 @@ Cover, per function:
 
 
 ## Validation
+Follow validation requirements in `ts-standards-base`.
 
-From the repo root, run typecheck, linting, unit tests, depcheck, and formatting. See the repo's `package.json` for the correct aliases.
-
-```
-pnpm typecheck
-pnpm lint
-pnpm test # double check the alias in `package.json`
-pnpm depcheck
-pnpm format
-```
-
-Finally, reconcile by hand: every service call in your work list has a network file, every network file has a matching test file, every network file is imported by at least one hook, every shared transform file is imported by two or more network files.
+Then verify: 
+- Every service call in your work list has a network file
+- Every network file has a matching test file
+- Every shared transform file is imported by two or more network files.

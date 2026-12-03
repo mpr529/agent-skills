@@ -45,7 +45,6 @@ Work outward from the network layer: one data hook per network function.
 - **No JSX.** Hook files are `.ts`, never `.tsx`.
 - **Unwrap with `select`.** The network function returns the response and `select` returns the data subset the component consumes (`select: (response) => response.data`). `select` narrows; it does not convert into a new object type — that is the network layer's responsibility.
 - **Return the entire TanStack result object.** Components need the whole state machine (`isPending`, `isError`, `error`, `data`). Do not reshape it into a bespoke `{ items, loading }` object.
-- **No reflexive memoization if using React Compiler.** When using React Compiler, do not wrap hook internals in `useMemo` / `useCallback` unless a measured need exists.
 - **Every hook is exported, consumed, and tested.** `knip` fails on an unused hook.
 
 ## Directory layout and naming
@@ -131,7 +130,6 @@ Pending state, confirmation dialogs, and form-level error copy belong to compone
 
 Hook tests are additive. They do not replace the component tests required by the `ts-standards-react` skill — components still have to prove they render each state.
 
-Reuse the package's shared test providers when it has them. If none exists in the package, create one in the package's `test/` (or `src/test-utils/`) helpers rather than redefining it in every test file.
 Cover, per hook:
 
 - **Success** — `await waitFor(() => expect(result.current.isSuccess).toBe(true))`, then assert the shape the component consumes (post-`select`).
@@ -141,19 +139,10 @@ Cover, per hook:
 - **Mutations** — `onSuccess` invalidates exactly the expected keys (spy on `queryClient.invalidateQueries`); an optimistic update rolls back on error.
 
 ## Validation
+Follow validation requirements in `ts-standards-base`.
 
-From the repo root, run typecheck, linting, unit tests, depcheck, and formatting. See the repo's `package.json` for the correct aliases.
+Then, verify:
 
-```
-pnpm typecheck
-pnpm lint
-pnpm test # double check the alias in `package.json`
-pnpm depcheck
-pnpm format
-```
-
-Finally, reconcile by hand:
-
-- Every operation file in `network/` is imported by at least one hook. Shared transforms are consumed by other network files, not by hooks — skip them.
+- Every operation file in `network/` that this work added or changed is imported by at least one hook; report any that are not. Shared transforms are consumed by other network files, not by hooks — skip them.
 - Every hook has a matching test file beside it.
 - Every query key contains each scoping and shaping parameter its `queryFn` passes to the network function — walk them one hook at a time against the [Query keys](#query-keys) rule.
