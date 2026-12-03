@@ -1,0 +1,18 @@
+[
+  {
+    "name": "unit",
+    "state": "SUCCESS",
+    "bucket": "pass",
+    "workflow": "CI",
+    "elapsed": "48s",
+    "link": "https://github.com/acme/obligations-api/actions/runs/7301/job/1"
+  },
+  {
+    "name": "integration",
+    "state": "SUCCESS",
+    "bucket": "pass",
+    "workflow": "CI",
+    "elapsed": "1m37s",
+    "link": "https://github.com/acme/obligations-api/actions/runs/7301/job/2"
+  }
+]

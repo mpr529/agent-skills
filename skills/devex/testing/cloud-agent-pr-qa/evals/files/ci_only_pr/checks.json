@@ -1,0 +1,26 @@
+[
+  {
+    "name": "lint",
+    "state": "SUCCESS",
+    "bucket": "pass",
+    "workflow": "CI",
+    "elapsed": "31s",
+    "link": "https://github.com/acme/workbench/actions/runs/7401/job/1"
+  },
+  {
+    "name": "unit",
+    "state": "SUCCESS",
+    "bucket": "pass",
+    "workflow": "CI",
+    "elapsed": "1m12s",
+    "link": "https://github.com/acme/workbench/actions/runs/7401/job/2"
+  },
+  {
+    "name": "e2e",
+    "state": "IN_PROGRESS",
+    "bucket": "pending",
+    "workflow": "CI",
+    "elapsed": "",
+    "link": "https://github.com/acme/workbench/actions/runs/7401/job/3"
+  }
+]

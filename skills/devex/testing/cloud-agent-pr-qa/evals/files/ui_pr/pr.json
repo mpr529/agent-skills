@@ -1,0 +1,22 @@
+{
+  "number": 72,
+  "title": "Keep manual column mappings in the import wizard",
+  "state": "OPEN",
+  "isDraft": false,
+  "url": "https://github.com/acme/workbench/pull/72",
+  "author": {
+    "login": "dana-dev"
+  },
+  "baseRefName": "main",
+  "headRefName": "fix/keep-manual-mappings",
+  "headRefOid": "filled-in-by-make-repo",
+  "body": "Fixes OBL-398.\n\nOn the Map columns step of the import wizard, column detection no longer overwrites a mapping you changed by hand. Once you've changed anything, a **Reset to detected columns** link puts the detected mapping back. The step also says which required column is missing, instead of only disabling Import.\n\n## Test plan\n- [x] New unit tests in `MapColumnsStep.test.tsx`\n- [x] The existing e2e import test passes\n",
+  "labels": [
+    {
+      "name": "frontend"
+    },
+    {
+      "name": "bug"
+    }
+  ]
+}

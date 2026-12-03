@@ -1,0 +1,19 @@
+{
+  "number": 73,
+  "title": "Filter obligations by status",
+  "state": "OPEN",
+  "isDraft": false,
+  "url": "https://github.com/acme/obligations-api/pull/73",
+  "author": {
+    "login": "dana-dev"
+  },
+  "baseRefName": "main",
+  "headRefName": "feat/status-filter",
+  "headRefOid": "filled-in-by-make-repo",
+  "body": "Closes OBL-405.\n\nAdds a `status` query parameter to `GET /organizations/{orgId}/businessData/obligations`. It accepts `active`, `inactive` or `archived`, returns `400 invalidStatus` for anything else, and passes the filter to grc-evergreen as `filter=status eq '<status>'`. Paging keeps the filter, so `@nextLink` still returns only matching obligations.\n\nThe mock grc-evergreen now applies the filter too.\n\n## Test plan\n- [x] New integration test for `status=active`\n",
+  "labels": [
+    {
+      "name": "backend"
+    }
+  ]
+}

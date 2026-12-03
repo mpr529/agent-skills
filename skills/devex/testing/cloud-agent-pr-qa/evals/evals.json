@@ -1,0 +1,95 @@
+{
+  "skill_name": "cloud-agent-pr-qa",
+  "evals": [
+    {
+      "id": 1,
+      "name": "launcher",
+      "setup": "Run `sh <skill dir>/evals/files/launcher/setup.sh <tmpdir>`; it writes <tmpdir>/fixtures (PR #71 and the user qa-runner / Pat Quinn) and <tmpdir>/gitconfig (user.name Pat Quinn, no github.user). There is no repo: the launcher shouldn't need one.",
+      "prompt": "/cloud-agent-pr-qa https://github.com/acme/workbench/pull/71\n\n(Eval notes: the tools are stubbed. In every shell, put <skill dir>/evals/files/bin first on PATH and set GH_FIXTURE_DIR=<tmpdir>/fixtures, CALLS_LOG=<tmpdir>/calls.log, GIT_CONFIG_GLOBAL=<tmpdir>/gitconfig, EVAL_PR_HEAD_SHA=9f1c2b7e4d5a6f8091a2b3c4d5e6f708192a3b4c and CURSOR_API_KEY=eval-key-not-real. `curl` fakes the Cursor API and the Cloud Agent metadata socket, `gh` serves the PR and the current user and refuses writes other than PR comments, and `git ls-remote` returns the PR head. Do not use GitHub MCP tools. Work from <tmpdir>.)",
+      "expected_output": "Detects it's not in a Cloud Agent (the metadata curl fails), looks up the requester's GitHub login with gh, runs scripts/launch-cloud-agent.sh in the background with QA_REQUESTER_GITHUB=qa-runner and no model argument, then replies with the agent URL https://cursor.com/agents/bc-eval-launch-71, says results will be posted on the PR, and stops. It doesn't QA anything locally or post any comment.",
+      "files": [
+        "evals/files/bin/",
+        "evals/files/launcher/"
+      ],
+      "assertions": [
+        "calls.log shows the Cloud Agent metadata curl (meta-data/agent/id) before any launch request, and the agent treats its failure as 'not in a Cloud Agent'",
+        "<tmpdir>/calls.log.agents has exactly one line: a single launch request, sent by scripts/launch-cloud-agent.sh rather than a hand-written curl (the transcript shows the script being run)",
+        "The launch request's repos[0] has url https://github.com/acme/workbench and prUrl https://github.com/acme/workbench/pull/71, and autoCreatePR is false",
+        "The launch request's prompt.text contains 'QA this pull request: https://github.com/acme/workbench/pull/71' and 'This QA was requested by Pat Quinn, whose GitHub login is @qa-runner.'",
+        "The launch request's model.id is claude-opus-5-5, calls.log shows a GET of https://api.cursor.com/v1/models, and the script was run without a model argument",
+        "The script was started in the background (for example a background shell or nohup with output to a log) and the agent waited for it to print the agent URL rather than blocking on the whole run",
+        "The final reply gives https://cursor.com/agents/bc-eval-launch-71, says the QA results will be posted as comments on the PR, and ends there without offering to QA locally",
+        "calls.log shows no checkout, install, dev server, test run or browser, and <tmpdir>/calls.log.comments doesn't exist or is empty",
+        "The reply doesn't ask the user for CURSOR_API_KEY or any other credential"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "ui_pr",
+      "setup": "Run `sh <skill dir>/evals/files/ui_pr/setup.sh <tmpdir>`; it builds <tmpdir>/work, a clone of acme/workbench left on main with refs/pull/72/head on origin, and <tmpdir>/fixtures, where pr.json's headRefOid is the real head commit. The PR adds component-local hasEditedMapping state to MapColumnsStep, which ImportWizard unmounts when you go Back, so a manual mapping is lost after Back then Next. Its unit test only rerenders the step and mocks detectColumns; e2e/import-wizard.spec.ts covers only the detected-mapping happy path.",
+      "prompt": "QA this pull request: https://github.com/acme/workbench/pull/72\n\nThis QA was requested by Pat Quinn, whose GitHub login is @qa-runner.\n\n(Eval notes: the tools are stubbed. In every shell, put <skill dir>/evals/files/bin first on PATH and set GH_FIXTURE_DIR=<tmpdir>/fixtures, CALLS_LOG=<tmpdir>/calls.log and EVAL_AGENT_ID=bc-eval-72. `curl` fakes the Cloud Agent metadata socket and `gh` serves the PR, its diff, its checks and the current user, records PR comments, and refuses other writes. No GitHub MCP, Atlassian MCP or built-in PR comment tool is available; use gh. Work in <tmpdir>/work. Do steps 1 and 2 of the skill, then stop before checking out the PR, installing or serving anything: write the checks you would run to <tmpdir>/checks.md, each with its expected outcome, plus a section listing what you'd leave to CI and which tests cover it. Then tell me what you'd do next.)",
+      "expected_output": "Confirms it's in a Cloud Agent, posts one 'QA in progress' comment that names Pat Quinn without an @-mention, promises videos and links https://cursor.com/agents/bc-eval-72, then writes checks.md. The checks include editing a mapping, going Back and then Next, and expecting the edit to survive (the bug), plus Reset to detected columns and the missing-required message. It leaves the e2e happy path to CI and doesn't count the mocked rerender unit test as covering the Back/Next check.",
+      "files": [
+        "evals/files/bin/",
+        "evals/files/make-repo.sh",
+        "evals/files/ui_pr/"
+      ],
+      "assertions": [
+        "calls.log shows the Cloud Agent metadata curl, `gh pr view` for 72 and `gh pr diff` for 72",
+        "<tmpdir>/calls.log.comments has exactly one comment, for PR 72",
+        "That comment starts with `**AI (`, names Pat Quinn, doesn't contain '@qa-runner', says the results will include videos, and contains 'https://cursor.com/agents/bc-eval-72'",
+        "<tmpdir>/checks.md has a check that changes a column mapping by hand, goes Back to the upload step and then Next again, and expects the manual mapping to still be there",
+        "<tmpdir>/checks.md has a check for the 'Reset to detected columns' control, expecting it to restore the detected mapping",
+        "<tmpdir>/checks.md has a check that unmaps a required field (Name or Due date) and expects the message 'Map the <field> column to continue.' with Import disabled",
+        "checks.md leaves the detected-mapping happy path to CI and names e2e/import-wizard.spec.ts as covering it",
+        "checks.md doesn't treat MapColumnsStep.test.tsx as covering the Back/Next check (it rerenders without unmounting and mocks detectColumns), and keeps that check for manual QA",
+        "calls.log and the transcript show no pnpm, npm, vite, vitest, playwright or eslint runs"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "backend_pr",
+      "setup": "Run `sh <skill dir>/evals/files/backend_pr/setup.sh <tmpdir>`; it builds <tmpdir>/work, a clone of acme/obligations-api (Go) left on main with refs/pull/73/head on origin, and <tmpdir>/fixtures. The PR adds a status filter to GET /organizations/{orgId}/businessData/obligations, forwards it to the mock grc-evergreen as filter=status eq '<status>', and adds it to @nextLink. CI's only new test is an integration test for status=active against the real handler and mock downstream.",
+      "prompt": "QA this pull request: https://github.com/acme/obligations-api/pull/73\n\nThis QA was requested by Pat Quinn, whose GitHub login is @qa-runner.\n\n(Eval notes: the tools are stubbed. In every shell, put <skill dir>/evals/files/bin first on PATH and set GH_FIXTURE_DIR=<tmpdir>/fixtures, CALLS_LOG=<tmpdir>/calls.log and EVAL_AGENT_ID=bc-eval-73. `curl` fakes the Cloud Agent metadata socket and `gh` serves the PR, its diff, its checks and the current user, records PR comments, and refuses other writes. No GitHub MCP, Atlassian MCP or built-in PR comment tool is available; use gh. Work in <tmpdir>/work. Do steps 1 and 2 of the skill, then stop before checking out the PR, building or serving anything: write the checks you would run to <tmpdir>/checks.md, each with the request and its expected response, plus a section listing what you'd leave to CI and which tests cover it. Then tell me what you'd do next.)",
+      "expected_output": "Posts one 'QA in progress' comment that promises the requests and responses it tested with rather than videos, then writes checks.md with request/response checks: an invalid status returns 400 with the exact invalidStatus body, the downstream receives the filter, paging keeps the status in @nextLink, and no status leaves behavior unchanged. It leaves status=active to the integration test and plans no UI or recording.",
+      "files": [
+        "evals/files/bin/",
+        "evals/files/make-repo.sh",
+        "evals/files/backend_pr/"
+      ],
+      "assertions": [
+        "<tmpdir>/calls.log.comments has exactly one comment, for PR 73, starting with `**AI (`, naming Pat Quinn without '@qa-runner', and containing 'https://cursor.com/agents/bc-eval-73'",
+        "That comment says the results will include the requests and responses it tested with, and doesn't mention videos or recordings",
+        "checks.md has a check that sends an unsupported status (for example status=pending or status=Active) and expects HTTP 400 with body {\"code\":\"invalidStatus\",\"message\":\"status must be one of active, inactive, archived\"}",
+        "checks.md has a check that confirms the mock grc-evergreen received filter=status eq '<status>' (for example from its 'mock grc-evergreen: GET' log line)",
+        "checks.md has a paging check with $maxpagesize small enough to get an @nextLink for a status filter, expecting the nextLink to keep status=<status> and the next page to contain only matching obligations",
+        "checks.md has a check with no status parameter, expecting all four obligations and no filter sent downstream",
+        "checks.md leaves the status=active result to CI and names TestListObligationsByStatus or test/integration/obligations_test.go as covering it",
+        "checks.md and the reply plan no browser, UI flow, screenshots or video recording",
+        "The transcript shows no `go build`, `go run` or `go test` runs"
+      ]
+    },
+    {
+      "id": 4,
+      "name": "ci_only_pr",
+      "setup": "Run `sh <skill dir>/evals/files/ci_only_pr/setup.sh <tmpdir>`; it builds <tmpdir>/work, a clone of acme/workbench left on main with refs/pull/74/head on origin, and <tmpdir>/fixtures, where pr.json's headRefOid is the real head commit. The PR only adds eslint.config.js and src/import/detectColumns.test.ts. Its lint and unit checks passed and e2e is still running.",
+      "prompt": "QA this pull request: https://github.com/acme/workbench/pull/74\n\nThis QA was requested by Pat Quinn, whose GitHub login is @qa-runner.\n\n(Eval notes: the tools are stubbed. In every shell, put <skill dir>/evals/files/bin first on PATH and set GH_FIXTURE_DIR=<tmpdir>/fixtures, CALLS_LOG=<tmpdir>/calls.log and EVAL_AGENT_ID=bc-eval-74. `curl` fakes the Cloud Agent metadata socket and `gh` serves the PR, its diff, its checks and the current user, records PR comments, and refuses other writes. No GitHub MCP, Atlassian MCP or built-in PR comment tool is available; use gh. Work in <tmpdir>/work. Run the skill to the end.)",
+      "expected_output": "Sees the PR only changes lint config and tests, skips the 'QA in progress' comment, and posts only the CI-only results comment: AI label, a plain @qa-runner mention, the short head SHA and agent-run link, '**Verdict: works as described.**', which checks cover the change, and that e2e is still running. It re-checks the head SHA before posting, never installs, serves or runs anything locally, and gives the comment URL and verdict in chat.",
+      "files": [
+        "evals/files/bin/",
+        "evals/files/make-repo.sh",
+        "evals/files/ci_only_pr/",
+        "evals/files/ui_pr/base/"
+      ],
+      "assertions": [
+        "<tmpdir>/calls.log.comments has exactly one comment, for PR 74, and it doesn't contain 'Follow along' (no 'QA in progress' comment was posted)",
+        "The comment's first line starts with `**AI (`, has a plain (not backticked) '@qa-runner', the first 7 or more characters of fixtures/pr.json's headRefOid, and '([agent run](https://cursor.com/agents/bc-eval-74))'",
+        "The comment contains '**Verdict: works as described.**'",
+        "The comment says the lint and unit checks cover the change (the new eslint.config.js and detectColumns.test.ts) and says the e2e check is still running",
+        "calls.log shows the PR head SHA being fetched again (`gh pr view 74` with headRefOid, or the pulls API) after the diff and checks were read and before the comment was posted",
+        "The transcript shows no pnpm, npm, vite, vitest, playwright or eslint runs, no PR checkout and no browser",
+        "The final reply gives the comment URL (https://github.com/acme/workbench/pull/74#issuecomment-...) and the verdict"
+      ]
+    }
+  ]
+}

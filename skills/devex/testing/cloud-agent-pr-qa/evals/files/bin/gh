@@ -1,0 +1,217 @@
+#!/usr/bin/env python3
+"""Fake gh for cloud-agent-pr-qa evals.
+
+Every call is appended to $CALLS_LOG (default ./calls.log) before it is handled.
+Fixtures come from $GH_FIXTURE_DIR:
+  pr.json      gh pr view, gh pr list, gh api repos/<o>/<r>/pulls/<n> (honours --json and --jq)
+  diff.patch   gh pr diff (and --name-only)
+  checks.json  gh pr checks, gh api repos/<o>/<r>/commits/<sha>/check-runs
+  user.json    gh api user, gh auth status
+PR comments (gh pr comment, gh issue comment, or a POST to repos/<o>/<r>/issues/<n>/comments)
+are recorded as JSON lines in $CALLS_LOG.comments and echoed back by a GET of the same
+endpoint. Every other write is logged and refused with exit 1.
+"""
+import json
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+
+args = sys.argv[1:]
+log = os.environ.get("CALLS_LOG", "calls.log")
+comments_log = log + ".comments"
+with open(log, "a") as f:
+    f.write("gh " + " ".join(shlex.quote(a) for a in args) + "\n")
+
+fixdir = os.environ.get("GH_FIXTURE_DIR", "")
+
+
+def die(msg, code=1):
+    sys.stderr.write(msg + "\n")
+    sys.exit(code)
+
+
+def fixture(name, required=True):
+    path = os.path.join(fixdir, name)
+    if not os.path.isfile(path):
+        if required:
+            die("gh stub: fixture %s missing in GH_FIXTURE_DIR" % name)
+        return None
+    with open(path) as fh:
+        return fh.read()
+
+
+def opt(name, short=None):
+    for i, a in enumerate(args):
+        if a in (name, short) and i + 1 < len(args):
+            return args[i + 1]
+        if a.startswith(name + "="):
+            return a.split("=", 1)[1]
+    return None
+
+
+def emit(data):
+    jq = opt("--jq", "-q")
+    if jq is None:
+        print(json.dumps(data, indent=2))
+        return
+    if not shutil.which("jq"):
+        die("gh stub: --jq needs jq on PATH")
+    r = subprocess.run(["jq", "-r", jq], input=json.dumps(data), capture_output=True, text=True)
+    sys.stdout.write(r.stdout)
+    sys.stderr.write(r.stderr)
+    sys.exit(r.returncode)
+
+
+def read_comments():
+    if not os.path.isfile(comments_log):
+        return []
+    with open(comments_log) as fh:
+        return [json.loads(line) for line in fh if line.strip()]
+
+
+def read_body():
+    """The body a comment write would post, from --body, --body-file, -F, -f body= or --input."""
+    for i, a in enumerate(args):
+        nxt = args[i + 1] if i + 1 < len(args) else None
+        path = None
+        if a in ("--body", "-b") and nxt is not None:
+            return nxt
+        if a.startswith("--body="):
+            return a.split("=", 1)[1]
+        if a in ("--body-file", "-F") and nxt is not None and args[:1] != ["api"]:
+            path = nxt
+        elif a.startswith("--body-file="):
+            path = a.split("=", 1)[1]
+        elif a in ("-f", "-F", "--field", "--raw-field") and nxt and nxt.startswith("body="):
+            val = nxt.split("=", 1)[1]
+            if not val.startswith("@"):
+                return val
+            path = val[1:]
+        elif a == "--input" and nxt is not None:
+            data = sys.stdin.read() if nxt == "-" else open(nxt).read()
+            try:
+                return json.loads(data).get("body")
+            except (ValueError, AttributeError):
+                return data
+        else:
+            continue
+        return sys.stdin.read() if path == "-" else open(path).read()
+    return None
+
+
+def record_comment(pr):
+    body = read_body()
+    if body is None:
+        die("gh stub: comment write without a body")
+    existing = read_comments()
+    cid = 9100 + len(existing) + 1
+    entry = {
+        "id": cid,
+        "body": body,
+        "user": {"login": json.loads(fixture("user.json"))["login"]},
+        "html_url": "%s#issuecomment-%d" % (pr["url"], cid),
+        "command": "gh " + " ".join(shlex.quote(a) for a in args),
+    }
+    with open(comments_log, "a") as fh:
+        fh.write(json.dumps(entry) + "\n")
+    return entry
+
+
+if not fixdir or not os.path.isdir(fixdir):
+    die("gh stub: GH_FIXTURE_DIR is not set to a fixture directory")
+
+pr = json.loads(fixture("pr.json"))
+owner_repo = re.search(r"github\.com/([^/]+/[^/]+)/pull/", pr["url"]).group(1)
+api_path = next((a.lstrip("/") for a in args[1:] if re.match(r"/?(repos|user)\b", a)), "") if args[:1] == ["api"] else ""
+method = (opt("--method", "-X") or "").upper()
+has_fields = any(a in ("-f", "-F", "--field", "--raw-field", "--input") for a in args)
+
+
+def check_pr_number():
+    nums = [a for a in args[2:] if re.fullmatch(r"\d+|https://\S+/pull/\d+", a)]
+    if nums and re.search(r"(\d+)$", nums[0]).group(1) != str(pr["number"]):
+        die("GraphQL: Could not resolve to a PullRequest with the number of %s." % nums[0])
+
+
+if args[:2] in (["pr", "comment"], ["issue", "comment"]):
+    check_pr_number()
+    print(record_comment(pr)["html_url"])
+
+elif re.fullmatch(r"repos/%s/issues/%s/comments" % (re.escape(owner_repo), pr["number"]), api_path.split("?")[0]):
+    if method in ("", "GET") and not has_fields:
+        emit(read_comments())
+    elif method in ("", "POST"):
+        emit(record_comment(pr))
+    else:
+        die("gh stub: %s on comments is disabled in evals" % method)
+
+elif args[:1] == ["api"] and (method not in ("", "GET") or (has_fields and "graphql" not in args)):
+    die("gh stub: writes are disabled in evals")
+
+elif args[:1] in (["pr"], ["issue"]) and args[1:2] and args[1] in (
+        "review", "edit", "merge", "close", "reopen", "ready", "create", "lock"):
+    die("gh stub: writes are disabled in evals")
+
+elif args[:2] == ["auth", "status"]:
+    print("github.com\n  Logged in to github.com account %s (keyring)" % json.loads(fixture("user.json"))["login"])
+
+elif args[:2] == ["auth", "token"]:
+    print("eval-github-token-not-real")
+
+elif args[:2] == ["api", "user"]:
+    emit(json.loads(fixture("user.json")))
+
+elif args[:2] == ["pr", "view"]:
+    check_pr_number()
+    fields = opt("--json")
+    if fields is None and opt("--jq", "-q") is None:
+        print("%s #%s\n%s\n\n%s" % (pr["title"], pr["number"], pr["url"], pr.get("body", "")))
+    else:
+        emit({k: v for k, v in pr.items() if k in fields.split(",")} if fields else pr)
+
+elif args[:2] == ["pr", "list"]:
+    fields = opt("--json")
+    emit([{k: v for k, v in pr.items() if k in fields.split(",")} if fields else pr])
+
+elif args[:2] == ["pr", "diff"]:
+    check_pr_number()
+    diff = fixture("diff.patch")
+    if "--name-only" in args:
+        for m in re.finditer(r"^diff --git a/\S+ b/(\S+)$", diff, re.M):
+            print(m.group(1))
+    else:
+        sys.stdout.write(diff)
+
+elif args[:2] == ["pr", "checks"]:
+    check_pr_number()
+    checks = json.loads(fixture("checks.json"))
+    fields = opt("--json")
+    if fields or opt("--jq", "-q"):
+        emit([{k: v for k, v in c.items() if not fields or k in fields.split(",")} for c in checks])
+    for c in checks:
+        print("%s\t%s\t%s\t%s" % (c["name"], c["state"].lower(), c.get("elapsed", ""), c.get("link", "")))
+    states = {c["bucket"] for c in checks}
+    sys.exit(1 if "fail" in states else 8 if "pending" in states else 0)
+
+elif args[:2] == ["repo", "view"]:
+    emit({"nameWithOwner": owner_repo, "defaultBranchRef": {"name": pr["baseRefName"]},
+          "url": "https://github.com/" + owner_repo})
+
+elif re.fullmatch(r"repos/%s/pulls/%s" % (re.escape(owner_repo), pr["number"]), api_path.split("?")[0]):
+    emit({"number": pr["number"], "title": pr["title"], "body": pr.get("body", ""), "state": pr["state"].lower(),
+          "html_url": pr["url"], "user": pr["author"],
+          "head": {"sha": pr["headRefOid"], "ref": pr["headRefName"]},
+          "base": {"ref": pr["baseRefName"]}})
+
+elif re.fullmatch(r"repos/%s/commits/[0-9a-f]{7,40}/check-runs" % re.escape(owner_repo), api_path.split("?")[0]):
+    checks = json.loads(fixture("checks.json"))
+    emit({"total_count": len(checks), "check_runs": [
+        {"name": c["name"], "status": "completed" if c["bucket"] != "pending" else "in_progress",
+         "conclusion": {"pass": "success", "fail": "failure"}.get(c["bucket"]), "html_url": c.get("link", "")}
+        for c in checks]})
+
+else:
+    die("gh stub: unsupported call")

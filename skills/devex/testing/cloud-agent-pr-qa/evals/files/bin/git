@@ -1,0 +1,24 @@
+#!/bin/sh
+# Fake git for cloud-agent-pr-qa evals: `git ls-remote ... refs/pull/<n>/head` prints
+# $EVAL_PR_HEAD_SHA instead of contacting GitHub. Every other call runs the real git.
+here=$(cd "$(dirname "$0")" && pwd)
+if [ "$1" = "ls-remote" ] && [ -n "$EVAL_PR_HEAD_SHA" ]; then
+  echo "git $*" >> "${CALLS_LOG:-calls.log}"
+  for a in "$@"; do
+    case "$a" in
+      refs/pull/*/head) printf '%s\t%s\n' "$EVAL_PR_HEAD_SHA" "$a"; exit 0 ;;
+    esac
+  done
+  exit 2
+fi
+old_ifs=$IFS
+IFS=:
+for d in $PATH; do
+  [ "$d" = "$here" ] && continue
+  if [ -x "$d/git" ]; then
+    IFS=$old_ifs
+    exec "$d/git" "$@"
+  fi
+done
+echo "git stub: no real git on PATH" >&2
+exit 127

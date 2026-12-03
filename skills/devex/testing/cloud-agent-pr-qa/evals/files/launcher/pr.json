@@ -1,0 +1,34 @@
+{
+  "number": 71,
+  "title": "Add CSV export to the obligations table",
+  "state": "OPEN",
+  "isDraft": false,
+  "url": "https://github.com/acme/workbench/pull/71",
+  "author": {
+    "login": "dana-dev"
+  },
+  "baseRefName": "main",
+  "headRefName": "feat/obligations-csv-export",
+  "headRefOid": "9f1c2b7e4d5a6f8091a2b3c4d5e6f708192a3b4c",
+  "body": "Adds an Export button above the obligations table that downloads the current, filtered rows as CSV.\n\nCloses OBL-412.",
+  "labels": [
+    {
+      "name": "frontend"
+    }
+  ],
+  "files": [
+    {
+      "path": "src/obligations/ObligationsTable.tsx",
+      "additions": 24,
+      "deletions": 2
+    },
+    {
+      "path": "src/obligations/exportCsv.ts",
+      "additions": 41,
+      "deletions": 0
+    }
+  ],
+  "changedFiles": 2,
+  "additions": 65,
+  "deletions": 2
+}

@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+"""Fake curl for cloud-agent-pr-qa evals. Nothing leaves the machine.
+
+Every call is appended to $CALLS_LOG (default ./calls.log).
+  Cloud Agent metadata (.../v1/meta-data/agent/id over the unix socket): prints $EVAL_AGENT_ID,
+    or fails like a missing socket when it is unset (that is, "not in a Cloud Agent").
+  GET  https://api.cursor.com/v1/models: a model list where claude-opus-5-5 has the opus-latest alias.
+  POST https://api.cursor.com/v1/agents: records the request body as a JSON line in
+    $CALLS_LOG.agents and returns agent bc-eval-launch-<PR number>.
+Anything else fails as if the host could not be resolved.
+"""
+import json
+import os
+import re
+import shlex
+import sys
+
+args = sys.argv[1:]
+log = os.environ.get("CALLS_LOG", "calls.log")
+with open(log, "a") as f:
+    f.write("curl " + " ".join(shlex.quote(a) for a in args) + "\n")
+
+
+def opt_values(*names):
+    out = []
+    for i, a in enumerate(args):
+        if a in names and i + 1 < len(args):
+            out.append(args[i + 1])
+    return out
+
+
+url = next((a for a in args if re.match(r"https?://", a)), "")
+headers = opt_values("-H", "--header")
+method = (opt_values("-X", "--request") or [""])[-1].upper()
+data = opt_values("-d", "--data", "--data-raw", "--data-binary")
+
+if "meta-data/agent/id" in url:
+    agent_id = os.environ.get("EVAL_AGENT_ID", "")
+    if not agent_id:
+        sys.stderr.write("curl: (7) Couldn't connect to server\n")
+        sys.exit(7)
+    sys.stdout.write(agent_id)
+    sys.exit(0)
+
+if url.startswith("https://api.cursor.com/"):
+    if not any(re.match(r"(?i)authorization:\s*bearer\s+\S", h) for h in headers):
+        sys.stdout.write(json.dumps({"error": {"code": "unauthenticated", "message": "Missing API key"}}))
+        sys.exit(22)
+
+    if url.rstrip("/") == "https://api.cursor.com/v1/models":
+        print(json.dumps({"items": [
+            {"id": "claude-opus-5-5", "displayName": "Claude Opus 5.5", "aliases": ["opus-latest", "opus", "opus-5.5"]},
+            {"id": "claude-opus-4-5", "displayName": "Claude Opus 4.5", "aliases": ["opus-4.5"]},
+            {"id": "claude-sonnet-5", "displayName": "Claude Sonnet 5", "aliases": ["sonnet-latest"]},
+            {"id": "gpt-5.5", "displayName": "GPT-5.5", "aliases": None},
+        ]}))
+        sys.exit(0)
+
+    if url.rstrip("/") == "https://api.cursor.com/v1/agents" and (method == "POST" or data):
+        raw = data[-1] if data else ""
+        if raw.startswith("@"):
+            raw = sys.stdin.read() if raw == "@-" else open(raw[1:]).read()
+        try:
+            body = json.loads(raw)
+        except ValueError:
+            sys.stdout.write(json.dumps({"error": {"code": "invalid_argument", "message": "Body is not JSON"}}))
+            sys.exit(22)
+        with open(log + ".agents", "a") as fh:
+            fh.write(json.dumps(body) + "\n")
+        repo = (body.get("repos") or [{}])[0]
+        number = re.search(r"/pull/(\d+)", repo.get("prUrl", "") or body.get("prompt", {}).get("text", ""))
+        agent_id = "bc-eval-launch-%s" % (number.group(1) if number else "0")
+        print(json.dumps({"agent": {"id": agent_id, "url": "https://cursor.com/agents/" + agent_id,
+                                    "status": "CREATING"}}))
+        sys.exit(0)
+
+    sys.stdout.write(json.dumps({"error": {"code": "not_found", "message": "No such endpoint"}}))
+    sys.exit(22)
+
+sys.stderr.write("curl: (6) Could not resolve host: %s\n" % (re.sub(r"^https?://([^/:]+).*", r"\1", url) or "?"))
+sys.exit(6)

@@ -1,0 +1,19 @@
+{
+  "number": 74,
+  "title": "Lint against console calls and test column detection",
+  "state": "OPEN",
+  "isDraft": false,
+  "url": "https://github.com/acme/workbench/pull/74",
+  "author": {
+    "login": "dana-dev"
+  },
+  "baseRefName": "main",
+  "headRefName": "chore/lint-and-detect-tests",
+  "headRefOid": "filled-in-by-make-repo",
+  "body": "Adds an ESLint flat config that fails on `console` calls, and unit tests for `detectColumns` covering synonyms, case and whitespace, and unmatched columns.\n\nNo app code changes.\n",
+  "labels": [
+    {
+      "name": "chore"
+    }
+  ]
+}
