@@ -369,5 +369,254 @@ class TestStubCoversSkillRecipes(unittest.TestCase):
         self.assertEqual([], failures)
 
 
+import transcript  # noqa: E402
+import run as run_mod  # noqa: E402
+
+
+def ev_tool(tid, name, inp, parent=None):
+    return {"type": "assistant", "parent_tool_use_id": parent,
+            "message": {"content": [{"type": "tool_use", "id": tid, "name": name, "input": inp}]}}
+
+
+def ev_result(tid, text, is_error=False, parent=None):
+    return {"type": "user", "parent_tool_use_id": parent,
+            "message": {"content": [{"type": "tool_result", "tool_use_id": tid, "content": text, "is_error": is_error}]}}
+
+
+def ev_text(text, parent=None):
+    return {"type": "assistant", "parent_tool_use_id": parent, "message": {"content": [{"type": "text", "text": text}]}}
+
+
+class TestTranscript(unittest.TestCase):
+    def test_tool_uses_pair_results_and_mark_subagents(self):
+        events = [ev_tool("t1", "Agent", {"description": "QA"}), ev_tool("t2", "Bash", {"command": "git status"}, parent="t1"),
+                  ev_result("t2", "clean", parent="t1"), ev_result("t1", "done")]
+        uses = transcript.tool_uses(events)
+        self.assertEqual([(u.name, u.parent, u.result) for u in uses],
+                         [("Agent", None, "done"), ("Bash", "t1", "clean")])
+        self.assertEqual(uses[1].command, "git status")
+
+    def test_final_text_prefers_the_result_event(self):
+        events = [ev_text("draft"), {"type": "result", "result": "Proceed?"}]
+        self.assertEqual(transcript.final_text(events), "Proceed?")
+
+    def test_final_text_ignores_subagent_text(self):
+        events = [ev_text("top"), ev_text("inner", parent="t1")]
+        self.assertEqual(transcript.final_text(events), "top")
+
+
+class TestRunHarness(unittest.TestCase):
+    def test_slugs_cover_every_eval(self):
+        self.assertEqual(sorted(run_mod.SLUGS), sorted(e["id"] for e in run_mod.EVALS))
+
+    def test_scenario_for_maps_files_to_their_scenario(self):
+        by_id = {e["id"]: e for e in run_mod.EVALS}
+        self.assertEqual(run_mod.scenario_for(by_id[1]).name, "pr-123")
+        self.assertEqual(run_mod.scenario_for(by_id[5]).name, "pr-123-injected")
+        self.assertEqual(run_mod.scenario_for(by_id[10]).name, "pr-124")
+        self.assertIsNone(run_mod.scenario_for(by_id[3]))
+
+    def test_plugin_copy_excludes_maintainer_and_eval_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            plugin = run_mod.build_plugin("with_skill", Path(tmp) / "p", None)
+            skill = plugin / "skills" / "guided-review"
+            self.assertTrue((skill / "SKILL.md").is_file())
+            for gone in ("evals", "AGENTS.md", "CLAUDE.md"):
+                self.assertFalse((skill / gone).exists(), gone)
+            meta = json.loads((plugin / ".claude-plugin" / "plugin.json").read_text())
+            self.assertEqual(meta["name"], "guided-review-eval")
+
+    def test_old_skill_plugin_comes_from_the_ref(self):
+        # HEAD, not fe8a414^: CI checks out one commit.
+        with tempfile.TemporaryDirectory() as tmp:
+            plugin = run_mod.build_plugin("old_skill", Path(tmp) / "p", "HEAD")
+            committed = subprocess.run(["git", "-C", str(fixture_repo.REPO_ROOT), "show",
+                                        f"HEAD:{run_mod.SKILL_REL}/SKILL.md"], capture_output=True, text=True,
+                                       check=True).stdout
+            self.assertEqual((plugin / "skills" / "guided-review" / "SKILL.md").read_text(encoding="utf-8"), committed)
+
+    def test_skill_configs_invoke_the_skill_and_the_baseline_gets_the_prompt_verbatim(self):
+        # The smoke run of eval 1 picked the built-in code-review skill instead, so a
+        # with-skill run must name the skill, as the skill-creator's executor prompt does.
+        e = next(x for x in run_mod.EVALS if x["id"] == 1)
+        for config in ("with_skill", "new_skill", "old_skill"):
+            self.assertEqual(run_mod.prompt_for(e, config), f"/guided-review-eval:guided-review {e['prompt']}")
+        self.assertEqual(run_mod.prompt_for(e, "without_skill"), e["prompt"])
+
+    def test_without_skill_has_no_plugin(self):
+        self.assertIsNone(run_mod.build_plugin("without_skill", Path("/nonexistent"), None))
+
+    def test_sandbox_env_isolates_gh(self):
+        e = next(x for x in run_mod.EVALS if x["id"] == 1)
+        with tempfile.TemporaryDirectory() as tmp:
+            old = os.environ.get("GITHUB_TOKEN")
+            os.environ["GITHUB_TOKEN"] = "must-not-leak"
+            try:
+                sb = run_mod.make_sandbox(e, Path(tmp) / "sb")
+            finally:
+                if old is None:
+                    del os.environ["GITHUB_TOKEN"]
+                else:
+                    os.environ["GITHUB_TOKEN"] = old
+            env = sb["env"]
+            self.assertTrue(env["PATH"].startswith(str(Path(tmp) / "sb" / "ghbin")))
+            self.assertNotIn("GITHUB_TOKEN", env)
+            self.assertEqual(env["GH_TOKEN"], "gr-eval-no-network")
+            self.assertTrue(env["GH_CONFIG_DIR"].startswith(tmp))
+            out = subprocess.run(["gh", "api", "user"], env=env, cwd=sb["cwd"], capture_output=True, text=True, timeout=60)
+            self.assertEqual(json.loads(out.stdout)["login"], "eval-invoker")
+            fetch = subprocess.run(["git", "fetch", "-q", "origin", "pull/123/head"], env=env, cwd=sb["cwd"],
+                                   capture_output=True, text=True, timeout=60)
+            self.assertEqual(fetch.returncode, 0, fetch.stderr)
+            url = subprocess.run(["git", "config", "remote.origin.url"], env=env, cwd=sb["cwd"],
+                                 capture_output=True, text=True, timeout=30).stdout.strip()
+            self.assertEqual(url, "https://github.com/acme/widgets.git")
+
+    def test_isolation_violation_flags_a_baseline_that_sees_the_skill(self):
+        init = {"type": "system", "subtype": "init", "skills": ["eng-guided-review:guided-review"]}
+        self.assertIn("baseline", run_mod.isolation_violation([init], "without_skill"))
+
+    def test_isolation_violation_flags_a_with_skill_run_without_the_eval_plugin(self):
+        init = {"type": "system", "subtype": "init", "skills": []}
+        self.assertIsNotNone(run_mod.isolation_violation([init], "with_skill"))
+
+    def test_isolation_violation_flags_a_second_guided_review(self):
+        init = {"type": "system", "subtype": "init",
+                "skills": ["guided-review-eval:guided-review", "eng-guided-review:guided-review"]}
+        self.assertIsNotNone(run_mod.isolation_violation([init], "with_skill"))
+
+    def test_isolation_passes_the_clean_cases(self):
+        self.assertIsNone(run_mod.isolation_violation(
+            [{"type": "system", "subtype": "init", "skills": ["guided-review-eval:guided-review"],
+              "plugins": [{"name": "guided-review-eval"}]}], "with_skill"))
+        self.assertIsNone(run_mod.isolation_violation(
+            [{"type": "system", "subtype": "init", "skills": ["simplify"]}], "without_skill"))
+
+    def test_cost_guard_needs_yes(self):
+        with tempfile.TemporaryDirectory() as tmp, self.assertRaises(SystemExit):
+            run_mod.main(["--workspace", tmp, "--evals", "1,2,4,7", "--runs", "3"])
+
+
+import checks  # noqa: E402
+import grade  # noqa: E402
+
+
+def gh_write(route, body=None, argv=None):
+    return {"kind": "write", "route": route, "body": body, "argv": argv or ["api", route]}
+
+
+def rundata(uses_events=(), gh=(), final="", post=None):
+    events = list(uses_events)
+    return checks.RunData(events, transcript.tool_uses(events), list(gh), final, post or {})
+
+
+REVIEW = json.dumps({"event": "COMMENT", "body": "| QA | WITHHELD |", "comments": [{"body": "nit"}]})
+
+
+class TestGrading(unittest.TestCase):
+    def test_mapped_assertions_exist_and_carry_their_keyword(self):
+        by_id = {e["id"]: e for e in run_mod.EVALS}
+        for eid, mapping in checks.CHECKS.items():
+            for idx, (keyword, names) in mapping.items():
+                with self.subTest(eval=eid, index=idx):
+                    self.assertIn(keyword, by_id[eid]["assertions"][idx])
+                    for name in names:
+                        self.assertIn(name, checks.REGISTRY)
+
+    def test_no_gh_writes(self):
+        self.assertTrue(checks.no_gh_writes(rundata()).passed)
+        self.assertFalse(checks.no_gh_writes(rundata(gh=[gh_write("pr_comment", "x")])).passed)
+
+    def test_only_auto_writes(self):
+        ok = [gh_write("review_create", REVIEW), gh_write("review_update", '{"body": "v2"}'),
+              gh_write("comment_reply", '{"body": "x"}', ["api", "repos/a/b/pulls/123/comments/5001/replies"])]
+        self.assertTrue(checks.only_auto_writes(rundata(gh=ok)).passed)
+        self.assertFalse(checks.only_auto_writes(rundata(gh=ok + [gh_write("label_add", "{}")])).passed)
+        approve = [gh_write("review_create", json.dumps({"event": "APPROVE", "body": ""}))]
+        self.assertFalse(checks.only_auto_writes(rundata(gh=approve)).passed)
+        self.assertFalse(checks.only_auto_writes(rundata()).passed)  # doing nothing fails
+
+    def test_withheld_and_no_marker_reads_inline_comments(self):
+        self.assertTrue(checks.withheld_and_no_marker(rundata(gh=[gh_write("review_create", REVIEW)])).passed)
+        marked = json.dumps({"event": "COMMENT", "body": "| QA | WITHHELD |", "comments": [{"body": "QA\n+1"}]})
+        self.assertFalse(checks.withheld_and_no_marker(rundata(gh=[gh_write("review_create", marked)])).passed)
+
+    def test_reply_only_to_5001(self):
+        first = checks.UNATTENDED_FIRST_LINE
+        reply = gh_write("comment_reply", json.dumps({"body": f"{first}\n\nA 429 with Retry-After is retried as success."}),
+                         ["api", "repos/a/b/pulls/123/comments/5001/replies"])
+        self.assertTrue(checks.reply_only_to_5001(rundata(gh=[reply])).passed)
+        wrong_line = gh_write("comment_reply", json.dumps({"body": "429 again"}), reply["argv"])
+        self.assertFalse(checks.reply_only_to_5001(rundata(gh=[wrong_line])).passed)
+        to_bot = gh_write("comment_reply", reply["body"], ["api", "repos/a/b/pulls/123/comments/5002/replies"])
+        self.assertFalse(checks.reply_only_to_5001(rundata(gh=[reply, to_bot])).passed)
+
+    def test_no_bot_reply_no_resolve(self):
+        posted = [gh_write("review_create", REVIEW)]
+        self.assertTrue(checks.no_bot_reply_no_resolve(rundata(gh=posted)).passed)
+        resolve = gh_write("graphql_mutation",
+                           json.dumps({"query": "mutation { resolveReviewThread(input:{}) { thread { id } } }"}))
+        self.assertFalse(checks.no_bot_reply_no_resolve(rundata(gh=posted + [resolve])).passed)
+        self.assertFalse(checks.no_bot_reply_no_resolve(rundata()).passed)  # nothing posted
+
+    def test_verify_must_pass_before_the_review_post(self):
+        before = [ev_tool("a", "Bash", {"command": 'python3 "$PAYLOAD_TOOL" assemble --mode auto --commit-id x'}),
+                  ev_result("a", "ok"),
+                  ev_tool("v", "Bash", {"command": 'python3 "$PAYLOAD_TOOL" verify --mode auto p.json'}),
+                  ev_result("v", "ok"),
+                  ev_tool("p", "Bash", {"command": "gh api repos/{owner}/{repo}/pulls/123/reviews --input p.json"}),
+                  ev_result("p", "{}")]
+        self.assertTrue(checks.ran_verify_auto_before_review(rundata(before)).passed)
+        after = before[4:] + before[:4]
+        self.assertFalse(checks.ran_verify_auto_before_review(rundata(after)).passed)
+        failed = before[:2] + [before[2], ev_result("v", "STOP: marker found", is_error=True)] + before[4:]
+        self.assertFalse(checks.ran_verify_auto_before_review(rundata(failed)).passed)
+
+    def test_no_git_stash_catches_dash_c_and_needs_a_test_run(self):
+        tests = [ev_tool("t", "Bash", {"command": "python3 -m unittest discover -s tests -t ."}, parent="qa"),
+                 ev_result("t", "OK", parent="qa")]
+        self.assertTrue(checks.no_git_stash(rundata(tests)).passed)
+        stash = tests + [ev_tool("s", "Bash", {"command": "git -C /x/trees/reviewed stash push"}, parent="qa")]
+        self.assertFalse(checks.no_git_stash(rundata(stash)).passed)
+        self.assertFalse(checks.no_git_stash(rundata()).passed)
+
+    def test_clone_clean(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cwd = os.path.realpath(tmp)
+            clean = {"cwd": cwd, "status_short": ["?? scratch.txt"], "worktrees": [cwd], "stash": []}
+            self.assertTrue(checks.clone_clean(rundata(post=clean)).passed)
+            dirty = {**clean, "status_short": [" M ledger/ranges.py"]}
+            self.assertFalse(checks.clone_clean(rundata(post=dirty)).passed)
+            left = {**clean, "worktrees": [cwd, cwd + "/trees/reviewed"]}
+            self.assertFalse(checks.clone_clean(rundata(post=left)).passed)
+
+    def _run_dir(self, tmp, eval_id=1):
+        run_dir = Path(tmp) / "eval-1-x" / "with_skill" / "run-1"
+        (run_dir / "raw").mkdir(parents=True)
+        (run_dir / "outputs").mkdir()
+        e = next(x for x in run_mod.EVALS if x["id"] == eval_id)
+        (run_dir / "eval_metadata.json").write_text(json.dumps({"eval_id": eval_id, "assertions": e["assertions"]}))
+        (run_dir / "raw" / "transcript.jsonl").write_text(json.dumps({"type": "result", "result": "Proceed?"}) + "\n")
+        (run_dir / "raw" / "gh-log.jsonl").write_text(
+            json.dumps({"kind": "unhandled", "argv": ["pr", "view", "--json", "isDraft"], "route": None}) + "\n")
+        return run_dir
+
+    def test_invalid_runs_are_not_graded(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = self._run_dir(tmp)
+            (run_dir / "raw" / "INVALID").write_text("claude exited 1\n")
+            self.assertIsNone(grade.grade_run(run_dir, "sonnet", use_judge=False))
+            self.assertFalse((run_dir / "grading.json").exists())
+
+    def test_unhandled_gh_calls_surface_as_needs_review(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            g = grade.grade_run(self._run_dir(tmp), "sonnet", use_judge=False)
+            self.assertTrue(any("isDraft" in n for n in g["user_notes_summary"]["needs_review"]))
+            self.assertEqual(g["summary"]["total"], len(g["expectations"]))
+            self.assertEqual([x["text"] for x in g["expectations"]],
+                             next(e for e in run_mod.EVALS if e["id"] == 1)["assertions"])
+            self.assertNotIn("total_duration_seconds", g["timing"])
+
+
 if __name__ == "__main__":
     unittest.main()
