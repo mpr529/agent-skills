@@ -1,6 +1,6 @@
 ---
 name: ts-standards-network
-description: Definitive standards for the TypeScript network and service layer in TypeScript pnpm workspaces (an `app/` plus `packages/*`) — every `network/` directory and the API types it declares under app/src/ and packages/*/src/ — generated API clients, raw fetch calls, domain types, request builders and response converters, and network tests. Use when writing, reviewing, or fixing the data-transport layer, on its own or as a layer of a scoped ticket.
+description: Definitive standards for the TypeScript network and service layer in TypeScript pnpm repos (an `app/`, `packages/*`, or a standalone package) — every `network/` directory and the API types it declares — generated API clients, raw fetch calls, domain types, request builders and response converters, and network tests. Use when writing, reviewing, or fixing the data-transport layer, on its own or as a layer of a scoped ticket.
 metadata:
   owner: lauracallahan-wk
   backup-owner: fionamatthews-wk
@@ -36,9 +36,9 @@ Then read the existing `network/` and type modules of the package you are workin
 - **Work outside your work list is not yours.** If the gap is adjacent work not on the brief or the user's request, stop and report it rather than expanding scope.
 - **No React.** No JSX. No `.tsx` under `network/` except test files. TanStack Query belongs in `hooks/`.
 - **`QueryClient` is infrastructure, not data fetching.** A `QueryClient` is constructed only in a package's designated factory. Network files never construct a `QueryClient` and never call React Query hooks.
-- **Session and clients resolve here.** 
+- **Session and clients resolve here.** Network files read the session (`getSession()` from the repo's session module) for raw `fetch`, or call a client factory in `network/` (see [Pattern 1](#pattern-1--client-factory)) for a generated SDK. Hooks never read session data or construct API clients.
 - **One operation per file, one exported async function** (plus the transforms that operation owns — see [Transforms](#transforms)).
-- **Return what the hook should consume — envelope intact.** Network functions return the full typed API response and hooks unwrap it with `select`. Map here when the raw shape is unusable by any hook (nullable coalescing, cursor parsing, wire-format conversion), and return a type declared in the package's type module.
+- **Return what the hook should consume — envelope intact.** Network functions return the full typed API response and hooks unwrap it with `select`. Map here when the raw shape is unusable by any hook (nullable coalescing, cursor parsing, wire-format conversion), and return a type placed per `ts-standards-base` — Type placement.
 - **Errors propagate.** Never swallow a failure into `null`, `undefined`, or an empty list unless the ticket explicitly treats a failure as a no-op (document why in one line).
 
 ## Choosing a transport
@@ -50,10 +50,12 @@ Try these in order and take the first that works. Skipping a tier is a review fi
 
 ### Pattern 1 — client factory
 
-Wrap SDK construction in one factory per service so network files never build a client themselves. 
+Wrap SDK construction in one factory per service so network files never build a client themselves.
 
 ```ts
 import { IamSdk } from "@workiva/iam-sdk-ts";
+
+import { getSession } from "../session.js"; // the repo's session module
 
 const clients = new Map<string, IamSdk>();
 
@@ -70,11 +72,12 @@ export function getIamSdk(baseUrl: string): IamSdk {
 }
 ```
 
-Network files import the factory and call one client method each. Network calls may compose multiple factories when the ticket requires it. 
+Network files import the factory and call one client method each. Network calls may compose multiple factories when the ticket requires it.
 
 ### Pattern 2 — `fetch`
 ```ts
 import type { BoardListResponse } from "../board.js";
+import { getSession } from "../session.js";
 
 export async function fetchBoards(): Promise<BoardListResponse> {
   const { accessToken, baseUrl } = await getSession();

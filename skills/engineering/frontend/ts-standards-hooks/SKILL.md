@@ -1,6 +1,6 @@
 ---
 name: ts-standards-hooks
-description: Definitive standards for the TypeScript React hooks layer in TypeScript pnpm workspaces (an `app/` plus `packages/*`) — every `hooks/` directory under app/src/ and packages/*/src/ — TanStack Query data hooks, query keys, cache invalidation, and hook tests. Use when writing, reviewing, or fixing hooks.
+description: Definitive standards for the TypeScript React hooks layer in TypeScript pnpm repos (an `app/`, `packages/*`, or a standalone package) — every `hooks/` directory — TanStack Query data hooks, query keys, cache invalidation, and hook tests. Use when writing, reviewing, or fixing hooks.
 metadata:
   owner: lauracallahan-wk
   backup-owner: fionamatthews-wk
@@ -17,9 +17,9 @@ Use TanStack Query v5.
 
 ## Scope
 
-Owned here: every `hooks/` directory in `app/src/` and every `packages/*/src/` (package level, or inside a feature folder — see `ts-standards-base` — Package layout) — data hooks, UI hooks, query-key factories (`*-query-keys.ts`), cache invalidation helpers (`invalidate-*`), and hook tests — plus the query defaults in `query-config.ts` files.
+Owned here: every `hooks/` directory (package level, or inside a feature folder — see `ts-standards-base` — Package layout) — TanStack Query data hooks, query-key factories (`*-query-keys.ts`), cache invalidation helpers (`invalidate-*`), and hook tests — plus the query defaults in `query-config.ts` files.
 
-Not owned here: `network/` (`ts-standards-network`) — including messaging subscriptions that invalidate the cache when a backend event arrives; components and component tests (`ts-standards-react`); package structure, path ownership, and type placement (`ts-standards-base`).
+Not owned here: `network/` (`ts-standards-network`) — including messaging subscriptions that invalidate the cache when a backend event arrives; components, component tests, and UI-only hooks that touch no query cache (`ts-standards-react`, in `components/`); package structure, path ownership, and type placement (`ts-standards-base`).
 
 ## Read first
 
@@ -41,7 +41,7 @@ Work outward from the network layer: one data hook per network function.
 - **Hooks never perform transport.** No `fetch(`, no `new XxxApi(`, no API-client method call inside a hook file. Every `queryFn` and `mutationFn` delegates to a function in a `network/` directory. If the network function does not exist, never inline the call to unblock yourself. Under a scoped ticket, **stop and report it as missing** — the network layer is sent back to write it. In direct use, follow the `ts-standards-network` skill and write it in `network/` when the request covers it; otherwise report it. This covers the transforms the call needs as much as the call itself: a `build*Request`, `map*`, or filter-builder function belongs in the network file it feeds, never in a hook file.
 - **One hook per network function.** Reads → `useQuery` (or `useInfiniteQuery` for paginated lists). Writes → `useMutation`.
 - **Dependencies resolve inside `queryFn` / `mutationFn`.** Session data is read by the network function.
-- **No `useEffect` in a data hook.** Data fetching is TanStack Query's job. `useEffect` is permitted only in a UI-only hook.
+- **No `useEffect` in a data hook.** Data fetching is TanStack Query's job. `useEffect` is permitted only in a UI-only hook, which lives in `components/` (`ts-standards-react`).
 - **No JSX.** Hook files are `.ts`, never `.tsx`.
 - **Unwrap with `select`.** The network function returns the response and `select` returns the data subset the component consumes (`select: (response) => response.data`). `select` narrows; it does not convert into a new object type — that is the network layer's responsibility.
 - **Return the entire TanStack result object.** Components need the whole state machine (`isPending`, `isError`, `error`, `data`). Do not reshape it into a bespoke `{ items, loading }` object.
@@ -54,13 +54,12 @@ hooks/
   use-boards-query.ts           ← one hook per file, named for the hook
   use-boards-query.test.ts
   use-delete-board-mutation.ts
-  use-debounced-search.ts       ← UI hooks: no server data
   boards-query-keys.ts          ← query-key factory for the resource
 ```
 
 Kebab-case filenames matching the hook: `use-{noun}-query.ts` for reads, `use-{verb-noun}-mutation.ts` for writes. The query-key factory for a resource lives in its own `{resource}-query-keys.ts` file in `hooks/`.
 
-UI-only hooks holding local state (debounce, selection, confirmation) live here too; they touch no server data and no query cache.
+UI-only hooks holding local state (debounce, selection, confirmation) touch no server data and no query cache, so they live in `components/` and follow `ts-standards-react` (`ts-standards-base` — Path ownership).
 
 ## Data hooks
 

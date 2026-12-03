@@ -1,6 +1,6 @@
 ---
 name: ts-standards-react
-description: Definitive standards for the TypeScript React presentation layer in TypeScript pnpm workspaces (an `app/` plus `packages/*`) — every `components/` directory and feature entry component under app/src/ and packages/*/src/ — Unify components, rendering hook state, visual states, layout and theming, i18n, and component tests. Use when writing, reviewing, or fixing React components, on its own or as a layer of a scoped ticket.
+description: Definitive standards for the TypeScript React presentation layer in TypeScript pnpm repos (an `app/`, `packages/*`, or a standalone package) — every `components/` directory and feature entry component — Unify components, rendering hook state, visual states, layout and theming, i18n, and component tests. Use when writing, reviewing, or fixing React components, on its own or as a layer of a scoped ticket.
 metadata:
   owner: lauracallahan-wk
   backup-owner: fionamatthews-wk
@@ -42,7 +42,7 @@ Then read the package's `hooks/` and shared type modules that are needed for thi
 - **Every user-visible string is internationalized.** No literals in JSX.
 - **No dead code.** No commented-out JSX, unused imports, or placeholder TODOs. `knip` enforces this.
 - **Avoid `useEffect`.** Prefer event handlers for user-driven effects, TanStack Query for data, plain expressions for derived values.
-- **Library/app boundary.** All navigation from a library package goes through callback props that the consuming app supplies from a callback. 
+- **Library/app boundary.** All navigation from a library package goes through callback props (for example `onBack`, `onBoardClick`) that the consuming app supplies, typically from its router.
 - **Never work around another layer's gap.** A component never fetches or inlines a missing hook. Under a scoped ticket, a missing hook or network function gets reported, not built, even when it is on the brief — the owning layer is re-dispatched to write it. In direct use, write it to the owning layer's skill when the request covers it; otherwise report it. UX outside your work list is reported, not built.
 
 ## Decomposition
@@ -50,7 +50,7 @@ Then read the package's `hooks/` and shared type modules that are needed for thi
 Separate the component that gets data from the components that render it:
 
 - **Container** is the view's entry point (a feature entry component, or any self-contained view inside it): owns state, calls the data hooks, computes derived values, and decides which display state to render
-- **Presentation components** are told what to render through props or React context; no data hooks, no fetching. Ssee [Compound components](#compound-components)
+- **Presentation components** are told what to render through props or React context; no data hooks, no fetching. See [Compound components](#compound-components)
 - Keep the display-state switch (loading/error/empty/populated) in one place. When the container also renders UI that stays visible across states (a header, dialog, or menu), or the switch outgrows a few early returns, move it into its own component that receives data and lifecycle flags as props or React Context
 - If UI logic grows complex, extract a UI-only hook (no query cache or network) into `components/`, not a fetching component. Data logic belongs in `hooks/`: use the existing hook or report the gap
 
@@ -62,7 +62,7 @@ Extract a sub-component when it has its own state, is reused, or when the parent
 
 Use compound components with context enforcement for groups of related parts. Use the pattern when a group of components depends on each other: they share remote or local state, or a part only makes sense inside its parent. Do not use it when the components are independent, could reasonably be used elsewhere, or the relationship is only visual.
 
-- **Flat namespace per component group.** 
+- **Flat namespace per component group.** The group's `index.ts` exports one object of its parts — `export const Sidebar = { Root: SidebarRoot, NavList: SidebarNavList, NavItem: SidebarNavItem }`. Do not nest independent groups under an umbrella namespace (`Shell.Sidebar.Root`).
 - **The Root provides context; the parts enforce it.** `{Group}Root` owns the group's state (it may act as the container and call the data hooks) and provides it through a context created with an `undefined` default. Each part that needs it reads it through a `use{Group}Context()` hook that throws a descriptive error when the context is `undefined`, naming the Root it must be used inside.
 - **Parts read shared state from context**, rather than having the Root prop-drill it. A part that needs no shared state does not call the hook.
 - **No strict ordering or slot extraction.** Render `children` as given.

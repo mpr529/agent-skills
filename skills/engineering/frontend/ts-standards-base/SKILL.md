@@ -1,6 +1,6 @@
 ---
 name: ts-standards-base
-description: Shared foundation for every layer of TypeScript work in TypeScript pnpm workspaces (an `app/` plus `packages/*`) — the cross-cutting code comment, export, logging, and test policy, the package layout and which skill owns each path, and where new and shared code goes. Use alongside the layer skill whenever writing, reviewing, or fixing TypeScript in such a repo, and read it before deciding where a piece of code belongs or how much to comment it.
+description: Shared foundation for every layer of TypeScript work in TypeScript pnpm repos (an `app/`, `packages/*`, or a standalone package) — the cross-cutting code comment, export, logging, and test policy, the package layout and which skill owns each path, and where new and shared code goes. Use alongside the layer skill whenever writing, reviewing, or fixing TypeScript in such a repo, and read it before deciding where a piece of code belongs or how much to comment it.
 metadata:
   owner: lauracallahan-wk
   backup-owner: fionamatthews-wk
@@ -59,7 +59,7 @@ Inline `//` comments are for maintainers. Use one only for a constraint the code
 - **Section banners.** `// ---- helpers ----`, `// === Types ===`, and other decorative dividers.
 - **Provenance.** `// ported from roles_service_impl.dart`, `// was rolesReducer`, `// per ABC-1234`, `// AC2:`. It is stale the moment the ticket closes.
 - **Task commentary.** Anything that only makes sense alongside the current story or PR: what changed, what is planned next, notes to the reviewer, and time-relative words such as "for now" or "currently". It belongs in the PR description. When the reason behind a choice still holds after the PR merges, it is a constraint: state it on the line as a fact about the code ("`to` would escape the query string"), not as the story of the change.
-- **Past behavior.** How this code, or the Dart code it replaced, used to work. Describe the code as it is now. A constraint a live system still imposes is not past behavior; see Cross-system constraints.
+- **Past behavior.** How this code, or the Dart code it replaced, used to work. Describe the code as it is now. A constraint a live system still imposes is not past behavior; state it as an inline comment (see [Inline comments](#inline-comments)).
 - **That something matches other code** as a description ("mirrors `X`", "same as the Files page"). If the two must change together, write it as a constraint instead.
 - **Commented-out code**, and any `TODO` without a ticket reference. A ticketed `TODO` is an inline comment on the code it concerns, never part of JSDoc.
 
@@ -113,7 +113,7 @@ export type { HotkeyBinding, HotkeyBindingUi } from "./hotkey-binding";
 - **Respect the dependency graph.** A package imports only the internal packages its `package.json` declares as `workspace:*` dependencies. A library package never imports from the app package, and never imports another package's internals — only the entry points its `package.json` `exports` field publishes (the root barrel, such as `@scope/boards`, or a subpath barrel, such as `@scope/shell/sidebar`).
 - **Exports:** see [Exports](#exports).
 - **Navigation from a library package goes through callback props** supplied by the app, never through the router directly.
-- **Session should be as up to date as possible** Calling the session in the function that uses it, at the moment it needs it, so the session is as current as possible when the request is made. Do not read it earlier and pass it down as an argument or prop, or hold it in state.
+- **Session should be as up to date as possible.** Read the session in the function that uses it, at the moment it needs it, so the session is as current as possible when the request is made. Do not read it earlier and pass it down as an argument or prop, or hold it in state.
 
 ## Package layout
 
@@ -154,7 +154,7 @@ Data flows **network → hooks → components**: each API operation gets one net
 | --- | --- | --- |
 | `**/components/`, feature-root entry `*.tsx` | UI components; React contexts and providers, including the `QueryClientProvider` wrapper; UI hooks that don't touch the query cache (e.g. `useDebounce`) | `ts-standards-react` |
 | `**/hooks/` | React Query: `use*Query` / `use*Mutation`; query keys and factories in `*-query-keys.ts`; tanstack query helpers like `invalidate-*`; logic that prepares arguments for network calls | `ts-standards-hooks` |
-| `**/network/` | One fetch function per API operation (`get-*.ts`, `create-*.ts`, …), used as a `queryFn` or `mutationFn` and returning the typed envelope or `response.data`; transport setup (clients, the `QueryClient` instance, messaging). No React, no query keys | `ts-standards-network` |
+| `**/network/` | One fetch function per API operation (`get-*.ts`, `create-*.ts`, …), used as a `queryFn` or `mutationFn` and returning the full typed response envelope (hooks unwrap it with `select`); transport setup (clients, the `QueryClient` instance, messaging). No React, no query keys | `ts-standards-network` |
 | `**/utils/`, `**/*-utils/` (e.g. `board-utils/`) | Pure, framework-free helpers | `ts-standards-base` |
 | App wiring: `app/src/routes/`, `app/src/loaders/`, `app/src/server/`, `app/server/` | Routing, loaders, server code | `ts-standards-base` |
 | Shared type and enum modules (`types.ts`, `types/`, root `{domain}.ts`) | Types and enums more than one layer imports | The skill for the work that adds or changes them; see [Type placement](#type-placement) |
