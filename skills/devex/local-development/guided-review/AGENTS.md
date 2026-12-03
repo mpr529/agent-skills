@@ -9,6 +9,9 @@ Before your first edit to this directory, read in full:
 [`editing.md`](../../../../tests/guided-review/editing.md), all in `tests/guided-review/`.
 
 After every edit run `python3 tests/guided-review/check.py` (seconds), and before pushing
-`python3 -m pytest tests/guided-review -q -n 4 --dist worksteal` (needs pytest-xdist, about 40s locally; drop the flags, or use `python3 -m unittest discover -s tests/guided-review`, to run it serially in about 80s). Never edit `check.py`
-to turn a red run green; change the skill, or change `invariants.md` and `check.py` together.
+`python3 -m unittest discover -s tests/guided-review` (stdlib only, about 80s). For the faster
+parallel run (about 40s), `pip install pytest pytest-xdist pyyaml` and use
+`python3 -m pytest tests/guided-review -q -n 4 --dist worksteal`; without the flags pytest runs
+it serially. Never edit `check.py` to turn a red run green; change the skill, or change
+`invariants.md` and `check.py` together.
 Every `.md` file here must be in `SKILL.md`'s layer table, so do not add files casually.
