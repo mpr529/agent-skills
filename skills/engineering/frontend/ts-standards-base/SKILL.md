@@ -2,7 +2,8 @@
 name: ts-standards-base
 description: Shared foundation for every layer of TypeScript work in TypeScript pnpm workspaces (an `app/` plus `packages/*`) — the cross-cutting code comment, export, logging, and test policy, the package layout and which skill owns each path, and where new and shared code goes. Use alongside the layer skill whenever writing, reviewing, or fixing TypeScript in such a repo, and read it before deciding where a piece of code belongs or how much to comment it.
 metadata:
-  owner: "@Workiva/fresh"
+  owner: lauracallahan-wk
+  backup-owner: fionamatthews-wk
   version: "1.0.0"
 ---
 

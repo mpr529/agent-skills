@@ -2,7 +2,8 @@
 name: ts-standards-network
 description: Definitive standards for the TypeScript network and service layer in TypeScript pnpm workspaces (an `app/` plus `packages/*`) — every `network/` directory and the API types it declares under app/src/ and packages/*/src/ — generated API clients, raw fetch calls, domain types, request builders and response converters, and network tests. Use when writing, reviewing, or fixing the data-transport layer, on its own or as a layer of a scoped ticket.
 metadata:
-  owner: "@Workiva/fresh"
+  owner: lauracallahan-wk
+  backup-owner: fionamatthews-wk
   version: "1.0.0"
 ---
 
