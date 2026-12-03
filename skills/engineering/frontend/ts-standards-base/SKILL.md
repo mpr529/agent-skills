@@ -119,6 +119,7 @@ export type { HotkeyBinding, HotkeyBindingUi } from "./hotkey-binding";
 
 These skills assume a pnpm workspace: the deployable app in `app/` and library packages in `packages/*`. The `ts-standards-*` skills cover all TS/TSX code. Code is split into `components/`, `hooks/`, `network/`, and `utils/` (see [Path ownership](#path-ownership) for what each holds). Never use `api/`.
 
+### For deployable app
 ```
   app/server/                         ← app wiring (Nitro server routes)
   app/src/
@@ -126,6 +127,10 @@ These skills assume a pnpm workspace: the deployable app in `app/` and library p
     {feature}/                        ← app-local feature, e.g. settings/
       components/ hooks/ network/ utils/
     components/ hooks/ network/ utils/  ← app-wide, not tied to one feature
+```
+
+### For mono-repo packages alongside consuming app
+```
   packages/{name}/src/
     components/ hooks/ network/ utils/  ← shared across features
     {feature}/                        ← cohesive unit: page, menu, shell area, board flow, …
@@ -134,8 +139,10 @@ These skills assume a pnpm workspace: the deployable app in `app/` and library p
       components/ hooks/ network/ utils/
     types.ts | types/ | {domain}.ts   ← shared types and enums; see Type placement
     index.ts                          ← package barrel, when package.json exports "."
-  packages/{name}/test/ | src/test-utils/ | src/__mocks__/  ← shared test helpers
+  packages/{name}/test/ | src/test-utils/ | src/mocks/  ← shared test helpers
 ```
+### For packages repositories that are not mono-repoed with consuming app
+The same structure as mono-repo packages applies but without being nested within a `packages` directory.
 
 **Where new code goes.** Start in the feature folder's layer directories. Move code up to the package-level directories only when more than one feature uses it.
 
