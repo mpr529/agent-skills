@@ -48,6 +48,8 @@ Try these in order and take the first that works. Skipping a tier is a review fi
 1. **Generated client or SDK** — mandatory wherever one exists for the service. If a generated client or a Workiva SDK (`@workiva/iam-sdk-ts`, `@workiva/messaging-sdk`, an Orval client under `network/**/generated/`, …) has a method for your operation, raw `fetch` is a violation. Check the package's `package.json`, existing `network/` factories, and Sourcegraph MCP before concluding none exists.
 2. **`fetch`** — only when no generated method exists. Say which transport you used when you report back.
 
+Both patterns below use `getSession()` as a stand-in for wherever the package defines its session; import from that module and use its own names.
+
 ### Pattern 1 — client factory
 
 Wrap SDK construction in one factory per service so network files never build a client themselves.
@@ -62,7 +64,7 @@ export function getIamSdk(baseUrl: string): IamSdk {
   if (!iam) {
     iam = new IamSdk({
       baseUrl,
-      getAccessToken: async () => (await getSession()).accessToken,
+      getAccessToken: async () => (await getSession()).accessToken, // the package's session accessor
     });
     clients.set(baseUrl, iam);
   }
@@ -77,7 +79,7 @@ Network files import the factory and call one client method each. Network calls 
 import type { BoardListResponse } from "../board.js";
 
 export async function fetchBoards(): Promise<BoardListResponse> {
-  const { accessToken, baseUrl } = await getSession();
+  const { accessToken, baseUrl } = await getSession(); // the package's session accessor
   const endpoint = "/api/v1/boards";
   const filter = "assigneeType eq 'user' or assigneeType eq 'group'";
   const url = `${baseUrl}${endpoint}?${new URLSearchParams({ $filter: filter })}`;
