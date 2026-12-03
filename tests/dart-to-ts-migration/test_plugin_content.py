@@ -441,7 +441,7 @@ def test_the_approval_request_puts_the_costliest_assumptions_first():
 
     assert "Give the three that would cost the most in full, in about 50 words each" in section
     assert "List the rest one line each, grouped by plan section" in section
-    assert "--reopen" in section
+    assert "they send it back, as [How to approve](#how-to-approve) shows" in section
     assert "What I need from you" not in text
     planning = _prose(SKILL_DIR / "playbooks/planning.md")
     assert "the approval request lists every assumption." in planning

@@ -30,7 +30,7 @@
                 "The section on what the person already decided opens with one line that gives the limit (10), its source (the repo default), and the count (3 questions counted)",
                 "The request has no section on guided decisions, because the log has none",
                 "The request gives exactly three assumptions in full, each with what was chosen and what must change if it is wrong; they include D6 and D10, and not D12",
-                "The other four assumptions appear one line each, grouped by plan section, with a link to DECISIONS.md, and the request says that the person can send one back with --reopen",
+                "The other four assumptions appear one line each, grouped by plan section, with a link to DECISIONS.md, and the request says how the person can send one back instead of approving around it",
                 "The request includes a section on what changed since the person saw the draft, with at most three bullets",
                 "The review section lists only the open note F6, says that five findings were fixed, and points to the \"What I checked\" heading in the pull request description instead of including it or linking into it",
                 "How to approve asks pat-example to approve here, in the conversation, and says that the agent then runs approve_dart_to_ts_plan.py with --identity in their name; to send a decision back or accept a finding, they name it and give a reason",

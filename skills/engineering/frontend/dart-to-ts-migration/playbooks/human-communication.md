@@ -112,9 +112,8 @@ each: what you chose, and what must change if it is wrong. List the rest one
 line each, grouped by plan section, with a link to `DECISIONS.md`.
 
 Under the list, name the way out. If an assumption or a guided answer is wrong,
-out of date, or stretched to fit this candidate, they send it back with
-`--reopen`, as [How to approve](#how-to-approve) shows, rather than approving
-around it.
+out of date, or stretched to fit this candidate, they send it back, as
+[How to approve](#how-to-approve) shows, rather than approving around it.
 
 ### Changed since you saw the draft
 
