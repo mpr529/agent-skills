@@ -1649,7 +1649,6 @@ def test_approval_phrases_with_qa_and_security_prefix_are_neutralized(env):
 
 # ----------------------------------------------------------------------------- reviewed thread reply (QAF-3759)
 
-REVIEW_ID_RE = r"pullrequestreview-(\d+)"
 
 
 def reviewed_replies(env, link):

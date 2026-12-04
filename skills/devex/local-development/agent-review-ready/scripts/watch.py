@@ -1929,25 +1929,22 @@ class Watcher:
                 return 5
         head = claim["head_sha"] if claim.get("current_job_id") == job_id else job["head_sha"]
         try:
-            url, inline_sent = self.post_review(owner, repo, number, job_id, head, data, gated)
+            url, severities = self.post_review(owner, repo, number, job_id, head, data, gated)
         except PostRejected as exc:
             log("review rejected by GitHub: %s" % exc)
-            url, inline_sent = None, []
+            url, severities = None, []
         if url is None:
             self.set_claim(key, status="post_failed")
             print("post_failed")
             self.notify("agent-review-ready: posting the review for %s failed; the draft is kept" % job_id)
             return 7
-        text = reviewed_text(job_id, "%s/%s" % (owner, repo), number, url,
-                             [t[2] for t in self.inline_findings(data)[2]] if inline_sent else [])
-        if text:
-            self.finish_round(key, job_id, "posted", review_url=url, reviewed_text=text)
-        else:
-            self.finish_round(key, job_id, "posted", review_url=url)
-            log("no thread reply: the review URL has no review id")
+        text = reviewed_text(job_id, "%s/%s" % (owner, repo), number, url, severities)
+        self.finish_round(key, job_id, "posted", review_url=url, **({"reviewed_text": text} if text else {}))
         print(url)
         if text:
             self.reply_reviewed(key, text)
+        else:
+            log("no thread reply: the review URL has no review id")
         return 0
 
     def reply_reviewed(self, key, text):
@@ -2067,6 +2064,10 @@ class Watcher:
         fallback = body + "\n\n" + "\n".join(lines + extra) + footer
         return full, inline, fallback
 
+    def sent_severities(self, payload, data):
+        """Severities of the inline comments in `payload` (none when the line-422 fallback dropped them)."""
+        return [t[2] for t in self.inline_findings(data)[2]] if payload.get("comments") else []
+
     def post_review(self, owner, repo, number, job_id, head, data, gated):
         api = "repos/%s/%s/pulls/%d" % (owner, repo, number)
         marker = review_marker(job_id.split("#")[0])  # X and X#2 are one review
@@ -2088,7 +2089,7 @@ class Watcher:
                 for r in self.gh.api(api + "/reviews", paginate=True):  # a crashed or lost-response POST may have landed
                     if marker in (r.get("body") or "") and r.get("state") != "PENDING" \
                             and self.is_mine((r.get("user") or {}).get("login", "")):
-                        return r["html_url"], payload.get("comments", [])
+                        return r["html_url"], self.sent_severities(payload, data)
             except GhError as exc:  # cannot rule out a duplicate, so do not POST this attempt
                 log("review list failed (attempt %d): %s" % (attempts + 1, exc))
                 attempts += 1
@@ -2096,7 +2097,7 @@ class Watcher:
                     sleep(2 ** (attempts - 1))
                 continue
             try:
-                return self.gh.post(api + "/reviews", payload).get("html_url"), payload.get("comments", [])
+                return self.gh.post(api + "/reviews", payload).get("html_url"), self.sent_severities(payload, data)
             except GhError as exc:
                 log("review POST failed (attempt %d): %s" % (attempts + 1, exc))
                 low = str(exc).lower()
