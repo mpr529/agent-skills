@@ -1,6 +1,6 @@
 ---
 name: ts-standards-react
-description: Definitive standards for the TypeScript React presentation layer in TypeScript pnpm repos (an `app/`, `packages/*`, or a standalone package) — every `components/` directory and feature entry component — Unify components, rendering hook state, visual states, layout and theming, i18n, and component tests. Use when writing, reviewing, or fixing React components, on its own or as a layer of a scoped ticket.
+description: "Workiva's required React UI standards: read this before writing, editing, rewriting, or reviewing any React component (.tsx) in a TypeScript repo, however simple the task looks. Workiva has house rules Claude can't guess: which @workiva/unify components to use (Dialog, Button, DataGridPro, Skeleton, EmptyView), @workiva/intl for every visible string, how loading, error, and empty states must look, button and dialog conventions, and how navigation works through callback props. Use it whenever the user wants something visible on screen built or changed. That includes a table, grid, dialog, form, list, menu, or page; translating UI text; fixing a blank, broken, or ugly view; replacing raw HTML or MUI; and writing Vitest/RTL component tests. Don't use it for code that isn't a component: data or query hooks, fetch/network functions, routing, Playwright e2e tests, build/bundle config, or non-React frameworks."
 metadata:
   owner: lauracallahan-wk
   backup-owner: fionamatthews-wk

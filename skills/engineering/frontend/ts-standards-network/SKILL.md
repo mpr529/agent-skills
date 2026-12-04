@@ -1,6 +1,6 @@
 ---
 name: ts-standards-network
-description: Definitive standards for the TypeScript network and service layer in TypeScript pnpm repos (an `app/`, `packages/*`, or a standalone package) — every `network/` directory and the API types it declares — generated API clients, raw fetch calls, domain types, request builders and response converters, and network tests. Use when writing, reviewing, or fixing the data-transport layer, on its own or as a layer of a scoped ticket.
+description: "Use this skill whenever TypeScript code in a Workiva pnpm repo (app/, packages/*, or a standalone package) needs to call a backend service, or already does. That covers writing a function for a REST endpoint (GET/POST/PATCH, path params, $filter/$expand), wrapping a Workiva SDK or generated client (@workiva/iam-sdk-ts, @workiva/messaging-sdk, Orval) in a client factory, and moving raw fetch, bearer tokens, or session reads out of hooks or components into network/. It also covers parsing @nextLink cursors and other response transforms, subscribing to messaging events that invalidate query caches, and writing or reviewing the unit tests for that code. Use it even if the user never says \"network layer\". Do not use it for useQuery or useMutation hooks, select logic, components, load tests, generic fetch, proxy, or CORS questions, or for implementing a whole ticket end to end."
 metadata:
   owner: lauracallahan-wk
   backup-owner: fionamatthews-wk

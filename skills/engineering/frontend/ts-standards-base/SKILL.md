@@ -1,6 +1,6 @@
 ---
 name: ts-standards-base
-description: Shared foundation for every layer of TypeScript work in TypeScript pnpm repos (an `app/`, `packages/*`, or a standalone package) — the cross-cutting code comment, export, logging, and test policy, the package layout and which skill owns each path, and where new and shared code goes. Use alongside the layer skill whenever writing, reviewing, or fixing TypeScript in such a repo, and read it before deciding where a piece of code belongs or how much to comment it.
+description: "Our team's TypeScript rulebook for pnpm workspaces (app/, packages/*, standalone TS packages). Its answers differ from generic best practice, so don't answer from general knowledge. Use this skill whenever a user working in such a repo asks \"what's our standard\", \"where should this go\", or \"is this right\", or asks you to review or tidy TS code. That covers where code goes: feature folder vs package level, shared package vs duplicated, components/ vs hooks/ vs utils/, UI hooks vs query hooks, and where a type moves once it is shared. It also covers exports and index.ts barrels, import boundaries between packages, comment and JSDoc style, console.log and logger use, and Vitest test rules (mutable module state, slow or skipped tests, mocks, shared providers). Load it alongside any ts-standards-* layer skill. Skip it for language-agnostic TypeScript explanations, tsconfig or build tooling, non-TypeScript code, and writing new network functions or query hooks."
 metadata:
   owner: lauracallahan-wk
   backup-owner: fionamatthews-wk

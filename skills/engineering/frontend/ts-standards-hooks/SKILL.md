@@ -1,6 +1,6 @@
 ---
 name: ts-standards-hooks
-description: Definitive standards for the TypeScript React hooks layer in TypeScript pnpm repos (an `app/`, `packages/*`, or a standalone package) — every `hooks/` directory — TanStack Query data hooks, query keys, cache invalidation, and hook tests. Use when writing, reviewing, or fixing hooks.
+description: "Use this skill before writing, changing, reviewing, or testing any React Query (TanStack Query) hook in our TypeScript repos. It holds the house rules that override general React Query knowledge. Load it even when the task looks routine: a new query, paginated, infinite, or mutation hook; a delete or update mutation that invalidates or refetches a list; useQuery vs useInfiniteQuery and getNextPageParam; query keys; whether staleTime or refetch options belong in the hook or in shared defaults; what a hook should return; or hook test files (success, error, network-call arguments). Applies to anything named use*Query or use*Mutation, or kept in a hooks/ folder of an app or package. Skip it for network/API functions, components and dialogs, UI-only hooks with no server data, devtools setup, and other data libraries."
 metadata:
   owner: lauracallahan-wk
   backup-owner: fionamatthews-wk
