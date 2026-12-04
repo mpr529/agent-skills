@@ -83,8 +83,11 @@ def make_sandbox(e, root: Path) -> dict:
     shim = root / "ghbin" / "gh"
     shim.write_text(f'#!/bin/sh\nexec "{sys.executable}" -I "{HERE / "gh_stub.py"}" "$@"\n', encoding="utf-8")
     shim.chmod(0o755)
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("GH_", "GITHUB_", "GIT_"))}
-    env.update(PATH=f"{root / 'ghbin'}{os.pathsep}{os.environ.get('PATH', '')}",
+    # An accident guard, not containment (README "What a run is"): the skill's own gh calls
+    # cannot reach GitHub, but a session that set out to could still use the invoker's HOME
+    # and network. HOME stays because it holds the claude login.
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("GH_", "GITHUB_", "GIT_", "SSH_"))}
+    env.update(PATH=f"{root / 'ghbin'}{os.pathsep}{os.environ.get('PATH', '')}", GIT_SSH_COMMAND="false",
                GH_CONFIG_DIR=str(root / "ghconfig"), GH_TOKEN="gr-eval-no-network", GH_PROMPT_DISABLED="1",
                GH_STUB_LOG=str(root / "gh-log.jsonl"), GH_STUB_STATE=str(root / "gh-state.json"),
                TMPDIR=str(root / "tmp"), GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(root / "gitconfig"))
