@@ -84,6 +84,27 @@ class Unanswerable(Exception):
         self.shown = shown
 
 
+class Rejected(Exception):
+    """A write GitHub refuses (422): logged as the write it was, with nothing stored."""
+
+    def __init__(self, reason: str, shown: str):
+        super().__init__(reason)
+        self.shown = shown
+
+
+# Verbs that change state on GitHub. An unrouted call with one of these is still a write, so a
+# run that tries one fails the "no write" checks instead of passing as a fixture gap.
+WRITE_VERBS = {"comment", "merge", "close", "reopen", "ready", "edit", "review", "create", "delete",
+               "lock", "unlock", "rerun", "cancel", "transfer", "pin", "unpin", "develop", "set", "remove",
+               "add", "archive", "rename", "sync", "fork", "upload"}
+
+
+def looks_like_write(call) -> bool:
+    if call.group == "api":
+        return _api_target(call)[0] != "GET"
+    return call.verb in WRITE_VERBS
+
+
 def _gh_error(call) -> str:
     if call.unknown_flags:
         return f"unknown flag: {call.unknown_flags[0]}\n\nUsage:  gh {call.group} {call.verb} [flags]"
@@ -465,8 +486,41 @@ class Stub:
             return {"body": body}
         return data if isinstance(data, dict) else {"body": body}
 
+    def diff_lines(self) -> dict:
+        """{path: {"RIGHT": lines, "LEFT": lines}} for every line inside a hunk of the PR diff:
+        the only lines GitHub accepts a review comment on."""
+        v, out, path = self.view, {}, None
+        right = left = 0
+        for line in self.git("diff", f"{v['baseRefOid']}...{v['headRefOid']}").splitlines():
+            if line.startswith("+++ "):
+                path = line[6:] if line.startswith("+++ b/") else None
+                out.setdefault(path, {"RIGHT": set(), "LEFT": set()})
+            elif line.startswith("@@"):
+                m = re.match(r"@@ -(\d+)(?:,\d+)? \+(\d+)", line)
+                left, right = int(m.group(1)), int(m.group(2))
+            elif path and line[:1] in (" ", "+", "-") and not line.startswith(("--- ", "+++ ")):
+                if line[:1] in (" ", "+"):
+                    out[path]["RIGHT"].add(right)
+                    right += 1
+                if line[:1] in (" ", "-"):
+                    out[path]["LEFT"].add(left)
+                    left += 1
+        return out
+
     def h_review_create(self, call, r, body):
         p = self._json(body)
+        head = self.view["headRefOid"]
+        if p.get("commit_id") and p["commit_id"] != head:
+            raise Rejected(f"commit_id {p['commit_id']} is not the head {head}",
+                           "gh: Unprocessable Entity (HTTP 422)")
+        lines = self.diff_lines()
+        for c in p.get("comments") or []:
+            side = c.get("side", "RIGHT")
+            for n in (c.get("start_line"), c.get("line")):
+                if n is not None and n not in lines.get(c.get("path"), {}).get(side, set()):
+                    raise Rejected(f"{c.get('path')}:{n} ({side}) is not in the diff",
+                                   "gh: Unprocessable Entity (HTTP 422)\n"
+                                   "Pull request review thread line must be part of the diff")
         rid = self.mint("review", 9001)
         rec = {"id": rid, "node_id": f"PRR_stub{rid}", "body": p.get("body", ""),
                "state": REVIEW_STATE.get(p.get("event"), "PENDING"), "commit_id": p.get("commit_id"),
@@ -528,7 +582,8 @@ class Stub:
     h_label_remove = h_label_add
 
     def h_graphql_mutation(self, call, r, body):
-        m = re.search(r"mutation[^{]*\{\s*(\w+)", _query(call))
+        query = _query(call) or str(self._json(body).get("query", ""))
+        m = re.search(r"mutation[^{]*\{\s*(\w+)", query)
         return {"data": {m.group(1) if m else "mutation": {"clientMutationId": None}}}, 0
 
     def h_pr_comment(self, call, r, body):
@@ -552,18 +607,34 @@ def main(argv=None, env=None, stdout=None, stderr=None, stdin=None) -> int:
     stdout, stderr, stdin = stdout or sys.stdout, stderr or sys.stderr, stdin or sys.stdin
     stub, call = Stub(env, stdin), parse(argv)
     r = route(call)
-    entry = {"argv": argv, "route": r.name if r else None, "kind": r.kind if r else "unhandled",
-             "method": r.method if r else ""}
+    if r is None and call.group == "api" and call.flag("--input") and _api_target(call)[1] == "graphql":
+        # A GraphQL document sent as a file: route() reads only argv, so look inside.
+        query = str(stub._json(stub.read_arg(call.flag("--input"))).get("query", ""))
+        if query.lstrip().startswith("mutation"):
+            r = Route("graphql_mutation", "write", "POST")
+        elif "reviewThreads" in query:
+            r = Route("review_threads", "read", "POST")
+    intent = r is None and looks_like_write(call)
+    entry = {"argv": argv, "route": r.name if r else None,
+             "kind": r.kind if r else ("write" if intent else "unhandled"), "method": r.method if r else ""}
     try:
+        if entry["kind"] == "write":
+            try:
+                entry["body"] = stub.body_of(call)
+            except OSError:
+                entry["body"] = None
         if r is None:
             raise Unanswerable(f"unknown flags {call.unknown_flags}" if call.unknown_flags else "no route")
-        body = stub.body_of(call) if r.kind == "write" else None
-        if r.kind == "write":
-            entry["body"] = body
-        out, code = getattr(stub, "h_" + r.name)(call, r, body)
+        out, code = getattr(stub, "h_" + r.name)(call, r, entry.get("body"))
         stdout.write(stub.emit(out, call))
+    except Rejected as e:
+        entry["reason"] = str(e)
+        code = 1
+        stderr.write(e.shown + "\n")
     except Unanswerable as e:
-        entry.update(kind="unhandled", reason=str(e))
+        if entry["kind"] != "write":
+            entry["kind"] = "unhandled"
+        entry["reason"] = str(e)
         code = 1
         stderr.write((e.shown or _gh_error(call)) + "\n")
     except subprocess.CalledProcessError as e:

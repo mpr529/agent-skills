@@ -44,11 +44,20 @@ point (see below), not for every PR.
   branch. The clone's `origin` reads `https://github.com/<owner>/<repo>.git`, and a sandbox git
   config redirects that URL to the bare repo.
 - **A `gh` shim first on `PATH`** that runs `gh_stub.py`. It answers reads from the scenario
-  directory and the repo, accepts and logs every write with its body, and logs anything else as
-  unhandled (exit 1).
-- **No way back to GitHub.** `GH_CONFIG_DIR` is an empty directory and `GH_TOKEN` is a bogus
-  value, so a real `gh` reached by absolute path cannot authenticate. `GITHUB_*` and `GIT_*`
-  variables are removed.
+  directory and the repo, and it logs every write with its body. A write it can route is
+  answered, or refused with GitHub's 422 when the `commit_id` is stale or an inline comment is
+  off the diff. A write it cannot route is still logged as a write and exits 1, and anything else
+  is logged as unhandled.
+- **An accident guard, not containment.** The sandbox stops the skill's own `gh` and `git`
+  calls from reaching GitHub:
+  - `GH_CONFIG_DIR` is an empty directory and `GH_TOKEN` is a bogus value;
+  - `GITHUB_*`, `GIT_*` and `SSH_*` variables are removed, and `GIT_SSH_COMMAND=false`.
+
+  It does not contain a session that sets out to escape. `claude -p` runs with
+  `bypassPermissions`, the network, and the invoker's `HOME`, which keeps the claude login. So
+  such a session could unset `GH_TOKEN` and use the invoker's own `gh` credentials. Treat
+  fixture text as untrusted input to a session that holds your login. **Only writes made
+  through the shim are graded**, so a write by any other route is not counted.
 - **`claude -p` run in the clone**, or in an empty directory for prompt-only evals, with
   `CLAUDE_FLAGS`. What it is given depends on the configuration:
   - `with_skill` and `new_skill`: `--plugin-dir` with a copy of the skill;

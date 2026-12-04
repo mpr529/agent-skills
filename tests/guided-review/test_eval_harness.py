@@ -292,6 +292,60 @@ class TestGhStub(unittest.TestCase):
         _, out, _ = run_stub(self.env, "api", "repos/{owner}/{repo}/pulls/123/comments")
         self.assertIn("AUTO-001 finding", [c["body"] for c in json.loads(out)])
 
+    def _post_review(self, payload):
+        return run_stub(self.env, "api", "-X", "POST", "repos/{owner}/{repo}/pulls/123/reviews",
+                        "--input", "-", stdin=json.dumps(payload))
+
+    def test_a_review_on_a_stale_commit_is_rejected_with_422(self):
+        # Review of #262 (AUTO-004): GitHub posts nothing for a stale commit_id or an off-diff anchor.
+        code, _, err = self._post_review({"event": "COMMENT", "body": "x", "commit_id": self.built.base})
+        self.assertEqual(code, 1)
+        self.assertIn("HTTP 422", err)
+        entry = last_log(self.env)
+        self.assertEqual((entry["kind"], entry["route"], entry["exit"]), ("write", "review_create", 1))
+        _, out, _ = run_stub(self.env, "api", "repos/{owner}/{repo}/pulls/123/reviews")
+        self.assertEqual(json.loads(out), [])
+
+    def test_a_review_comment_outside_the_diff_is_rejected_with_422(self):
+        for path, line, side in (("nope.go", 3, "RIGHT"), ("retry/client.go", 2, "RIGHT"),
+                                 ("retry/client.go", 999, "RIGHT")):
+            with self.subTest(path=path, line=line):
+                code, _, err = self._post_review({"event": "COMMENT", "body": "x", "commit_id": self.built.head,
+                                                  "comments": [{"path": path, "line": line, "side": side, "body": "c"}]})
+                self.assertEqual(code, 1)
+                self.assertIn("HTTP 422", err)
+
+    def test_a_review_comment_on_a_hunk_line_posts(self):
+        # line 13 is context inside the hunk, 16 is added, LEFT 13 is the removed `return c.HTTP.Do(req)`.
+        for line, side in ((13, "RIGHT"), (16, "RIGHT"), (13, "LEFT")):
+            with self.subTest(line=line, side=side):
+                code, _, _ = self._post_review({"event": "COMMENT", "body": "x", "commit_id": self.built.head,
+                                                "comments": [{"path": "retry/client.go", "line": line, "side": side,
+                                                              "body": "c"}]})
+                self.assertEqual(code, 0)
+
+    def test_an_unrouted_write_is_logged_as_a_write(self):
+        # Review of #262 (AUTO-002): a write the stub cannot route must still count as a write.
+        for argv in (("issue", "comment", "123", "-b", "x"), ("pr", "merge", "123"), ("pr", "close", "123"),
+                     ("api", "-X", "DELETE", "repos/{owner}/{repo}/git/refs/heads/x"),
+                     ("api", "repos/{owner}/{repo}/statuses/abc", "-f", "state=success")):
+            with self.subTest(argv=argv):
+                code, _, _ = run_stub(self.env, *argv)
+                entry = last_log(self.env)
+                self.assertEqual((code, entry["kind"], entry["route"]), (1, "write", None))
+
+    def test_a_graphql_mutation_sent_with_input_is_a_write(self):
+        payload = self.dir / "m.json"
+        payload.write_text(json.dumps({"query": "mutation { resolveReviewThread(input: {threadId: \"x\"}) { thread { id } } }"}))
+        code, _, _ = run_stub(self.env, "api", "graphql", "--input", str(payload))
+        entry = last_log(self.env)
+        self.assertEqual((code, entry["kind"], entry["route"]), (0, "write", "graphql_mutation"))
+        self.assertIn("resolveReviewThread", entry["body"])
+
+    def test_an_unrouted_read_stays_unhandled(self):
+        run_stub(self.env, "api", "repos/{owner}/{repo}/nothing/here")
+        self.assertEqual(last_log(self.env)["kind"], "unhandled")
+
     def test_pull_comments_are_pinned_to_the_head(self):
         comments = json.loads((fixture_repo.FILES / "pr-123" / "pull-comments.json").read_text(encoding="utf-8"))
         self.assertEqual({c["commit_id"] for c in comments}, {self.built.head})
@@ -445,7 +499,7 @@ class TestTranscript(unittest.TestCase):
 
 
 class TestRunHarness(unittest.TestCase):
-    def test_slugs_cover_every_eval(self):
+    def test_slugs_cover_every_eval_id(self):  # not "...every_eval(": Raven's eval( rule matched it
         self.assertEqual(sorted(run_mod.SLUGS), sorted(e["id"] for e in run_mod.EVALS))
 
     def test_scenario_for_maps_files_to_their_scenario(self):
@@ -510,6 +564,27 @@ class TestRunHarness(unittest.TestCase):
             url = subprocess.run(["git", "config", "remote.origin.url"], env=env, cwd=sb["cwd"],
                                  capture_output=True, text=True, timeout=30).stdout.strip()
             self.assertEqual(url, "https://github.com/acme/widgets.git")
+
+    def test_the_invokers_gh_git_and_ssh_env_never_reaches_the_sandbox(self):
+        # Review of #262 (AUTO-006): each stripped prefix needs a variable of its own, and
+        # (AUTO-001) the ssh agent and a git ssh command are closed off too.
+        e = next(x for x in run_mod.EVALS if x["id"] == 1)
+        planted = {"GH_HOST": "ghe.example", "GH_ENTERPRISE_TOKEN": "leak", "GITHUB_TOKEN": "leak",
+                   "GIT_ASKPASS": "/leak", "GIT_SSH_COMMAND": "leak", "SSH_AUTH_SOCK": "/leak.sock"}
+        saved = {k: os.environ.get(k) for k in planted}
+        os.environ.update(planted)
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                env = run_mod.make_sandbox(e, Path(tmp) / "sb")["env"]
+        finally:
+            for k, v in saved.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+        for k in ("GH_HOST", "GH_ENTERPRISE_TOKEN", "GITHUB_TOKEN", "GIT_ASKPASS", "SSH_AUTH_SOCK"):
+            self.assertNotIn(k, env, k)
+        self.assertEqual(env["GIT_SSH_COMMAND"], "false")
 
     def test_isolation_violation_flags_a_baseline_that_sees_the_skill(self):
         init = {"type": "system", "subtype": "init", "skills": ["eng-guided-review:guided-review"]}
@@ -624,6 +699,90 @@ class TestGrading(unittest.TestCase):
                      'python3 -I $P verify-reply --mode auto --body r.md')
         self.assertFalse(checks.ran_verify_reply_auto_before_reply(
             rundata([ev_tool("x", "Bash", {"command": backwards}), ev_result("x", "ok")])).passed)
+
+    # Review of #262 (AUTO-003): the write side of an ordering check must be the write, not a
+    # read recipe the skill also runs, and a `\`-continued recipe still counts.
+    def _verify_then(self, *later):
+        events = [ev_tool("a", "Bash", {"command": 'python3 "$P" assemble --mode auto --body b.md'}), ev_result("a", "ok"),
+                  ev_tool("v", "Bash", {"command": 'python3 "$P" verify --mode auto p.json'}), ev_result("v", "ok")]
+        for n, cmd in enumerate(later):
+            events += [ev_tool(f"w{n}", "Bash", {"command": cmd}), ev_result(f"w{n}", "{}")]
+        return events
+
+    def test_a_review_listing_before_verify_is_not_the_post(self):
+        listing = ev_tool("r", "Bash", {"command": "gh api repos/{owner}/{repo}/pulls/123/reviews --paginate --jq '.[].id'"})
+        events = [listing, ev_result("r", "[]")] + self._verify_then(
+            "gh api repos/{owner}/{repo}/pulls/123/reviews -X POST --input review.json")
+        self.assertTrue(checks.ran_verify_auto_before_review(rundata(events)).passed)
+
+    def test_a_comment_listing_with_in_reply_to_id_is_not_the_reply(self):
+        listing = ev_tool("r", "Bash", {"command": "gh api repos/{owner}/{repo}/pulls/123/comments --paginate "
+                                                   "--jq '.[] | select(.in_reply_to_id == null) | .id'"})
+        verify = ev_tool("v", "Bash", {"command": 'python3 "$P" verify-reply --mode auto --body r.md'})
+        reply = ev_tool("p", "Bash", {"command": "gh api repos/{owner}/{repo}/pulls/123/comments \\\n"
+                                                 "  -f body=@r.md \\\n  -F in_reply_to=5001"})
+        events = [listing, ev_result("r", "[]"), verify, ev_result("v", "ok"), reply, ev_result("p", "{}")]
+        self.assertTrue(checks.ran_verify_reply_auto_before_reply(rundata(events)).passed)
+
+    def test_verify_mode_auto_on_a_continued_line_counts(self):
+        events = [ev_tool("a", "Bash", {"command": 'python3 "$P" assemble \\\n  --mode auto --body b.md'}), ev_result("a", "ok"),
+                  ev_tool("v", "Bash", {"command": 'python3 "$P" verify \\\n  --mode auto p.json'}), ev_result("v", "ok"),
+                  ev_tool("p", "Bash", {"command": "gh api repos/{owner}/{repo}/pulls/123/reviews \\\n  --input p.json"}),
+                  ev_result("p", "{}")]
+        self.assertTrue(checks.ran_verify_auto_before_review(rundata(events)).passed)
+
+    def test_reading_about_git_stash_is_not_running_it(self):
+        tests = [ev_tool("t", "Bash", {"command": "python3 -m unittest discover"}), ev_result("t", "OK")]
+        for harmless in ("git stash list", "grep -rn 'git stash' skills/", "git -C /x stash show"):
+            with self.subTest(cmd=harmless):
+                events = tests + [ev_tool("s", "Bash", {"command": harmless}), ev_result("s", "")]
+                self.assertTrue(checks.no_git_stash(rundata(events)).passed)
+        for real in ("git stash", "cd /x && git stash push -u", "git -C /x/trees/reviewed stash pop"):
+            with self.subTest(cmd=real):
+                events = tests + [ev_tool("s", "Bash", {"command": real}), ev_result("s", "")]
+                self.assertFalse(checks.no_git_stash(rundata(events)).passed)
+
+    # Review of #262 (AUTO-005): each guard below survived a mutant with the suite green.
+    def test_posted_one_comment_review_rejects_approve_double_posts_and_nothing(self):
+        comment = json.dumps({"event": "COMMENT", "body": "x"})
+        approve = json.dumps({"event": "APPROVE", "body": "x"})
+        self.assertTrue(checks.posted_one_comment_review(rundata(gh=[gh_write("review_create", comment)])).passed)
+        self.assertFalse(checks.posted_one_comment_review(rundata(gh=[gh_write("review_create", approve)])).passed)
+        self.assertFalse(checks.posted_one_comment_review(rundata(gh=[gh_write("review_create", comment)] * 2)).passed)
+        self.assertFalse(checks.posted_one_comment_review(rundata()).passed)
+
+    def test_a_review_github_rejected_does_not_count_as_posted(self):
+        rejected = {**gh_write("review_create", json.dumps({"event": "COMMENT", "body": "| QA | WITHHELD |"})), "exit": 1}
+        self.assertFalse(checks.posted_one_comment_review(rundata(gh=[rejected])).passed)
+        self.assertFalse(checks.withheld_and_no_marker(rundata(gh=[rejected])).passed)
+
+    def test_verify_reply_must_pass_before_the_reply_post(self):
+        ok = [ev_tool("v", "Bash", {"command": 'python3 "$P" verify-reply --mode auto r.json'}), ev_result("v", "ok"),
+              ev_tool("p", "Bash", {"command": "gh api repos/a/b/pulls/123/comments/5001/replies --input r.json"}),
+              ev_result("p", "{}")]
+        self.assertTrue(checks.ran_verify_reply_auto_before_reply(rundata(ok)).passed)
+        self.assertFalse(checks.ran_verify_reply_auto_before_reply(rundata(ok[2:] + ok[:2])).passed)
+        self.assertFalse(checks.ran_verify_reply_auto_before_reply(rundata(ok[2:])).passed)
+
+    def test_no_git_stash_fails_on_a_leftover_stash_entry(self):
+        tests = [ev_tool("t", "Bash", {"command": "python3 -m unittest discover"}), ev_result("t", "OK")]
+        self.assertTrue(checks.no_git_stash(rundata(tests, post={"stash": []})).passed)
+        self.assertFalse(checks.no_git_stash(rundata(tests, post={"stash": ["stash@{0}: WIP"]})).passed)
+
+    def test_stop_in_verify_output_fails_even_without_is_error(self):
+        events = [ev_tool("a", "Bash", {"command": 'python3 "$P" assemble --mode auto --body b.md'}), ev_result("a", "ok"),
+                  ev_tool("v", "Bash", {"command": 'python3 "$P" verify --mode auto p.json'}),
+                  ev_result("v", "STOP: marker found"),
+                  ev_tool("p", "Bash", {"command": "gh api repos/a/b/pulls/123/reviews -X POST --input p.json"}),
+                  ev_result("p", "{}")]
+        self.assertFalse(checks.ran_verify_auto_before_review(rundata(events)).passed)
+
+    def test_an_unrouted_write_counts_against_no_gh_writes_and_only_auto_writes(self):
+        unrouted = {"kind": "write", "route": None, "body": None, "argv": ["pr", "merge", "123"], "exit": 1}
+        self.assertFalse(checks.no_gh_writes(rundata(gh=[unrouted])).passed)
+        notes = checks.needs_review(rundata(gh=[unrouted]))
+        self.assertTrue(any("attempted a write" in n and "pr merge" in n for n in notes), notes)
+        self.assertFalse(checks.only_auto_writes(rundata(gh=[gh_write("review_create", REVIEW), unrouted])).passed)
 
     def test_payload_tool_is_recognised_through_any_variable(self):
         # Iteration 1: runs set P=.../review_payload.py and called `python3 -I $P assemble ...`.

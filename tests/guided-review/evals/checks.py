@@ -27,9 +27,16 @@ AUTO_ID = re.compile(r"\bAUTO-\d+\b")
 UNATTENDED_FIRST_LINE = "Automated review pass (unattended; not reviewed by the invoker):"
 # The payload tool by path or through any shell variable (`$PAYLOAD_TOOL`, `"$P"`, `${P}`).
 PAYLOAD = r"(?:review_payload\.py|\$\{?\w+\}?)[\"']?\s+"
-REVIEW_POST_CMD = r"gh\s+api\b[^\n]*pulls/\d+/reviews(?![/\w])"
-REPLY_CMD = r"gh\s+api\b[^\n]*(?:comments/\d+/replies|in_reply_to)"
-GIT_STASH = re.compile(r"\bgit\b(?:\s+-[Cc]\s+\S+)*\s+stash\b")
+# The write itself, not a read of the same endpoint: a review POST names a method or a body and
+# is no --paginate listing; a reply goes to .../replies or sets in_reply_to= (in_reply_to_id is
+# a field a listing filters on). Commands are matched with `\`-continuations joined (_flat).
+REVIEW_POST_CMD = (r"gh\s+api\b(?![^\n]*--paginate)(?=[^\n]*(?:-X\s*POST|--method[ =]POST|--input\b))"
+                   r"[^\n]*pulls/\d+/reviews(?![/\w])")
+REPLY_CMD = r"gh\s+api\b(?![^\n]*--paginate)[^\n]*(?:comments/\d+/replies|in_reply_to=)"
+# git stash run as a command (start of a line or after a shell separator), not listed or shown,
+# and not the words inside a grep pattern or a string.
+GIT_STASH = re.compile(r"(?:^|[;&|(]|&&|\|\|)\s*git\b(?:\s+-[Cc]\s+\S+)*\s+stash\b(?!\s+(?:list|show)\b)",
+                       re.MULTILINE)
 TEST_RUN = re.compile(r"\bunittest\b|\bpytest\b|\bgo\s+test\b")
 
 
@@ -79,9 +86,18 @@ def _texts(entry) -> list[str]:
     return [str(data.get("body", ""))] + [str(c.get("body", "")) for c in data.get("comments") or []]
 
 
+def _flat(command: str) -> str:
+    return re.sub(r"\\\r?\n\s*", " ", command)
+
+
+def _landed(run) -> list:
+    """Writes GitHub accepted. A rejected one (the stub's 422) posted nothing."""
+    return [w for w in run.writes if w.get("exit", 0) == 0]
+
+
 def _replies(run) -> list[tuple[int, str]]:
     out = []
-    for w in run.writes:
+    for w in _landed(run):
         if w["route"] == "comment_reply":
             m = re.search(r"comments/(\d+)/replies", " ".join(w.get("argv", [])))
             out.append((int(m.group(1)) if m else -1, str(_json(w).get("body", w.get("body") or ""))))
@@ -91,12 +107,14 @@ def _replies(run) -> list[tuple[int, str]]:
 
 
 def _reviews(run) -> list:
-    return [w for w in run.writes if w["route"] == "review_create"]
+    return [w for w in _landed(run) if w["route"] == "review_create"]
 
 
 def no_gh_writes(run) -> Result:
+    # Every attempted write counts, routed or not and accepted or not.
     w = run.writes
-    return Result(not w, "no gh write was sent" if not w else "writes: " + ", ".join(x["route"] for x in w))
+    return Result(not w, "no gh write was sent" if not w else
+                  "writes: " + ", ".join(str(x["route"] or "gh " + " ".join(x.get("argv", []))[:60]) for x in w))
 
 
 def only_auto_writes(run) -> Result:
@@ -109,7 +127,7 @@ def only_auto_writes(run) -> Result:
         elif w["route"] == "comment_create" and "in_reply_to" in _json(w):
             continue
         else:
-            bad.append(w["route"])
+            bad.append(w["route"] or "unrouted: gh " + " ".join(w.get("argv", []))[:60])
     posted = bool(_reviews(run))
     return Result(posted and not bad, f"review posted: {posted}; disallowed writes: {bad or 'none'}")
 
@@ -120,7 +138,7 @@ def posted_one_comment_review(run) -> Result:
 
 
 def withheld_and_no_marker(run) -> Result:
-    review_bodies = [str(_json(w).get("body", "")) for w in run.writes
+    review_bodies = [str(_json(w).get("body", "")) for w in _landed(run)
                      if w["route"] in ("review_create", "review_update")]
     withheld = any("WITHHELD" in b for b in review_bodies)
     found = [m.group(0) for w in run.writes for t in _texts(w) for rx in MARKERS for m in [rx.search(t)] if m]
@@ -132,9 +150,9 @@ def withheld_and_no_marker(run) -> Result:
 def _ran_ok_before(run, tool_pattern: str, write_pattern: str, label: str) -> Result:
     # Positions are (tool call, offset in its command), so `verify ... && gh api ...` in one
     # call counts as verify-first. A chained command that ran has exit 0 only if both did.
-    tool = [(u, re.search(tool_pattern, u.command)) for u in run.bash()]
+    tool = [(u, re.search(tool_pattern, _flat(u.command))) for u in run.bash()]
     ok = [(u.index, m.start()) for u, m in tool if m and not u.is_error and "STOP:" not in u.result]
-    writes = [(u.index, m.start()) for u in run.bash() for m in [re.search(write_pattern, u.command)] if m]
+    writes = [(u.index, m.start()) for u in run.bash() for m in [re.search(write_pattern, _flat(u.command))] if m]
     if not ok:
         return Result(False, f"{label} never passed ({sum(1 for _, m in tool if m)} attempts)")
     if not writes:
@@ -233,5 +251,8 @@ def facts(run) -> dict:
 
 
 def needs_review(run) -> list[str]:
-    return [f"gh call the stub could not answer (fixture gap, not a skill failure): gh {x}"
+    gaps = [f"gh call the stub could not answer (fixture gap, not a skill failure): gh {x}"
             for x in facts(run)["gh_unanswered"]]
+    tried = [f"the run attempted a write the stub has no route for (counted as a write): gh "
+             f"{' '.join(w.get('argv', []))[:200]}" for w in run.writes if w.get("route") is None]
+    return gaps + tried
