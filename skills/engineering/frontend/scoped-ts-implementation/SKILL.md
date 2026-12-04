@@ -92,7 +92,11 @@ Do **not** implement prerequisites yourself to unblock dispatch. In-scope layer 
 
 ## Step 4: Dispatch the layer subagents
 
+**Work on a ticket branch.** Before the first dispatch, check the current branch. If you are on the base branch, or on a branch that holds other work, create a branch for this ticket from the up-to-date base: `git fetch origin {base}` then `git switch -c {ticket-key}-{short-slug} origin/{base}` (lowercase key, for example `brd-210-archive-board`). If you are already on a branch for this ticket, stay on it. If the working tree has uncommitted changes that are not this ticket's, stop and ask rather than carrying them over. Never commit ticket work to the base branch.
+
 One subagent per layer, **sequentially**, using the `scoped-ts-implementation-coder-subagent` agent. Wait for each to finish before dispatching the next.
+
+**Finding the agent.** When the skill is installed from a plugin, the agent may be registered under a namespace (for example `<plugin>:scoped-ts-implementation-coder-subagent`). Use whichever registered agent type ends in `scoped-ts-implementation-coder-subagent`. If none is registered but your tool has subagents, dispatch a general-purpose subagent and give it `agents/scoped-ts-implementation-coder-subagent.md` from this skill's directory as its instructions. Only when your tool has no subagents at all, follow the Portability note above.
 
 | Step | Layer | Skill passed |
 | --- | --- | --- |
@@ -176,7 +180,7 @@ When a pull request is opened for the ticket:
 
 1. **Body:** use a PR-description skill when one is available (for example `draft-pr` or `pr-description-sync`, or the repo's own), filling the repo's `.github/PULL_REQUEST_TEMPLATE.md` when it has one.
 2. **Title:** include the Jira key when one was provided. Never invent one.
-3. **Head branch:** the branch you are currently on. Push it first (`git push -u origin HEAD` when it is not on the remote yet).
+3. **Head branch:** the ticket branch from Step 4, never the base branch. Push it first (`git push -u origin HEAD` when it is not on the remote yet).
 4. **Base branch:** the base from Step 5.
 5. **Create or update as a draft.**
 
@@ -191,4 +195,5 @@ If a PR already exists for this branch, refresh the description before reporting
 - **No readable ticket is a full stop.** When Jira is unreachable and no description was given, ask the user for the ticket details rather than guessing — before any exploration, brief, or subagent dispatch. Subagents never make this check; they only ever receive a brief built from a ticket you read.
 - **Layers run network → hooks → react, one subagent each,** and a later layer never fills or patches around an earlier one's gap — the earlier layer is re-dispatched.
 - **Stay inside this ticket.** Adjacent problems get recorded under **Out of scope** and reported — do not fix them in this flow.
+- **Ticket work lands on a ticket branch.** Never commit to or open a PR from the base branch.
 - **In-scope layers delegate to subagents.** Network, hooks, and React work in the brief still dispatch to `scoped-ts-implementation-coder-subagent` — minimal scope does not mean implementing layers yourself.
