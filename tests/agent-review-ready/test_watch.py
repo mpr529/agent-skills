@@ -1650,7 +1650,6 @@ def test_approval_phrases_with_qa_and_security_prefix_are_neutralized(env):
 # ----------------------------------------------------------------------------- reviewed thread reply (QAF-3759)
 
 
-
 def reviewed_replies(env, link):
     return [r for r in env.replies(link) if r["text"].startswith("reviewed: ")]
 
@@ -1709,12 +1708,10 @@ def test_reply_after_line_422_fallback_is_zero_inline(env):
 
 
 def test_reply_uses_base_job_id_for_numbered_job(env):
-    link, job = claim_job(env, human_gate=False)
-    env.run_cli("next-job", "--job", job["job_id"], human_gate=False)
-    # a re-emitted job is "<id>#2"; its reply carries the base id
-    text = env.watch.reviewed_text(job["job_id"] + "#2", "workiva/widgets", 1,
+    job_id = "workiva-widgets-1-1.2-r1"  # a re-emitted job is "<id>#2"; its reply carries the base id
+    text = env.watch.reviewed_text(job_id + "#2", "workiva/widgets", 1,
                                    "https://github.com/Workiva/widgets/pull/1#pullrequestreview-5", [])
-    assert text.startswith("reviewed: %s <" % job["job_id"]) and "#2" not in text.split(" <")[0]
+    assert text.startswith("reviewed: %s <" % job_id) and "#2" not in text.split(" <")[0]
 
 
 def test_post_again_makes_no_second_ask_or_reply(env):

@@ -1944,12 +1944,13 @@ class Watcher:
         if text:
             self.reply_reviewed(key, text)
         else:
-            log("no thread reply: the review URL has no review id")
+            log("no thread reply: could not build a valid reply text for %s" % url)
         return 0
 
     def reply_reviewed(self, key, text):
         """One bot reply in the claim's thread after a posted review. Never raises: the review is already posted,
-        so every failure is one log line and `post` still exits 0. Retried only when `post` runs again."""
+        so every failure is one log line and `post` still exits 0. Retried only when `post` runs again.
+        Two `post` runs at the same moment could both ask; the scanner ignores the extra reply."""
         try:
             m = REVIEWED_RE.match(text)
             c = self.claims().get(key) or {}
@@ -1974,7 +1975,7 @@ class Watcher:
             else:
                 log("thread reply for %s not verified; run post again to retry" % m.group(1))
         except Exception as exc:  # noqa: BLE001 - the review is posted; nothing here may fail the command
-            log("thread reply failed (%s)" % (exc.msg if isinstance(exc, Exit) and exc.msg else exc or type(exc).__name__))
+            log("thread reply failed (%s)" % (exc.msg if isinstance(exc, Exit) and exc.msg else "%s: %s" % (type(exc).__name__, exc)))
 
     def record_session_gate(self, key, job_id, path, digest, approved):
         """Record the session gate for `job_id`: open (`approved` False, waiting on the reviewer) or approved."""
@@ -2065,7 +2066,8 @@ class Watcher:
         return full, inline, fallback
 
     def sent_severities(self, payload, data):
-        """Severities of the inline comments in `payload` (none when the line-422 fallback dropped them)."""
+        """Severities of the inline comments in `payload` (none when the line-422 fallback dropped them).
+        When an earlier attempt's review is adopted, this reflects the current payload, not that review."""
         return [t[2] for t in self.inline_findings(data)[2]] if payload.get("comments") else []
 
     def post_review(self, owner, repo, number, job_id, head, data, gated):
