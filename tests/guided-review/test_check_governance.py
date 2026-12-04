@@ -695,6 +695,26 @@ class TestRoundThreePins(unittest.TestCase):
         assert_check_fails(self, result, "A6", r"setup\.md is outside references/")
         self.assertNotIn("Traceback", result.stdout + result.stderr)
 
+    def test_run_check_reports_only_missing_skill_markdown_as_a6(self):
+        # Review of #259 (ME-011): a missing script or fixture is a check bug, not a placement bug.
+        check = _load_check_module()
+
+        def reading(path):
+            def fn(_r):
+                Path(path).read_text(encoding="utf-8")
+            fn.__name__ = "check_probe"
+            return fn
+
+        report = check.Report(set())
+        check.run_check(report, reading(check.SKILL / "references" / "zz-missing.md"))
+        self.assertEqual(1, len(report.fails), report.fails)
+        self.assertRegex(report.fails[0], r"A6 check_probe cannot read references/zz-missing\.md")
+        self.assertIn("rest of that check did not run", report.fails[0])
+        for outside in (check.SKILL / "scripts" / "zz_missing.py", HERE / "zz_missing.json"):
+            with self.subTest(path=outside.name):
+                with self.assertRaises(FileNotFoundError):
+                    check.run_check(check.Report(set()), reading(outside))
+
     def test_markdown_fixture_under_evals_is_not_a_stray(self):
         # Review of #259 (ME-008): eval inputs are not skill content, so A6 leaves them be.
         result = self._check_with_stray_file("evals/files/pr-1/notes.md")

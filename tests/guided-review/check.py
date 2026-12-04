@@ -3864,6 +3864,28 @@ def check_inquiry_scenarios(r):
 
 # ---------------------------------------------------------------- main
 
+def run_check(r, fn):
+    """Run one check; report a missing or misplaced skill markdown file as A6.
+
+    Only a skill `.md` file is A6's business. Any other missing file (a script,
+    a test fixture) is a bug in the check and still raises, so it is not
+    mislabelled as a placement problem.
+    """
+    try:
+        fn(r)
+    except FileNotFoundError as e:
+        try:
+            path = Path(e.filename).resolve()
+            where = path.relative_to(SKILL.resolve()).as_posix()
+        except (TypeError, ValueError):
+            raise e
+        if path.suffix != ".md":
+            raise
+        r.fail("A6", f"{fn.__name__} cannot read {where} (missing or misplaced; supporting "
+               f"markdown belongs in references/) -- the rest of that check did not run",
+               key=f"{fn.__name__} cannot read {where}")
+
+
 def main():
     argv = sys.argv[1:]
     verbose = "-v" in argv or "--verbose" in argv
@@ -3899,17 +3921,7 @@ def main():
                check_crossrefs, check_coverage, check_canonical,
                check_governance_anchors, check_failure_mode_coverage,
                check_principle_refs):
-        try:
-            fn(r)
-        except FileNotFoundError as e:
-            # A file a check names is missing or misplaced. A6 owns that finding; the
-            # check that tripped over it reports it rather than dying in a traceback.
-            try:
-                where = Path(e.filename).resolve().relative_to(SKILL).as_posix()
-            except (TypeError, ValueError):
-                where = str(e.filename)
-            r.fail("A6", f"{fn.__name__} cannot read {where} -- supporting markdown "
-                   f"belongs in references/", key=f"{fn.__name__} missing file")
+        run_check(r, fn)
 
     for line in r.notes:
         print(line)
