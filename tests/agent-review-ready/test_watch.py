@@ -1836,3 +1836,13 @@ def test_ask_query_rejects_bad_reviewed_text(env, bad):
 def test_reviewed_text_refuses_url_without_review_id(env):
     assert env.watch.reviewed_text("workiva-widgets-1-1.2-r1", "workiva/widgets", 1,
                                    "https://github.com/workiva/widgets/pull/1", []) is None
+
+
+def test_session_gate_post_also_replies_in_thread(env):
+    link, job = claim_job(env, gate_mode="session")
+    f = env.findings()
+    env.run_cli("gate-open", "--job", job["job_id"], "--findings", f, gate_mode="session")
+    code, out, _ = env.run_cli("post", "--job", job["job_id"], "--findings", f, "--approve-in-session",
+                               gate_mode="session")
+    assert code == 0 and "pullrequestreview" in out
+    assert len(reviewed_replies(env, link)) == 1
