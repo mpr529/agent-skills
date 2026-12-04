@@ -845,7 +845,9 @@ commands source it (appending with `>>`), and the claim-comment recipes and each
 `## QUESTION` when `git rev-parse --verify "$REVIEWED^{commit}"` fails. `check.py` fails if a
 claim recipe prints `$REVIEWED` unguarded. **The pinned-diff recipes follow the same rule**:
 every fenced `gh api .../compare/...` block sources `state.env` and guards each of `$BASE`,
-`$REVIEWED` and `$POST_COMMIT` it reads, and `check.py` fails if one does not. With both
+`$REVIEWED` and `$POST_COMMIT` it reads, and `check.py` fails if one lacks either the sourcing or
+the guarding. Auto mode appends `POST_COMMIT` to `state.env` when it sets or moves it, because it
+is the one pinned sha setup does not write. With both
 empty the call asks for `compare/...`, the diff comes back empty, and `check-anchors` then
 rejects every anchor, which reads as a pass of bad anchors rather than as a lost variable.
 *Why:* post-merge audit of #234 (2026-11-13); the compare half is preventive. The eval harness's

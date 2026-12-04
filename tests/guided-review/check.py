@@ -2380,8 +2380,8 @@ PHRASES = [
     # B11: the setup stop shows the commit range as two shas (evals 1[0], iteration 1).
     ("B11", "SKILL.md", r"the range between the two commits",
      "the setup stop is told to show the range between the two commits as shas"),
-    ("B11", "setup.md", r'range: "\\\(\.baseRefOid\[:7\]\)\.\.\.\\\(\.headRefOid\[:7\]\)"',
-     "setup's summary read prints the base...head range, so the stop has it to show"),
+    ("B11", "setup.md", r'range: "\\\(\(\.baseRefOid // "\?"\)\[:7\]\)\.\.\.\\\(\(\.headRefOid // "\?"\)\[:7\]\)"',
+     "setup's summary read prints the base...head range, with ? for a sha the fetch lacks"),
     # E12: the pinned sha is never read through an unset variable.
     ("E12", "setup.md", r"> \"\$REVIEW_DIR/state\.env\"",
      "setup writes REVIEWED and BASE to state.env, because shell state does not survive"),
@@ -2566,6 +2566,11 @@ def check_compare_guard(r):
             for match in re.finditer(r"gh api \S*compare/(\S*)", text):
                 seen += 1
                 before = text[:match.start()]
+                if '. "$REVIEW_DIR/state.env"' not in before:
+                    bad = True
+                    r.fail("E12", f"{rel}: a compare recipe does not source state.env first, so a "
+                                  "shell that lost its variables has nothing to recover them from",
+                           key=f"{rel} compare recipe without state.env source")
                 for var in sorted(set(COMPARE_VAR.findall(match.group(1)))):
                     if "${" + var + ":?" not in before:
                         bad = True

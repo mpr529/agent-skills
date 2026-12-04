@@ -959,11 +959,14 @@ class TestE12ClaimGuard(unittest.TestCase):
 
 
 class TestE12CompareGuard(unittest.TestCase):
-    """Every recipe that pins a diff through `compare/` guards the shas it reads, and
-    the check goes red for each one with its guard line removed."""
+    """Every recipe that pins a diff through `compare/` sources `state.env` and guards the
+    shas it reads, and the check goes red for each one with either line removed."""
 
     COMPARE = re.compile(r"^gh api \S*compare/\S*", re.M)
     GUARD = re.compile(r'^: "\$\{(?:BASE|REVIEWED|POST_COMMIT):\?[^\n]*\n', re.M)
+    SOURCE = re.compile(r'^\. "\$REVIEW_DIR/state\.env"[^\n]*\n', re.M)
+    LINES = (("guard", GUARD, r": a compare recipe reads"),
+             ("source", SOURCE, r": a compare recipe does not source state\.env"))
 
     def _recipes(self):
         for path in sorted(SKILL_SRC.rglob("*.md")):
@@ -972,25 +975,26 @@ class TestE12CompareGuard(unittest.TestCase):
                 if self.COMPARE.search(block.group(1)):
                     yield path.relative_to(SKILL_SRC).as_posix(), block.start(1), block.group(1)
 
-    def test_each_compare_recipe_is_guarded_and_goes_red_without_it(self):
+    def test_each_compare_recipe_goes_red_without_its_source_or_its_guard(self):
         recipes = list(self._recipes())
         self.assertGreaterEqual(len(recipes), 4, "expected compare recipes in workflow.md "
                                 "(two), auto-mode.md and re-review.md")
         for rel, start, block in recipes:
-            guard = self.GUARD.search(block)
-            self.assertIsNotNone(guard, f"{rel}: compare recipe has no guard to mutate")
-            with self.subTest(file=rel, offset=start):
-                with tempfile.TemporaryDirectory() as tmp:
-                    skill_copy = Path(tmp) / "guided-review"
-                    shutil.copytree(SKILL_SRC, skill_copy)
-                    target = skill_copy / rel
-                    text = target.read_text(encoding="utf-8")
-                    cut = start + guard.start()
-                    target.write_text(text[:cut] + text[start + guard.end():], encoding="utf-8")
-                    result = _run_check(skill_copy)
-                    self.assertRegex(result.stdout,
-                                     r"FAIL\s+E12 " + re.escape(rel) + r": a compare recipe",
-                                     result.stdout[-800:])
+            for name, pattern, message in self.LINES:
+                line = pattern.search(block)
+                self.assertIsNotNone(line, f"{rel}: compare recipe has no {name} line to mutate")
+                with self.subTest(file=rel, offset=start, removed=name):
+                    with tempfile.TemporaryDirectory() as tmp:
+                        skill_copy = Path(tmp) / "guided-review"
+                        shutil.copytree(SKILL_SRC, skill_copy)
+                        target = skill_copy / rel
+                        text = target.read_text(encoding="utf-8")
+                        target.write_text(text[:start + line.start()] + text[start + line.end():],
+                                          encoding="utf-8")
+                        result = _run_check(skill_copy)
+                        self.assertRegex(result.stdout,
+                                         r"FAIL\s+E12 " + re.escape(rel) + message,
+                                         result.stdout[-800:])
 
 
 class TestPostAuditPinsEachFailWhenTheirSentenceIsRemoved(unittest.TestCase):
@@ -1029,7 +1033,7 @@ class TestSetupStopRangePinsFailWhenTheirSentenceIsRemoved(unittest.TestCase):
 
     MEANINGS = (
         "the setup stop is told to show the range between the two commits as shas",
-        "setup's summary read prints the base...head range, so the stop has it to show",
+        "setup's summary read prints the base...head range, with ? for a sha the fetch lacks",
     )
 
     def test_each_pin_goes_red_when_its_own_text_is_removed(self):
