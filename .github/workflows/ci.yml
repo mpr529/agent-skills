@@ -49,7 +49,7 @@ jobs:
 
   tests:
     runs-on: small-al2023
-    # The guided-review suite is about a minute, run in parallel; a hung subprocess should not hold a runner.
+    # A hung test subprocess should not hold a runner.
     timeout-minutes: 20
     steps:
       - uses: Workiva/gha-setup-credentials/python@v3.0.9
