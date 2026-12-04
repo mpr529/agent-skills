@@ -104,7 +104,7 @@ at step 4. *Why:* the file invited the orchestrator to read 17.6KB to use 3.2KB 
 named in that table exists.** *Why:* the table is how a reader knows a file exists at all; a
 file absent from it is a file that never gets read. **Supporting markdown lives in `references/`**
 (aspect files in `references/aspects/`); the only markdown elsewhere is `SKILL.md`, the editor files
-(`AGENTS.md`, `CLAUDE.md`) and eval fixtures under `evals/`, so a listed file that sits in the wrong
+(`AGENTS.md`, `CLAUDE.md`) and eval fixtures under `evals/files/`, so a listed file that sits in the wrong
 place fails too (`setup.md` moved back beside `SKILL.md`; review of #259).
 *MUST · Principle: P8 · Method: M2 · Check: auto*
 

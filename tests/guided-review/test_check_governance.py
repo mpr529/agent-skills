@@ -685,11 +685,26 @@ class TestRoundThreePins(unittest.TestCase):
         assert_check_fails(self, self._check_with_stray_file("aspects/stray.md"), "A6",
                            r"aspects/stray\.md is outside references/")
 
+    def test_a_listed_file_moved_back_to_the_root_fails_a6_without_a_traceback(self):
+        # Review of #259 (ME-009): the invariant promises an A6 message, not a crash.
+        with tempfile.TemporaryDirectory() as tmp:
+            skill_copy = Path(tmp) / "guided-review"
+            shutil.copytree(SKILL_SRC, skill_copy)
+            (skill_copy / "references" / "setup.md").rename(skill_copy / "setup.md")
+            result = _run_check(skill_copy)
+        assert_check_fails(self, result, "A6", r"setup\.md is outside references/")
+        self.assertNotIn("Traceback", result.stdout + result.stderr)
+
     def test_markdown_fixture_under_evals_is_not_a_stray(self):
         # Review of #259 (ME-008): eval inputs are not skill content, so A6 leaves them be.
         result = self._check_with_stray_file("evals/files/pr-1/notes.md")
         assert_check_ran(self, result)
         self.assertNotRegex(result.stdout, r"(?m)^\s*FAIL\s+A6\b", result.stdout)
+
+    def test_markdown_elsewhere_under_evals_is_still_a_stray(self):
+        # Review of #259 (jeffrudnick-wk): only evals/files/ is exempt.
+        assert_check_fails(self, self._check_with_stray_file("evals/notes.md"), "A6",
+                           r"evals/notes\.md is outside references/")
 
     def test_a_link_to_a_missing_reference_fails_a7(self):
         # links() resolves from the real location, so a dangling target must still be reported.
@@ -962,7 +977,9 @@ class TestE12ClaimGuard(unittest.TestCase):
         for path in sorted(SKILL_SRC.rglob("*.md")):
             text = path.read_text(encoding="utf-8")
             for i in range(text.count(self.GUARD)):
-                yield _load_check_module().logical(path, SKILL_SRC), i
+                name = _load_check_module().logical(path, SKILL_SRC)
+                if name is not None:  # AGENTS.md and evals/ are outside the skill's own text
+                    yield name, i
 
     def test_each_unguarded_claim_recipe_fails_e12(self):
         recipes = list(self._recipes())

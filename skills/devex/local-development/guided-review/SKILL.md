@@ -697,8 +697,7 @@ aspects:
 ### 2. Dispatch the plan phase
 
 One `Agent` call per aspect, in **one message** so they run concurrently. Each gets:
-the brief, `aspect-contract.md`, `aspect-blocks.md`, and its own `aspects/<name>.md`
-(all under `references/`).
+the brief, `aspect-contract.md`, `aspect-blocks.md`, and its own `references/aspects/<name>.md`.
 
 **Say that `aspect-blocks.md` is read per trigger, not up front.** QA needs its
 `## EVIDENCE-ROW` section every time; the delta anchor fires only on a re-review, and
@@ -710,7 +709,7 @@ section** -- not the whole file.
 **Give absolute paths, and say the aspect file is self-contained.** All three aspect files
 are native -- there is no sibling skill to go and read, and an aspect that goes looking for
 one has misread its instructions. The only further file any of them reads is
-`aspects/qa-running-tests.md`, which QA reads itself when it climbs above rung 0.
+`references/aspects/qa-running-tests.md`, which QA reads itself when it climbs above rung 0.
 
 **Only aspects with something to approve get a plan phase.** For those, cheap analysis
 only -- no deep reading, nothing run -- returning a `## PLAN` block. Say which phase each

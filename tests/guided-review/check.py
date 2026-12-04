@@ -34,7 +34,7 @@ FENCE = re.compile(r"^\s*(```|~~~)")
 
 
 REFS = SKILL / "references"
-EVALS = SKILL / "evals"  # eval inputs are fixtures the skill never reads, so A6 leaves them alone
+EVAL_FIXTURES = SKILL / "evals" / "files"  # inputs the skill never reads, so A6 leaves them alone
 
 
 def phys(rel, root=None):
@@ -83,14 +83,14 @@ def md_files():
 
 def stray_md_files():
     """Markdown anywhere in the skill outside references/, other than SKILL.md, the
-    editor files and eval fixtures under evals/, as paths relative to the skill root.
+    editor files and eval fixtures under evals/files/, as paths relative to the skill root.
 
     References live in references/; a file left anywhere else (beside SKILL.md, or
     in a leftover aspects/) is invisible to md_files(), so A6 reports it rather
     than letting it dodge the layer table.
     """
     return sorted(p.relative_to(SKILL).as_posix() for p in SKILL.rglob("*.md")
-                  if REFS not in p.parents and EVALS not in p.parents
+                  if REFS not in p.parents and EVAL_FIXTURES not in p.parents
                   and p != SKILL / "SKILL.md" and p.name not in EDITOR_INSTRUCTION_FILES)
 
 
@@ -354,7 +354,8 @@ def budget_rows():
     rows = []
     for label, files in BUDGETS:
         files = files if files else md_files()
-        size = sum(phys(f).stat().st_size for f in files)
+        # A listed file that is missing (or misplaced) is A6's to report, not a crash here.
+        size = sum(phys(f).stat().st_size for f in files if phys(f).is_file())
         was = (sum(at_head[f] for f in files)
                if at_head and all(f in at_head for f in files) else None)
         rows.append((label, size, was))
@@ -3898,7 +3899,17 @@ def main():
                check_crossrefs, check_coverage, check_canonical,
                check_governance_anchors, check_failure_mode_coverage,
                check_principle_refs):
-        fn(r)
+        try:
+            fn(r)
+        except FileNotFoundError as e:
+            # A file a check names is missing or misplaced. A6 owns that finding; the
+            # check that tripped over it reports it rather than dying in a traceback.
+            try:
+                where = Path(e.filename).resolve().relative_to(SKILL).as_posix()
+            except (TypeError, ValueError):
+                where = str(e.filename)
+            r.fail("A6", f"{fn.__name__} cannot read {where} -- supporting markdown "
+                   f"belongs in references/", key=f"{fn.__name__} missing file")
 
     for line in r.notes:
         print(line)
