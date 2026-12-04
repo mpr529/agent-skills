@@ -5,6 +5,7 @@ plugins:
   frontend-development:
     name: Frontend Development
     description: Frontend development workflows and best practices.
+    version: 1.0.0
 
     skills:
       - engineering/frontend/typescript-development
