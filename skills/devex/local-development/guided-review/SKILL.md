@@ -28,9 +28,9 @@ one after another means each late finding costs a full round for every aspect. S
 run them together, over one shared setup, and reconcile what they find before the
 author ever sees it.
 
-What this skill owns, and what it delegates. **Every file below except this one lives in
+What this skill owns, and what it delegates. **Every markdown file below except this one lives in
 `references/`** (the aspect files in `references/aspects/`), and the table links each by its real
-path; the prose elsewhere uses the bare filename:
+path; the prose elsewhere uses the bare filename. `scripts/` stays at the skill root:
 
 | Layer | Holds |
 |---|---|

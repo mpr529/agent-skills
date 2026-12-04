@@ -34,6 +34,7 @@ FENCE = re.compile(r"^\s*(```|~~~)")
 
 
 REFS = SKILL / "references"
+EVALS = SKILL / "evals"  # eval inputs are fixtures the skill never reads, so A6 leaves them alone
 
 
 def phys(rel, root=None):
@@ -81,16 +82,16 @@ def md_files():
 
 
 def stray_md_files():
-    """Markdown anywhere in the skill outside references/, other than SKILL.md and
-    the editor files, as paths relative to the skill root.
+    """Markdown anywhere in the skill outside references/, other than SKILL.md, the
+    editor files and eval fixtures under evals/, as paths relative to the skill root.
 
     References live in references/; a file left anywhere else (beside SKILL.md, or
     in a leftover aspects/) is invisible to md_files(), so A6 reports it rather
     than letting it dodge the layer table.
     """
     return sorted(p.relative_to(SKILL).as_posix() for p in SKILL.rglob("*.md")
-                  if REFS not in p.parents and p != SKILL / "SKILL.md"
-                  and p.name not in EDITOR_INSTRUCTION_FILES)
+                  if REFS not in p.parents and EVALS not in p.parents
+                  and p != SKILL / "SKILL.md" and p.name not in EDITOR_INSTRUCTION_FILES)
 
 
 def outside_fences(text):

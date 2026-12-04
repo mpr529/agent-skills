@@ -685,6 +685,12 @@ class TestRoundThreePins(unittest.TestCase):
         assert_check_fails(self, self._check_with_stray_file("aspects/stray.md"), "A6",
                            r"aspects/stray\.md is outside references/")
 
+    def test_markdown_fixture_under_evals_is_not_a_stray(self):
+        # Review of #259 (ME-008): eval inputs are not skill content, so A6 leaves them be.
+        result = self._check_with_stray_file("evals/files/pr-1/notes.md")
+        assert_check_ran(self, result)
+        self.assertNotRegex(result.stdout, r"(?m)^\s*FAIL\s+A6\b", result.stdout)
+
     def test_a_link_to_a_missing_reference_fails_a7(self):
         # links() resolves from the real location, so a dangling target must still be reported.
         result = self._check_mutated(
