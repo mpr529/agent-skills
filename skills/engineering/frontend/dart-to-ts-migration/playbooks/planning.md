@@ -679,11 +679,8 @@ fails, you are not at this step. Go back to step 5.
 Post the approval request on the campaign pull request, in the sections that
 [human-communication.md](human-communication.md#the-approval-request) gives,
 and ask for review as [Delivery](delivery.md#when-a-cycle-ends) says.
-
-Never edit the approval fields yourself, and never treat a comment as approval.
-A named human approving the plan is the safety property this whole methodology
-rests on. If a reviewer wants to accept a finding rather than fix it, they pass
-`--override F1="reason"` so the override is theirs, in their commit.
+[Plan approval](../SKILL.md#plan-approval) says who approves, what counts as
+approval, and who runs the approval command.
 
 Then stop. Waiting for an answer is not being stuck, and it is not `BLOCKED`.
 Once the approval lands, the campaign stops asking and starts running.

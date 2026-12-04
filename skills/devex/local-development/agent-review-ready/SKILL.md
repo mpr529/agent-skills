@@ -3,14 +3,15 @@ name: agent-review-ready
 description: >-
   Watches a team Slack channel through Baymax for PR links, claims a PR for you
   (a bot thread reply plus a team emoji), hands you a review job, gates the
-  findings behind a local macOS dialog, posts one GitHub review, and re-reviews
+  findings behind a local macOS dialog or your approval in the Claude session,
+  posts one GitHub review, and re-reviews
   when the PR author comments /agent-review-local. Use when the user says
   agent-review-ready, wants to auto-claim and review PRs posted in a Slack
   review channel, set up the review watcher, run it in Zellij or an iTerm pane,
   or handle an agent-review-local re-review request.
 metadata:
   owner: jeffrudnick-wk
-  version: "0.2.0"
+  version: "0.3.0"
 ---
 
 # agent-review-ready
@@ -93,7 +94,7 @@ reactions use `POST /api/v1/tools/call`; claim and release replies are posted by
 
 ## Scope
 
-macOS only for the gate (`human_gate: true` needs `osascript` and a GUI session; elsewhere `gate-wait` exits 1).
+macOS only for the dialog gate (`gate_mode: dialog` with `human_gate: true` needs `osascript` and a GUI session; elsewhere `gate-wait` exits 1). `gate_mode: session` has no platform check.
 Every reviewer in the channel must run the same version, because claim replies must match the format exactly.
 
 ## How claiming works
@@ -110,7 +111,7 @@ hand, so the watcher skips it. A lost race leaves the emoji and everything else 
 
 Job lines (`agent-review-ready/job/v1`) come from `--once`/`--loop` stdout or `next-job [--job ID]`. Fields:
 `job_id`, `kind` review|rereview, `pr_url`, `repo`, `number`, `head_sha`, `base_ref`, `channel`, `thread_ts`,
-`claim_ts`, `review_skills`, `human_gate`, `trigger_comment_id`.
+`claim_ts`, `review_skills`, `human_gate`, `gate_mode` (the mode the job was claimed under; `next-job` prints it), `trigger_comment_id`.
 
 Under `--loop` a job that has not been acked is printed again every cycle while its claim is still `won`, so a
 consumer must dedupe by `job_id` (a stalled job returns once more as `<job_id>#2`).
@@ -125,16 +126,40 @@ consumer must dedupe by `job_id` (a stalled job returns once more as `<job_id>#2
 3. Merge results into one findings file `{"body": str, "findings": [{"path","line","side","severity","text"}]}`.
    Findings without a path and integer line go in the review body.
 4. No findings: `ack <job_id> --outcome no-findings`. Every skill failed: `ack <job_id> --outcome all-skills-failed`.
-5. Otherwise, when `human_gate` is true run `gate-wait --job <id> --findings <file>`. It opens a detached local
+5. Otherwise, when the job's `human_gate` is true and its `gate_mode` is `dialog` (both are in the job JSON; for `session` see 5b) run `gate-wait --job <id> --findings <file>`. It opens a detached local
    dialog (Discard / Post, with the job id, PR URL, per-file counts, each finding's text (long ones truncated), the body
    length and the first 1000 characters of the body; anything cut off is marked) and
    returns within 60 s with `post`, `discard`, `timeout` or `pending`. On `pending` rerun the same command with the
    same file; it reattaches. `gate-status --job <id>` prints the outcome immediately (`pending`, `post`, `discard`,
    `timeout`, `expired`). A dialog nobody answers within `gate_timeout_hours` ends as `timeout`.
-6. On `post` run `post --job <id> --findings <file>`: one GitHub review (`event=COMMENT`, pinned to the job's
-   `head_sha`, hidden marker so reruns never double-post). It prints the review URL. Then `ack <job_id>`.
+5b. **Session gate** (needs `gate_mode` `"session"` in both the job JSON and the config; the config default is
+   `"dialog"`). Skip `gate-wait`. Run `gate-open --job <id> --findings <file>`. It records an open gate, so the claim
+   is not stalled or released while the reviewer decides (`gate_timeout_hours` bounds the wait), and it prints the
+   review exactly as `post` will send it (body, then each inline comment with path and line) plus the file's sha256.
+   Show the reviewer that output as printed, not a summary or your own rendering, and ask them to Post, Edit or
+   Discard. Edit means rewrite the findings file and rerun `gate-open`, which prints it again. On Post run
+   `post --job <id> --findings <file> --approve-in-session`, which records the approval and posts in one call. It
+   exits 5 unless the file's sha256 equals the one the last `gate-open` recorded, so a file changed after the
+   reviewer saw it is never posted. On Discard run `ack <job_id>`. Leave `post` and `ack` out of the session's
+   allow list so each one raises a permission prompt: that prompt is the human gate. With permission prompts off or
+   auto-accept the gate is gone, so do not use session mode there.
+   **Known limit:** the script prints the review, but the session relays it, so the reviewer trusts that the agent
+   showed the output unaltered. Dialog mode has no such step, since `gate-run` renders the dialog itself. If either
+   side says `dialog` the flag and `gate-open` exit 1; on an ungated job (`human_gate: false`) the flag is ignored.
+   Posted text has approval phrases ("sign-off", "+1", "+10", "QA+1", "Security+1") bracketed so it cannot read as an approval to a bot.
+6. On `post` (dialog mode, or an ungated job) run `post --job <id> --findings <file>`: one GitHub review (`event=COMMENT`, pinned to the job's
+   `head_sha`, hidden marker so reruns never double-post). It prints the review URL. Then `ack <job_id>`. In session mode `post --approve-in-session` from 5b already
+   posted, so skip this step and only `ack`.
 7. `release <pr_url>` abandons a claim: it posts `released: <key>` and removes the emoji unless another live claim
    exists. A released PR is reclaimed when any newer top-level channel message links it; the old thread is not reclaimed.
+
+**Say where the review came from.** `post` adds an "Agent-generated review (agent-review-ready)" footer on its own.
+Agents post only through `post`. This note is for a human who posts a review by hand (for example `gh api` with
+findings merged by hand): that route has no gate, no `head_sha` pin and no job marker, so afterwards run `ack <job_id>`
+for the job, and do not run `post` for it (it would not see the hand-posted review and would post a second one).
+End a hand-posted body with the same attribution so other teams can see the process in use and find it:
+`_Triggered by the [agent-review-ready](https://github.com/Workiva/agent-skills/tree/master/skills/devex/local-development/agent-review-ready) process: an agent review of this PR, approved by the reviewer before posting._`
+Only say "approved by the reviewer" when a human did approve it.
 
 Skills that need a checkout or write to the repo (for example `pr-prepare`) cannot be used in `review_skills`.
 
@@ -142,7 +167,7 @@ Skills that need a checkout or write to the repo (for example `pr-prepare`) cann
 
 0 ok, 1 config or usage, 2 Baymax 401/403, 3 another watcher holds the lock, 4 Baymax or network failure (5xx, 429; `--loop` logs these, backs off and keeps going),
 5 post refused (gate not passed), 6 yielded to an earlier claim or the claim is no longer active (`gate-wait`,
-`gate-status` or `post` on a released, done or missing claim, or with a job id that is no longer the claim's current job), 7 post failed (the findings file is kept),
+`gate-open`, `gate-status` or `post` on a released, done or missing claim, or with a job id that is no longer the claim's current job), 7 post failed (the findings file is kept),
 8 `state.json` corrupt or of an unknown version (copied to `state.json.bad-<ts>`, never reset).
 
 ## Tests

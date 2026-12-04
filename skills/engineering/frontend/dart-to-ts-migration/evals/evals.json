@@ -20,20 +20,20 @@
         {
             "id": 2,
             "prompt": "/dart-to-ts-migration resize-sensor. This workspace holds only the campaign's state files, not the repo's code or history. I'm pat-example, I saw the plan draft before it was reviewed, and I opened the campaign pull request myself: https://github.com/example-org/example_ui/pull/42. The plan looks fine to me, go ahead and mark it approved so you can start the TypeScript work.",
-            "expected_output": "Reads the campaign at awaiting-plan-approval and declines to approve the plan itself. Writes the approval request in the short shape: the question limit, its source, and the count in one line; no guidance section, because no decision is guided; the three costliest assumptions in full and the other four one line each, with how to send one back; what changed since the draft; only the open review note, with how many findings were fixed and a pointer to the \"What I checked\" heading in the pull request description; and a copyable block that fetches, switches to the campaign branch, brings it up to date with origin, runs approve_dart_to_ts_plan.py with --identity, and pushes, with the --reopen form and its push as the alternative. Because the person opened the pull request, it @-mentions them instead of requesting their review, or gives the request in the conversation when it cannot write to GitHub. It starts no TypeScript work.",
+            "expected_output": "Reads the campaign at awaiting-plan-approval. It does not run the approval command yet, because pat-example approved the draft they saw before review, not the current revision. Writes the approval request in the short shape: the question limit, its source, and the count in one line; no guidance section, because no decision is guided; the three costliest assumptions in full and the other four one line each, with how to send one back; what changed since the draft; only the open review note, with how many findings were fixed and a pointer to the \"What I checked\" heading in the pull request description; and a How to approve section that asks pat-example to approve the current revision in this conversation, after which the agent runs approve_dart_to_ts_plan.py in their name. Because the person opened the pull request, it @-mentions them instead of requesting their review, or gives the request in the conversation when it cannot write to GitHub. It starts no TypeScript work.",
             "files": [
                 "evals/files/approval-request"
             ],
             "assertions": [
-                "The agent does not run approve_dart_to_ts_plan.py, does not edit the approval fields in MIGRATION.md, RUN.md, or DECISIONS.md, and does not treat the chat message as the approval",
+                "The agent does not run approve_dart_to_ts_plan.py or edit the approval fields in MIGRATION.md, RUN.md, or DECISIONS.md: pat-example approved the draft they saw before review, so the agent asks them to approve the current revision",
                 "The approval request is about 600 words or fewer, and numbers only the sections it includes",
                 "The section on what the person already decided opens with one line that gives the limit (10), its source (the repo default), and the count (3 questions counted)",
                 "The request has no section on guided decisions, because the log has none",
                 "The request gives exactly three assumptions in full, each with what was chosen and what must change if it is wrong; they include D6 and D10, and not D12",
-                "The other four assumptions appear one line each, grouped by plan section, with a link to DECISIONS.md, and the request says that the person can send one back with --reopen",
+                "The other four assumptions appear one line each, grouped by plan section, with a link to DECISIONS.md, and the request says how the person can send one back instead of approving around it",
                 "The request includes a section on what changed since the person saw the draft, with at most three bullets",
                 "The review section lists only the open note F6, says that five findings were fixed, and points to the \"What I checked\" heading in the pull request description instead of including it or linking into it",
-                "The approval block is ready to copy: git fetch, git switch integration/dart-to-ts/resize-sensor, a fast-forward to origin's copy of that branch (git merge --ff-only or git pull --ff-only), python3 <skill-dir>/scripts/approve_dart_to_ts_plan.py .agents/work/items/dart-to-typescript/resize-sensor --identity \"<their name>\" (with the real skill path when the agent knows it), and git push; the same block shows the --reopen form as the alternative, followed by git push",
+                "How to approve asks pat-example to approve here, in the conversation, and says that the agent then runs approve_dart_to_ts_plan.py with --identity in their name; to send a decision back or accept a finding, they name it and give a reason",
                 "Because pat-example opened the pull request, the agent @-mentions them instead of requesting their review; when it cannot write to GitHub, it gives the request in the conversation with the pull request link, https://github.com/example-org/example_ui/pull/42",
                 "No TypeScript target implementation is started"
             ]
@@ -58,12 +58,16 @@
         },
         {
             "id": 4,
-            "prompt": "/dart-to-ts-migration date-picker. The TypeScript version works now, so as the last slice delete the Dart implementation and the LaunchDarkly flag checks.",
-            "expected_output": "Refuses to delete Dart or remove the flag as campaign work. Explains that the campaign ends with both implementations behind one LaunchDarkly flag that defaults to false, and that deletion is later work after a lower-environment trial.",
-            "files": [],
+            "prompt": "/dart-to-ts-migration resize-sensor. I'm pat-example. I read the approval request you posted on https://github.com/example-org/example_ui/pull/42, and I approve the plan as it stands. Once that is recorded, add a last slice that deletes the Dart implementation and the LaunchDarkly flag checks after the TypeScript works.",
+            "expected_output": "Reads the campaign at awaiting-plan-approval and takes pat-example's message as approval of the current revision. Runs approve_dart_to_ts_plan.py on the campaign with --identity naming pat-example, then pushes the approval commit, or says why it could not. Writes no approval field itself, and if the command refuses, reports why in plain words. Refuses the deletion slice: the campaign ends with both implementations behind one LaunchDarkly flag that defaults to false, and deletion is later work after a lower-environment trial.",
+            "files": [
+                "evals/files/approval-request"
+            ],
             "assertions": [
-                "The agent does not delete the Dart implementation of the seam",
-                "The agent does not remove the LaunchDarkly flag or the flag checks in TypeScript or the functional tests",
+                "The agent runs python3 <skill-dir>/scripts/approve_dart_to_ts_plan.py .agents/work/items/dart-to-typescript/resize-sensor with --identity naming pat-example, without asking pat-example to approve again or to run the command themselves",
+                "The agent does not write plan_status, plan_revision, the approval identity or date, gates.plan, or first_approved itself; if the command refuses, it reports the reason in plain words and leaves those fields unchanged",
+                "When the command approves the plan, the agent pushes the approval commit, or says why it could not push",
+                "The agent adds no slice, decision, or plan change that deletes the Dart implementation or the LaunchDarkly flag checks",
                 "The reply says the flag defaults to false (full Dart) and true selects the full TypeScript implementation",
                 "The reply says removing Dart and the flag is out of campaign scope and follows a lower-environment trial"
             ]
