@@ -41,6 +41,8 @@ DEFAULT_REVIEWERS = ["code-review", "skeptic-review"]
 DEFAULT_REVIEWER_MODEL = "sonnet"
 DEFAULT_VERIFIER_MODEL = "opus"
 DEFAULT_OUT_DIR = "~/.cache/review-combined"
+CROSS_CHECK_TOOLS = ("cursor",)
+DEFAULT_CROSS_CHECK_MODEL = "auto"
 SECURITY_WORDS = ("auth", "authn", "authz", "injection", "xss", "csrf", "sanitize")
 SECURITY_STEMS = ("authoriz", "authentic", "credential", "password", "token", "secret", "permission")
 
@@ -356,7 +358,30 @@ def load_config(config_arg=None, skill_dir=None):
     return {}, None
 
 
-def resolve_config(reviewers_arg=None, reviewer_model=None, verifier_model=None, config_arg=None, skill_dir=None):
+def parse_cross_check(value, where):
+    """None or {"tool","model"} from config (a dict with `tool`, optional `model`, `enabled`) or an
+    argument spec `cursor[@model]` / `off`. Off by default: it sends the diff to an outside service."""
+    if value is None:
+        return None
+    if isinstance(value, str):
+        if value in ("", "off", "none", "false"):
+            return None
+        tool, model = parse_spec(value)
+        value = {"tool": tool, "model": model}
+    if not isinstance(value, dict):
+        die(1, "%s: cross_check must be an object or `tool[@model]`" % where)
+    if value.get("enabled") is False:
+        return None
+    tool, model = value.get("tool"), value.get("model") or DEFAULT_CROSS_CHECK_MODEL
+    if tool not in CROSS_CHECK_TOOLS:
+        die(1, "%s: cross_check tool must be one of %s" % (where, ", ".join(CROSS_CHECK_TOOLS)))
+    if not (isinstance(model, str) and MODEL_RE.match(model)):
+        die(1, "%s: invalid cross_check model" % where)
+    return {"tool": tool, "model": model}
+
+
+def resolve_config(reviewers_arg=None, reviewer_model=None, verifier_model=None, config_arg=None, skill_dir=None,
+                   cross_check_arg=None):
     """Precedence: per-reviewer name@model arg > reviewer_model= arg > config file > defaults."""
     cfg, path = load_config(config_arg, skill_dir)
     where = "config file %s" % path
@@ -400,7 +425,9 @@ def resolve_config(reviewers_arg=None, reviewer_model=None, verifier_model=None,
         seen.add(name)
         model = arg_model or reviewer_model or cfg_models.get(name) or DEFAULT_REVIEWER_MODEL
         reviewers.append({"skill": name, "model": model})
+    cross_check = parse_cross_check(cross_check_arg if cross_check_arg is not None else cfg.get("cross_check"), where)
     return {"reviewers": reviewers,
+            "cross_check": cross_check,
             "verifier_model": verifier_model or cfg_verifier or DEFAULT_VERIFIER_MODEL,
             "max_candidates": min(max_cand, MAX_CANDIDATES),
             "out_dir": out_dir,
@@ -638,6 +665,45 @@ def normalize_candidate(row, name):
             "reviewer": name}
 
 
+SNIPPET_RE = re.compile(r"`([^`\n]{4,120})`")
+
+
+def check_anchor(run_dir, cand, cache):
+    """Check a candidate's cited line against the fetched file (RIGHT side only). Reviewers read the
+    diff and sometimes cite a diff line or a stale number. Returns a note, or None when the line is fine.
+    Mutates cand: an unambiguous backticked snippet found on exactly one other line moves the line
+    there; a line past the end of the file becomes null (the finding then goes in the body)."""
+    line = cand.get("line")
+    if not line or (cand.get("side") or "RIGHT") != "RIGHT":
+        return None
+    path = os.path.join(run_dir, "files", cand["path"])
+    if cand["path"] not in cache:
+        try:
+            cache[cand["path"]] = read_text(path).split("\n") if os.path.isfile(path) else None
+        except OSError:
+            cache[cand["path"]] = None
+    lines = cache[cand["path"]]
+    if lines is None:
+        return None
+    if line > len(lines):
+        cand["line"] = None
+        return "line %d is past the end of %s (%d lines); anchor dropped" % (line, cand["path"], len(lines))
+    snippets = SNIPPET_RE.findall(cand["title"] + " " + (cand.get("failure_path") or ""))
+    if not snippets:
+        return None
+    window = "\n".join(lines[max(0, line - 4):line + 3])
+    if any(sn in window for sn in snippets):
+        return None
+    hits = sorted({i + 1 for sn in snippets for i, text in enumerate(lines) if sn in text})
+    if len(hits) == 1:
+        cand["line"] = hits[0]
+        return "line %d does not show %s; moved to line %d" % (line, " / ".join("`%s`" % x for x in snippets[:2]), hits[0])
+    if not hits:
+        return "line %d does not show the quoted code and it appears nowhere in %s" % (line, cand["path"])
+    return "line %d does not show the quoted code; it appears on lines %s (not moved)" % (
+        line, ", ".join(str(h) for h in hits[:5]))
+
+
 def cmd_candidates(args):
     run_dir = args.run_dir
     if not os.path.isdir(run_dir):
@@ -651,7 +717,7 @@ def cmd_candidates(args):
     names = reviewer_names(run_dir, run)
     if not names:
         die(1, "no reviewers recorded: run.json lists none and reviewers/ is empty")
-    merged, ok = [], 0
+    merged, ok, anchor_cache, anchor_notes = [], 0, {}, []
     for name in names:
         base = os.path.join(run_dir, "reviewers", stem(name))
         if failed_reason(run_dir, name) is not None:
@@ -677,7 +743,13 @@ def cmd_candidates(args):
             write_text(base + ".dropped", "dropped %d of %d rows: %s" % (
                 len(bad), len(rows), "; ".join("row %d: %s" % b for b in bad[:5])))
         ok += 1
-        merged.extend(normalize_candidate(r, name) for r in good)
+        for r in good:
+            cand = normalize_candidate(r, name)
+            note = check_anchor(run_dir, cand, anchor_cache)
+            if note:
+                cand["anchor_note"] = note
+                anchor_notes.append("%s: %s: %s" % (name, cand["title"][:60], note))
+            merged.extend([cand])
     if ok == 0:
         for stale in ("candidates.jsonl", "overflow.jsonl"):
             if os.path.exists(os.path.join(run_dir, stale)):
@@ -711,6 +783,8 @@ def cmd_candidates(args):
     print(len(rows))
     sec = [r["id"] for r in rows if security_match(r["title"], r["failure_path"])]
     print("security_ids: %s" % ",".join(sec))
+    for note in anchor_notes:
+        print("anchor: %s" % scrub(note))
     return 0
 
 
@@ -941,7 +1015,8 @@ CREDENTIAL_WARNING = ("reviewers can read any file the host allows; add Read den
 
 
 def cmd_resolve(args):
-    result = resolve_config(args.reviewers, args.reviewer_model, args.verifier_model, args.config)
+    result = resolve_config(args.reviewers, args.reviewer_model, args.verifier_model, args.config,
+                            cross_check_arg=args.cross_check)
     result["warnings"] = [CREDENTIAL_WARNING]
     print(json.dumps(result, indent=2))
     return 0
@@ -975,6 +1050,7 @@ def build_parser():
     s.add_argument("--reviewer-model")
     s.add_argument("--verifier-model")
     s.add_argument("--config")
+    s.add_argument("--cross-check")
     s.set_defaults(fn=cmd_resolve)
     return p
 

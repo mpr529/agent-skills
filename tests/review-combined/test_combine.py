@@ -19,6 +19,7 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 LOCAL = os.path.join(ROOT, "skills", "devex", "local-development")
 SKILL = os.path.join(LOCAL, "review-combined")
 SCRIPT = os.path.join(SKILL, "scripts", "combine.py")
+CROSS = os.path.join(SKILL, "scripts", "cross_check.py")
 FILES = os.path.join(SKILL, "evals", "files")
 FAKE_BIN = os.path.join(FILES, "bin")
 
@@ -878,6 +879,117 @@ class ResolveTests(Base):
         self.assertGreater(len(open(brief).read()), 200)
         example = json.load(open(os.path.join(SKILL, "review-combined.example.json")))
         self.assertEqual([r["skill"] for r in example["reviewers"]], ["code-review", "skeptic-review"])
+
+
+class AnchorCheckTests(Base):
+    """A reviewer that reads the diff may cite a diff line or a stale number; check it against the file."""
+
+    put = CandidateTests.put
+    cands = CandidateTests.cands
+    base = CandidateTests.base
+
+    def setUp(self):
+        super().setUp()
+        self.make_run(reviewers=("r1", "r2"))
+        text = "".join("line %d\n" % i for i in range(1, 21)) + "x = load_things()\n" + "tail\n"
+        self.write("files/a.py", text)  # `x = load_things()` is line 21
+        self.put("r2", [])
+
+    def one(self, **kw):
+        self.put("r1", [self.base(**kw)])
+        proc, rows = self.cands()
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        return proc, rows[0]
+
+    def test_quoted_code_on_one_other_line_moves_the_anchor(self):
+        proc, row = self.one(line=3, title="`x = load_things()` runs at import")
+        self.assertEqual(row["line"], 21)
+        self.assertIn("moved to line 21", row["anchor_note"])
+        self.assertIn("anchor:", proc.stdout)
+
+    def test_quoted_code_present_near_the_line_is_left_alone(self):
+        proc, row = self.one(line=20, title="`x = load_things()` runs at import")
+        self.assertEqual(row["line"], 20)
+        self.assertNotIn("anchor_note", row)
+
+    def test_line_past_end_of_file_is_dropped(self):
+        proc, row = self.one(line=500)
+        self.assertIsNone(row["line"])
+        self.assertIn("past the end", row["anchor_note"])
+
+    def test_no_quoted_code_means_no_check_and_missing_file_is_ignored(self):
+        _, row = self.one(line=3, title="plain claim")
+        self.assertEqual(row["line"], 3)
+        _, row = self.one(path="nofile.py", line=3, title="`x = load_things()`")
+        self.assertEqual(row["line"], 3)
+
+    def test_left_side_is_not_checked(self):
+        _, row = self.one(line=500, side="LEFT")
+        self.assertEqual(row["line"], 500)
+
+
+class CrossCheckTests(Base):
+    def setUp(self):
+        super().setUp()
+        self.make_run()
+        self.write("findings.json", json.dumps({"body": "b", "findings": []}))
+        self.bin = os.path.join(self.tmp, "bin")
+        os.makedirs(self.bin)
+
+    def fake_cursor(self, body, code=0):
+        path = os.path.join(self.bin, "cursor-agent")
+        with open(path, "w") as fh:
+            fh.write("#!/bin/sh\nprintf '%%s\\n' \"$@\" > \"$PWD/argv.txt\"\n%s\nexit %d\n" % (body, code))
+        os.chmod(path, 0o755)
+
+    def run_cc(self, *extra):
+        env = dict(os.environ, PATH=self.bin + os.pathsep + FAKE_BIN + os.pathsep + os.environ["PATH"], HOME=self.home)
+        return subprocess.run([sys.executable, CROSS, "--run-dir", self.rd, *extra],
+                              capture_output=True, text=True, env=env)
+
+    def test_off_by_default(self):
+        proc = self.run_cc()
+        self.assertEqual(proc.returncode, 0)
+        self.assertIn("cross-check: off", proc.stdout)
+
+    def test_missing_tool_is_skipped_not_fatal(self):
+        env = dict(os.environ, PATH=FAKE_BIN + os.pathsep + "/usr/bin:/bin", HOME=self.home)
+        proc = subprocess.run([sys.executable, CROSS, "--run-dir", self.rd, "--cross-check", "cursor"],
+                              capture_output=True, text=True, env=env)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("skipped", proc.stdout)
+
+    def test_runs_read_only_with_trust_on_its_own_dir_and_prints_output(self):
+        self.fake_cursor("echo '1. CORRECT'")
+        before = open(os.path.join(self.rd, "findings.json")).read()
+        proc = self.run_cc("--cross-check", "cursor@some-model")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("1. CORRECT", proc.stdout)
+        self.assertIn("model some-model", proc.stdout)
+        argv = open(os.path.join(self.rd, "crosscheck", "argv.txt")).read().split()
+        for flag in ("-p", "--mode", "ask", "--trust"):
+            self.assertIn(flag, argv)
+        for bad in ("--force", "--yolo"):
+            self.assertNotIn(bad, argv)
+        self.assertEqual(open(os.path.join(self.rd, "findings.json")).read(), before)
+        self.assertTrue(os.path.isfile(os.path.join(self.rd, "crosscheck", "diff.patch")))
+
+    def test_tool_failure_is_not_fatal(self):
+        self.fake_cursor("echo boom >&2", code=3)
+        proc = self.run_cc("--cross-check", "cursor")
+        self.assertEqual(proc.returncode, 0)
+        self.assertIn("stands without it", proc.stdout)
+
+    def test_output_is_scrubbed(self):
+        self.fake_cursor("echo 'token ghp_%s'" % ("a" * 36))
+        proc = self.run_cc("--cross-check", "cursor")
+        self.assertNotIn("ghp_" + "a" * 36, proc.stdout)
+
+    def test_resolve_parses_cross_check(self):
+        proc = self.run_cli("resolve", "--cross-check", "cursor@m1")
+        self.assertEqual(json.loads(proc.stdout)["cross_check"], {"tool": "cursor", "model": "m1"})
+        self.assertIsNone(json.loads(self.run_cli("resolve").stdout)["cross_check"])
+        self.assertEqual(self.run_cli("resolve", "--cross-check", "nope").returncode, 1)
 
 
 class HardeningTests(unittest.TestCase):

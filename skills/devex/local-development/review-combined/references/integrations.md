@@ -12,6 +12,10 @@ Without `out=` the findings go to `<run dir>/findings.json`. Read the session su
 
 Per-reviewer `name@model` argument, then `reviewer_model=`, then the config file, then defaults (reviewers `code-review` and `skeptic-review` on `sonnet`, verifier `opus`, cap 30). The config file is `~/.review-combined/review-combined.json` if it exists, else `review-combined.json` in the skill directory, else the defaults. Copy `review-combined.example.json` to either place. `python3 scripts/combine.py resolve ...` prints the result. `max_candidates` may lower the cap of 30, never raise it. A model name the host does not know falls back to the host's default model; the body says so.
 
+## Cross-check (optional)
+
+`cross_check` in the config (`{"tool": "cursor", "model": "auto", "enabled": true}`) or the `cross_check=cursor[@model]` argument turns on step 10: after `assemble`, `scripts/cross_check.py` sends the PR diff and the whole findings file to `cursor-agent` in read-only ask mode and prints a per-finding CORRECT / PARTLY CORRECT / WRONG / CANNOT TELL check plus anything missed. Off by default because it sends the diff to Cursor. It runs in `R/crosscheck/` (mode 0700) with `--trust` for that directory only, never `--force` or `--yolo`. It is advisory: it never edits the findings file, and a missing `cursor-agent`, a timeout or an error prints one line and exits 0.
+
 ## agent-review-ready `review_skills`
 
 Add `review-combined` to `review_skills`. For a job, the reviewing session runs:

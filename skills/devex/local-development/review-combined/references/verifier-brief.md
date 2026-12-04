@@ -12,7 +12,7 @@ Run directory: <R>. Read ONLY <R>/diff.patch and <R>/files/<path>. No other file
 Missing or partial: <fetch.json: not_reviewed_in_full, contents_404>
 
 Candidates (from <R>/candidates.jsonl):
-<one JSON line per candidate: id, severity, path, line, side, title, failure_path>
+<one JSON line per candidate: id, severity, path, line, side, title, failure_path; plus anchor_note when combine.py moved or dropped the cited line>
 
 For every candidate: read the cited code (about 50 lines around it), search for what would
 make the claim false (guards, types, callers, tests in the diff or files), and check what the
