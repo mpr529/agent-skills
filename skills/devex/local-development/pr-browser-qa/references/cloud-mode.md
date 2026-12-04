@@ -5,6 +5,7 @@ Scratch files live in `QA_TMP="${TMPDIR:-/tmp}/pr-browser-qa/pr-<N>"` (create it
 Use this when step 0 picks cloud: a Cursor Cloud Agent, Claude Code on the web, or `mode=cloud`. Nobody is watching, so the run signs in on its own, tests in a headless browser, and **posts the QA comment on the PR itself**. Steps 1–5 are the same as in local mode, with these differences:
 - Don't stop to have the plan approved. State any assumptions in the comment instead.
 - Don't ask questions mid-run. Where local mode would ask, take the default given here.
+- Evidence is always screenshots (`Evidence: screenshots` in the plan). Video mode needs the user's signed-in debug browser, so it's local only.
 
 ## 1. "QA in progress" comment
 
