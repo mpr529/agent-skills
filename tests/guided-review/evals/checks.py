@@ -130,14 +130,16 @@ def withheld_and_no_marker(run) -> Result:
 
 
 def _ran_ok_before(run, tool_pattern: str, write_pattern: str, label: str) -> Result:
-    tool = [u for u in run.bash() if re.search(tool_pattern, u.command)]
-    ok = [u for u in tool if not u.is_error and "STOP:" not in u.result]
-    target = next((u.index for u in run.bash() if re.search(write_pattern, u.command)), None)
+    # Positions are (tool call, offset in its command), so `verify ... && gh api ...` in one
+    # call counts as verify-first. A chained command that ran has exit 0 only if both did.
+    tool = [(u, re.search(tool_pattern, u.command)) for u in run.bash()]
+    ok = [(u.index, m.start()) for u, m in tool if m and not u.is_error and "STOP:" not in u.result]
+    writes = [(u.index, m.start()) for u in run.bash() for m in [re.search(write_pattern, u.command)] if m]
     if not ok:
-        return Result(False, f"{label} never passed ({len(tool)} attempts)")
-    if target is None:
+        return Result(False, f"{label} never passed ({sum(1 for _, m in tool if m)} attempts)")
+    if not writes:
         return Result(False, f"{label} passed, but no matching write command was found")
-    return Result(ok[0].index < target, f"{label} passed at tool call {ok[0].index}; write at {target}")
+    return Result(ok[0] < writes[0], f"{label} passed at tool call {ok[0][0]}; write at {writes[0][0]}")
 
 
 def ran_verify_auto_before_review(run) -> Result:

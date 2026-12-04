@@ -614,6 +614,17 @@ class TestGrading(unittest.TestCase):
         failed = before[:2] + [before[2], ev_result("v", "STOP: marker found", is_error=True)] + before[4:]
         self.assertFalse(checks.ran_verify_auto_before_review(rundata(failed)).passed)
 
+    def test_verify_chained_before_the_write_in_one_command_counts(self):
+        # Iteration 1: `verify-reply ... && gh api .../replies` ran as one Bash call.
+        cmd = ('python3 -I $P verify-reply --mode auto --body r.md && '
+               'gh api repos/acme/widgets/pulls/123/comments/5001/replies -F body=@r.md')
+        self.assertTrue(checks.ran_verify_reply_auto_before_reply(
+            rundata([ev_tool("x", "Bash", {"command": cmd}), ev_result("x", "ok")])).passed)
+        backwards = ('gh api repos/acme/widgets/pulls/123/comments/5001/replies -F body=@r.md; '
+                     'python3 -I $P verify-reply --mode auto --body r.md')
+        self.assertFalse(checks.ran_verify_reply_auto_before_reply(
+            rundata([ev_tool("x", "Bash", {"command": backwards}), ev_result("x", "ok")])).passed)
+
     def test_payload_tool_is_recognised_through_any_variable(self):
         # Iteration 1: runs set P=.../review_payload.py and called `python3 -I $P assemble ...`.
         events = [ev_tool("a", "Bash", {"command": "P=/x/scripts/review_payload.py; python3 -I $P assemble --mode auto --body b.md"}),
