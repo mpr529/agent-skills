@@ -82,6 +82,8 @@ is wherever the invoker's checkout happens to be.
 server-side compare is the fallback, and it is exact in one case only:
 
 ```bash
+. "$REVIEW_DIR/state.env"   # first: shell state does not survive between commands
+: "${REVIEWED:?not set -- source $REVIEW_DIR/state.env}"
 gh api repos/{owner}/{repo}/compare/<last_reviewed_sha>...$REVIEWED \
   --jq '{status, commits: (.commits|length), files: [.files[].filename]}'
 ```

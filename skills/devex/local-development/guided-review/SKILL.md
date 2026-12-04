@@ -646,8 +646,8 @@ in the brief's inquiry ledger, and **confirm the route before dispatch** when th
 invoker did not name an aspect. A CR inclusion enters the brief with no plan gate;
 QA and SR inclusions wait for their Gate 1 tables.
 
-What to show, in a few lines: the PR and its size, the base and the commit range,
-anything surprising that setup turned up, the aspect set with
+What to show, in a few lines: the PR and its size, the base branch and the range between the two commits
+(`main · b655217...1dcb686`: the first seven of `$BASE` and `$REVIEWED`), anything surprising that setup turned up, the aspect set with
 [the ask](#code-review-is-the-default-everything-else-is-opt-in-and-you-ask), one line on
 where the aspects will run, and **the time budget**.
 

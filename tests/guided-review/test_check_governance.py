@@ -958,6 +958,41 @@ class TestE12ClaimGuard(unittest.TestCase):
 
 
 
+class TestE12CompareGuard(unittest.TestCase):
+    """Every recipe that pins a diff through `compare/` guards the shas it reads, and
+    the check goes red for each one with its guard line removed."""
+
+    COMPARE = re.compile(r"^gh api \S*compare/\S*", re.M)
+    GUARD = re.compile(r'^: "\$\{(?:BASE|REVIEWED|POST_COMMIT):\?[^\n]*\n', re.M)
+
+    def _recipes(self):
+        for path in sorted(SKILL_SRC.rglob("*.md")):
+            text = path.read_text(encoding="utf-8")
+            for block in re.finditer(r"```[^\n]*\n([\s\S]*?)```", text):
+                if self.COMPARE.search(block.group(1)):
+                    yield path.relative_to(SKILL_SRC).as_posix(), block.start(1), block.group(1)
+
+    def test_each_compare_recipe_is_guarded_and_goes_red_without_it(self):
+        recipes = list(self._recipes())
+        self.assertGreaterEqual(len(recipes), 4, "expected compare recipes in workflow.md "
+                                "(two), auto-mode.md and re-review.md")
+        for rel, start, block in recipes:
+            guard = self.GUARD.search(block)
+            self.assertIsNotNone(guard, f"{rel}: compare recipe has no guard to mutate")
+            with self.subTest(file=rel, offset=start):
+                with tempfile.TemporaryDirectory() as tmp:
+                    skill_copy = Path(tmp) / "guided-review"
+                    shutil.copytree(SKILL_SRC, skill_copy)
+                    target = skill_copy / rel
+                    text = target.read_text(encoding="utf-8")
+                    cut = start + guard.start()
+                    target.write_text(text[:cut] + text[start + guard.end():], encoding="utf-8")
+                    result = _run_check(skill_copy)
+                    self.assertRegex(result.stdout,
+                                     r"FAIL\s+E12 " + re.escape(rel) + r": a compare recipe",
+                                     result.stdout[-800:])
+
+
 class TestPostAuditPinsEachFailWhenTheirSentenceIsRemoved(unittest.TestCase):
     """A pin nobody has watched fail is not a check. For every phrase pin added by the
     post-merge audit work, delete exactly the text it matches and require that pin, and
@@ -987,6 +1022,34 @@ class TestPostAuditPinsEachFailWhenTheirSentenceIsRemoved(unittest.TestCase):
                         rf"FAIL\s+{cid} {re.escape(rel)}: {re.escape(meaning)} -- ",
                         result.stdout[-800:],
                     )
+
+
+class TestSetupStopRangePinsFailWhenTheirSentenceIsRemoved(unittest.TestCase):
+    """The two pins that put the commit range on the setup stop go red when their text goes."""
+
+    MEANINGS = (
+        "the setup stop is told to show the range between the two commits as shas",
+        "setup's summary read prints the base...head range, so the stop has it to show",
+    )
+
+    def test_each_pin_goes_red_when_its_own_text_is_removed(self):
+        check = _load_check_module()
+        pins = [p for p in check.PHRASES if p[3] in self.MEANINGS]
+        self.assertEqual(len(pins), len(self.MEANINGS))
+        for cid, rel, pattern, meaning in pins:
+            with self.subTest(pin=meaning):
+                with tempfile.TemporaryDirectory() as tmp:
+                    skill_copy = Path(tmp) / "guided-review"
+                    shutil.copytree(SKILL_SRC, skill_copy)
+                    target = skill_copy / rel
+                    text = target.read_text(encoding="utf-8")
+                    match = re.search(pattern, text, re.S)
+                    self.assertIsNotNone(match, "pin does not match the unmutated skill")
+                    target.write_text(text[:match.start()] + text[match.end():], encoding="utf-8")
+                    result = _run_check(skill_copy)
+                    self.assertRegex(result.stdout,
+                                     rf"FAIL\s+{cid} {re.escape(rel)}: {re.escape(meaning)} -- ",
+                                     result.stdout[-800:])
 
 
 class TestReReviewReviewPinsEachFailWhenTheirSentenceIsRemoved(unittest.TestCase):

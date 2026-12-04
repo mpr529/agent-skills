@@ -315,6 +315,10 @@ orchestrator-inferred routing or scope waits for a one-line invoker confirmation
 before dispatch; an explicit invoker route is not re-confirmed unless
 `selected-aspect` vs `scoped` is ambiguous. A CR inclusion enters the brief
 without creating a CR plan gate; QA and SR inclusions enter their editable tables.
+**The stop shows the range between the two commits as shas** (`main · b655217...1dcb686`), taken from the
+summary read `setup.md` prints (`range`). A branch name and a head sha were reported as the range in
+all three eval-1 runs of the first benchmark: the clause sat in a list of seven things to show, with
+no example, and the summary read printed neither sha. `check.py` pins both sentences.
 *MUST · Principle: P23, P4 · Method: M10 · Check: auto*
 
 **B12. Gate 2 keeps an inquiry lane open until the invoker posts or ends the pass.** After the
@@ -839,7 +843,15 @@ index of whatever checkout the shell is in, which is the wrong-tree read
 publicly as "Reviewing now at  —". Setup now writes `state.env` beside `pr.json`; later
 commands source it (appending with `>>`), and the claim-comment recipes and each aspect's pinned reads add `: "${REVIEWED:?}"` -- the commands where an empty value is silent; `assemble` already rejects an empty `--commit-id`. **Every pinned read is written `"${REVIEWED}:path"`**: zsh reads `"$REVIEWED:path"` as a modifier. Each aspect's pinned-read warning says the same and returns a
 `## QUESTION` when `git rev-parse --verify "$REVIEWED^{commit}"` fails. `check.py` fails if a
-claim recipe prints `$REVIEWED` unguarded. *Why:* post-merge audit of #234 (2026-11-13).
+claim recipe prints `$REVIEWED` unguarded. **The pinned-diff recipes follow the same rule**:
+every fenced `gh api .../compare/...` block sources `state.env` and guards each of `$BASE`,
+`$REVIEWED` and `$POST_COMMIT` it reads, and `check.py` fails if one does not. With both
+empty the call asks for `compare/...`, the diff comes back empty, and `check-anchors` then
+rejects every anchor, which reads as a pass of bad anchors rather than as a lost variable.
+*Why:* post-merge audit of #234 (2026-11-13); the compare half is preventive. The eval harness's
+iteration 1 benchmark flagged a `compare/...` call, which was an elided real call the fixture
+could not yet answer (the retained run carries both shas), but no compare recipe sourced
+`state.env` or guarded, so a pass whose shell lost its variables would have sent exactly that.
 Nothing downstream fails when the variable is empty
 ([M4](editing.md#m4-silent-success-is-the-failure-mode-to-design-against)), so the guard is
 what makes the absence loud.

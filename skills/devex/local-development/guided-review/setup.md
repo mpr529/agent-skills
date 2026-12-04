@@ -126,7 +126,8 @@ cost of the second call the one-fetch rule avoids.
 the `jq` reads below are the point of writing it to a file rather than to the transcript.
 
 ```bash
-jq '{title, author: .author.login, base: .baseRefName, head: .headRefName}' $REVIEW_DIR/pr.json
+jq '{title, author: .author.login, base: .baseRefName, head: .headRefName,
+     range: "\(.baseRefOid[:7])...\(.headRefOid[:7])"}' $REVIEW_DIR/pr.json
 jq -r '.body' $REVIEW_DIR/pr.json
 ```
 

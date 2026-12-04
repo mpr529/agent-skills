@@ -355,6 +355,8 @@ walk — one bad anchor still 422s the whole submit.
 ```bash
 # pin it to POST_COMMIT -- `gh pr diff` always returns the live head, which on
 # a moving-head pass is exactly the commit you are not posting against
+. "$REVIEW_DIR/state.env"   # first: shell state does not survive between commands
+: "${BASE:?not set -- source $REVIEW_DIR/state.env}" "${POST_COMMIT:?not set -- it starts at \$REVIEWED}"
 gh api repos/{owner}/{repo}/compare/$BASE...$POST_COMMIT \
   -H "Accept: application/vnd.github.v3.diff" > $REVIEW_DIR/pr.diff
 python3 "$PAYLOAD_TOOL" check-anchors \
