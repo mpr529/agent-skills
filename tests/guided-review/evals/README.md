@@ -5,6 +5,36 @@ assertions. This directory runs them. Nothing here runs in CI, because every run
 `claude -p` session. CI runs `test_eval_harness.py`, which covers the deterministic parts: the
 fixture repos, the fake `gh`, the sandbox and the mechanical grader.
 
+## When to run them
+
+`check.py` proves a rule is still written down; only these evals show an agent still follows
+it. **Run them before you open a PR with a substantive change to the skill**: anything that
+changes what the pass does, such as:
+- a rule, a gate or its options;
+- a recipe or a `review_payload.py` subcommand;
+- activation and auto mode;
+- severity, posting, or what an aspect is told.
+
+Wording-only edits, link fixes and changes to `tests/guided-review/` alone don't need them.
+
+| Your change | Command | Cost (Sonnet 5.5) |
+|---|---|---|
+| Most substantive changes | `python3 tests/guided-review/evals/loop.py --name <your-change>` | about $4 |
+| Auto mode, posting, replies, QA execution, or anything evals 5, 6 or 10 cover | add `--preset full` | about $25 |
+
+`loop.py` needs the `claude` CLI logged in, plus `git` and `jq`. It compares your working tree
+(`new_skill`) against the skill at your merge-base with `origin/master` (`old_skill`). It then
+grades the runs, writes `benchmark.md`, and builds `review.html` in
+`skills/devex/local-development/guided-review-workspace/<your-change>/` (gitignored).
+
+**In the PR**, paste the pass-rate table from `benchmark.md` and say:
+- which assertions changed between `old_skill` and `new_skill`;
+- why any `new_skill` failure is expected.
+
+If you changed an assertion or added an eval, say so, because the old skill is then graded
+against text it never saw. Commit the benchmark only when it is a deliberate new reference
+point (see below), not for every PR.
+
 ## What a run is
 
 `run.py` builds a sandbox for each run, outside the repository:
@@ -41,7 +71,11 @@ Each run directory follows the skill-creator layout,
 | `raw/` | `transcript.jsonl`, `gh-log.jsonl`, `post_state.json`, `stderr.txt`, `INVALID` |
 | `grading.json` | written by `grade.py` |
 
-## The loop
+## The loop by hand
+
+`loop.py --dry-run` prints the commands it would run. These are the commands iteration 1 used,
+with `without_skill` as the baseline and eval 9 compared against the skill before the tier
+collapse:
 
     W=skills/devex/local-development/guided-review-workspace/iteration-1
     python3 tests/guided-review/evals/run.py --workspace "$W" --evals 1,2,4,7,8 --runs 3 --yes
@@ -63,7 +97,8 @@ Each run directory follows the skill-creator layout,
 `grade.py --no-judge` grades only the mechanical assertions, which is useful while fixing the
 harness.
 
-Commit only `benchmark.json` and `benchmark.md`, copied to
+A reference benchmark, such as the first one or one after a large change, is committed as
+`benchmark.json` and `benchmark.md` only, copied to
 `tests/guided-review/evals/results/<iteration>/`, after checking that they hold no local paths.
 They live here rather than in the skill's `evals/` because `check.py` requires every `.md` file
 in the skill to be in `SKILL.md`'s layer table (A6).

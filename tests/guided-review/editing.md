@@ -180,6 +180,9 @@ When `check.py` goes red, the fix is in the skill, or it is in
 commit message. Editing the check to make it pass is how the suite becomes decoration.
 
 **And a green run is not evidence the rule fires.** Every automated check reads text. None of
-them run the skill.
+them run the skill. The behavioral evals do, so a substantive change runs them before its PR:
+`python3 tests/guided-review/evals/loop.py --name <your-change>` compares the change against
+the skill at its merge-base, and its pass-rate table goes in the PR description
+([`evals/README.md`](evals/README.md) has when, what it costs, and the full preset).
 
 **Invariants:** G1, G2, G3, G4.

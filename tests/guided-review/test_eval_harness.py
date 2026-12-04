@@ -667,5 +667,53 @@ class TestGrading(unittest.TestCase):
             self.assertNotIn("total_duration_seconds", g["timing"])
 
 
+import loop  # noqa: E402
+
+
+class TestLoop(unittest.TestCase):
+    """loop.py is the one command an author runs; its plan is what we can check without paying."""
+
+    def _plan(self, *argv, ws=None):
+        ws = ws or Path(tempfile.mkdtemp())
+        return loop.plan(loop.parse_args(["--workspace-root", str(ws), "--old-ref", "abc123", *argv]))
+
+    def test_quick_preset_compares_against_the_old_skill_once_per_cell(self):
+        steps = self._plan("--name", "my-change", "--preset", "quick")
+        runs = [s for s in steps if s[1].endswith("run.py")]
+        self.assertEqual(len(runs), 1)
+        r = runs[0]
+        self.assertEqual(r[r.index("--evals") + 1], "1,2,3,4,7,8")
+        self.assertEqual(r[r.index("--runs") + 1], "1")
+        self.assertEqual(r[r.index("--configs") + 1], "new_skill,old_skill")
+        self.assertEqual(r[r.index("--old-ref") + 1], "abc123")
+
+    def test_full_preset_runs_every_eval_with_three_runs_for_the_cheap_ones(self):
+        runs = [s for s in self._plan("--name", "x", "--preset", "full") if s[1].endswith("run.py")]
+        self.assertEqual(sorted((r[r.index("--evals") + 1], r[r.index("--runs") + 1]) for r in runs),
+                         [("1,2,4,7,8", "3"), ("3,5,6,9,10", "1")])
+        self.assertTrue(all("--yes" in r for r in runs))
+
+    def test_every_eval_is_in_the_full_preset(self):
+        ids = {int(i) for spec in loop.PRESETS["full"] for i in spec[0].split(",")}
+        self.assertEqual(ids, {e["id"] for e in run_mod.EVALS})
+
+    def test_steps_after_the_runs_grade_aggregate_and_build_the_viewer(self):
+        steps = self._plan("--name", "x")
+        names = [Path(s[1]).name if s[1].endswith(".py") else s[2] for s in steps]
+        self.assertEqual(names[-3:], ["grade.py", "scripts.aggregate_benchmark", "generate_review.py"])
+        self.assertIn("--static", steps[-1])
+
+    def test_without_skill_baseline_needs_no_ref(self):
+        runs = [s for s in self._plan("--name", "x", "--baseline", "without_skill") if s[1].endswith("run.py")]
+        self.assertEqual(runs[0][runs[0].index("--configs") + 1], "with_skill,without_skill")
+        self.assertNotIn("--old-ref", runs[0])
+
+    def test_previous_workspace_feeds_the_viewer(self):
+        root = Path(tempfile.mkdtemp())
+        (root / "before").mkdir()
+        viewer = self._plan("--name", "after", "--previous", "before", ws=root)[-1]
+        self.assertEqual(viewer[viewer.index("--previous-workspace") + 1], str((root / "before").resolve()))
+
+
 if __name__ == "__main__":
     unittest.main()
