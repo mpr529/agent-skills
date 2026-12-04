@@ -39,11 +39,17 @@ the skill's "Handling a job" steps for that job only, so its Post / Edit / Disca
   comes back as `<job_id>#2` and gets one new worker. If a pane fails to open, the id is not recorded and the next
   cycle tries again.
 - Workers need permission prompts: the `post` and `ack` prompts are the session gate. `--claude` (default `claude`)
-  refuses `--dangerously-skip-permissions`, `bypassPermissions` and `acceptEdits`. Put the hardening from SKILL.md
-  setup step 3 in the settings of the `--workdir` project, or in your user settings.
-- Workers run `next-job` with the default config path, so use `~/.agent-review-ready/config.json`.
-- `--dry-run` prints each worker command instead of opening a pane and records nothing; `--stdin` reads job lines from stdin
-  (`watch.py --loop | dispatch.py --stdin`).
+  accepts only the `claude` command (or a path to it) plus `--model <name>` and `--verbose`, since other flags
+  (`--allowedTools`, `--settings`, `--permission-mode`, ...) can pre-approve those prompts. The dispatcher also refuses
+  to start if the `--workdir` project's `.claude/settings.json` or `.claude/settings.local.json` sets
+  `permissions.defaultMode` to anything but `default`. Put the hardening from SKILL.md setup step 3 in the settings of
+  the `--workdir` project, or in your user settings. It does not read your user settings, so keep `defaultMode` out
+  of `~/.claude/settings.json` too, and don't allow `post` or `ack` there.
+- Workers run every `watch.py` command with the default config path, so the dispatcher refuses any `--config` other
+  than `~/.agent-review-ready/config.json`.
+- `--stdin` reads job lines from stdin (`watch.py --loop | dispatch.py --stdin`). `--dry-run` needs `--stdin`: it
+  prints each worker command instead of opening a pane and records nothing. Without `--stdin` it would start the real
+  watcher, which claims PRs in the channel, so it is refused.
 
 ## Smoke test against Baymax
 

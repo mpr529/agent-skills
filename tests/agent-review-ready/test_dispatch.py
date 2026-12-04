@@ -123,24 +123,71 @@ def run_main(dispatch, env, *args, stdin=""):
     old = sys.stdin
     sys.stdin = io.StringIO(stdin)
     try:
+        config = env.config()
+        dispatch.DEFAULT_CONFIG = config  # workers use the default config, so main refuses any other path
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = dispatch.main(list(args) + ["--config", env.config()])
+            code = dispatch.main(list(args) + ["--config", config])
     finally:
         sys.stdin = old
     return code, out.getvalue(), err.getvalue()
 
 
 @pytest.mark.parametrize("claude", ["claude --dangerously-skip-permissions", "claude --permission-mode bypassPermissions",
-                                    "claude --permission-mode acceptEdits", ""])
+                                    "claude --permission-mode acceptEdits", "", "claude --permission-mode auto",
+                                    "claude --allowedTools 'Bash(python3:*)'", "claude --settings x.json",
+                                    "claude --model", "claude --verbose=1", "sh -c claude", "claude 'unterminated"])
 def test_refuses_claude_without_prompts(env, dispatch, claude):
     code, _, err = run_main(dispatch, env, "--stdin", "--claude", claude)
     assert code == 1 and "--claude" in err
 
 
-def test_refuses_zellij_launch_mode(env, dispatch):
+@pytest.mark.parametrize("claude", ["claude", "/opt/homebrew/bin/claude", "claude --model opus --verbose",
+                                    "claude --model=opus"])
+def test_accepts_claude_allowlist(env, dispatch, claude):
+    code, _, err = run_main(dispatch, env, "--stdin", "--claude", claude)
+    assert code == 0, err
+
+
+@pytest.mark.parametrize("name,body", [("settings.json", {"permissions": {"defaultMode": "acceptEdits"}}),
+                                       ("settings.local.json", {"permissions": {"defaultMode": "bypassPermissions"}}),
+                                       ("settings.json", "not json")])
+def test_refuses_workdir_settings_without_prompts(env, dispatch, name, body):
+    wd = env.tmp / "wd"
+    (wd / ".claude").mkdir(parents=True)
+    (wd / ".claude" / name).write_text(body if isinstance(body, str) else json.dumps(body))
+    code, _, err = run_main(dispatch, env, "--stdin", "--workdir", str(wd))
+    assert code == 1 and name in err
+
+
+def test_accepts_workdir_settings_default_mode(env, dispatch):
+    wd = env.tmp / "wd"
+    (wd / ".claude").mkdir(parents=True)
+    (wd / ".claude" / "settings.json").write_text(json.dumps({"permissions": {"defaultMode": "default"}}))
+    code, _, err = run_main(dispatch, env, "--stdin", "--workdir", str(wd))
+    assert code == 0, err
+
+
+def test_dry_run_needs_stdin(env, dispatch, monkeypatch):
+    def no_watcher(*a, **kw):
+        raise AssertionError("a dry run must not start the watcher")
+    monkeypatch.setattr(dispatch.subprocess, "Popen", no_watcher)
+    code, _, err = run_main(dispatch, env, "--dry-run")
+    assert code == 1 and "--stdin" in err
+
+
+def test_refuses_non_default_config(env, dispatch):
     out, err = io.StringIO(), io.StringIO()
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-        code = dispatch.main(["--stdin", "--config", env.config(launch_mode="zellij")])
+        code = dispatch.main(["--stdin", "--config", env.config()])
+    assert code == 1 and "--config" in err.getvalue()
+
+
+def test_refuses_zellij_launch_mode(env, dispatch):
+    out, err = io.StringIO(), io.StringIO()
+    config = env.config(launch_mode="zellij")
+    dispatch.DEFAULT_CONFIG = config
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        code = dispatch.main(["--stdin", "--config", config])
     assert code == 1 and "launch_mode" in err.getvalue()
 
 

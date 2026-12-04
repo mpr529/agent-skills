@@ -9,7 +9,9 @@ block, and it never reads PR content, so it needs no model. Each worker session 
 Usage:   dispatch.py [--config PATH] [--workdir DIR] [--layout pane|tab] [--claude CMD] [--stdin] [--dry-run]
 
 --stdin reads job lines from stdin instead of starting the watcher (for `watch.py --loop | dispatch.py --stdin`).
---dry-run prints the shell command for each worker instead of opening a pane, and records nothing.
+--dry-run (needs --stdin) prints the shell command for each worker instead of opening a pane, and records nothing.
+Without --stdin a dry run would start the real watcher, which claims PRs in the channel, so it is refused.
+--config must be the default path: workers run every watch.py command with the default config.
 Exit codes: 0 the watcher ended, 1 config or usage, otherwise the watcher's own exit code.
 """
 import argparse
@@ -26,9 +28,12 @@ WATCH = os.path.join(HERE, "watch.py")
 SCHEMA = "agent-review-ready/job/v1"
 JOB_ID_RE = re.compile(r"^[A-Za-z0-9._-]+(#2)?$")
 SEEN_FILE = "dispatched.txt"
-# A worker without permission prompts has no human gate: post and ack would run without asking (SKILL.md 5b).
-UNSAFE_CLAUDE_FLAGS = ("--dangerously-skip-permissions", "bypassPermissions", "acceptEdits",
-                       "--allow-dangerously-skip-permissions")
+DEFAULT_CONFIG = "~/.agent-review-ready/config.json"  # what workers' watch.py calls use; same as watch.py's default
+# The post and ack permission prompts are the human gate (SKILL.md 5b). Many flags can pre-approve them or change the
+# permission mode (--allowedTools, --settings, --permission-mode, --dangerously-skip-permissions), so --claude is an
+# allowlist: the claude binary plus these flags only. The value says whether the flag takes an argument.
+SAFE_CLAUDE_FLAGS = {"--model": True, "--verbose": False}
+SETTINGS_FILES = ("settings.json", "settings.local.json")
 
 ITERM_SCRIPT = """on run argv
   set cmd to item 1 of argv
@@ -75,6 +80,49 @@ def worker_prompt(job_id):
 def worker_command(job_id, workdir, claude):
     return "cd %s && %s %s" % (shlex.quote(workdir), " ".join(shlex.quote(a) for a in claude),
                                shlex.quote(worker_prompt(job_id)))
+
+
+def claude_problem(claude):
+    """Returns why --claude is refused, or None. Only `claude` (or a path to it) plus SAFE_CLAUDE_FLAGS."""
+    if not claude:
+        return "--claude must not be empty"
+    if os.path.basename(claude[0]) != "claude":
+        return "--claude must start with the claude command, not %r" % claude[0]
+    rest = claude[1:]
+    i = 0
+    while i < len(rest):
+        flag, _, inline = rest[i].partition("=")
+        if flag not in SAFE_CLAUDE_FLAGS:
+            return ("--claude may only add %s, not %r: other flags can turn off the post and ack prompts, which are "
+                    "the human gate" % (", ".join(sorted(SAFE_CLAUDE_FLAGS)), rest[i]))
+        if SAFE_CLAUDE_FLAGS[flag] and not inline:
+            if i + 1 >= len(rest):
+                return "--claude: %s needs a value" % flag
+            i += 1
+        elif not SAFE_CLAUDE_FLAGS[flag] and inline:
+            return "--claude: %s takes no value" % flag
+        i += 1
+    return None
+
+
+def workdir_settings_problem(workdir):
+    """Returns why the workdir's project settings are refused, or None. A defaultMode other than `default`
+    (acceptEdits, auto, bypassPermissions, ...) changes or removes the post and ack prompts."""
+    for name in SETTINGS_FILES:
+        path = os.path.join(workdir, ".claude", name)
+        if not os.path.exists(path):
+            continue
+        try:
+            with open(path) as fh:
+                data = json.load(fh)
+        except (OSError, ValueError) as exc:
+            return "could not read %s (%s); fix it so its permission mode can be checked" % (path, exc)
+        perms = data.get("permissions") if isinstance(data, dict) else None
+        mode = perms.get("defaultMode") if isinstance(perms, dict) else None
+        if mode not in (None, "default"):
+            return ("%s sets permissions.defaultMode to %r; workers need the default mode so post and ack prompt "
+                    "(the human gate)" % (path, mode))
+    return None
 
 
 def open_pane(cmd, layout):
@@ -156,19 +204,23 @@ def main(argv=None):
         args = build_parser().parse_args(argv)
     except SystemExit as exc:
         return 1 if exc.code else 0
-    claude = shlex.split(args.claude)
-    if not claude:
-        log("--claude must not be empty")
+    try:
+        claude = shlex.split(args.claude)
+    except ValueError as exc:
+        log("--claude could not be parsed: %s" % exc)
         return 1
-    bad = [f for f in UNSAFE_CLAUDE_FLAGS if any(f in a for a in claude)]
-    if bad:
-        log("--claude must not turn off permission prompts (%s): the post and ack prompts are the human gate"
-            % ", ".join(bad))
+    problem = claude_problem(claude)
+    if problem:
+        log(problem)
+        return 1
+    if args.dry_run and not args.stdin:
+        log("--dry-run needs --stdin: without it the real watcher runs and claims PRs in the channel")
         return 1
     if args.config and os.path.abspath(os.path.expanduser(args.config)) != \
-            os.path.abspath(os.path.expanduser("~/.agent-review-ready/config.json")):
-        log("note: workers run next-job with the default config path; a different --config only works if "
-            "it is that same file")
+            os.path.abspath(os.path.expanduser(DEFAULT_CONFIG)):
+        log("--config must be %s: workers run every watch.py command with the default config, so a different "
+            "file would leave each claimed job without a reviewer" % DEFAULT_CONFIG)
+        return 1
     watch = load_watch()
     try:
         cfg = watch.load_config(args.config)
@@ -181,6 +233,10 @@ def main(argv=None):
     workdir = os.path.abspath(os.path.expanduser(args.workdir))
     if not os.path.isdir(workdir):
         log("--workdir %s is not a directory" % workdir)
+        return 1
+    problem = workdir_settings_problem(workdir)
+    if problem:
+        log(problem)
         return 1
     d = Dispatcher(os.path.join(cfg.state_dir, SEEN_FILE), workdir, args.layout, claude, args.dry_run)
     if args.stdin:
