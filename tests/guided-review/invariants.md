@@ -1325,7 +1325,7 @@ Honest gaps, so nobody reads a green run as more than it is:
 - **Nothing in CI tests behavior.** Every check here reads the skill's text. The evals in
   `evals/evals.json` do run it, through `tests/guided-review/evals/run.py`, but by hand and at a
   cost, so a rule can be present, well-placed and green here and still not fire. The last
-  benchmark is in `evals/results/`, and it is only as current as its date.
+  benchmark is in `tests/guided-review/evals/results/`, and it is only as current as its date.
 - **The auto-mode model's naming rule is not fail-closed.** `_aspects_named_by_invoker`
   treats `QA is flaky so ignore it`, `skip QA and SR`, `security review not needed`,
   `QA+1 is already given` and `review PR 1 for CR-9052` as naming the aspect set, so the model

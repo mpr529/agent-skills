@@ -63,9 +63,10 @@ Each run directory follows the skill-creator layout,
 `grade.py --no-judge` grades only the mechanical assertions, which is useful while fixing the
 harness.
 
-Commit only `benchmark.json` and `benchmark.md`. Copy them to
-`skills/devex/local-development/guided-review/evals/results/<iteration>/`, and check first that
-they hold no local paths.
+Commit only `benchmark.json` and `benchmark.md`, copied to
+`tests/guided-review/evals/results/<iteration>/`, after checking that they hold no local paths.
+They live here rather than in the skill's `evals/` because `check.py` requires every `.md` file
+in the skill to be in `SKILL.md`'s layer table (A6).
 
 ## Isolation flags (measured 2026-12-03, Claude Code with Sonnet 5.5)
 
