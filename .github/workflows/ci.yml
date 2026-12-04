@@ -69,7 +69,8 @@ jobs:
           rc=0
           for dir in tests/*/; do
             if [ -f "${dir}conftest.py" ]; then
-              # Only suites known to be xdist-safe run in parallel.
+              # Only suites whose conftest.py documents the xdist-safety contract run in
+              # parallel (see tests/guided-review/conftest.py); add an arm to parallelise another.
               case "$dir" in
                 tests/guided-review/) par="-n 4 --dist worksteal" ;;
                 *) par="" ;;

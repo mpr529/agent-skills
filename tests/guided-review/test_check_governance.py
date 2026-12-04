@@ -34,7 +34,7 @@ def _copy_skill(dest):
     tree's `__pycache__` -- Python writes it to a temporary name and renames it -- while this
     copy walks the directory, and copytree then raises shutil.Error on the vanished file. The
     copy never needs the caches."""
-    shutil.copytree(SKILL_SRC, dest, ignore=shutil.ignore_patterns("__pycache__", "*.pyc*"))
+    shutil.copytree(SKILL_SRC, dest, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
 
 
 VALID_EVENTS_NEEDLE = 'VALID_EVENTS = frozenset({"COMMENT", "APPROVE", "REQUEST_CHANGES"})'
@@ -49,6 +49,7 @@ def _load_check_module():
 
 def _run_check(skill_dir, *, scenarios_path=None, verbose=True, run_f14=False):
     env = dict(os.environ)
+    env["PYTHONDONTWRITEBYTECODE"] = "1"  # never write a .pyc into the tree check.py reads
     # F14 re-runs the 8s payload suite, and this module runs check.py ~20 times. Only the
     # tests whose subject is F14 ask for it (run_f14=True). test_check.py runs the full
     # thing, with this variable unset. See invariants.md G10.
@@ -979,13 +980,17 @@ def _add_one_test_per_pin(cls, pins):
     Each pin costs a full check.py run, so a loop is a single multi-second test that
     pytest-xdist cannot split across workers. Generating the methods keeps the class a plain
     unittest.TestCase, so `python3 -m unittest discover` still runs them (serially)."""
-    for index, (cid, rel, pattern, meaning) in enumerate(pins):
+    for cid, rel, pattern, meaning in pins:
         def test(self, cid=cid, rel=rel, pattern=pattern, meaning=meaning):
             _assert_pin_goes_red_when_its_text_is_removed(self, cid, rel, pattern, meaning)
-        slug = re.sub(r"\W+", "_", f"{cid}_{rel}")
-        test.__name__ = f"test_pin_{index:02d}_{slug}_goes_red_when_its_text_is_removed"
+        # Named after the pin, not its position, so adding or removing a PHRASES entry does
+        # not renumber every other test id.
+        slug = re.sub(r"\W+", "_", f"{cid}_{rel}_{meaning}").strip("_")[:90]
+        name = f"test_pin_{slug}_goes_red_when_its_text_is_removed"
+        assert not hasattr(cls, name), f"two pins generate the test name {name}"
+        test.__name__ = name
         test.__doc__ = f"{cid} {rel}: {meaning}"
-        setattr(cls, test.__name__, test)
+        setattr(cls, name, test)
 
 
 _CHECK = _load_check_module()
@@ -997,9 +1002,12 @@ class TestPostAuditPinsEachFailWhenTheirSentenceIsRemoved(unittest.TestCase):
     that pin's own message, to go red. One generated test per pin, below."""
 
     def test_the_audit_pins_are_present(self):
-        self.assertGreaterEqual(len(_AUDIT_PINS), 20, "expected the audit pins to be present")
+        # Exact on purpose: adding or removing an audit pin changes this on the same commit,
+        # so the test set never changes silently.
+        self.assertEqual(_AUDIT_PIN_COUNT, len(_AUDIT_PINS), [p[3] for p in _AUDIT_PINS])
 
 
+_AUDIT_PIN_COUNT = 45
 _AUDIT_PIN_IDS = {"B20", "B21", "E11", "E12", "F22", "F23", "F24"}
 _AUDIT_PINS = [p for p in _CHECK.PHRASES if p[0] in _AUDIT_PIN_IDS and isinstance(p[1], str)]
 _add_one_test_per_pin(TestPostAuditPinsEachFailWhenTheirSentenceIsRemoved, _AUDIT_PINS)
