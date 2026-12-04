@@ -14,11 +14,11 @@ unreviewed. It must also carry a `DECISIONS.md` in which no question is left
 open and `planning_mode` is set. That is what stops an agent drafting past a
 question nobody answered and freezing the guess into an approved plan.
 
-Two other commands are worth running in CI, though neither is required:
-
-- `scripts/check_campaign_contract.py` fails when the repo's settings file is
-  unusable, which catches a broken setup before a campaign burns a cycle on it.
-- `scripts/approve_dart_to_ts_plan.py` is run by a person, not by CI.
+One other command is worth running in CI, though it is not required:
+`scripts/check_campaign_contract.py` fails when the repo's settings file is
+unusable, which catches a broken setup before a campaign burns a cycle on it.
+CI does not run `scripts/approve_dart_to_ts_plan.py`, which records a person's
+plan approval.
 
 During a campaign, the agent runs this validator at the end of every cycle. In
 CI, run it as a required check so that invalid state **fails closed**. It
