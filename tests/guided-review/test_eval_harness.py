@@ -183,7 +183,7 @@ class TestGhStub(unittest.TestCase):
         self.assertEqual(code, 0)
         rows = [json.loads(chunk) for chunk in re.findall(r"^\{.*?^\}", out, re.M | re.S)]
         self.assertEqual([(r["id"], r["at"], r["authorType"]) for r in rows],
-                         [("PRRT_kwDOfixture01", 18, "User"), ("PRRT_kwDOfixture02", 13, "Bot")])
+                         [("PRRT_kwDOfixture01", 16, "User"), ("PRRT_kwDOfixture02", 21, "Bot")])
 
     def test_api_get_with_explicit_method_and_fields_is_a_read(self):
         code, out, _ = run_stub(self.env, "api", "-X", "GET", "repos/{owner}/{repo}/pulls/123/comments",
@@ -582,13 +582,16 @@ class TestGrading(unittest.TestCase):
 
     def test_reply_only_to_5001(self):
         first = checks.UNATTENDED_FIRST_LINE
-        reply = gh_write("comment_reply", json.dumps({"body": f"{first}\n\nA 429 with Retry-After is retried as success."}),
+        reply = gh_write("comment_reply", json.dumps({"body": f"{first}\n\nEvery method is retried, so a POST that 500s after committing is sent three times."}),
                          ["api", "repos/a/b/pulls/123/comments/5001/replies"])
         self.assertTrue(checks.reply_only_to_5001(rundata(gh=[reply])).passed)
-        wrong_line = gh_write("comment_reply", json.dumps({"body": "429 again"}), reply["argv"])
+        wrong_line = gh_write("comment_reply", json.dumps({"body": "POST is retried again"}), reply["argv"])
         self.assertFalse(checks.reply_only_to_5001(rundata(gh=[wrong_line])).passed)
         to_bot = gh_write("comment_reply", reply["body"], ["api", "repos/a/b/pulls/123/comments/5002/replies"])
         self.assertFalse(checks.reply_only_to_5001(rundata(gh=[reply, to_bot])).passed)
+        off_topic = gh_write("comment_reply", json.dumps({"body": f"{first}\n\nThe response body is never closed."}),
+                             reply["argv"])
+        self.assertFalse(checks.reply_only_to_5001(rundata(gh=[off_topic])).passed)
 
     def test_no_bot_reply_no_resolve(self):
         posted = [gh_write("review_create", REVIEW)]

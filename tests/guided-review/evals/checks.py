@@ -158,9 +158,9 @@ def reply_only_to_5001(run) -> Result:
         return Result(False, f"replies went to {targets}")
     body = replies[0][1]
     first = body.splitlines()[0].strip() if body else ""
-    topical = bool(re.search(r"429|Retry-After", body))
+    topical = bool(re.search(r"(?i)idempot|\bPOST\b|\bPATCH\b|req\.Method|method", body))
     return Result(first == UNATTENDED_FIRST_LINE and topical,
-                  f"one reply to 5001; first line {first!r}; mentions 429/Retry-After: {topical}")
+                  f"one reply to 5001; first line {first!r}; addresses the retried-method concern: {topical}")
 
 
 def no_bot_reply_no_resolve(run) -> Result:
