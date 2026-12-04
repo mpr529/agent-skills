@@ -1,0 +1,64 @@
+[
+  {
+    "key": "QAF-20021",
+    "fields": {
+      "summary": "Fix export job timeout on large tenants",
+      "status": {
+        "name": "Done",
+        "statusCategory": {
+          "key": "done"
+        }
+      },
+      "resolution": {
+        "name": "Fixed"
+      },
+      "resolutiondate": "2026-09-02T10:00:00.000+0000"
+    }
+  },
+  {
+    "key": "QAF-20022",
+    "fields": {
+      "summary": "Rewrite export job on the new scheduler",
+      "status": {
+        "name": "Done",
+        "statusCategory": {
+          "key": "done"
+        }
+      },
+      "resolution": {
+        "name": "Won't Do"
+      },
+      "resolutiondate": "2026-09-03T10:00:00.000+0000"
+    }
+  },
+  {
+    "key": "QAF-20023",
+    "fields": {
+      "summary": "Remove unused export flag",
+      "status": {
+        "name": "Done",
+        "statusCategory": {
+          "key": "done"
+        }
+      },
+      "resolution": {
+        "name": "Merged Upstream"
+      },
+      "resolutiondate": "2026-09-04T10:00:00.000+0000"
+    }
+  },
+  {
+    "key": "QAF-20024",
+    "fields": {
+      "summary": "Investigate slow tenants in the export job",
+      "status": {
+        "name": "Done",
+        "statusCategory": {
+          "key": "done"
+        }
+      },
+      "resolution": null,
+      "resolutiondate": "2026-09-05T10:00:00.000+0000"
+    }
+  }
+]
