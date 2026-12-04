@@ -17,7 +17,8 @@ metadata:
 # agent-review-ready
 
 A stdlib-only Python watcher (`scripts/watch.py`) does all Slack and GitHub plumbing. You (the agent) only
-review the PR and call its subcommands. The watcher never runs Claude and never runs PR code.
+review the PR and call its subcommands. The watcher never runs Claude and never runs PR code. The optional
+`scripts/dispatch.py` starts one Claude session per job but never reads PR content.
 
 Slack goes through the Baymax dev REST API with your own Baymax session; there is no Slack token. Reads and
 reactions use `POST /api/v1/tools/call`; claim and release replies are posted by the Baymax bot through
@@ -90,7 +91,9 @@ reactions use `POST /api/v1/tools/call`; claim and release replies are posted by
    `state.json`, which the review agent's user can write, so an agent that can edit that file can forge it. Keep
    `state_dir` and the config out of the review session's reach with the deny rules above. `human_gate` comes
    from the config file only.
-4. Start it per `references/launch-modes.md` (Zellij cron with `--once`, or an iTerm pane with `--loop`).
+4. Start it per `references/launch-modes.md` (Zellij cron with `--once`, an iTerm pane with `--loop`, or
+   `scripts/dispatch.py` in an iTerm pane, which runs `--loop` and opens a new pane with its own Claude session for
+   each job).
 
 ## Scope
 

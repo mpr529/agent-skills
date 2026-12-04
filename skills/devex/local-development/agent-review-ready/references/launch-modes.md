@@ -18,6 +18,33 @@ another pane calls `next-job` to take the oldest queued job; an empty stdout mea
 loop sleeps for Retry-After (capped at 300 s) and continues; other Baymax or network failure is logged, backed off (up to 10 minutes) and the loop continues. Only `--once`
 exits 4 on those failures.
 
+### One worker pane per job (`dispatch.py`)
+
+To keep the watching pane free while reviews run, start the dispatcher in a plain iTerm pane instead of
+`watch.py --loop`:
+
+```
+python3 ~/.claude/skills/agent-review-ready/scripts/dispatch.py --workdir ~/pr-review/agent-ready-session
+```
+
+It runs `watch.py --loop` itself and, for each new job line, opens a new iTerm pane (`--layout tab` for a tab) that
+`cd`s to `--workdir` and starts `claude` with a prompt naming the job. The worker runs `next-job --job <job_id>`, then
+the skill's "Handling a job" steps for that job only, so its Post / Edit / Discard question (or the dialog) and its
+`post`/`ack` permission prompts appear in that pane. Several reviews can run at once.
+
+- Run it outside Claude. It calls `osascript`, which the review session's deny rules block, and it never reads PR
+  content, so it needs no model.
+- `--loop` re-prints an un-acked job every cycle, so the dispatcher opens one worker per `job_id` and records the ids
+  in `<state_dir>/dispatched.txt`, which keeps a restart from opening a second worker for the same job. A stalled job
+  comes back as `<job_id>#2` and gets one new worker. If a pane fails to open, the id is not recorded and the next
+  cycle tries again.
+- Workers need permission prompts: the `post` and `ack` prompts are the session gate. `--claude` (default `claude`)
+  refuses `--dangerously-skip-permissions`, `bypassPermissions` and `acceptEdits`. Put the hardening from SKILL.md
+  setup step 3 in the settings of the `--workdir` project, or in your user settings.
+- Workers run `next-job` with the default config path, so use `~/.agent-review-ready/config.json`.
+- `--dry-run` prints each worker command instead of opening a pane and records nothing; `--stdin` reads job lines from stdin
+  (`watch.py --loop | dispatch.py --stdin`).
+
 ## Smoke test against Baymax
 
 Run these once against a private test channel before relying on the watcher. Use a second account to post links.

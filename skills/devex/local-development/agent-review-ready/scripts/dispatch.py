@@ -1,0 +1,201 @@
+#!/usr/bin/env python3
+"""agent-review-ready dispatcher: runs `watch.py --loop` and opens a new iTerm pane (or tab) with a fresh Claude
+session for each new job, so the pane that watches the channel never blocks on a review. Stdlib only, macOS only.
+
+Run it in a plain terminal pane, not inside Claude: it calls osascript, which the review session's deny rules
+block, and it never reads PR content, so it needs no model. Each worker session runs
+`watch.py next-job --job <job_id>` itself and then follows the skill's "Handling a job" steps, gate included.
+
+Usage:   dispatch.py [--config PATH] [--workdir DIR] [--layout pane|tab] [--claude CMD] [--stdin] [--dry-run]
+
+--stdin reads job lines from stdin instead of starting the watcher (for `watch.py --loop | dispatch.py --stdin`).
+--dry-run prints the shell command for each worker instead of opening a pane, and records nothing.
+Exit codes: 0 the watcher ended, 1 config or usage, otherwise the watcher's own exit code.
+"""
+import argparse
+import importlib.util
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+WATCH = os.path.join(HERE, "watch.py")
+SCHEMA = "agent-review-ready/job/v1"
+JOB_ID_RE = re.compile(r"^[A-Za-z0-9._-]+(#2)?$")
+SEEN_FILE = "dispatched.txt"
+# A worker without permission prompts has no human gate: post and ack would run without asking (SKILL.md 5b).
+UNSAFE_CLAUDE_FLAGS = ("--dangerously-skip-permissions", "bypassPermissions", "acceptEdits",
+                       "--allow-dangerously-skip-permissions")
+
+ITERM_SCRIPT = """on run argv
+  set cmd to item 1 of argv
+  set layout to item 2 of argv
+  tell application "iTerm"
+    activate
+    if (count of windows) = 0 then
+      create window with default profile
+      tell current session of current window to write text cmd
+    else if layout is "tab" then
+      tell current window
+        set t to (create tab with default profile)
+        tell current session of t to write text cmd
+      end tell
+    else
+      tell current session of current window
+        set s to (split vertically with default profile)
+      end tell
+      tell s to write text cmd
+    end if
+  end tell
+end run"""
+
+
+def log(msg):
+    sys.stderr.write("dispatch: %s\n" % msg)
+    sys.stderr.flush()
+
+
+def load_watch():
+    spec = importlib.util.spec_from_file_location("agent_review_ready_watch", WATCH)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def worker_prompt(job_id):
+    return ("Handle agent-review-ready job %s with the agent-review-ready skill. Start with "
+            "`python3 %s next-job --job %s` and stop if it exits non-zero. Then follow the skill's "
+            "\"Handling a job\" steps for that job only, including its gate, and do not take any other job."
+            % (job_id, WATCH, job_id))
+
+
+def worker_command(job_id, workdir, claude):
+    return "cd %s && %s %s" % (shlex.quote(workdir), " ".join(shlex.quote(a) for a in claude),
+                               shlex.quote(worker_prompt(job_id)))
+
+
+def open_pane(cmd, layout):
+    """The command goes in as an argv item, never spliced into the AppleScript text."""
+    proc = subprocess.run(["osascript", "-e", ITERM_SCRIPT, cmd, layout], capture_output=True, text=True)
+    if proc.returncode != 0:
+        log("could not open an iTerm %s: %s" % (layout, (proc.stderr or "").strip()[:200]))
+        return False
+    return True
+
+
+class Dispatcher:
+    def __init__(self, seen_path, workdir, layout, claude, dry_run=False, out=None):
+        self.seen_path = seen_path
+        self.workdir = workdir
+        self.layout = layout
+        self.claude = claude
+        self.dry_run = dry_run
+        self.out = out
+        self.seen = set()
+        if seen_path and os.path.exists(seen_path):
+            with open(seen_path) as fh:
+                self.seen = {line.strip() for line in fh if line.strip()}
+
+    def remember(self, job_id):
+        self.seen.add(job_id)
+        if self.seen_path and not self.dry_run:  # a dry run opens nothing, so it must not mark the job as handled
+            os.makedirs(os.path.dirname(self.seen_path), exist_ok=True)
+            with open(self.seen_path, "a") as fh:
+                fh.write(job_id + "\n")
+
+    def handle_line(self, line):
+        """Returns the job id it dispatched, or None. `watch.py --loop` re-prints an un-acked job every cycle,
+        so a job id is dispatched once; a stalled job comes back as `<job_id>#2` and gets one new worker."""
+        line = line.strip()
+        if not line:
+            return None
+        try:
+            job = json.loads(line)
+        except ValueError:
+            log("ignoring a line that is not JSON")
+            return None
+        if not isinstance(job, dict) or job.get("schema") != SCHEMA:
+            log("ignoring a line that is not an agent-review-ready job")
+            return None
+        job_id = job.get("job_id")
+        if not isinstance(job_id, str) or not JOB_ID_RE.match(job_id):
+            log("ignoring a job with an unexpected job_id %r" % (job_id,))
+            return None
+        if job_id in self.seen:
+            return None
+        cmd = worker_command(job_id, self.workdir, self.claude)
+        if self.dry_run:
+            print(cmd, file=self.out or sys.stdout, flush=True)
+        elif not open_pane(cmd, self.layout):
+            return None  # not remembered: the next cycle's re-print tries again
+        self.remember(job_id)
+        log("%s a worker for %s (%s)" % ("would open" if self.dry_run else "opened", job_id, job.get("pr_url")))
+        return job_id
+
+    def run(self, stream):
+        for line in stream:
+            self.handle_line(line)
+
+
+def build_parser():
+    p = argparse.ArgumentParser(prog="dispatch.py", description=__doc__.split("\n")[0])
+    p.add_argument("--config", default=None, help="watcher config (default ~/.agent-review-ready/config.json)")
+    p.add_argument("--workdir", default=os.getcwd(), help="directory each worker session starts in (default: cwd)")
+    p.add_argument("--layout", choices=["pane", "tab"], default="pane")
+    p.add_argument("--claude", default="claude", help="command that starts Claude Code (default: claude)")
+    p.add_argument("--stdin", action="store_true", help="read job lines from stdin instead of starting the watcher")
+    p.add_argument("--dry-run", action="store_true", help="print each worker command instead of opening a pane")
+    return p
+
+
+def main(argv=None):
+    try:
+        args = build_parser().parse_args(argv)
+    except SystemExit as exc:
+        return 1 if exc.code else 0
+    claude = shlex.split(args.claude)
+    if not claude:
+        log("--claude must not be empty")
+        return 1
+    bad = [f for f in UNSAFE_CLAUDE_FLAGS if any(f in a for a in claude)]
+    if bad:
+        log("--claude must not turn off permission prompts (%s): the post and ack prompts are the human gate"
+            % ", ".join(bad))
+        return 1
+    if args.config and os.path.abspath(os.path.expanduser(args.config)) != \
+            os.path.abspath(os.path.expanduser("~/.agent-review-ready/config.json")):
+        log("note: workers run next-job with the default config path; a different --config only works if "
+            "it is that same file")
+    watch = load_watch()
+    try:
+        cfg = watch.load_config(args.config)
+    except watch.Exit as exc:
+        log(exc.msg or "config invalid")
+        return 1
+    if cfg.launch_mode != "iterm":
+        log("launch_mode is %r; dispatch.py is for the iTerm pane mode (set launch_mode to iterm)" % cfg.launch_mode)
+        return 1
+    workdir = os.path.abspath(os.path.expanduser(args.workdir))
+    if not os.path.isdir(workdir):
+        log("--workdir %s is not a directory" % workdir)
+        return 1
+    d = Dispatcher(os.path.join(cfg.state_dir, SEEN_FILE), workdir, args.layout, claude, args.dry_run)
+    if args.stdin:
+        d.run(sys.stdin)
+        return 0
+    cmd = [sys.executable, WATCH, "--loop"] + (["--config", args.config] if args.config else [])
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True, bufsize=1)
+    try:
+        d.run(proc.stdout)
+    except KeyboardInterrupt:
+        proc.terminate()
+        proc.wait()
+        return 130
+    return proc.wait()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
