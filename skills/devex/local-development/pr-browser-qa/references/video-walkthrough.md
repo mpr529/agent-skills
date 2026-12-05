@@ -100,7 +100,7 @@ try {
 | `step(text)` | The caption's step line, e.g. "Clicking Create". |
 | `click` / `hover` / `type` / `fill` / `select` / `press` | Show the step (when given text), move the visible cursor, do the action, then pause briefly. `type` types visibly and clears the field first. Use `fill` for long text the viewer doesn't need to watch. |
 | `callout(locator, label)` | Neutral blue box. `hold: 0` keeps it until `clearCallouts()`. |
-| `result(status, observed, { locator, label })` | `status` is `pass`, `fail`, `env`, or `skipped`. Shows `✓ Pass: <observed>` in the caption, boxes the locator in that colour, hides the cursor, and saves a still (app plus caption) to `video/stills/`. Call it more than once for a scenario with several checks. The chapter takes the worst status. |
+| `result(status, observed, { locator, label, keep })` | `status` is `pass`, `fail`, `env`, or `skipped`. Shows `✓ Pass: <observed>` in the caption, boxes the locator in that colour, hides the cursor, and saves a still (app plus caption) to `video/stills/`. The box is cleared after its hold, so it never frames whatever replaces the element; `keep: true` leaves it up until the next `scenario()` or `clearCallouts()`. Call it more than once for a scenario with several checks. The chapter takes the worst status. |
 | `skipped(n, title, reason)` | A short chapter for a scenario that can't be shown. |
 | `resetMocks()` | `page.unrouteAll()`, between scenarios. |
 | `summary({ notes })` | Closing card: pass/fail counts, one line per scenario, then your notes. |

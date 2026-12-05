@@ -351,8 +351,9 @@ export async function startRecording({
      * caption, boxes the evidence in green/red/amber/grey, and saves a still for triage.
      * `observed` is what was actually seen, the same sentence the QA comment would carry, e.g.
      * 'Inline error: "A workspace with this name already exists in this sandbox."'.
+     * The box is cleared after `hold`; pass keep: true to leave it up until the next clear.
      */
-    async result(status, observed, { locator, label, hold = 2800 } = {}) {
+    async result(status, observed, { locator, label, hold = 2800, keep = false } = {}) {
       const s = STATUS[status];
       if (!s) throw new Error(`result status must be one of ${Object.keys(STATUS).join(', ')}`);
       if (!current) throw new Error('Call scenario() before result()');
@@ -371,6 +372,9 @@ export async function startRecording({
       current.results.push({ status, observed, atMs: now(), still: path.basename(still) });
       if (current.status === null || RANK[status] > RANK[current.status]) current.status = status;
       await wait(hold);
+      // Clear the box after its hold: if the page changes before the next check, a box left at
+      // its old coordinates would frame whatever moves there. The still is already saved.
+      if (!keep) await overlay('clearHighlights');
     },
 
     /** A scenario that wasn't recorded: a short caption entry saying why. */
