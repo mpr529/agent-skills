@@ -27,6 +27,16 @@ SCENARIOS_SRC = HERE / "auto-mode-scenarios.md"
 # One check.py run is seconds (about a minute with F14); a hang should fail, not stall CI.
 CHECK_TIMEOUT = 300
 
+def _copy_skill(dest):
+    """Copy the real skill tree to `dest`, leaving out bytecode caches.
+
+    Under pytest-xdist another worker (or a subprocess) can be writing a `.pyc` into the real
+    tree's `__pycache__` -- Python writes it to a temporary name and renames it -- while this
+    copy walks the directory, and copytree then raises shutil.Error on the vanished file. The
+    copy never needs the caches."""
+    shutil.copytree(SKILL_SRC, dest, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+
+
 VALID_EVENTS_NEEDLE = 'VALID_EVENTS = frozenset({"COMMENT", "APPROVE", "REQUEST_CHANGES"})'
 
 
@@ -39,6 +49,7 @@ def _load_check_module():
 
 def _run_check(skill_dir, *, scenarios_path=None, verbose=True, run_f14=False):
     env = dict(os.environ)
+    env["PYTHONDONTWRITEBYTECODE"] = "1"  # never write a .pyc into the tree check.py reads
     # F14 re-runs the 8s payload suite, and this module runs check.py ~20 times. Only the
     # tests whose subject is F14 ask for it (run_f14=True). test_check.py runs the full
     # thing, with this variable unset. See invariants.md G10.
@@ -99,7 +110,7 @@ class TestGuidedReviewSkillOverrideReachesF14(unittest.TestCase):
         the control: the next test's failure must come from the mutation, not the copy."""
         with tempfile.TemporaryDirectory() as tmp:
             skill_copy = Path(tmp) / "guided-review"
-            shutil.copytree(SKILL_SRC, skill_copy)
+            _copy_skill(skill_copy)
 
             result = _run_check(skill_copy, run_f14=True)
             assert_check_passes(self, result, "F14")
@@ -111,7 +122,7 @@ class TestGuidedReviewSkillOverrideReachesF14(unittest.TestCase):
         stay green despite a broken copy -- exactly the gap this test exists to close."""
         with tempfile.TemporaryDirectory() as tmp:
             skill_copy = Path(tmp) / "guided-review"
-            shutil.copytree(SKILL_SRC, skill_copy)
+            _copy_skill(skill_copy)
             script_copy = skill_copy / "scripts" / "review_payload.py"
             original = script_copy.read_text(encoding="utf-8")
             self.assertIn(
@@ -349,7 +360,7 @@ class TestF17WatermarkGovernance(unittest.TestCase):
     def test_unmutated_copy_passes_f17(self):
         with tempfile.TemporaryDirectory() as tmp:
             skill_copy = Path(tmp) / "guided-review"
-            shutil.copytree(SKILL_SRC, skill_copy)
+            _copy_skill(skill_copy)
 
             result = _run_check(skill_copy)
             assert_check_passes(self, result, "F17")
@@ -357,7 +368,7 @@ class TestF17WatermarkGovernance(unittest.TestCase):
     def test_mutated_copy_missing_assemble_watermark_args_fails_f17(self):
         with tempfile.TemporaryDirectory() as tmp:
             skill_copy = Path(tmp) / "guided-review"
-            shutil.copytree(SKILL_SRC, skill_copy)
+            _copy_skill(skill_copy)
             posting_copy = skill_copy / "posting-to-github.md"
             original = posting_copy.read_text(encoding="utf-8")
             mutated = original.replace(
@@ -379,7 +390,7 @@ class TestF17WatermarkGovernance(unittest.TestCase):
     def test_mutated_copy_using_gh_pr_comment_field_flag_fails_f17(self):
         with tempfile.TemporaryDirectory() as tmp:
             skill_copy = Path(tmp) / "guided-review"
-            shutil.copytree(SKILL_SRC, skill_copy)
+            _copy_skill(skill_copy)
             posting_copy = skill_copy / "posting-to-github.md"
             original = posting_copy.read_text(encoding="utf-8")
             mutated = original.replace(
@@ -396,7 +407,7 @@ class TestF17WatermarkGovernance(unittest.TestCase):
     def test_mutated_copy_posting_plain_claim_file_fails_f17(self):
         with tempfile.TemporaryDirectory() as tmp:
             skill_copy = Path(tmp) / "guided-review"
-            shutil.copytree(SKILL_SRC, skill_copy)
+            _copy_skill(skill_copy)
             posting_copy = skill_copy / "posting-to-github.md"
             original = posting_copy.read_text(encoding="utf-8")
             mutated = original.replace(
@@ -413,7 +424,7 @@ class TestF17WatermarkGovernance(unittest.TestCase):
     def test_mutated_copy_posting_raw_thread_reply_fails_f17(self):
         with tempfile.TemporaryDirectory() as tmp:
             skill_copy = Path(tmp) / "guided-review"
-            shutil.copytree(SKILL_SRC, skill_copy)
+            _copy_skill(skill_copy)
             posting_copy = skill_copy / "posting-to-github.md"
             original = posting_copy.read_text(encoding="utf-8")
             mutated = original.replace(
@@ -432,7 +443,7 @@ class TestF17WatermarkGovernance(unittest.TestCase):
     def test_mutated_copy_link_without_watermark_validation_fails_f17(self):
         with tempfile.TemporaryDirectory() as tmp:
             skill_copy = Path(tmp) / "guided-review"
-            shutil.copytree(SKILL_SRC, skill_copy)
+            _copy_skill(skill_copy)
             script_copy = skill_copy / "scripts" / "review_payload.py"
             original = script_copy.read_text(encoding="utf-8")
             mutated = original.replace(
@@ -451,7 +462,7 @@ class TestF17WatermarkGovernance(unittest.TestCase):
     def test_mutated_copy_with_effort_flag_fails_f17(self):
         with tempfile.TemporaryDirectory() as tmp:
             skill_copy = Path(tmp) / "guided-review"
-            shutil.copytree(SKILL_SRC, skill_copy)
+            _copy_skill(skill_copy)
             script_copy = skill_copy / "scripts" / "review_payload.py"
             original = script_copy.read_text(encoding="utf-8")
             mutated = original.replace(
@@ -471,7 +482,7 @@ class TestF17WatermarkGovernance(unittest.TestCase):
         # so a pin that is not bounded to validate_payload's own body stays green here.
         with tempfile.TemporaryDirectory() as tmp:
             skill_copy = Path(tmp) / "guided-review"
-            shutil.copytree(SKILL_SRC, skill_copy)
+            _copy_skill(skill_copy)
             script_copy = skill_copy / "scripts" / "review_payload.py"
             original = script_copy.read_text(encoding="utf-8")
             mutated = original.replace(
@@ -495,7 +506,7 @@ class TestF4OnePostingMoment(unittest.TestCase):
     def _check_mutated(self, rel, mutate):
         with tempfile.TemporaryDirectory() as tmp:
             skill_copy = Path(tmp) / "guided-review"
-            shutil.copytree(SKILL_SRC, skill_copy)
+            _copy_skill(skill_copy)
             target = skill_copy / rel
             original = target.read_text(encoding="utf-8")
             mutated = mutate(original)
@@ -512,7 +523,7 @@ class TestF4OnePostingMoment(unittest.TestCase):
     def test_unmutated_copy_passes_f4(self):
         with tempfile.TemporaryDirectory() as tmp:
             skill_copy = Path(tmp) / "guided-review"
-            shutil.copytree(SKILL_SRC, skill_copy)
+            _copy_skill(skill_copy)
             result = _run_check(skill_copy)
             assert_check_passes(self, result, "F4")
 
@@ -560,7 +571,7 @@ class TestF4OnePostingMoment(unittest.TestCase):
     def test_early_post_file_fails_f4(self):
         with tempfile.TemporaryDirectory() as tmp:
             skill_copy = Path(tmp) / "guided-review"
-            shutil.copytree(SKILL_SRC, skill_copy)
+            _copy_skill(skill_copy)
             (skill_copy / "early-post.md").write_text("# Posting part of a pass early\n", encoding="utf-8")
             result = _run_check(skill_copy)
         assert_check_fails(self, result, "F4", r"early-post\.md is back")
@@ -573,7 +584,7 @@ class TestE10SharedTempPaths(unittest.TestCase):
     def _check_mutated(self, rel, mutate):
         with tempfile.TemporaryDirectory() as tmp:
             skill_copy = Path(tmp) / "guided-review"
-            shutil.copytree(SKILL_SRC, skill_copy)
+            _copy_skill(skill_copy)
             target = skill_copy / rel
             original = target.read_text(encoding="utf-8")
             mutated = mutate(original)
@@ -584,7 +595,7 @@ class TestE10SharedTempPaths(unittest.TestCase):
     def test_unmutated_copy_passes_e10(self):
         with tempfile.TemporaryDirectory() as tmp:
             skill_copy = Path(tmp) / "guided-review"
-            shutil.copytree(SKILL_SRC, skill_copy)
+            _copy_skill(skill_copy)
             result = _run_check(skill_copy)
             assert_check_passes(self, result, "E10", detail=r"no skill file names a fixed /tmp path")
 
@@ -648,7 +659,7 @@ class TestRoundThreePins(unittest.TestCase):
     def _check_mutated(self, rel, mutate):
         with tempfile.TemporaryDirectory() as tmp:
             skill_copy = Path(tmp) / "guided-review"
-            shutil.copytree(SKILL_SRC, skill_copy)
+            _copy_skill(skill_copy)
             target = skill_copy / rel
             original = target.read_text(encoding="utf-8")
             mutated = mutate(original)
@@ -732,7 +743,7 @@ class TestPostAuditChecks(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         skill_copy = Path(tmp.name) / "guided-review"
-        shutil.copytree(SKILL_SRC, skill_copy)
+        _copy_skill(skill_copy)
         target = skill_copy / rel
         original = target.read_text(encoding="utf-8")
         self.assertIn(old, original, f"fixture assumption about {rel} moved")
@@ -742,7 +753,7 @@ class TestPostAuditChecks(unittest.TestCase):
     def test_unmutated_copy_passes_and_f15_scans_something(self):
         with tempfile.TemporaryDirectory() as tmp:
             skill_copy = Path(tmp) / "guided-review"
-            shutil.copytree(SKILL_SRC, skill_copy)
+            _copy_skill(skill_copy)
             result = _run_check(skill_copy)
             assert_check_passes(self, result)
             self.assertRegex(result.stdout, r"ok\s+F15 no worked reply example[^\n]*\([1-9]\d* scanned\)")
@@ -931,7 +942,7 @@ class TestE12ClaimGuard(unittest.TestCase):
             with self.subTest(file=rel, occurrence=nth):
                 with tempfile.TemporaryDirectory() as tmp:
                     skill_copy = Path(tmp) / "guided-review"
-                    shutil.copytree(SKILL_SRC, skill_copy)
+                    _copy_skill(skill_copy)
                     target = skill_copy / rel
                     text = target.read_text(encoding="utf-8")
                     idx = -1
@@ -944,40 +955,68 @@ class TestE12ClaimGuard(unittest.TestCase):
 
 
 
+def _assert_pin_goes_red_when_its_text_is_removed(tc, cid, rel, pattern, meaning):
+    """Delete exactly the text a phrase pin matches, in a throwaway copy of the skill, and
+    require that pin, and that pin's own message, to go red."""
+    with tempfile.TemporaryDirectory() as tmp:
+        skill_copy = Path(tmp) / "guided-review"
+        _copy_skill(skill_copy)
+        target = skill_copy / rel
+        text = target.read_text(encoding="utf-8")
+        match = re.search(pattern, text, re.S)
+        tc.assertIsNotNone(match, "pin does not match the unmutated skill")
+        target.write_text(text[:match.start()] + text[match.end():], encoding="utf-8")
+        result = _run_check(skill_copy)
+        tc.assertRegex(
+            result.stdout,
+            rf"FAIL\s+{cid} {re.escape(rel)}: {re.escape(meaning)} -- ",
+            result.stdout[-800:],
+        )
+
+
+def _add_one_test_per_pin(cls, pins):
+    """One test method per pin rather than one test looping over them with subTest.
+
+    Each pin costs a full check.py run, so a loop is a single multi-second test that
+    pytest-xdist cannot split across workers. Generating the methods keeps the class a plain
+    unittest.TestCase, so `python3 -m unittest discover` still runs them (serially)."""
+    for cid, rel, pattern, meaning in pins:
+        def test(self, cid=cid, rel=rel, pattern=pattern, meaning=meaning):
+            _assert_pin_goes_red_when_its_text_is_removed(self, cid, rel, pattern, meaning)
+        # Named after the pin, not its position, so adding or removing a PHRASES entry does
+        # not renumber every other test id.
+        slug = re.sub(r"\W+", "_", f"{cid}_{rel}_{meaning}").strip("_")[:90]
+        name = f"test_pin_{slug}_goes_red_when_its_text_is_removed"
+        assert not hasattr(cls, name), f"two pins generate the test name {name}"
+        test.__name__ = name
+        test.__doc__ = f"{cid} {rel}: {meaning}"
+        setattr(cls, name, test)
+
+
+_CHECK = _load_check_module()
+
+
 class TestPostAuditPinsEachFailWhenTheirSentenceIsRemoved(unittest.TestCase):
     """A pin nobody has watched fail is not a check. For every phrase pin added by the
     post-merge audit work, delete exactly the text it matches and require that pin, and
-    that pin's own message, to go red."""
+    that pin's own message, to go red. One generated test per pin, below."""
 
-    IDS = {"B20", "B21", "E11", "E12", "F22", "F23", "F24"}
+    def test_the_audit_pins_are_present(self):
+        # Exact on purpose: adding or removing an audit pin changes this on the same commit,
+        # so the test set never changes silently.
+        self.assertEqual(_AUDIT_PIN_COUNT, len(_AUDIT_PINS), [p[3] for p in _AUDIT_PINS])
 
-    def test_every_pin_goes_red_when_its_own_text_is_removed(self):
-        check = _load_check_module()
-        pins = [p for p in check.PHRASES
-                if p[0] in self.IDS and isinstance(p[1], str)]
-        self.assertGreaterEqual(len(pins), 20, "expected the audit pins to be present")
-        for cid, rel, pattern, meaning in pins:
-            with self.subTest(pin=f"{cid} {rel}: {meaning}"):
-                with tempfile.TemporaryDirectory() as tmp:
-                    skill_copy = Path(tmp) / "guided-review"
-                    shutil.copytree(SKILL_SRC, skill_copy)
-                    target = skill_copy / rel
-                    text = target.read_text(encoding="utf-8")
-                    match = re.search(pattern, text, re.S)
-                    self.assertIsNotNone(match, "pin does not match the unmutated skill")
-                    target.write_text(text[:match.start()] + text[match.end():],
-                                      encoding="utf-8")
-                    result = _run_check(skill_copy)
-                    self.assertRegex(
-                        result.stdout,
-                        rf"FAIL\s+{cid} {re.escape(rel)}: {re.escape(meaning)} -- ",
-                        result.stdout[-800:],
-                    )
+
+_AUDIT_PIN_COUNT = 45
+_AUDIT_PIN_IDS = {"B20", "B21", "E11", "E12", "F22", "F23", "F24"}
+_AUDIT_PINS = [p for p in _CHECK.PHRASES if p[0] in _AUDIT_PIN_IDS and isinstance(p[1], str)]
+_add_one_test_per_pin(TestPostAuditPinsEachFailWhenTheirSentenceIsRemoved, _AUDIT_PINS)
 
 
 class TestReReviewReviewPinsEachFailWhenTheirSentenceIsRemoved(unittest.TestCase):
     """Each pin added in answer to the second review of the re-review PR goes red when
-    exactly the text it matches is removed, and says which pin it was."""
+    exactly the text it matches is removed, and says which pin it was. One generated test
+    per pin, below."""
 
     MEANINGS = (
         "the rm -rf sits inside the guarded branch",
@@ -991,28 +1030,16 @@ class TestReReviewReviewPinsEachFailWhenTheirSentenceIsRemoved(unittest.TestCase
         "on a labelled PR a rebase still posts row two",
     )
 
-    def test_every_pin_goes_red_when_its_own_text_is_removed(self):
-        check = _load_check_module()
-        pins = [p for p in check.PHRASES
-                if isinstance(p[1], str) and p[3].startswith(self.MEANINGS)]
-        self.assertEqual(len(pins), len(self.MEANINGS), [p[3] for p in pins])
-        for cid, rel, pattern, meaning in pins:
-            with self.subTest(pin=f"{cid} {rel}: {meaning}"):
-                with tempfile.TemporaryDirectory() as tmp:
-                    skill_copy = Path(tmp) / "guided-review"
-                    shutil.copytree(SKILL_SRC, skill_copy)
-                    target = skill_copy / rel
-                    text = target.read_text(encoding="utf-8")
-                    match = re.search(pattern, text, re.S)
-                    self.assertIsNotNone(match, "pin does not match the unmutated skill")
-                    target.write_text(text[:match.start()] + text[match.end():],
-                                      encoding="utf-8")
-                    result = _run_check(skill_copy)
-                    self.assertRegex(
-                        result.stdout,
-                        rf"FAIL\s+{cid} {re.escape(rel)}: {re.escape(meaning)} -- ",
-                        result.stdout[-800:],
-                    )
+    def test_every_meaning_names_exactly_one_pin(self):
+        self.assertEqual(len(_REREVIEW_PINS), len(self.MEANINGS), [p[3] for p in _REREVIEW_PINS])
+
+
+_REREVIEW_PINS = [
+    p for p in _CHECK.PHRASES
+    if isinstance(p[1], str)
+    and p[3].startswith(TestReReviewReviewPinsEachFailWhenTheirSentenceIsRemoved.MEANINGS)
+]
+_add_one_test_per_pin(TestReReviewReviewPinsEachFailWhenTheirSentenceIsRemoved, _REREVIEW_PINS)
 
 
 class TestNamedConfigFileExclusion(unittest.TestCase):
