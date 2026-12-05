@@ -103,7 +103,7 @@ try {
 | `result(status, observed, { locator, label, keep })` | `status` is `pass`, `fail`, `env`, or `skipped`. Shows `✓ Pass: <observed>` in the caption, boxes the locator in that colour, hides the cursor, and saves a still (app plus caption) to `video/stills/`. The box is cleared after its hold, so it never frames whatever replaces the element; `keep: true` leaves it up until the next `scenario()` or `clearCallouts()`. Call it more than once for a scenario with several checks. The chapter takes the worst status. |
 | `skipped(n, title, reason)` | A short chapter for a scenario that can't be shown. |
 | `resetMocks()` | `page.unrouteAll()`, between scenarios. |
-| `summary({ notes })` | Closing card: pass/fail counts, one line per scenario, then your notes. |
+| `summary({ notes })` | Closing card: pass/fail counts, one line per scenario, then your notes. A list too long for one screen is split across slides ("Summary (1 of 2)"), each held long enough to read, with the notes kept together. Don't drop notes to make it fit. |
 | `finish()` | Stacks the app and caption videos into `<name>.mp4`, writes `chapters.json`, and prints each chapter's start time. |
 | `discard()` | Closes without saving, when the script throws. |
 | `qa.page`, `qa.context` | The Playwright page and context, for anything else (routes, `waitForResponse`, `clock`). |

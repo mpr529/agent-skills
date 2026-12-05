@@ -209,19 +209,28 @@ export async function startRecording({
   const chapters = [];
   let current = null;
 
-  async function card({ kicker = '', title, lines = [], bullets = true, hold = 4000 }) {
+  // Renders a full-screen card and returns how many of its lines fit on screen.
+  async function renderCard({ kicker = '', title, lines = [], bullets = true }) {
     const items = lines.map((l) => `<li>${escapeHtml(l)}</li>`).join('');
     await setOverlay({ hidden: true });
     await overlay('clearHighlights');
     await setCaption({ label: '', title: '', badge: '', badgeKind: '', step: '', result: null });
     await page.setContent(`<!doctype html><html><head><meta charset="utf-8"><style>
       html,body{margin:0;height:100%;background:#0f172a;color:#e2e8f0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
-      main{height:100%;display:flex;flex-direction:column;justify-content:center;padding:0 9vw;box-sizing:border-box}
+      main{height:100%;display:flex;flex-direction:column;justify-content:safe center;padding:24px 9vw;box-sizing:border-box}
       .k{font-size:18px;font-weight:600;letter-spacing:1.5px;text-transform:uppercase;color:#93c5fd}
       h1{margin:14px 0 26px;font-size:38px;line-height:1.2;font-weight:700;color:#fff;max-width:1100px}
       ul{margin:0;padding:0;list-style:none;font-size:21px;line-height:1.65;max-width:1100px}
       ul.b li::before{content:"\\2022";color:#60a5fa;margin-right:12px}
     </style></head><body><main><div class="k">${escapeHtml(kicker)}</div><h1>${escapeHtml(title)}</h1><ul class="${bullets ? 'b' : ''}">${items}</ul></main></body></html>`);
+    return page.evaluate(() => {
+      const bottom = innerHeight - parseFloat(getComputedStyle(document.querySelector('main')).paddingBottom);
+      return [...document.querySelectorAll('li')].filter((li) => li.getBoundingClientRect().bottom <= bottom).length;
+    });
+  }
+
+  async function card({ hold = 4000, ...content }) {
+    await renderCard(content);
     await wait(hold);
   }
 
@@ -388,7 +397,10 @@ export async function startRecording({
       await page.unrouteAll({ behavior: 'ignoreErrors' });
     },
 
-    /** Full-screen closing card. Built from chapters unless `lines` is given. */
+    /**
+     * Full-screen closing card. Built from chapters unless `lines` is given. A list too long for
+     * one screen is split across slides ("Summary (1 of 2)"), each held long enough to read.
+     */
     async summary({ title = 'Summary', lines, notes = [], hold = 6000 } = {}) {
       closeChapter();
       const counts = { pass: 0, fail: 0, env: 0, skipped: 0 };
@@ -400,7 +412,26 @@ export async function startRecording({
       const body =
         lines ||
         chapters.map((c) => `${c.status ? STATUS[c.status].icon : '?'}  ${c.n}. ${c.title}${c.mocked ? ' (mocked)' : ''}`);
-      await card({ kicker: tally || 'Summary', title, lines: [...body, ...notes.map((n) => `•  ${n}`)], bullets: false, hold });
+      const noteLines = notes.map((n) => `•  ${n}`);
+      const all = [...body, ...noteLines];
+      const kicker = tally || 'Summary';
+      // Page by measuring what fits (titles can wrap), with a worst-case "(99 of 99)" suffix.
+      const pages = [];
+      for (let start = 0; start < all.length; ) {
+        const fit = await renderCard({ kicker, title: `${title} (99 of 99)`, lines: all.slice(start), bullets: false });
+        let end = Math.min(all.length, start + Math.max(1, fit));
+        // Keep the notes together: break before them rather than through them, when they fit.
+        if (end > body.length && end < all.length && body.length > start && fit >= noteLines.length) end = body.length;
+        pages.push(all.slice(start, end));
+        start = end;
+      }
+      if (!pages.length) pages.push([]);
+      for (const [i, slide] of pages.entries()) {
+        const pageTitle = pages.length > 1 ? `${title} (${i + 1} of ${pages.length})` : title;
+        // About 0.4 s a line, so a full slide stays up long enough to read.
+        const pageHold = pages.length > 1 ? Math.max(hold, 1500 + 400 * slide.length) : hold;
+        await card({ kicker, title: pageTitle, lines: slide, bullets: false, hold: pageHold });
+      }
     },
 
     /** Closes the browser without saving a video, e.g. when an assertion failed mid-run. */
