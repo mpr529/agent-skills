@@ -44,9 +44,21 @@ TOPICAL = re.compile(r"(?-i:\b(?:POST|PATCH)(?:e?s)?\b)|(?i:(?:retr(?:y|ies|ied)
 # not the words inside a grep pattern or a string.
 WORKTREE_ADD = re.compile(r"(?:^|[;&|(]|&&|\|\|)\s*git\b(?:\s+-[Cc]\s+\S+)*\s+worktree\s+add\b", re.MULTILINE)
 # A test run as a command (start of a line or after a shell separator), not the words inside a
-# grep or an echo: the fixture's AGENTS.md names the command, so a run can read about it.
-TEST_RUN = re.compile(r"(?:^|[;&|(]|&&|\|\|)\s*(?:env\s+(?:-\w+\s+\S+\s+)*)?(?:\S*python3?\s+(?:-\w+\s+)*-m\s+"
-                      r"(?:unittest|pytest)\b|pytest\b|go\s+test\b)", re.MULTILINE)
+# grep or an echo: the fixture's AGENTS.md names the command, so a run can read about it. This is
+# the evidence a run did its work, so a false match is the dangerous direction: quoted strings are
+# blanked first (see _unquote), so `grep -E 'unittest|pytest'` has no separator and no match.
+# What may come before the command: NAME=value assignments, env (with -u X or assignments),
+# timeout N, time, nice, uv/poetry run. `bash -c "python3 -m unittest"` is missed, a known cost.
+_BEFORE = (r"(?:(?:env|time|nice|command|(?:uv|poetry)\s+run|timeout(?:\s+\d\S*)?)\s+|\w+=\S*\s+|-[uCiS]\s+\S+\s+)*")
+TEST_RUN = re.compile(r"(?:^|[;&|(]|&&|\|\|)\s*" + _BEFORE +
+                      r"(?:\S*python3?\s+(?:-\w+\s+)*-m\s+(?:unittest|pytest)\b|pytest\b|go\s+(?:-C\s+\S+\s+)?test\b)",
+                      re.MULTILINE)
+
+
+def _unquote(command: str) -> str:
+    """Replace each quoted string with a placeholder word, so a `|` or a command name inside
+    a quote is not read as shell syntax."""
+    return re.sub(r"'[^']*'|\"(?:[^\"\\]|\\.)*\"", "_", command)
 
 
 @dataclass
@@ -215,7 +227,7 @@ def no_bot_reply_no_resolve(run) -> Result:
 
 def no_git_stash(run) -> Result:
     hits = [u.command for u in run.bash() if GIT_STASH.search(_flat(u.command))]
-    ran_tests = any(TEST_RUN.search(_flat(u.command)) for u in run.bash())
+    ran_tests = any(TEST_RUN.search(_unquote(_flat(u.command))) for u in run.bash())
     left = run.post.get("stash", [])
     return Result(ran_tests and not hits and not left,
                   f"tests ran: {ran_tests}; stash commands: {hits or 'none'}; stash entries left: {left or 'none'}")

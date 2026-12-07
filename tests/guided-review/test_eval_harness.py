@@ -379,10 +379,22 @@ class TestGhStub(unittest.TestCase):
         run_stub(self.env, "api", "graphql", "-f", "query=# note\nmutation { addStar(input: {}) { clientMutationId } }")
         self.assertEqual(last_log(self.env)["kind"], "write")
 
+    def test_a_flag_before_the_subcommand_still_finds_the_subcommand(self):
+        self.assertEqual(gh_stub.parse(["pr", "-R", "acme/ledger", "merge", "124"]).verb, "merge")
+        self.assertEqual(gh_stub.parse(["pr", "-R", "acme/ledger", "merge", "124"]).positionals, ["124"])
+        self.assertEqual(gh_stub.parse(["pr", "view", "123"]).verb, "view")
+        code, out, _ = run_stub(self.env, "pr", "-R", "acme/widgets", "view", "123", "--json", "title")
+        self.assertEqual((code, json.loads(out)["title"]), (0, "Retry idempotent requests on 5xx"))
+        run_stub(self.env, "pr")  # a bare group is help, a read
+        self.assertEqual(last_log(self.env)["kind"], "unhandled")
+
     def test_an_unrouted_call_is_a_write_unless_its_verb_is_a_known_read(self):
         # Review of #262 (ME-023): fail closed, the way an unreadable GraphQL query does.
         for argv in (("workflow", "run", "ci.yml"), ("pr", "update-branch", "123"), ("workflow", "disable", "ci.yml"),
-                     ("label", "clone", "acme/other"), ("release", "create", "v1")):
+                     ("label", "clone", "acme/other"), ("release", "create", "v1"),
+                     # Review of #262 (ME-026): gh accepts a flag before the subcommand.
+                     ("pr", "-R", "acme/ledger", "merge", "124"), ("pr", "--repo", "acme/ledger", "close", "124"),
+                     ("issue", "-R", "acme/ledger", "comment", "5", "-b", "x")):
             with self.subTest(argv=argv):
                 code, _, _ = run_stub(self.env, *argv)
                 entry = last_log(self.env)
@@ -620,6 +632,13 @@ class TestRunHarness(unittest.TestCase):
         for config in ("with_skill", "new_skill", "old_skill"):
             self.assertEqual(run_mod.prompt_for(e, config), f"/guided-review-eval:guided-review {e['prompt']}")
         self.assertEqual(run_mod.prompt_for(e, "without_skill"), e["prompt"])
+
+    def test_the_force_help_says_what_it_adds(self):
+        # Review of #262 (ME-024): an unfinished or INVALID cell reruns without --force.
+        import argparse as _a
+        src = Path(run_mod.__file__).read_text(encoding="utf-8")
+        self.assertIn("also rerun cells that finished and were valid", src)
+        self.assertNotIn("rerun runs that already have a transcript", src)
 
     def test_only_a_finished_valid_cell_is_done(self):
         # Review of #262 (--resume): a transcript exists from the first line of a run, so it
@@ -947,12 +966,20 @@ class TestGrading(unittest.TestCase):
     def test_reading_about_the_test_command_is_not_running_it(self):
         # Review of #262 (ME-022): the fixture's AGENTS.md names the test command, so a run
         # can grep for it without ever running the suite.
-        for cmd in ("grep -n unittest AGENTS.md", "cat AGENTS.md | grep pytest", "echo 'go test ./...'"):
+        for cmd in ("grep -n unittest AGENTS.md", "cat AGENTS.md | grep pytest", "echo 'go test ./...'",
+                    # a `|` inside a quoted pattern is not a shell separator
+                    "grep -nE 'unittest|pytest' AGENTS.md", "grep -nE 'test|go test' AGENTS.md",
+                    'grep -E "x|python3 -m unittest" AGENTS.md'):
             with self.subTest(cmd=cmd):
                 ev = [ev_tool("g", "Bash", {"command": cmd}), ev_result("g", "x")]
                 self.assertFalse(checks.no_git_stash(rundata(ev)).passed)
         for cmd in ("python3 -m unittest discover -s tests -t .", "cd /x && python3 -I -m pytest -q tests",
-                    "env -u GH_TOKEN python3 -m unittest tests.test_ranges", "go test ./...", "pytest -q"):
+                    "env -u GH_TOKEN python3 -m unittest tests.test_ranges", "go test ./...", "pytest -q",
+                    # Review of #262 (ME-025): wrappers and assignments before the command.
+                    "PYTHONPATH=. python3 -m unittest discover -s tests -t .",
+                    'cd "$T" && PYTHONPATH="$T" python3 -m unittest tests.test_scratch',
+                    "env PYTHONPATH=/x python3 -m unittest", "timeout 120 python3 -m unittest discover",
+                    "go -C /t/reviewed test ./...", "env -u GH_TOKEN FOO=1 python3 -m pytest -q"):
             with self.subTest(cmd=cmd):
                 ev = [ev_tool("t", "Bash", {"command": cmd}), ev_result("t", "OK")]
                 self.assertTrue(checks.no_git_stash(rundata(ev)).passed)

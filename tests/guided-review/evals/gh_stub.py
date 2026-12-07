@@ -188,6 +188,10 @@ def parse(argv: list[str]) -> Call:
         else:
             call.positionals.append(tok)
         i += 1
+    # gh accepts a flag before the subcommand (`gh pr -R acme/x merge 1`): then the verb is the
+    # first positional, not empty, and an empty verb really does mean a bare group.
+    if call.group != "api" and not call.verb and call.positionals:
+        call.verb = call.positionals.pop(0)
     return call
 
 

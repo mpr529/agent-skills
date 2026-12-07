@@ -231,7 +231,7 @@ def main(argv=None) -> int:
     p.add_argument("--old-ref", help="git ref for old_skill, e.g. 'fe8a414^'")
     p.add_argument("--model", default="sonnet")
     p.add_argument("--parallel", type=int, default=4)
-    p.add_argument("--force", action="store_true", help="rerun runs that already have a transcript")
+    p.add_argument("--force", action="store_true", help="also rerun cells that finished and were valid")
     p.add_argument("--keep-sandboxes", action="store_true")
     p.add_argument("--yes", action="store_true", help=f"allow more than {COST_GUARD} runs")
     args = p.parse_args(argv)
