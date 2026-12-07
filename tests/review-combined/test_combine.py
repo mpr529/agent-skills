@@ -940,7 +940,7 @@ class CrossCheckTests(Base):
         path = os.path.join(self.bin, "cursor-agent")
         with open(path, "w") as fh:
             fh.write("#!/bin/sh\nprintf '%%s\\n' \"$@\" > \"$PWD/argv.txt\"\n%s\nexit %d\n" % (body, code))
-        os.chmod(path, 0o755)
+        os.chmod(path, 0o755)  # nosemgrep: python.lang.security.audit.insecure-file-permissions.insecure-file-permissions
 
     def run_cc(self, *extra):
         env = dict(os.environ, PATH=self.bin + os.pathsep + FAKE_BIN + os.pathsep + os.environ["PATH"], HOME=self.home)

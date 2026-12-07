@@ -679,7 +679,10 @@ def check_anchor(run_dir, cand, cache):
     path = os.path.join(run_dir, "files", cand["path"])
     if cand["path"] not in cache:
         try:
-            cache[cand["path"]] = read_text(path).split("\n") if os.path.isfile(path) else None
+            file_lines = read_text(path).split("\n") if os.path.isfile(path) else None
+            if file_lines and file_lines[-1] == "":
+                file_lines.pop()  # a trailing newline is not another line
+            cache[cand["path"]] = file_lines
         except OSError:
             cache[cand["path"]] = None
     lines = cache[cand["path"]]
@@ -749,7 +752,7 @@ def cmd_candidates(args):
             if note:
                 cand["anchor_note"] = note
                 anchor_notes.append("%s: %s: %s" % (name, cand["title"][:60], note))
-            merged.extend([cand])
+            merged.append(cand)
     if ok == 0:
         for stale in ("candidates.jsonl", "overflow.jsonl"):
             if os.path.exists(os.path.join(run_dir, stale)):

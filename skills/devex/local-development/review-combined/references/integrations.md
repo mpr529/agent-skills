@@ -22,7 +22,7 @@ Add `review-combined` to `review_skills`. For a job, the reviewing session runs:
 
 `review-combined <pr_url> head_sha=<job head_sha> base_ref=<job base_ref> out=<findings file>`
 
-**Permissions for unattended runs.** The skill no longer pre-approves `Bash` or `Write`, but the workflow needs both (`python3 .../combine.py` and writes under the run directory and `out=`). A headless job has nobody to answer the prompt, so this integration does not work unattended until the host config allows them. Grant only `Bash(python3 <absolute path to this skill>/scripts/combine.py:*)` and `Write` limited to the run directory and the `out=` path, and keep the credential `Read` deny rules from `SKILL.md` in place. Until the host has that config, run it interactively.
+**Permissions for unattended runs.** The skill no longer pre-approves `Bash` or `Write`, but the workflow needs both (`python3 .../combine.py` and writes under the run directory and `out=`). A headless job has nobody to answer the prompt, so this integration does not work unattended until the host config allows them. Grant only `Bash(python3 <absolute path to this skill>/scripts/combine.py:*)` (plus `Bash(python3 <absolute path to this skill>/scripts/cross_check.py:*)` if cross-check is on) and `Write` limited to the run directory and the `out=` path, and keep the credential `Read` deny rules from `SKILL.md` in place. Until the host has that config, run it interactively.
 
 and passes `--force-clean` to `pin` every time, so a re-run starts clean. Run `heartbeat <job_id>` during the run. Then act on the exit code:
 
