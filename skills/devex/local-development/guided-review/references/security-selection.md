@@ -1,6 +1,6 @@
 # Selecting the security aspect
 
-**Read this at [setup](SKILL.md#choosing-the-aspects) on every pass, before deciding whether
+**Read this at [setup](../SKILL.md#choosing-the-aspects) on every pass, before deciding whether
 security review applies.**
 
 Do not try to decide applicability first and then read this file. Whether the diff touches a
@@ -44,7 +44,7 @@ Empty output means the match list is **unreadable**, not that nothing matched --
 the brief. Full mechanics in
 [`aspects/security-review.md`](aspects/security-review.md#the-trigger-is-a-real-tool-not-a-judgment-call).
 
-**Both go in [the brief](SKILL.md#the-brief).** The labels and the audit comment are the
+**Both go in [the brief](../SKILL.md#the-brief).** The labels and the audit comment are the
 security aspect's highest-value input, and it must not spend a second pair of API calls
 re-reading what setup already has in hand.
 
@@ -147,5 +147,5 @@ Say the label is missing, because that is the actionable half:
 **Declined is declined**, and the [`aviary.yaml` gap](aspects/security-review.md#the-trigger-is-part-of-the-review)
 is the aspect's finding to raise after running, not a claim to assert from setup.
 
-Row three is [the routing hint](SKILL.md#claim-the-aspect-before-running-it), and it binds
+Row three is [the routing hint](../SKILL.md#claim-the-aspect-before-running-it), and it binds
 harder here than for QA because the pool who can grant is small.

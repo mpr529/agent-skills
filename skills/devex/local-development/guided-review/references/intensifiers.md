@@ -7,11 +7,11 @@ sign-off.
 |---|---|---|
 | **Adversarial audit** | One strong model tries to falsify the **merged slate from every aspect** | After reconcile + prune, before Gate 2 |
 
-Read this at [setup](SKILL.md#intensifiers--opt-in-not-aspects) when offering or when
+Read this at [setup](../SKILL.md#intensifiers--opt-in-not-aspects) when offering or when
 phrasing preselects `audit`; read again when the merged slate is ready.
 
 **That default, and every offer below, is guided mode's.** Under
-[auto mode](SKILL.md#explicit-auto-mode-activation) `audit` is `on` and not optional,
+[auto mode](../SKILL.md#explicit-auto-mode-activation) `audit` is `on` and not optional,
 because the audit is the only curation a pass with no Gate 2 gets. The protocol itself
 is unchanged ([`auto-mode.md`](auto-mode.md#reconcile-prune-audit)).
 

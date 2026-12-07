@@ -524,7 +524,7 @@ def test_the_first_approval_ends_the_limit(tmp_path):
         ("question_limit:\n", "question_limit is ''"),
         ("first_approved: yes\n", "first_approved is 'yes'"),
         ("first_approved: 2026-02-30\n", "first_approved is '2026-02-30'"),
-        ("approved: 2026-09-17\n", "unsupported fields: approved"),
+        ("approved: 2026-09-17\n", "unsupported fields: approved. A newer version"),
     ],
 )
 def test_the_log_refuses_a_limit_or_approval_it_cannot_read(tmp_path, front, error):
