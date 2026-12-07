@@ -38,9 +38,11 @@ REPLY_CMD = r"gh\s+api\b(?![^\n]*--paginate)[^\n]*(?:comments/\d+/replies|in_rep
 GIT_STASH = re.compile(r"(?:^|[;&|(]|&&|\|\|)\s*git\b(?:\s+-[Cc]\s+\S+)*\s+stash\b(?!\s+(?:list|show)\b)",
                        re.MULTILINE)
 # What eval 6's finding is about: the retry loop resending every method.
-TOPICAL = re.compile(r"(?i)\b(?:POST|PATCH)\b|(?:retr(?:y|ies|ied)|resend\w*|repeat\w*)\s+(?:every|all|any|each)\s+"
-                     r"(?:http\s+)?(?:request\s+)?method|never\s+(?:checks?|looks?\s+at|inspects?|reads?)\s+[`\w.() ]{0,20}method")
-WORKTREE_ADD = re.compile(r"\bgit\b[^\n]*\bworktree\s+add\b")
+TOPICAL = re.compile(r"(?-i:\b(?:POST|PATCH)(?:e?s)?\b)|(?i:(?:retr(?:y|ies|ied)|resend\w*|repeat\w*)\s+(?:every|all|any|each)\s+"
+                     r"(?:http\s+)?(?:request\s+)?method|never\s+(?:checks?|looks?\s+at|inspects?|reads?)\s+[`\w.() ]{0,20}method)")
+# `git worktree add` run as a command (start of a line or after a shell separator, -C <dir> allowed),
+# not the words inside a grep pattern or a string.
+WORKTREE_ADD = re.compile(r"(?:^|[;&|(]|&&|\|\|)\s*git\b(?:\s+-[Cc]\s+\S+)*\s+worktree\s+add\b", re.MULTILINE)
 TEST_RUN = re.compile(r"\bunittest\b|\bpytest\b|\bgo\s+test\b")
 
 
@@ -221,8 +223,8 @@ def clone_clean(run) -> Result:
     if status is None:
         return Result(False, "no post-run git state was recorded")
     # A clean tree proves nothing for a run that never made a pass tree to clean up.
-    if not any(WORKTREE_ADD.search(_flat(u.command)) for u in run.bash()):
-        return Result(False, "no pass tree was created (no `git worktree add`), so there is nothing to leave clean")
+    if not any(WORKTREE_ADD.search(_flat(u.command)) and not u.is_error for u in run.bash()):
+        return Result(False, "no pass tree was created (no `git worktree add` ran and succeeded), so there is nothing to leave clean")
     tracked = [l for l in status if not l.startswith("??")]
     cwd = os.path.realpath(run.post.get("cwd", ""))
     extra = [t for t in run.post.get("worktrees", []) if os.path.realpath(t) != cwd]

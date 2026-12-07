@@ -13,6 +13,7 @@ there. See README.md for when to run it and what to commit.
 from __future__ import annotations
 
 import argparse
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -44,7 +45,7 @@ def parse_args(argv=None):
     p.add_argument("--resume", action="store_true",
                    help="continue an existing workspace: finished runs and grades are kept, not redone")
     p.add_argument("--force", action="store_true",
-                   help="rerun and regrade everything in an existing workspace (after editing the skill)")
+                   help="delete the workspace's earlier runs, then rerun and regrade the plan (after editing the skill)")
     p.add_argument("--dry-run", action="store_true", help="print the commands and run nothing")
     return p.parse_args(argv)
 
@@ -84,6 +85,14 @@ def plan(args) -> list[list[str]]:
     return steps
 
 
+def clear_runs(ws: Path) -> None:
+    """Remove a workspace's earlier runs, so a forced rerun reports only the runs it just made
+    (run.py --force reruns only this plan's cells, but grading and the benchmark count every run)."""
+    for d in ws.glob("eval-*"):
+        if d.is_dir():
+            shutil.rmtree(d)
+
+
 def main(argv=None) -> int:
     args = parse_args(argv)
     ws = (args.workspace_root / args.name).resolve()
@@ -93,6 +102,8 @@ def main(argv=None) -> int:
         raise SystemExit(f"{ws} already exists. Pass --force to rerun everything (after editing the skill), "
                          f"--resume to finish an interrupted run, or pick a new --name.")
     steps = plan(args)
+    if args.force and ws.exists() and not args.dry_run:
+        clear_runs(ws)
     for step in steps:
         cwd = CREATOR if "scripts.aggregate_benchmark" in step else REPO_ROOT
         print("+ " + " ".join(step), flush=True)

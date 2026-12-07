@@ -24,7 +24,7 @@ Wording-only edits, link fixes and changes to `tests/guided-review/` alone don't
 
 **Running it again after you edit the skill:** `loop.py` refuses a workspace that already exists, because
 `run.py` and `grade.py` skip finished work and would rebuild the report from the old skill's runs. Pass
-`--force` to rerun and regrade everything, `--resume` to finish an interrupted run, or choose a new `--name`.
+`--force` to delete its earlier runs and rerun the plan from scratch, `--resume` to finish an interrupted run, or choose a new `--name`.
 
 `loop.py` needs the `claude` CLI logged in, plus `git` and `jq`. It compares your working tree
 (`new_skill`) against the skill at your merge-base with `origin/master` (`old_skill`). It then

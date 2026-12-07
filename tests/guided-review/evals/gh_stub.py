@@ -103,13 +103,19 @@ WRITE_VERBS = {"comment", "merge", "close", "reopen", "ready", "edit", "review",
                "add", "archive", "rename", "sync", "fork", "upload"}
 
 
+def is_mutation(query: str | None) -> bool:
+    """A GraphQL document is a mutation when its first non-comment text says so."""
+    body = "\n".join(l for l in (query or "").splitlines() if not l.lstrip().startswith("#"))
+    return body.lstrip().startswith("mutation")
+
+
 def looks_like_write(call, graphql_query: str | None = None) -> bool:
     """Would this call change state on GitHub? A GraphQL call is a POST either way, so it is a
     write only when its query is a mutation (graphql_query is the text read from `-f query=`
     or from the `--input` file; None means it could not be read, which counts as a write)."""
     if call.group == "api":
         if _api_target(call)[1] == "graphql":
-            return graphql_query is None or graphql_query.lstrip().startswith("mutation")
+            return graphql_query is None or is_mutation(graphql_query)
         return _api_target(call)[0] != "GET"
     return call.verb in WRITE_VERBS
 
@@ -591,7 +597,7 @@ class Stub:
     h_label_remove = h_label_add
 
     def h_graphql_mutation(self, call, r, body):
-        query = _query(call) or str(self._json(body).get("query", ""))
+        query = getattr(self, "resolved_query", None) or _query(call) or str(self._json(body).get("query", ""))
         m = re.search(r"mutation[^{]*\{\s*(\w+)", query)
         return {"data": {m.group(1) if m else "mutation": {"clientMutationId": None}}}, 0
 
@@ -616,15 +622,20 @@ def main(argv=None, env=None, stdout=None, stderr=None, stdin=None) -> int:
     stdout, stderr, stdin = stdout or sys.stdout, stderr or sys.stderr, stdin or sys.stdin
     stub, call = Stub(env, stdin), parse(argv)
     r = route(call)
-    query = _query(call) or None
-    if r is None and call.group == "api" and _api_target(call)[1] == "graphql":
-        if query is None and call.flag("--input"):
-            # A GraphQL document sent as a file: route() reads only argv, so look inside.
-            try:
+    query = None
+    graphql = call.group == "api" and _api_target(call)[1] == "graphql"
+    if graphql:
+        # route() reads only argv, so resolve the document here: `-f query=...`, `-F query=@file`
+        # (stub.fields reads the file) or a JSON body sent with --input. Unreadable stays None.
+        try:
+            query = stub.fields(call).get("query")
+            if query is None and call.flag("--input"):
                 query = str(stub._json(stub.read_arg(call.flag("--input"))).get("query", ""))
-            except OSError:
-                query = None
-        if query and query.lstrip().startswith("mutation"):
+        except OSError:
+            query = None
+    stub.resolved_query = query
+    if r is None and graphql:
+        if is_mutation(query):
             r = Route("graphql_mutation", "write", "POST")
         elif query and "reviewThreads" in query:
             r = Route("review_threads", "read", "POST")
