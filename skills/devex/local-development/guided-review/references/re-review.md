@@ -1,6 +1,6 @@
 # Re-reviewing
 
-Read at [setup](SKILL.md#1-set-up-once-for-every-aspect) when you have reviewed this PR
+Read at [setup](../SKILL.md#1-set-up-once-for-every-aspect) when you have reviewed this PR
 before. On a first pass none of it applies.
 
 ## First, find the commit you last reviewed at

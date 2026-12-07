@@ -3,9 +3,9 @@
 Read at [Gate 1](#3-gate-1-approve-the-combined-plan) -- step 3, once the aspects are
 dispatched -- and read both gates then, in one sitting. [`workflow.md`](workflow.md) holds
 the steps around them and points here at step 3 and again at step 6; everything before
-dispatch is [`SKILL.md`](SKILL.md).
+dispatch is [`SKILL.md`](../SKILL.md).
 
-**Under [explicit auto-mode activation](SKILL.md#explicit-auto-mode-activation) this file is
+**Under [explicit auto-mode activation](../SKILL.md#explicit-auto-mode-activation) this file is
 never read.** The overlay replaces exactly the things in it -- Gate 1, Gate 2, sign-off
 selection and the publication yes -- so an unattended pass that loaded this would be paying
 for the one part of the workflow it discards. That branch is why the gates are their own
@@ -25,7 +25,7 @@ and was already dispatched to execute in step 2.
 
 So by the time this gate opens, the ungated aspects are already working. **Open it
 promptly rather than waiting for them** -- that concurrency is the point. Under
-[explicit auto-mode activation](SKILL.md#explicit-auto-mode-activation) it does not open at all:
+[explicit auto-mode activation](../SKILL.md#explicit-auto-mode-activation) it does not open at all:
 you apply its operations to the returned plans yourself and dispatch execute.
 
 #### A red check needs classifying before the matrix is honest
@@ -145,7 +145,7 @@ is better placed to make than the subagent.
 
 **Nothing is posted at this gate, and no matrix post is offered.** The approved matrix does not go
 to the PR as a timeline comment, an edit to
-[the in-progress comment](SKILL.md#post-the-in-progress-comment), or a review. It reaches the
+[the in-progress comment](../SKILL.md#post-the-in-progress-comment), or a review. It reaches the
 PR once, as the coverage the single combined review carries at
 [step 7](workflow.md#7-post); the in-progress comment stays the claim it was at dispatch until
 step 7 edits it into a pointer. An early matrix is a public claim about what *will* be
@@ -169,7 +169,7 @@ there.
 **Never skipped, never silently.** The reviews post from the invoker's account, under
 their name, so they have to stand behind every comment *and every row of the evidence
 table*. The single exception is
-[explicit auto-mode activation](SKILL.md#explicit-auto-mode-activation), where the adversarial
+[explicit auto-mode activation](../SKILL.md#explicit-auto-mode-activation), where the adversarial
 audit is the curation and the review grants nothing anyone has to stand behind.
 
 The goal is a two-way conversation, not a sign-off queue. If a question reveals a
@@ -222,7 +222,7 @@ open → clear | finding | not-settled
 - Split across aspects only when both lenses are necessary; confirm the split
   before dispatch and reconcile their returns normally.
 - Keep all workers read-only. None is dispatched with `isolation: "worktree"`
-  ([why](SKILL.md#2-dispatch-the-plan-phase)); a QA worker runs in the pass's trees, which
+  ([why](../SKILL.md#2-dispatch-the-plan-phase)); a QA worker runs in the pass's trees, which
   you create before dispatching it if the pass has none yet -- a scoped QA inquiry on a pass
   that did not select QA is exactly that case.
 - **Inquiry returns use the same pipeline as every other finding** — [validate what

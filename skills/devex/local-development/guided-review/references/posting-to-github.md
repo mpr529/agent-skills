@@ -11,17 +11,18 @@ while the comment can still be changed.
 ## The payload tool
 
 Anchor checking, assembly, verification and identifier linking run through the committed
-[`scripts/review_payload.py`](scripts/review_payload.py) -- covered by its own
+[`scripts/review_payload.py`](../scripts/review_payload.py) -- covered by its own
 unittest suite (`tests/guided-review/test_review_payload.py`) -- rather than a script
-hand-written fresh on every pass. Set `GUIDED_REVIEW_DIR` to the directory that holds *this
-exact loaded copy* of `SKILL.md` and this file -- wherever the skill was loaded from on this
+hand-written fresh on every pass. Set `GUIDED_REVIEW_DIR` to the skill root of *this exact
+loaded copy* -- the directory that holds `SKILL.md` and `scripts/`, one level above this
+file's `references/` -- wherever the skill was loaded from on this
 machine or in this session, not a path inside the repository under review, which has no
 relationship to where the skill lives. Name it once, directly, and reuse the one path for
 every subcommand below; there is no portable shell trick for a running instruction file
 to report its own location, so this is a value you supply, not one you derive:
 
 ```bash
-GUIDED_REVIEW_DIR=/absolute/path/to/the/loaded/guided-review   # holds this file and SKILL.md
+GUIDED_REVIEW_DIR=/absolute/path/to/the/loaded/guided-review   # holds SKILL.md and scripts/
 PAYLOAD_TOOL="$GUIDED_REVIEW_DIR/scripts/review_payload.py"
 ```
 
@@ -76,7 +77,7 @@ checks the payload; it does not decide whether, or when, to post it.
 
 ### In auto mode
 
-[Explicit auto-mode activation](SKILL.md#explicit-auto-mode-activation) is what stands in for
+[Explicit auto-mode activation](../SKILL.md#explicit-auto-mode-activation) is what stands in for
 that publication yes, and it covers the informational review, its identifier edit, and replies
 on matching existing review threads (human or AI reviewer): `event: COMMENT`, every consent flag `no`, then the
 `PUT` on that same review, then the REST replies. Pass `--mode auto` to both
@@ -560,7 +561,7 @@ gh api repos/{owner}/{repo}/pulls/<n>/reviews --paginate \
 - **A denial from the permission classifier is a configuration gap**, not something to work
   around. `gh api repos/<org>/*` needs an explicit allow rule when the CLI permission
   classifier is in `auto` mode (the CLI's approval mode — not
-  [guided-review auto mode](SKILL.md#explicit-auto-mode-activation)). Say which rule is
+  [guided-review auto mode](../SKILL.md#explicit-auto-mode-activation)). Say which rule is
   missing and let the human add it.
 
 ## The in-progress comment
@@ -570,7 +571,7 @@ and no final edit -- the review is the pass's only artifact, and the
 duplicated-work risk that the claim exists to prevent is accepted deliberately
 ([`auto-mode.md`](auto-mode.md#write-boundary)).
 
-[Posted at dispatch](SKILL.md#post-the-in-progress-comment), and it is the one thing that
+[Posted at dispatch](../SKILL.md#post-the-in-progress-comment), and it is the one thing that
 must **not** go through the reviews endpoint:
 
 ```bash

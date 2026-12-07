@@ -1,11 +1,11 @@
 # Setup mechanics
 
-Read at [step 1](SKILL.md#1-set-up-once-for-every-aspect). This is the **commands and
+Read at [step 1](../SKILL.md#1-set-up-once-for-every-aspect). This is the **commands and
 field lists** for the setup the orchestrator does once on behalf of every aspect --
 scope, the head sha, the ticket, the documented testing steps, the conversation, and the
 QA-in-progress label.
 
-**Everything here is settled once and handed down in [the brief](SKILL.md#the-brief).**
+**Everything here is settled once and handed down in [the brief](../SKILL.md#the-brief).**
 An aspect that re-derives any of it has undone the point of the design.
 
 ## 1a. What is under review
@@ -59,7 +59,7 @@ same head then trips over.
    cost.
 2. **Take back what was posted ahead of the review.** The in-flight comment: retract or
    delete it when no review posted, edit it into a pointer when one did
-   ([the rule](SKILL.md#post-the-in-progress-comment)). The QA-in-progress label, if this pass
+   ([the rule](../SKILL.md#post-the-in-progress-comment)). The QA-in-progress label, if this pass
    added it: [take it off](#the-qa-in-progress-label). At the close, step 7 has already done
    both; on an abort, do them here.
 3. **Remove the trees, if a QA worker ran** -- every command names the repository, because
@@ -241,7 +241,7 @@ ME=$(gh api user --jq .login)
 
 ### Watermark identity
 
-Record a **watermark identity** in [the brief](SKILL.md#the-brief). **Three values are
+Record a **watermark identity** in [the brief](../SKILL.md#the-brief). **Three values are
 always present, on every comment, so every run's footer reads the same way:**
 
 | Field | Flag | What it is | Where you get it |
@@ -285,7 +285,7 @@ PAYLOAD_TOOL="$GUIDED_REVIEW_DIR/scripts/review_payload.py"
 same path named in [`posting-to-github.md`](posting-to-github.md#the-payload-tool).
 
 **Setup captures identity only.** Executable stamp-then-post recipes for the in-progress
-claim (step 2) lives in [`SKILL.md`](SKILL.md); Gate 1 posts nothing.
+claim (step 2) lives in [`SKILL.md`](../SKILL.md); Gate 1 posts nothing.
 [`posting-to-github.md`](posting-to-github.md) is read at step 7 and is the full mechanical
 reference then — earlier timeline writes do not wait for it.
 
@@ -318,7 +318,7 @@ apply.
 
 ### If the change is too large to review properly
 
-Say so at [the setup stop](SKILL.md#setup-ends-with-a-stop-not-with-a-dispatch), and
+Say so at [the setup stop](../SKILL.md#setup-ends-with-a-stop-not-with-a-dispatch), and
 agree on scope before dispatching anything.
 
 ```bash
@@ -438,7 +438,7 @@ Which is the whole reason this is not left at the setup stop:
 
 | Mode | Channel |
 |---|---|
-| **Self-review** -- the invoker is the author | [The setup stop](SKILL.md#setup-ends-with-a-stop-not-with-a-dispatch), and **say it is still fixable**: a description written now costs them a minute and saves every reviewer the derivation. Nothing needs to post, and on your own change the pass [usually posts nothing at all](posting.md#on-your-own-change-default-to-not-posting) |
+| **Self-review** -- the invoker is the author | [The setup stop](../SKILL.md#setup-ends-with-a-stop-not-with-a-dispatch), and **say it is still fixable**: a description written now costs them a minute and saves every reviewer the derivation. Nothing needs to post, and on your own change the pass [usually posts nothing at all](posting.md#on-your-own-change-default-to-not-posting) |
 | **Third-party** -- the invoker is a reviewer | The setup stop reaches the invoker, who is not the person who can fix it. So it rides out on the posted review instead, in [the footer's `Context:` line](posting.md#the-context-line-carries-what-the-review-did-not-have-as-well-as-what-it-did) -- once, folded, no severity, no ask |
 
 **Carry the list from here to step 7**, and report it in
@@ -487,7 +487,7 @@ is neither: it records nothing and [comes off at step 7](#the-qa-in-progress-lab
 
 **Claiming it:** if the repo has such a label **and this is not a self-review**, add it at
 dispatch alongside
-[the in-progress comment](SKILL.md#post-the-in-progress-comment) -- a claim that arrives
+[the in-progress comment](../SKILL.md#post-the-in-progress-comment) -- a claim that arrives
 once the work is done has protected nobody.
 
 **Skip the add on a self-review.** Invoker matched `author.login` in [1a](#1a-what-is-under-review).
@@ -500,7 +500,7 @@ gh pr edit <n> --add-label 'Working on QA+1'      # the repo's exact label text,
 ```
 
 > [!IMPORTANT]
-> **[Auto mode](SKILL.md#explicit-auto-mode-activation) never runs that command, and never removes a label either.**
+> **[Auto mode](../SKILL.md#explicit-auto-mode-activation) never runs that command, and never removes a label either.**
 > Both are writes outside its one-review boundary. Read the label state into the brief as
 > ordinary context -- it still tells the aspects whether someone else holds the QA round --
 > and leave the PR's labels exactly as found
@@ -558,7 +558,7 @@ jq '.reviews[] | {user: .author.login, state, body}' $REVIEW_DIR/pr.json
 ```
 
 **Do not read the review bodies to work out what is already signed off.**
-[`scan-pr`](SKILL.md#work-out-which-aspects-are-already-signed-off) reads the same file and
+[`scan-pr`](../SKILL.md#work-out-which-aspects-are-already-signed-off) reads the same file and
 reports every grant with its granter, commit and staleness, plus the near-misses that read
 as grants and are not:
 
@@ -593,7 +593,7 @@ what guarantees the *last* review overall rather than the last one gh happened t
 > adopting an existing identifier -- concern other authors and the current round, so the
 > carve-out preserves them.
 >
-> **Keep the prefix generous rather than tight.** New reviews carry sign-offs in the leading Sign-offs table; the prefix still has to reach legacy bodies where markers lived on verdict lines or in short approval-only summaries — including [the `+10` and `+1 security` traps](SKILL.md#work-out-which-aspects-are-already-signed-off) — and a truncated marker read as absent is the failure this whole area guards against.
+> **Keep the prefix generous rather than tight.** New reviews carry sign-offs in the leading Sign-offs table; the prefix still has to reach legacy bodies where markers lived on verdict lines or in short approval-only summaries — including [the `+10` and `+1 security` traps](../SKILL.md#work-out-which-aspects-are-already-signed-off) — and a truncated marker read as absent is the failure this whole area guards against.
 
 > [!NOTE]
 > Human reviews written entirely as inline comments have an **empty** `body`, so a review
@@ -840,7 +840,7 @@ Find your own notes among the open threads -- the same query as
       | {id, path, at: (.line // .originalLine)}'
 ```
 
-Then, at [the setup stop](SKILL.md#setup-ends-with-a-stop-not-with-a-dispatch), ask one
+Then, at [the setup stop](../SKILL.md#setup-ends-with-a-stop-not-with-a-dispatch), ask one
 question per thread: did you have that conversation, and what did you conclude? **Through a
 structured question tool that needs its own slot** -- a decision with no question modelled
 for it has nowhere to go and vanishes silently.
@@ -871,7 +871,7 @@ line rather than filling the gap in yourself.
 a summary for something that was argued on the page.
 
 **The question above is guided mode only; the reading is not.**
-[Auto mode](SKILL.md#explicit-auto-mode-activation) still runs the query, still finds your
+[Auto mode](../SKILL.md#explicit-auto-mode-activation) still runs the query, still finds your
 open notes, and still carries them in the brief -- but there is nobody to ask, so each one is
 recorded as unresolved with the reason `invoker unavailable (auto mode)` and nothing posts to
 its thread ([`auto-mode.md`](auto-mode.md#unattended-qa-and-questions)). Dropping the note
@@ -883,13 +883,13 @@ instead would lose the only record that an outcome is still owed.
 large-scope split, the request to paste an unreachable ticket, which record is current when
 two testing-step lists disagree, an ambiguous label match, and the conversation-collection
 question are all put at an interactive stop that
-[auto mode](SKILL.md#explicit-auto-mode-activation) does not have. There, extra asks come from
+[auto mode](../SKILL.md#explicit-auto-mode-activation) does not have. There, extra asks come from
 the activating prompt and enter the brief as inclusions the orchestrator routes itself, and
 each unanswerable question has a defined unattended fallback -- derive and record it, or mark
 the affected rows unsettled ([`auto-mode.md`](auto-mode.md#setup-and-aspect-selection)).
 
 Present this immediately before waiting for the invoker's reply at
-[the setup stop](SKILL.md#setup-ends-with-a-stop-not-with-a-dispatch):
+[the setup stop](../SKILL.md#setup-ends-with-a-stop-not-with-a-dispatch):
 
 ```
 Review agenda:
@@ -908,7 +908,7 @@ Adapt the three agenda lines to the aspect set actually selected. Omit unselecte
 aspects or mark them `not selected`.
 
 **Only when the stop opens.** A pass whose aspect set the invoker named, with no question
-left from setup, [dispatches without waiting](SKILL.md#setup-ends-with-a-stop-not-with-a-dispatch)
+left from setup, [dispatches without waiting](../SKILL.md#setup-ends-with-a-stop-not-with-a-dispatch)
 and shows no agenda block -- one line instead, saying inclusions are still welcome at Gate 2,
 and at Gate 1 only when QA or SR runs. Every question in this file is one that opens it.
 
