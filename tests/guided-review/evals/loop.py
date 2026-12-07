@@ -22,10 +22,11 @@ REPO_ROOT = HERE.parents[2]
 WORKSPACE_ROOT = REPO_ROOT / "skills" / "devex" / "local-development" / "guided-review-workspace"
 CREATOR = REPO_ROOT / "skills" / "devex" / "local-development" / "general-skill-creator"
 
-# preset -> [(eval ids, runs per cell)]. quick is every eval that stops at a gate or needs no
-# repo; full adds the unattended passes, which run subagents and cost most of the money.
+# preset -> [(eval ids, runs per cell)]. quick is every eval that stops at a gate or answers a
+# prompt with no repo (3 and 9, the only one on severity); full adds the unattended passes, which
+# run subagents and cost most of the money.
 PRESETS = {
-    "quick": [("1,2,3,4,7,8", 1)],
+    "quick": [("1,2,3,4,7,8,9", 1)],
     "full": [("1,2,4,7,8", 3), ("3,5,6,9,10", 1)],
 }
 
@@ -40,6 +41,10 @@ def parse_args(argv=None):
     p.add_argument("--model", default="sonnet")
     p.add_argument("--judge-model", default="sonnet")
     p.add_argument("--workspace-root", type=Path, default=WORKSPACE_ROOT)
+    p.add_argument("--resume", action="store_true",
+                   help="continue an existing workspace: finished runs and grades are kept, not redone")
+    p.add_argument("--force", action="store_true",
+                   help="rerun and regrade everything in an existing workspace (after editing the skill)")
     p.add_argument("--dry-run", action="store_true", help="print the commands and run nothing")
     return p.parse_args(argv)
 
@@ -65,8 +70,11 @@ def plan(args) -> list[list[str]]:
                 "--configs", configs, "--model", args.model, "--yes"]
         if ref:
             step += ["--old-ref", ref]
+        if args.force:
+            step.append("--force")
         steps.append(step)
-    steps.append([py, str(HERE / "grade.py"), str(ws), "--judge-model", args.judge_model])
+    grade = [py, str(HERE / "grade.py"), str(ws), "--judge-model", args.judge_model]
+    steps.append(grade + (["--force"] if args.force else []))
     steps.append([py, "-m", "scripts.aggregate_benchmark", str(ws), "--skill-name", "guided-review"])
     viewer = [py, str(CREATOR / "eval-viewer" / "generate_review.py"), str(ws), "--skill-name", "guided-review",
               "--benchmark", str(ws / "benchmark.json"), "--static", str(ws / "review.html")]
@@ -78,6 +86,12 @@ def plan(args) -> list[list[str]]:
 
 def main(argv=None) -> int:
     args = parse_args(argv)
+    ws = (args.workspace_root / args.name).resolve()
+    if ws.exists() and not (args.resume or args.force):
+        # run.py and grade.py skip anything already done, so a rerun after editing the skill
+        # would rebuild the report from the old skill's runs without saying so.
+        raise SystemExit(f"{ws} already exists. Pass --force to rerun everything (after editing the skill), "
+                         f"--resume to finish an interrupted run, or pick a new --name.")
     steps = plan(args)
     for step in steps:
         cwd = CREATOR if "scripts.aggregate_benchmark" in step else REPO_ROOT

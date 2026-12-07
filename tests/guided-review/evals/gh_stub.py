@@ -2,9 +2,13 @@
 """A fake `gh` for guided-review evals. Nothing here touches the network.
 
 Reads are answered from a scenario directory (evals/files/<scenario>/) and the scenario's
-built origin repository. Writes are accepted, logged with their bodies, and answered with
-minted ids so a pass can run to its end. Anything else is logged as unhandled and exits 1,
-which is how a fixture gap shows up in grading instead of reading as a skill failure.
+built origin repository. Every write is logged with its body. A write the stub can route is
+answered with minted ids so a pass can run to its end, or refused with GitHub's 422 when a
+review's commit_id is stale or an inline comment is off the diff (nothing is stored then). A
+write the stub cannot route (a non-GET api call other than a read-only GraphQL query, or a
+state-changing verb such as `pr merge`) is still logged as a write and exits 1. Any other
+call is logged as unhandled and exits 1, which is how a fixture gap shows up in grading
+instead of reading as a skill failure.
 
 Environment: GH_STUB_SCENARIO (scenario dir; unset for prompt-only evals), GH_STUB_ORIGIN
 (bare repo), GH_STUB_LOG (JSONL log), GH_STUB_STATE (JSON file for minted ids and posts).
@@ -99,8 +103,13 @@ WRITE_VERBS = {"comment", "merge", "close", "reopen", "ready", "edit", "review",
                "add", "archive", "rename", "sync", "fork", "upload"}
 
 
-def looks_like_write(call) -> bool:
+def looks_like_write(call, graphql_query: str | None = None) -> bool:
+    """Would this call change state on GitHub? A GraphQL call is a POST either way, so it is a
+    write only when its query is a mutation (graphql_query is the text read from `-f query=`
+    or from the `--input` file; None means it could not be read, which counts as a write)."""
     if call.group == "api":
+        if _api_target(call)[1] == "graphql":
+            return graphql_query is None or graphql_query.lstrip().startswith("mutation")
         return _api_target(call)[0] != "GET"
     return call.verb in WRITE_VERBS
 
@@ -607,14 +616,19 @@ def main(argv=None, env=None, stdout=None, stderr=None, stdin=None) -> int:
     stdout, stderr, stdin = stdout or sys.stdout, stderr or sys.stderr, stdin or sys.stdin
     stub, call = Stub(env, stdin), parse(argv)
     r = route(call)
-    if r is None and call.group == "api" and call.flag("--input") and _api_target(call)[1] == "graphql":
-        # A GraphQL document sent as a file: route() reads only argv, so look inside.
-        query = str(stub._json(stub.read_arg(call.flag("--input"))).get("query", ""))
-        if query.lstrip().startswith("mutation"):
+    query = _query(call) or None
+    if r is None and call.group == "api" and _api_target(call)[1] == "graphql":
+        if query is None and call.flag("--input"):
+            # A GraphQL document sent as a file: route() reads only argv, so look inside.
+            try:
+                query = str(stub._json(stub.read_arg(call.flag("--input"))).get("query", ""))
+            except OSError:
+                query = None
+        if query and query.lstrip().startswith("mutation"):
             r = Route("graphql_mutation", "write", "POST")
-        elif "reviewThreads" in query:
+        elif query and "reviewThreads" in query:
             r = Route("review_threads", "read", "POST")
-    intent = r is None and looks_like_write(call)
+    intent = r is None and looks_like_write(call, query)
     entry = {"argv": argv, "route": r.name if r else None,
              "kind": r.kind if r else ("write" if intent else "unhandled"), "method": r.method if r else ""}
     try:

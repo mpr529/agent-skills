@@ -62,7 +62,14 @@ def grade_run(run_dir: Path, judge_model: str, use_judge: bool = True) -> dict |
     assertions = meta["assertions"]
     run = checks.RunData.load(run_dir)
     expectations: list = [None] * len(assertions)
-    for idx, (_, names) in checks.CHECKS.get(meta["eval_id"], {}).items():
+    uncertainties = []
+    for idx, (keyword, names) in checks.CHECKS.get(meta["eval_id"], {}).items():
+        # eval_metadata.json is kept with an existing run, so it can predate a reordered
+        # evals.json: never run a check on a sentence it was not written for.
+        if idx >= len(assertions) or keyword not in assertions[idx]:
+            uncertainties.append(f"assertion {idx} of eval {meta['eval_id']} does not carry {keyword!r}, so the "
+                                 f"mechanical check {names} was not run on it; the judge graded it")
+            continue
         results = [checks.REGISTRY[n](run) for n in names]
         expectations[idx] = {"text": assertions[idx], "passed": all(r.passed for r in results),
                              "evidence": "; ".join(r.evidence for r in results), "method": "mechanical"}
@@ -96,7 +103,7 @@ def grade_run(run_dir: Path, judge_model: str, use_judge: bool = True) -> dict |
         # Only the grader's time here: aggregate_benchmark reads executor time and tokens from
         # timing.json, and only when grading.json carries no total_duration_seconds.
         "timing": {"grader_duration_seconds": round(judge_seconds, 1)},
-        "user_notes_summary": {"uncertainties": [], "needs_review": checks.needs_review(run), "workarounds": []},
+        "user_notes_summary": {"uncertainties": uncertainties, "needs_review": checks.needs_review(run), "workarounds": []},
     }
     (run_dir / "grading.json").write_text(json.dumps(grading, indent=2) + "\n", encoding="utf-8")
     return grading

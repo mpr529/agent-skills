@@ -19,8 +19,12 @@ Wording-only edits, link fixes and changes to `tests/guided-review/` alone don't
 
 | Your change | Command | Cost (Sonnet 5.5) |
 |---|---|---|
-| Most substantive changes | `python3 tests/guided-review/evals/loop.py --name <your-change>` | about $4 |
+| Most substantive changes, severity included (eval 9 is in this preset) | `python3 tests/guided-review/evals/loop.py --name <your-change>` | about $4 |
 | Auto mode, posting, replies, QA execution, or anything evals 5, 6 or 10 cover | add `--preset full` | about $25 |
+
+**Running it again after you edit the skill:** `loop.py` refuses a workspace that already exists, because
+`run.py` and `grade.py` skip finished work and would rebuild the report from the old skill's runs. Pass
+`--force` to rerun and regrade everything, `--resume` to finish an interrupted run, or choose a new `--name`.
 
 `loop.py` needs the `claude` CLI logged in, plus `git` and `jq`. It compares your working tree
 (`new_skill`) against the skill at your merge-base with `origin/master` (`old_skill`). It then
@@ -100,7 +104,7 @@ collapse:
 
 `run.py` behavior:
 - it refuses more than 10 runs without `--yes`;
-- it skips runs that already have a transcript, and `--force` reruns them;
+- it skips runs that already have a transcript, and `--force` reruns them (`grade.py` likewise skips graded runs);
 - it keeps sandboxes only with `--keep-sandboxes`.
 
 `grade.py --no-judge` grades only the mechanical assertions, which is useful while fixing the

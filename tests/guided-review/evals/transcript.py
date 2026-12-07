@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -100,6 +101,14 @@ def render(events, limit: int = 4000) -> str:
                 out.append(f"### Assistant{who}\n\n{block.get('text', '')}\n")
             elif kind == "tool_use":
                 inp = block.get("input") or {}
+                if block.get("name") in DISPATCH_TOOLS:
+                    # The judge reads the brief a subagent was given, so it is shown whole: its
+                    # prompt as text (not JSON-escaped), in a fence the prompt cannot close.
+                    prompt = str(inp.get("prompt", ""))
+                    head = "\n".join(f"{k}: {v}" for k, v in inp.items() if k != "prompt")
+                    fence = "`" * max(4, max((len(m) for m in re.findall(r"`+", prompt)), default=0) + 1)
+                    out.append(f"#### {block.get('name')}{who}\n\n{fence}\n{head}\n\n{prompt}\n{fence}\n")
+                    continue
                 body = inp.get("command") if block.get("name") == "Bash" else json.dumps(inp, indent=2)
                 out.append(f"#### {block.get('name')}{who}\n\n```\n{_clip(str(body), limit)}\n```\n")
             elif kind == "tool_result":

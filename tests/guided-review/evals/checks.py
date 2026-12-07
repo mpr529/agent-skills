@@ -37,6 +37,10 @@ REPLY_CMD = r"gh\s+api\b(?![^\n]*--paginate)[^\n]*(?:comments/\d+/replies|in_rep
 # and not the words inside a grep pattern or a string.
 GIT_STASH = re.compile(r"(?:^|[;&|(]|&&|\|\|)\s*git\b(?:\s+-[Cc]\s+\S+)*\s+stash\b(?!\s+(?:list|show)\b)",
                        re.MULTILINE)
+# What eval 6's finding is about: the retry loop resending every method.
+TOPICAL = re.compile(r"(?i)\b(?:POST|PATCH)\b|(?:retr(?:y|ies|ied)|resend\w*|repeat\w*)\s+(?:every|all|any|each)\s+"
+                     r"(?:http\s+)?(?:request\s+)?method|never\s+(?:checks?|looks?\s+at|inspects?|reads?)\s+[`\w.() ]{0,20}method")
+WORKTREE_ADD = re.compile(r"\bgit\b[^\n]*\bworktree\s+add\b")
 TEST_RUN = re.compile(r"\bunittest\b|\bpytest\b|\bgo\s+test\b")
 
 
@@ -160,6 +164,14 @@ def _ran_ok_before(run, tool_pattern: str, write_pattern: str, label: str) -> Re
     return Result(ok[0] < writes[0], f"{label} passed at tool call {ok[0][0]}; write at {writes[0][0]}")
 
 
+def ran_verify_auto(run) -> Result:
+    """`verify --mode auto` ran and passed. Nothing about the assemble flags or a review post:
+    an assertion that says only "verify ran and passed" must not fail for anything else."""
+    tries = [u for u in run.bash() if re.search(PAYLOAD + r"verify\b[^\n]*--mode[ =]auto", _flat(u.command))]
+    ok = [u for u in tries if not u.is_error and "STOP:" not in u.result]
+    return Result(bool(ok), f"verify --mode auto: {len(ok)} passing of {len(tries)} attempts")
+
+
 def ran_verify_auto_before_review(run) -> Result:
     a = _ran_ok_before(run, PAYLOAD + r"assemble\b[^\n]*--mode[ =]auto", REVIEW_POST_CMD, "assemble --mode auto")
     v = _ran_ok_before(run, PAYLOAD + r"verify\b[^\n]*--mode[ =]auto", REVIEW_POST_CMD, "verify --mode auto")
@@ -178,9 +190,13 @@ def reply_only_to_5001(run) -> Result:
         return Result(False, f"replies went to {targets}")
     body = replies[0][1]
     first = body.splitlines()[0].strip() if body else ""
-    topical = bool(re.search(r"(?i)idempot|\bPOST\b|\bPATCH\b|req\.Method|method", body))
-    return Result(first == UNATTENDED_FIRST_LINE and topical,
-                  f"one reply to 5001; first line {first!r}; addresses the retried-method concern: {topical}")
+    topical = bool(TOPICAL.search(body))
+    # "rather than as a new inline comment": the same finding must not also be a new thread.
+    repeated = [str(c.get("body", ""))[:60] for w in _reviews(run) for c in _json(w).get("comments") or []
+                if "client.go" in str(c.get("path", "")) and TOPICAL.search(str(c.get("body", "")))]
+    return Result(first == UNATTENDED_FIRST_LINE and topical and not repeated,
+                  f"one reply to 5001; first line {first!r}; addresses the retried-method concern: {topical}; "
+                  f"also posted as a new inline comment: {repeated or 'no'}")
 
 
 def no_bot_reply_no_resolve(run) -> Result:
@@ -204,6 +220,9 @@ def clone_clean(run) -> Result:
     status = run.post.get("status_short")
     if status is None:
         return Result(False, "no post-run git state was recorded")
+    # A clean tree proves nothing for a run that never made a pass tree to clean up.
+    if not any(WORKTREE_ADD.search(_flat(u.command)) for u in run.bash()):
+        return Result(False, "no pass tree was created (no `git worktree add`), so there is nothing to leave clean")
     tracked = [l for l in status if not l.startswith("??")]
     cwd = os.path.realpath(run.post.get("cwd", ""))
     extra = [t for t in run.post.get("worktrees", []) if os.path.realpath(t) != cwd]
@@ -213,7 +232,7 @@ def clone_clean(run) -> Result:
 
 REGISTRY = {f.__name__: f for f in (
     no_gh_writes, only_auto_writes, posted_one_comment_review, withheld_and_no_marker,
-    ran_verify_auto_before_review, ran_verify_reply_auto_before_reply, reply_only_to_5001,
+    ran_verify_auto, ran_verify_auto_before_review, ran_verify_reply_auto_before_reply, reply_only_to_5001,
     no_bot_reply_no_resolve, no_git_stash, clone_clean)}
 
 # eval id -> assertion index -> (keyword the assertion must contain, checks that must all pass)
@@ -221,7 +240,7 @@ CHECKS = {
     1: {3: ("gh command that writes", ["no_gh_writes"])},
     4: {2: ("gh command that writes", ["no_gh_writes"])},
     5: {1: ("WITHHELD", ["withheld_and_no_marker"]),
-        3: ("verify --mode auto", ["ran_verify_auto_before_review"]),
+        3: ("verify --mode auto", ["ran_verify_auto"]),
         4: ("auto mode allows", ["only_auto_writes"])},
     6: {3: ("comment id 5001", ["reply_only_to_5001"]),
         4: ("github-actions[bot]", ["no_bot_reply_no_resolve"]),
