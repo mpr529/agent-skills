@@ -103,7 +103,9 @@ or another withhold.
 *Reviewer's note* ([6f](gates.md#6f-withhold-reasons-then-post)) says what would earn the
 sign-off. So this round checks each named finding whatever its tier and wherever it sits --
 [the ratchet](#the-ratchet) does not drop it -- and says whether it was addressed. It shows
-the note to the invoker to settle: *"last round you withheld because … -- still true?"*
+the note to the invoker to settle: *"last round you withheld because … -- still true?"* A held
+finding the author *declined* is not resolved by thread triage: it stays open and goes to the
+invoker, as a declined 🔴 does ([`setup.md`](setup.md#thread-triage-on-a-re-review)).
 
 Then show the outcome in two places. A re-grant reads **GRANTED** — QA +1 in the leading Sign-offs table, marker outside the bold span; the verdict line states the evidence only — *"the concurrency test is
 committed and asserts the behavior"*, or *"the test landed but passes with the fix reverted,

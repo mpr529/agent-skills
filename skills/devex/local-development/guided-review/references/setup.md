@@ -773,7 +773,8 @@ rather than rebuilding it.
 | Addressed | **Resolve.** No "thanks, fixed" reply -- the resolution says it |
 | No longer applies (code moved on) | **Resolve**, with a one-line reply saying why |
 | Partly addressed, or not addressed | Leave open and **reply** with the one thing still outstanding. Never a new comment -- that splits the conversation |
-| Declined, and it was a 🔵 or 🟡 | **Resolve.** A suggestion or nit the author chose not to take is their call |
+| Declined, and it was a 🔵 or 🟡 | **Resolve.** A suggestion or nit the author chose not to take is their call -- **unless a standing [hold](re-review.md#lead-with-the-blocking-condition-if-there-was-one) names it** |
+| Declined, and a standing hold names it (your last WITHHELD row still withholds over it) | **Leave open and ask the invoker**: keep the hold, or let it go and grant? Resolving it while the Sign-offs table still withholds over it contradicts the table |
 | Declined, and it was a 🔴 | **Leave open and escalate to the invoker.** A blocking finding the author declined is a disagreement about whether the PR is safe to merge, which is not the pass's to close -- surface it at Gate 2 |
 | Author replied with a question | Leave open and answer it |
 | **Author resolved it, but it is not addressed** | **Unresolve and reply** -- see the bar below |

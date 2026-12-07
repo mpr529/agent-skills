@@ -72,7 +72,8 @@ the linked copy.
 external executable.** It only reads and writes the files you name it and reports
 diagnostics on stderr with a `STOP:` prefix on failure. Every GitHub write in this file is
 still an explicit `gh api` call you run yourself, and in guided mode every one of the writes
-below still lands only after the human's **Post the review** choice at Gate 2 -- the tool prepares and
+below still lands only after the human's posting choice at Gate 2 (**Post or continue** with every
+sign-off ticked, or 6f's **Post the review**) -- the tool prepares and
 checks the payload; it does not decide whether, or when, to post it.
 
 ### In auto mode
@@ -311,8 +312,12 @@ transcribed by hand from that immutable record; `verify` does not read the ledge
 it checks the payload against what you tell it the ledger says.
 
 **Any mismatch stops the post.** Fix the payload or return to the invoker; do not submit
-and correct afterward. The **Post the review** choice authorizes only the payload its own selections produce;
-it cannot fill in a missing sign-off answer.
+and correct afterward. The posting choice (**Post or continue**, or 6f's **Post the review**) authorizes
+only the payload its own selections produce; it cannot fill in a missing sign-off answer.
+
+**A hold may name a finding this review does not carry** only when it is still open on an earlier
+round's thread. Pass each such identifier as `--on-page-id TD-004`, repeated per identifier, from
+the identifiers `scan-pr` reported at setup.
 
 ### What it checks
 
@@ -372,6 +377,12 @@ it cannot fill in a missing sign-off answer.
   The visible Sign-offs table lists only aspects in this posting moment — one **GRANTED**
   or **WITHHELD** row each, markers only where the ledger says yes. Aspects not in this post
   have no row ([`posting.md`](posting.md#sign-offs-come-first)).
+
+  **Every WITHHELD row gives a reason the author can act on.** A bare **WITHHELD**, or a reason
+  that only says a box went unticked (*not selected at Gate 2*, *not selected*, *unticked*),
+  stops the post. Every identifier in a row's findings sentence must appear elsewhere in the
+  body or in an inline comment, or be passed with `--on-page-id`. The *Reviewer's note* after
+  it is free text and is not checked.
 - **Payload shape.** `event` is `COMMENT`, `APPROVE`, or `REQUEST_CHANGES`, `commit_id` is
   a 40-character sha, `body` is non-empty, and every inline comment has `path`, `line`,
   `side`, `body`, and a matched `start_line`/`start_side` pair when either is present.

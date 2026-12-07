@@ -154,12 +154,15 @@ def build_signoffs_body(
         if security_consent == "yes":
             rows.append(("Security review", "**GRANTED** — security +1"))
         else:
-            rows.append(("Security review", "**WITHHELD — not selected**"))
+            rows.append(("Security review", "**WITHHELD — not a trained security reviewer**"))
 
     if rows:
         lines = ["| Aspect | Status |", "|---|---|"]
         lines.extend(f"| {aspect} | {status} |" for aspect, status in rows)
         body = "\n".join(lines) + "\n"
+        # B22: a withheld row may name only findings the review carries.
+        if post_code and code_consent != "yes":
+            body += "\n🔴 **TD-001 · Finding(CR):** Return early when the input is empty.\n"
     else:
         body = "Findings reviewed.\n"
     if extra:
@@ -180,6 +183,7 @@ def run_verify(
     post_security="no",
     allow_reference=None,
     mode="guided",
+    on_page_id=None,
 ):
     cmd = [
         sys.executable,
@@ -204,6 +208,8 @@ def run_verify(
     ]
     for reference in allow_reference or []:
         cmd.extend(["--allow-reference", reference])
+    for ident in on_page_id or []:
+        cmd.extend(["--on-page-id", ident])
     return subprocess.run(cmd, capture_output=True, text=True, timeout=SUBPROCESS_TIMEOUT)
 
 
@@ -741,6 +747,9 @@ class TestVerify(unittest.TestCase):
             ("**WITHHELD**", r"QA row is WITHHELD with no reason"),
             ("**WITHHELD —**", r"QA row is WITHHELD with no reason"),
             ("**WITHHELD — not selected at Gate 2**", r"QA row gives no reason the author can act on"),
+            ("**WITHHELD — not selected at  Gate 2**", r"QA row gives no reason the author can act on"),
+            ("**WITHHELD** — not selected", r"QA row gives no reason the author can act on"),
+            ("**WITHHELD** — Unticked.", r"QA row gives no reason the author can act on"),
         ):
             with self.subTest(status=status):
                 body = build_signoffs_body(post_code=True, post_qa=True)
@@ -756,8 +765,31 @@ class TestVerify(unittest.TestCase):
             with self.subTest(status=status):
                 body = build_signoffs_body(post_code=True, post_qa=True)
                 body = body.replace("**WITHHELD — tests pending**", status)
+                body += "\n🔵 **TD-003 · Finding(CR):** Make the timeout configurable.\n"
                 result, _ = self._verify(body, qa_consent="no", post_code="yes", post_qa="yes")
                 self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_a_hold_names_only_findings_the_author_can_find(self):
+        """B22 (review of #266, AUTO-001): an identifier in a WITHHELD row must be on the page."""
+        hold = "**WITHHELD** — would like TD-004 (rename res to resp) addressed first"
+        body = build_signoffs_body(post_code=True, post_qa=True)
+        body = body.replace("**WITHHELD — tests pending**", hold)
+        result, _ = self._verify(body, qa_consent="no", post_code="yes", post_qa="yes")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertRegex(result.stderr, r"STOP:.*QA row names TD-004, which this review does not carry")
+
+        # Carried by an inline comment in this review, or on an earlier round's thread: fine.
+        comment = {"path": "merge.go", "line": 30, "side": "RIGHT",
+                   "body": "🔵 **TD-004 · Finding(CR):** Rename `res` to `resp`."}
+        result, _ = self._verify(body, comments=[comment], qa_consent="no", post_code="yes", post_qa="yes")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        result, _ = self._verify(body, qa_consent="no", post_code="yes", post_qa="yes", on_page_id=["TD-004"])
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+        # A ticket key in the reviewer's note is free text, not a held finding.
+        noted = body.replace(hold, "**WITHHELD** — *Reviewer's note:* LK-9021 needs to land first.")
+        result, _ = self._verify(noted, qa_consent="no", post_code="yes", post_qa="yes")
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_absent_aspect_cannot_have_consent(self):
         body = build_signoffs_body(post_code=True, post_qa=True, qa_consent="yes")

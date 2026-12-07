@@ -593,7 +593,13 @@ only in the Sign-offs table, never re-tiers the finding it names, and never adds
 `_Blocks:_` line. The next round re-checks what it named whatever the tier, because the
 ratchet keeps held findings. A typed reason carrying a sign-off marker is re-asked, since
 it would grant what it explains, and `verify` stops a reasonless row or the retired *not
-selected* wording.
+selected* wording and its variants. **A hold names only findings the author can find**: ones
+this review posts, or ones still open on an earlier round's thread. 6f never offers an omitted,
+dropped or held-out finding, and it re-asks an unknown identifier typed into Other. `verify`
+stops a row naming an identifier the review does not carry, unless it is passed with
+`--on-page-id`. **A held finding the author declined is not auto-resolved**: thread triage
+leaves it open for the invoker, as it does a declined 🔴. Both were found in review of #266
+(AUTO-001, AUTO-002).
 *Why:* the walk with Tom on 2026-12-07. A review posting only 🔵s with the approval withheld
 left the author unable to tell why, or how to earn it. The row read **WITHHELD — not selected
 at Gate 2**, which is tool jargon. The obvious fix, asking the reviewer to promote the finding

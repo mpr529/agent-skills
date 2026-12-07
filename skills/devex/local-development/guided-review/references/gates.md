@@ -600,7 +600,8 @@ than a surprise:
 The question's own text says reasons come on the next step, so they are not typed here.
 **Through a structured question tool**, which caps a question's options, ask the sign-offs as
 one multi-select question and the exits as a second, single-select question in the same
-prompt. Each is still its own slot.
+prompt. Each is still its own slot. Use your tool's own limits. Claude Code's allows 2 to 4
+options per question, plus an automatic **Other**, and up to 4 questions per prompt.
 
 Questions are safe here — ask anything and this exact gate returns.
 
@@ -724,7 +725,10 @@ and each row being asked marked *(your reasons below)*. Then ask one prompt:
   few words -- with the icon, the location and the one-line title in the description, plus the
   aspect when it is not this sign-off's own (*QA: empty range list not covered in CI*). **Sort
   by severity, then by identifier**, so every sign-off shows the same list in the same order.
-  Any finding may be a reason, whichever aspect raised it.
+  Any finding may be a reason, whichever aspect raised it, **as long as the author can find
+  it**: one that posts in this review, or one still open on an earlier round's thread. Never
+  offer a finding the walk omitted or dropped, or one whose aspect is held out of this post,
+  because a row naming it would point at nothing on the page.
 - **A saved note is its own option**, `Keep my note`, with the note as its description, and a
   saved finding says *(saved)* in its description. The tool cannot pre-tick, so what is saved
   has to be visible as text.
@@ -733,7 +737,9 @@ and each row being asked marked *(your reasons below)*. Then ask one prompt:
   still does not fit in the question text: *TD-005, TD-006 can be typed in Other.*
 - **Other is "Provide my own reasons"**, and the question text says so. Identifiers or slate
   numbers typed there count as picked findings, and the rest of the text is the note. Text in
-  any of one sign-off's Other boxes merges into that sign-off's reasons.
+  any of one sign-off's Other boxes merges into that sign-off's reasons. **An identifier that is
+  not among the findings on offer is not a reason**: show the prompt again, naming it, rather
+  than posting it or quietly dropping it. A ticket key in the note is just text.
 - **The last question repeats the exact table in its own text** and offers **Post the
   review**, **Return to sign-offs**, and **Ask or discuss — keep this gate open**.
 
@@ -764,4 +770,7 @@ they want it addressed now. A hold lets them say so, and it leaves the severity 
 
 **Record the result beside the ledger as a withhold record**: for each withheld sign-off, the
 finding identifiers and the note. Assembly writes it into the Sign-offs table. The payload
-utility still takes only the ledger, so the record never becomes a grant.
+utility still takes only the ledger, so the record never becomes a grant. `verify` stops a
+row that names a finding the review does not carry. Pass `--on-page-id` for each held finding
+that lives on an earlier round's thread
+([`posting-to-github.md`](posting-to-github.md#what-it-checks)).

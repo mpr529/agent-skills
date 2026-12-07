@@ -577,7 +577,13 @@ def _row_status(body: str, aspect: str) -> str | None:
 # sign-off. A bare **WITHHELD**, or the retired "not selected at Gate 2"
 # wording that says only that a box went unticked, fails closed.
 _WITHHELD_REASON_RE = re.compile(r"^\*\*WITHHELD(?:\*\*)?[ \t]*—(?P<reason>.*)$")
-_RETIRED_WITHHELD_RE = re.compile(r"not selected at Gate 2", re.IGNORECASE)
+# Matched against the whole reason, normalized: these say only that a box went
+# unticked, which tells the author nothing about how to earn the sign-off.
+_NON_REASON_RE = re.compile(
+    r"(?:not (?:selected|ticked|chosen|granted)|unticked|unselected|deselected)"
+    r"(?: at gate 2)?",
+)
+_HOLD_NOTE_RE = re.compile(r"\*Reviewer's note:\*", re.IGNORECASE)
 
 
 def _withheld_reason_errors(body: str, aspect_label: str) -> list[str]:
@@ -588,12 +594,50 @@ def _withheld_reason_errors(body: str, aspect_label: str) -> list[str]:
             f"{aspect_label} row is WITHHELD with no reason "
             "(expected **WITHHELD** — <reason>)",
         ]
-    if _RETIRED_WITHHELD_RE.search(status):
+    reason = re.sub(r"\s+", " ", match.group("reason")).strip(" \t*_.").lower()
+    if _NON_REASON_RE.fullmatch(reason):
         return [
             f"{aspect_label} row gives no reason the author can act on "
-            "('not selected at Gate 2' is retired: post the reason given at 6f)",
+            "('not selected at Gate 2' and its variants are retired: post the reason given at 6f)",
         ]
     return []
+
+
+def _withheld_reference_errors(
+    payload: dict[str, object],
+    on_page_ids: frozenset[str],
+) -> list[str]:
+    """A hold may name only findings the author can find.
+
+    Every identifier in a WITHHELD row's findings sentence (the part before any
+    *Reviewer's note:*, which is free text and may cite a ticket) must appear
+    elsewhere in this review -- the body outside that row, or an inline comment --
+    or be passed as on-page: a finding on an earlier round's thread.
+    """
+    body = str(payload.get("body", ""))
+    comments = payload.get("comments", [])
+    comment_text = "\n".join(
+        str(c.get("body", "")) for c in comments if isinstance(c, dict)
+    ) if isinstance(comments, list) else ""
+    errors: list[str] = []
+    for aspect_label in ("Code review", "QA", "Security review"):
+        row = re.search(
+            rf"^[ \t]*\|[ \t]*{re.escape(aspect_label)}[ \t]*\|[ \t]*\*\*WITHHELD[^\n]*$",
+            body,
+            re.IGNORECASE | re.MULTILINE,
+        )
+        if row is None:
+            continue
+        findings_part = _HOLD_NOTE_RE.split(row.group(0), maxsplit=1)[0]
+        elsewhere = body[: row.start()] + body[row.end():] + "\n" + comment_text
+        for ident in sorted(set(IDENTIFIER.findall(findings_part))):
+            if ident in on_page_ids or re.search(rf"\b{re.escape(ident)}\b", elsewhere):
+                continue
+            errors.append(
+                f"{aspect_label} row names {ident}, which this review does not carry "
+                "(a finding on an earlier round's thread is passed with --on-page-id)",
+            )
+    return errors
 
 
 def _payload_texts(payload):
@@ -1255,6 +1299,7 @@ def verify(
     post_security: bool,
     allowed_references: frozenset[str] = frozenset(),
     mode: str = "guided",
+    on_page_ids: frozenset[str] = frozenset(),
 ) -> list[str]:
     """Load a payload and return verification diagnostics."""
     if mode not in VALID_MODES:
@@ -1284,6 +1329,7 @@ def verify(
     errors = validate_payload(payload, allowed_references)
     if isinstance(payload, dict):
         errors.extend(validate_consent(payload, consent, present))
+        errors.extend(_withheld_reference_errors(payload, on_page_ids))
         if mode == "auto":
             errors.extend(validate_auto_mode(payload, consent, present))
     return errors
@@ -2011,6 +2057,14 @@ def build_parser() -> argparse.ArgumentParser:
         choices=sorted(VALID_MODES),
         default="guided",
     )
+    verify_parser.add_argument(
+        "--on-page-id",
+        action="append",
+        default=[],
+        metavar="ID",
+        help="A finding identifier a WITHHELD row may name although this review "
+             "does not carry it: one on an earlier round's thread. Repeat per id.",
+    )
 
     reply_parser = subparsers.add_parser(
         "verify-reply",
@@ -2208,6 +2262,7 @@ def main(argv: list[str] | None = None) -> int:
             args.post_security,
             frozenset(args.allow_reference),
             args.mode,
+            frozenset(args.on_page_id),
         )
         if errors:
             for message in errors:
