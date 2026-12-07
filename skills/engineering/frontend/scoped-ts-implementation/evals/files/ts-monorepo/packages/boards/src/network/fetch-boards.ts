@@ -1,10 +1,11 @@
 import { getSession } from "@scope/session";
+import { getServiceUrl } from "@workiva/environment";
 
 import type { BoardListResponse } from "../board.js";
 
 export async function fetchBoards(): Promise<BoardListResponse> {
-  const { accessToken, baseUrl } = await getSession();
-  const response = await fetch(`${baseUrl}/api/v1/boards`, {
+  const { accessToken } = await getSession();
+  const response = await fetch(`${getServiceUrl("config-ui")}/api/v1/boards`, {
     headers: { authorization: `Bearer ${accessToken}` },
   });
   if (!response.ok) {

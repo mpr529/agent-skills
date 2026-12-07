@@ -48,7 +48,7 @@ Try these in order and take the first that works. Skipping a tier is a review fi
 1. **Generated client or SDK** — mandatory wherever one exists for the service. If a generated client or a Workiva SDK (`@workiva/iam-sdk-ts`, `@workiva/messaging-sdk`, an Orval client under `network/**/generated/`, …) has a method for your operation, raw `fetch` is a violation. Check the package's `package.json`, existing `network/` factories, and Sourcegraph MCP before concluding none exists.
 2. **`fetch`** — only when no generated method exists. Say which transport you used when you report back.
 
-Both patterns below use `getSession()` as a stand-in for wherever the package defines its session; import from that module and use its own names.
+Resolve service base URLs with `getServiceUrl('<service-name>')` from `@workiva/environment`, not a hardcoded host or a URL read from the session; it gives `wk-local` support without extra wiring. Both patterns below use `getSession()` as a stand-in for wherever the package defines its session; import from that module and use its own names.
 
 ### Pattern 1 — client factory
 
@@ -76,13 +76,15 @@ Network files import the factory and call one client method each. Network calls 
 
 ### Pattern 2 — `fetch`
 ```ts
+import { getServiceUrl } from "@workiva/environment";
+
 import type { BoardListResponse } from "../board.js";
 
 export async function fetchBoards(): Promise<BoardListResponse> {
-  const { accessToken, baseUrl } = await getSession(); // the package's session accessor
+  const { accessToken } = await getSession(); // the package's session accessor
   const endpoint = "/api/v1/boards";
   const filter = "assigneeType eq 'user' or assigneeType eq 'group'";
-  const url = `${baseUrl}${endpoint}?${new URLSearchParams({ $filter: filter })}`;
+  const url = `${getServiceUrl("config-ui")}${endpoint}?${new URLSearchParams({ $filter: filter })}`;
 
   const response = await fetch(url, {
     headers: { authorization: `Bearer ${accessToken}` },
