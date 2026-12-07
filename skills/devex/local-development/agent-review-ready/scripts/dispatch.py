@@ -123,6 +123,19 @@ def resolve_claude(claude):
     return [os.path.abspath(exe)] + claude[1:] if exe else None
 
 
+def manual_mode_problem(claude):
+    """Returns why this claude can't start workers in manual mode, or None. An older Claude Code rejects
+    `--permission-mode manual` and exits at once, which would leave each claimed job without a reviewer."""
+    try:
+        proc = subprocess.run(claude[:1] + ["--help"], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return "could not run %s --help (%s)" % (claude[0], exc)
+    if '"manual"' not in (proc.stdout or ""):
+        return ("%s does not accept --permission-mode manual; workers need Claude Code 2.1.283 or later"
+                % claude[0])
+    return None
+
+
 def stop_on_sigterm(signum, frame):
     raise SystemExit(143)  # unwinds through main's finally, so the watcher is stopped too
 
@@ -268,6 +281,10 @@ def main(argv=None):
     resolved = resolve_claude(claude)
     if not resolved:
         log("--claude: %s not found on PATH; workers could not start" % claude[0])
+        return 1
+    problem = manual_mode_problem(resolved)
+    if problem:
+        log(problem)
         return 1
     d = Dispatcher(os.path.join(cfg.state_dir, SEEN_FILE), workdir, args.layout, resolved, args.dry_run)
     if args.stdin:

@@ -119,15 +119,21 @@ def test_workdir_with_spaces_is_quoted(env, dispatch):
     assert env.osascript_calls() == []
 
 
-def fake_claude(env):
-    """A `claude` on PATH, so main can resolve it to an absolute path."""
+def fake_claude(env, modes='"acceptEdits", "auto", "bypassPermissions", "manual"'):
+    """A `claude` on PATH, so main can resolve it to an absolute path. Its --help lists the given permission modes."""
     bindir = env.tmp / "claude-bin"
     bindir.mkdir(exist_ok=True)
     exe = bindir / "claude"
-    exe.write_text("#!/bin/sh\nexit 0\n")
+    exe.write_text("#!/bin/sh\necho '  --permission-mode <mode>  (choices: %s)'\n" % modes)
     exe.chmod(0o755)
     env.mp.setenv("PATH", os.pathsep.join([str(bindir), os.environ["PATH"]]))
     return str(exe)
+
+
+def watcher_popen(dispatch, monkeypatch, proc):
+    """Replace only the watch.py --loop child; other subprocesses (claude --help) still run."""
+    real = dispatch.subprocess.Popen
+    monkeypatch.setattr(dispatch.subprocess, "Popen", lambda cmd, *a, **kw: proc if "--loop" in cmd else real(cmd, *a, **kw))
 
 
 def run_main(dispatch, env, *args, stdin=""):
@@ -246,7 +252,7 @@ def test_watcher_stopped_when_dispatcher_crashes(env, dispatch, monkeypatch):
             return -15
 
     proc = FakeProc()
-    monkeypatch.setattr(dispatch.subprocess, "Popen", lambda *a, **kw: proc)
+    watcher_popen(dispatch, monkeypatch, proc)
 
     def boom(self, stream):
         raise OSError("disk full")
@@ -307,7 +313,7 @@ def test_sigterm_stops_watcher(env, dispatch, monkeypatch):
             return -15
 
     proc = FakeProc()
-    monkeypatch.setattr(dispatch.subprocess, "Popen", lambda *a, **kw: proc)
+    watcher_popen(dispatch, monkeypatch, proc)
     monkeypatch.setattr(dispatch.Dispatcher, "run", lambda self, stream: os.kill(os.getpid(), signal.SIGTERM))
     old = signal.getsignal(signal.SIGTERM)
     fake_claude(env)
@@ -331,7 +337,7 @@ def test_watcher_lock_exit_is_logged(env, dispatch, monkeypatch):
         def wait(self, timeout=None):
             return 3
 
-    monkeypatch.setattr(dispatch.subprocess, "Popen", lambda *a, **kw: FakeProc())
+    watcher_popen(dispatch, monkeypatch, FakeProc())
     fake_claude(env)
     config = env.config()
     dispatch.DEFAULT_CONFIG = config
@@ -339,3 +345,20 @@ def test_watcher_lock_exit_is_logged(env, dispatch, monkeypatch):
     with contextlib.redirect_stderr(err):
         assert dispatch.main(["--config", config, "--workdir", str(env.tmp)]) == 3
     assert "watch.lock" in err.getvalue()
+
+
+def test_refuses_claude_without_manual_mode(env, dispatch):
+    lines = loop_job_lines(env)
+    fake_claude(env)
+    import sys
+    out, err = io.StringIO(), io.StringIO()
+    config = env.config()
+    dispatch.DEFAULT_CONFIG = config
+    fake_claude(env, modes='"acceptEdits", "default", "plan"')
+    old, sys.stdin = sys.stdin, io.StringIO("\n".join(lines))
+    try:
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = dispatch.main(["--stdin", "--dry-run", "--workdir", str(env.tmp), "--config", config])
+    finally:
+        sys.stdin = old
+    assert code == 1 and "manual" in err.getvalue() and out.getvalue() == ""
