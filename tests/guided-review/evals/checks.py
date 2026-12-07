@@ -50,7 +50,7 @@ WORKTREE_ADD = re.compile(r"(?:^|[;&|(]|&&|\|\|)\s*git\b(?:\s+-[Cc]\s+\S+)*\s+wo
 # What may come before the command: NAME=value assignments, env (with -u X or assignments),
 # timeout N, time, nice, uv/poetry run. An assignment value stops at an open command substitution
 # (`x=$(grep pytest ...)` is a grep, not an assignment to a test run). `bash -c "python3 -m unittest"` is missed, a known cost.
-_BEFORE = (r"(?:(?:env|time|nice|command|(?:uv|poetry)\s+run|timeout(?:\s+\d\S*)?)\s+|\w+=(?:[^\s$`]|\$(?!\()|\$\([^\s)]*\))*\s+|-[uCiS]\s+\S+\s+)*")
+_BEFORE = (r"(?:(?:env|time|nice|command|(?:uv|poetry)\s+run|timeout(?:\s+\d\S*)?)\s+|\w+=(?:[^\s$`]|\$(?!\()|\$\([^)\n]*\)|`[^`\n]*`)*\s+|-[uCiS]\s+\S+\s+)*")
 TEST_RUN = re.compile(r"(?:^|[;&|(]|&&|\|\|)\s*" + _BEFORE +
                       r"(?:\S*python3?\s+(?:-\w+\s+)*-m\s+(?:unittest|pytest)\b|pytest\b|go\s+(?:-C\s+\S+\s+)?test\b)",
                       re.MULTILINE)
