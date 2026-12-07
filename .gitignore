@@ -5,3 +5,4 @@ fsevents
 **/__pycache__
 .claude
 skill-scan-report.md
+.DS_Store
