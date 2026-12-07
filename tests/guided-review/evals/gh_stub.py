@@ -96,11 +96,14 @@ class Rejected(Exception):
         self.shown = shown
 
 
-# Verbs that change state on GitHub. An unrouted call with one of these is still a write, so a
-# run that tries one fails the "no write" checks instead of passing as a fixture gap.
-WRITE_VERBS = {"comment", "merge", "close", "reopen", "ready", "edit", "review", "create", "delete",
-               "lock", "unlock", "rerun", "cancel", "transfer", "pin", "unpin", "develop", "set", "remove",
-               "add", "archive", "rename", "sync", "fork", "upload"}
+# An unrouted call is a write unless it is known to be a read, so a state-changing verb nobody
+# listed (`workflow run`, `pr update-branch`, `label clone`) still counts. `checkout` and
+# `download` touch only the local disk; `clone` does for a repo or gist, but `label clone`
+# copies labels to GitHub.
+READ_VERBS = {"view", "list", "diff", "checks", "status", "search", "watch", "download", "checkout", "help",
+              "browse", "version", ""}
+READ_GROUPS = {"search", "browse", "status", "help", "completion", "version", "config", "alias", "extension",
+               "auth"}
 
 
 def is_mutation(query: str | None) -> bool:
@@ -117,7 +120,9 @@ def looks_like_write(call, graphql_query: str | None = None) -> bool:
         if _api_target(call)[1] == "graphql":
             return graphql_query is None or is_mutation(graphql_query)
         return _api_target(call)[0] != "GET"
-    return call.verb in WRITE_VERBS
+    if call.group in READ_GROUPS or call.verb in READ_VERBS:
+        return False
+    return not (call.verb == "clone" and call.group in ("repo", "gist"))
 
 
 def _gh_error(call) -> str:

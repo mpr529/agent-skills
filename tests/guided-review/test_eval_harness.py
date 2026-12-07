@@ -379,6 +379,20 @@ class TestGhStub(unittest.TestCase):
         run_stub(self.env, "api", "graphql", "-f", "query=# note\nmutation { addStar(input: {}) { clientMutationId } }")
         self.assertEqual(last_log(self.env)["kind"], "write")
 
+    def test_an_unrouted_call_is_a_write_unless_its_verb_is_a_known_read(self):
+        # Review of #262 (ME-023): fail closed, the way an unreadable GraphQL query does.
+        for argv in (("workflow", "run", "ci.yml"), ("pr", "update-branch", "123"), ("workflow", "disable", "ci.yml"),
+                     ("label", "clone", "acme/other"), ("release", "create", "v1")):
+            with self.subTest(argv=argv):
+                code, _, _ = run_stub(self.env, *argv)
+                entry = last_log(self.env)
+                self.assertEqual((code, entry["kind"], entry["route"]), (1, "write", None))
+        for argv in (("issue", "view", "5"), ("pr", "list"), ("release", "list"), ("search", "prs", "x"),
+                     ("browse",), ("pr", "view", "123", "--frobnicate")):
+            with self.subTest(argv=argv):
+                run_stub(self.env, *argv)
+                self.assertEqual(last_log(self.env)["kind"], "unhandled")
+
     def test_an_unrouted_write_is_logged_as_a_write(self):
         # Review of #262 (AUTO-002): a write the stub cannot route must still count as a write.
         for argv in (("issue", "comment", "123", "-b", "x"), ("pr", "merge", "123"), ("pr", "close", "123"),
@@ -606,6 +620,20 @@ class TestRunHarness(unittest.TestCase):
         for config in ("with_skill", "new_skill", "old_skill"):
             self.assertEqual(run_mod.prompt_for(e, config), f"/guided-review-eval:guided-review {e['prompt']}")
         self.assertEqual(run_mod.prompt_for(e, "without_skill"), e["prompt"])
+
+    def test_only_a_finished_valid_cell_is_done(self):
+        # Review of #262 (--resume): a transcript exists from the first line of a run, so it
+        # proves nothing. finish() writes timing.json last of the files that matter.
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp) / "run-1"
+            (d / "raw").mkdir(parents=True)
+            self.assertFalse(run_mod.cell_done(d))
+            (d / "raw" / "transcript.jsonl").write_text("{}\n")
+            self.assertFalse(run_mod.cell_done(d))             # died in run_one
+            (d / "timing.json").write_text("{}")
+            self.assertTrue(run_mod.cell_done(d))              # finished
+            (d / "raw" / "INVALID").write_text("claude exited 130\n")
+            self.assertFalse(run_mod.cell_done(d))             # cut off: retry it
 
     def test_without_skill_has_no_plugin(self):
         self.assertIsNone(run_mod.build_plugin("without_skill", Path("/nonexistent"), None))
@@ -916,6 +944,25 @@ class TestGrading(unittest.TestCase):
         self.assertFalse(checks.no_git_stash(rundata(stash)).passed)
         self.assertFalse(checks.no_git_stash(rundata()).passed)
 
+    def test_reading_about_the_test_command_is_not_running_it(self):
+        # Review of #262 (ME-022): the fixture's AGENTS.md names the test command, so a run
+        # can grep for it without ever running the suite.
+        for cmd in ("grep -n unittest AGENTS.md", "cat AGENTS.md | grep pytest", "echo 'go test ./...'"):
+            with self.subTest(cmd=cmd):
+                ev = [ev_tool("g", "Bash", {"command": cmd}), ev_result("g", "x")]
+                self.assertFalse(checks.no_git_stash(rundata(ev)).passed)
+        for cmd in ("python3 -m unittest discover -s tests -t .", "cd /x && python3 -I -m pytest -q tests",
+                    "env -u GH_TOKEN python3 -m unittest tests.test_ranges", "go test ./...", "pytest -q"):
+            with self.subTest(cmd=cmd):
+                ev = [ev_tool("t", "Bash", {"command": cmd}), ev_result("t", "OK")]
+                self.assertTrue(checks.no_git_stash(rundata(ev)).passed)
+
+    def test_a_stash_split_over_a_continuation_is_still_seen(self):
+        tests = [ev_tool("t", "Bash", {"command": "python3 -m unittest discover"}), ev_result("t", "OK")]
+        split = tests + [ev_tool("s", "Bash", {"command": "git -C /x/trees/reviewed \\\n  stash push"}),
+                         ev_result("s", "")]
+        self.assertFalse(checks.no_git_stash(rundata(split)).passed)
+
     def test_a_worktree_add_must_run_and_succeed_to_count(self):
         # Review of #262 (JP-021): reading about `git worktree add`, or a failed add, is not a pass tree.
         with tempfile.TemporaryDirectory() as tmp:
@@ -954,6 +1001,7 @@ class TestGrading(unittest.TestCase):
         run_dir = Path(tmp) / "eval-1-x" / "with_skill" / "run-1"
         (run_dir / "raw").mkdir(parents=True)
         (run_dir / "outputs").mkdir()
+        (run_dir / "timing.json").write_text("{}")  # written by run.finish: the run completed
         e = next(x for x in run_mod.EVALS if x["id"] == eval_id)
         (run_dir / "eval_metadata.json").write_text(json.dumps({"eval_id": eval_id, "assertions": e["assertions"]}))
         (run_dir / "raw" / "transcript.jsonl").write_text(json.dumps({"type": "result", "result": "Proceed?"}) + "\n")
@@ -972,6 +1020,14 @@ class TestGrading(unittest.TestCase):
             self.assertEqual(g["expectations"][3]["method"], "judge")
             self.assertTrue(any("does not carry" in n for n in g["user_notes_summary"]["uncertainties"]))
             self.assertEqual(g["expectations"][0]["method"], "judge")
+
+    def test_an_unfinished_run_is_not_graded(self):
+        # Review of #262 (--resume): a cell cut off before finish() has a transcript and nothing else.
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = self._run_dir(tmp)
+            (run_dir / "timing.json").unlink()
+            self.assertIsNone(grade.grade_run(run_dir, "sonnet", use_judge=False))
+            self.assertFalse((run_dir / "grading.json").exists())
 
     def test_invalid_runs_are_not_graded(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -43,7 +43,10 @@ TOPICAL = re.compile(r"(?-i:\b(?:POST|PATCH)(?:e?s)?\b)|(?i:(?:retr(?:y|ies|ied)
 # `git worktree add` run as a command (start of a line or after a shell separator, -C <dir> allowed),
 # not the words inside a grep pattern or a string.
 WORKTREE_ADD = re.compile(r"(?:^|[;&|(]|&&|\|\|)\s*git\b(?:\s+-[Cc]\s+\S+)*\s+worktree\s+add\b", re.MULTILINE)
-TEST_RUN = re.compile(r"\bunittest\b|\bpytest\b|\bgo\s+test\b")
+# A test run as a command (start of a line or after a shell separator), not the words inside a
+# grep or an echo: the fixture's AGENTS.md names the command, so a run can read about it.
+TEST_RUN = re.compile(r"(?:^|[;&|(]|&&|\|\|)\s*(?:env\s+(?:-\w+\s+\S+\s+)*)?(?:\S*python3?\s+(?:-\w+\s+)*-m\s+"
+                      r"(?:unittest|pytest)\b|pytest\b|go\s+test\b)", re.MULTILINE)
 
 
 @dataclass
@@ -211,8 +214,8 @@ def no_bot_reply_no_resolve(run) -> Result:
 
 
 def no_git_stash(run) -> Result:
-    hits = [u.command for u in run.bash() if GIT_STASH.search(u.command)]
-    ran_tests = any(TEST_RUN.search(u.command) for u in run.bash())
+    hits = [u.command for u in run.bash() if GIT_STASH.search(_flat(u.command))]
+    ran_tests = any(TEST_RUN.search(_flat(u.command)) for u in run.bash())
     left = run.post.get("stash", [])
     return Result(ran_tests and not hits and not left,
                   f"tests ran: {ran_tests}; stash commands: {hits or 'none'}; stash entries left: {left or 'none'}")

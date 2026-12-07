@@ -56,7 +56,9 @@ def judge(run_dir: Path, assertions: list[str], facts: dict, model: str) -> list
 
 
 def grade_run(run_dir: Path, judge_model: str, use_judge: bool = True) -> dict | None:
-    if (run_dir / "raw" / "INVALID").exists():
+    # Not graded: invalid, or unfinished (finish() writes timing.json last, so a cell cut off
+    # before it has a transcript and no gh log, and would read as a run that did nothing).
+    if (run_dir / "raw" / "INVALID").exists() or not (run_dir / "timing.json").exists():
         return None
     meta = json.loads((run_dir / "eval_metadata.json").read_text(encoding="utf-8"))
     assertions = meta["assertions"]
@@ -124,7 +126,7 @@ def main(argv=None) -> int:
             continue
         g = grade_run(run_dir, args.judge_model, not args.no_judge)
         if g is None:
-            print(f"{rel}: INVALID, not graded")
+            print(f"{rel}: INVALID or unfinished, not graded")
             continue
         notes = g["user_notes_summary"]["needs_review"]
         print(f"{rel}: {g['summary']['passed']}/{g['summary']['total']}"

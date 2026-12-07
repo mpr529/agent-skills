@@ -104,7 +104,9 @@ collapse:
 
 `run.py` behavior:
 - it refuses more than 10 runs without `--yes`;
-- it skips runs that already have a transcript, and `--force` reruns them (`grade.py` likewise skips graded runs);
+- it skips cells that finished and were valid, and reruns one that was cut off, died early or is marked
+  INVALID (`--force` reruns everything; `grade.py` likewise skips graded runs, and never grades an
+  unfinished one);
 - it keeps sandboxes only with `--keep-sandboxes`.
 
 `grade.py --no-judge` grades only the mechanical assertions, which is useful while fixing the
