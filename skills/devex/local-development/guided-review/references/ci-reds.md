@@ -1,7 +1,7 @@
 # Red CI checks: classify, re-run, track
 
-Read at [setup](SKILL.md#1-set-up-once-for-every-aspect) when a check is red -- the
-classification goes in [the brief](SKILL.md#the-brief), so it has to be settled before
+Read at [setup](../SKILL.md#1-set-up-once-for-every-aspect) when a check is red -- the
+classification goes in [the brief](../SKILL.md#the-brief), so it has to be settled before
 anything is dispatched, not at Gate 1. **The re-run offer is still Gate 1's**, because it
 needs the human and it needs the matrix.
 

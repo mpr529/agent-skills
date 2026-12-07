@@ -14,4 +14,6 @@ pyyaml==6.0.2`, then `python3 -m pytest tests/guided-review -q -n 4 --dist works
 those packages, `python3 -m unittest discover -s tests/guided-review` runs the same tests
 serially in about 80s, but never exercises the parallel path. Never edit `check.py` to turn a
 red run green; change the skill, or change `invariants.md` and `check.py` together.
-Every `.md` file here must be in `SKILL.md`'s layer table, so do not add files casually.
+Supporting markdown lives in `references/` (aspect files in `references/aspects/`); only `SKILL.md`
+sits at the skill root. Every `.md` file in `references/` must be in `SKILL.md`'s layer table, so
+do not add files casually.

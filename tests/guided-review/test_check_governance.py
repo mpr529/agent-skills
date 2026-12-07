@@ -47,6 +47,15 @@ def _load_check_module():
     return module
 
 
+def _p(root, rel):
+    """Real path under `root` of a skill file named by its logical name.
+
+    The mapping is check.py's own `phys`, so there is one place that knows
+    markdown other than SKILL.md lives in references/.
+    """
+    return _load_check_module().phys(str(rel), root)
+
+
 def _run_check(skill_dir, *, scenarios_path=None, verbose=True, run_f14=False):
     env = dict(os.environ)
     env["PYTHONDONTWRITEBYTECODE"] = "1"  # never write a .pyc into the tree check.py reads
@@ -369,7 +378,7 @@ class TestF17WatermarkGovernance(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             skill_copy = Path(tmp) / "guided-review"
             _copy_skill(skill_copy)
-            posting_copy = skill_copy / "posting-to-github.md"
+            posting_copy = _p(skill_copy, "posting-to-github.md")
             original = posting_copy.read_text(encoding="utf-8")
             mutated = original.replace(
                 'assemble --mode auto \\\n'
@@ -391,7 +400,7 @@ class TestF17WatermarkGovernance(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             skill_copy = Path(tmp) / "guided-review"
             _copy_skill(skill_copy)
-            posting_copy = skill_copy / "posting-to-github.md"
+            posting_copy = _p(skill_copy, "posting-to-github.md")
             original = posting_copy.read_text(encoding="utf-8")
             mutated = original.replace(
                 "gh pr comment <n> --body-file $REVIEW_DIR/post-body.watermarked.md",
@@ -408,7 +417,7 @@ class TestF17WatermarkGovernance(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             skill_copy = Path(tmp) / "guided-review"
             _copy_skill(skill_copy)
-            posting_copy = skill_copy / "posting-to-github.md"
+            posting_copy = _p(skill_copy, "posting-to-github.md")
             original = posting_copy.read_text(encoding="utf-8")
             mutated = original.replace(
                 "gh pr comment <n> --body-file $REVIEW_DIR/post-body.watermarked.md",
@@ -425,7 +434,7 @@ class TestF17WatermarkGovernance(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             skill_copy = Path(tmp) / "guided-review"
             _copy_skill(skill_copy)
-            posting_copy = skill_copy / "posting-to-github.md"
+            posting_copy = _p(skill_copy, "posting-to-github.md")
             original = posting_copy.read_text(encoding="utf-8")
             mutated = original.replace(
                 '-X POST -f body="$(cat $REVIEW_DIR/post-body.watermarked.md)" \\\n'
@@ -507,7 +516,7 @@ class TestF4OnePostingMoment(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             skill_copy = Path(tmp) / "guided-review"
             _copy_skill(skill_copy)
-            target = skill_copy / rel
+            target = _p(skill_copy, rel)
             original = target.read_text(encoding="utf-8")
             mutated = mutate(original)
             self.assertNotEqual(original, mutated, "fixture assumption moved")
@@ -572,7 +581,7 @@ class TestF4OnePostingMoment(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             skill_copy = Path(tmp) / "guided-review"
             _copy_skill(skill_copy)
-            (skill_copy / "early-post.md").write_text("# Posting part of a pass early\n", encoding="utf-8")
+            (_p(skill_copy, "early-post.md")).write_text("# Posting part of a pass early\n", encoding="utf-8")
             result = _run_check(skill_copy)
         assert_check_fails(self, result, "F4", r"early-post\.md is back")
 
@@ -585,7 +594,7 @@ class TestE10SharedTempPaths(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             skill_copy = Path(tmp) / "guided-review"
             _copy_skill(skill_copy)
-            target = skill_copy / rel
+            target = _p(skill_copy, rel)
             original = target.read_text(encoding="utf-8")
             mutated = mutate(original)
             self.assertNotEqual(original, mutated, "fixture assumption moved")
@@ -660,12 +669,79 @@ class TestRoundThreePins(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             skill_copy = Path(tmp) / "guided-review"
             _copy_skill(skill_copy)
-            target = skill_copy / rel
+            target = _p(skill_copy, rel)
             original = target.read_text(encoding="utf-8")
             mutated = mutate(original)
             self.assertNotEqual(original, mutated, "fixture assumption moved")
             target.write_text(mutated, encoding="utf-8")
             return _run_check(skill_copy)
+
+    def _check_with_stray_file(self, rel):
+        with tempfile.TemporaryDirectory() as tmp:
+            skill_copy = Path(tmp) / "guided-review"
+            _copy_skill(skill_copy)
+            stray = skill_copy / rel
+            stray.parent.mkdir(parents=True, exist_ok=True)
+            stray.write_text("# Left behind by a branch cut before the move\n", encoding="utf-8")
+            return _run_check(skill_copy)
+
+    def test_markdown_beside_skill_md_fails_a6(self):
+        # Review of #259 (ME-003): the stray-file rule had no committed test.
+        assert_check_fails(self, self._check_with_stray_file("stray.md"), "A6",
+                           r"stray\.md is outside references/")
+
+    def test_markdown_in_a_leftover_subdirectory_fails_a6(self):
+        # Review of #259 (AUTO-002): a root-level aspects/ is how a branch cut before
+        # the move would land, and a root-only glob misses it.
+        assert_check_fails(self, self._check_with_stray_file("aspects/stray.md"), "A6",
+                           r"aspects/stray\.md is outside references/")
+
+    def test_a_listed_file_moved_back_to_the_root_fails_a6_without_a_traceback(self):
+        # Review of #259 (ME-009): the invariant promises an A6 message, not a crash.
+        with tempfile.TemporaryDirectory() as tmp:
+            skill_copy = Path(tmp) / "guided-review"
+            _copy_skill(skill_copy)
+            (skill_copy / "references" / "setup.md").rename(skill_copy / "setup.md")
+            result = _run_check(skill_copy)
+        assert_check_fails(self, result, "A6", r"setup\.md is outside references/")
+        self.assertNotIn("Traceback", result.stdout + result.stderr)
+
+    def test_run_check_reports_only_missing_skill_markdown_as_a6(self):
+        # Review of #259 (ME-011): a missing script or fixture is a check bug, not a placement bug.
+        check = _load_check_module()
+
+        def reading(path):
+            def fn(_r):
+                Path(path).read_text(encoding="utf-8")
+            fn.__name__ = "check_probe"
+            return fn
+
+        report = check.Report(set())
+        check.run_check(report, reading(check.SKILL / "references" / "zz-missing.md"))
+        self.assertEqual(1, len(report.fails), report.fails)
+        self.assertRegex(report.fails[0], r"A6 check_probe cannot read references/zz-missing\.md")
+        self.assertIn("rest of that check did not run", report.fails[0])
+        for outside in (check.SKILL / "scripts" / "zz_missing.py", HERE / "zz_missing.json"):
+            with self.subTest(path=outside.name):
+                with self.assertRaises(FileNotFoundError):
+                    check.run_check(check.Report(set()), reading(outside))
+
+    def test_markdown_fixture_under_evals_is_not_a_stray(self):
+        # Review of #259 (ME-008): eval inputs are not skill content, so A6 leaves them be.
+        result = self._check_with_stray_file("evals/files/pr-1/notes.md")
+        assert_check_ran(self, result)
+        self.assertNotRegex(result.stdout, r"(?m)^\s*FAIL\s+A6\b", result.stdout)
+
+    def test_markdown_elsewhere_under_evals_is_still_a_stray(self):
+        # Review of #259 (jeffrudnick-wk): only evals/files/ is exempt.
+        assert_check_fails(self, self._check_with_stray_file("evals/notes.md"), "A6",
+                           r"evals/notes\.md is outside references/")
+
+    def test_a_link_to_a_missing_reference_fails_a7(self):
+        # links() resolves from the real location, so a dangling target must still be reported.
+        result = self._check_mutated(
+            "setup.md", lambda text: text.replace("](workflow.md", "](no-such-file.md", 1))
+        assert_check_fails(self, result, "A7", r"setup\.md:\d+ -> no-such-file\.md \(no such file\)")
 
     def test_activation_model_agrees_with_the_session_description_rule(self):
         # AUTO-003 follow-up: the executable model returned True for eval 4's exact
@@ -744,7 +820,7 @@ class TestPostAuditChecks(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         skill_copy = Path(tmp.name) / "guided-review"
         _copy_skill(skill_copy)
-        target = skill_copy / rel
+        target = _p(skill_copy, rel)
         original = target.read_text(encoding="utf-8")
         self.assertIn(old, original, f"fixture assumption about {rel} moved")
         target.write_text(original.replace(old, new, 1), encoding="utf-8")
@@ -932,7 +1008,9 @@ class TestE12ClaimGuard(unittest.TestCase):
         for path in sorted(SKILL_SRC.rglob("*.md")):
             text = path.read_text(encoding="utf-8")
             for i in range(text.count(self.GUARD)):
-                yield path.relative_to(SKILL_SRC).as_posix(), i
+                name = _load_check_module().logical(path, SKILL_SRC)
+                if name is not None:  # AGENTS.md and evals/ are outside the skill's own text
+                    yield name, i
 
     def test_each_unguarded_claim_recipe_fails_e12(self):
         recipes = list(self._recipes())
@@ -943,7 +1021,7 @@ class TestE12ClaimGuard(unittest.TestCase):
                 with tempfile.TemporaryDirectory() as tmp:
                     skill_copy = Path(tmp) / "guided-review"
                     _copy_skill(skill_copy)
-                    target = skill_copy / rel
+                    target = _p(skill_copy, rel)
                     text = target.read_text(encoding="utf-8")
                     idx = -1
                     for _ in range(nth + 1):
@@ -961,7 +1039,7 @@ def _assert_pin_goes_red_when_its_text_is_removed(tc, cid, rel, pattern, meaning
     with tempfile.TemporaryDirectory() as tmp:
         skill_copy = Path(tmp) / "guided-review"
         _copy_skill(skill_copy)
-        target = skill_copy / rel
+        target = _p(skill_copy, rel)
         text = target.read_text(encoding="utf-8")
         match = re.search(pattern, text, re.S)
         tc.assertIsNotNone(match, "pin does not match the unmutated skill")
