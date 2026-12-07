@@ -119,8 +119,22 @@ def test_workdir_with_spaces_is_quoted(env, dispatch):
     assert env.osascript_calls() == []
 
 
+def fake_claude(env):
+    """A `claude` on PATH, so main can resolve it to an absolute path."""
+    bindir = env.tmp / "claude-bin"
+    bindir.mkdir(exist_ok=True)
+    exe = bindir / "claude"
+    exe.write_text("#!/bin/sh\nexit 0\n")
+    exe.chmod(0o755)
+    env.mp.setenv("PATH", os.pathsep.join([str(bindir), os.environ["PATH"]]))
+    return str(exe)
+
+
 def run_main(dispatch, env, *args, stdin=""):
     import sys
+    fake_claude(env)
+    clean = env.tmp / "clean-workdir"  # never the repo cwd, whose own .claude settings would leak into the check
+    clean.mkdir(exist_ok=True)
     out, err = io.StringIO(), io.StringIO()
     old = sys.stdin
     sys.stdin = io.StringIO(stdin)
@@ -128,7 +142,7 @@ def run_main(dispatch, env, *args, stdin=""):
         config = env.config()
         dispatch.DEFAULT_CONFIG = config  # workers use the default config, so main refuses any other path
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = dispatch.main(list(args) + ["--config", config])
+            code = dispatch.main(["--workdir", str(clean)] + list(args) + ["--config", config])
     finally:
         sys.stdin = old
     return code, out.getvalue(), err.getvalue()
@@ -145,8 +159,7 @@ def test_refuses_claude_without_prompts(env, dispatch, claude):
     assert code == 1 and "--claude" in err
 
 
-@pytest.mark.parametrize("claude", ["claude", "/opt/homebrew/bin/claude", "claude --model opus --verbose",
-                                    "claude --model=opus"])
+@pytest.mark.parametrize("claude", ["claude", "claude --model opus --verbose", "claude --model=opus"])
 def test_accepts_claude_allowlist(env, dispatch, claude):
     code, _, err = run_main(dispatch, env, "--stdin", "--claude", claude)
     assert code == 0, err
@@ -238,6 +251,7 @@ def test_watcher_stopped_when_dispatcher_crashes(env, dispatch, monkeypatch):
     def boom(self, stream):
         raise OSError("disk full")
     monkeypatch.setattr(dispatch.Dispatcher, "run", boom)
+    fake_claude(env)
     config = env.config()
     dispatch.DEFAULT_CONFIG = config
     with pytest.raises(OSError):
@@ -251,3 +265,77 @@ def test_pr_url_logged_escaped(env, dispatch):
     with contextlib.redirect_stderr(err):
         make(dispatch, env).handle_line(json.dumps(dict(job, pr_url="x\x1b[2Jfake\nline")))
     assert "\x1b" not in err.getvalue() and err.getvalue().count("\n") == 1
+
+
+def test_worker_runs_claude_by_absolute_path(env, dispatch):
+    """A shell alias or function named claude must not add flags, so the pane gets the resolved path."""
+    lines = loop_job_lines(env)
+    code, out, err = run_main(dispatch, env, "--stdin", "--dry-run", stdin="\n".join(lines))
+    assert code == 0, err
+    argv = shlex.split(out.strip().split(" && ", 1)[1])
+    assert argv[0] == str(env.tmp / "claude-bin" / "claude")
+
+
+def test_tilde_claude_path_is_expanded(env, dispatch):
+    exe = fake_claude(env)
+    env.mp.setenv("HOME", str(env.tmp))
+    assert dispatch.resolve_claude(["~/claude-bin/claude", "--verbose"]) == [exe, "--verbose"]
+
+
+def test_refuses_claude_that_does_not_resolve(env, dispatch):
+    code, _, err = run_main(dispatch, env, "--stdin", "--claude", str(env.tmp / "nope" / "claude"))
+    assert code == 1 and "not found" in err
+
+
+def test_prompt_retries_transient_next_job_failure(dispatch):
+    assert "exits 4" in dispatch.worker_prompt("abc")
+
+
+def test_sigterm_stops_watcher(env, dispatch, monkeypatch):
+    import signal
+    class FakeProc:
+        stdout = iter(["x"])
+        terminated = False
+
+        def poll(self):
+            return -15 if self.terminated else None
+
+        def terminate(self):
+            self.terminated = True
+
+        def wait(self, timeout=None):
+            return -15
+
+    proc = FakeProc()
+    monkeypatch.setattr(dispatch.subprocess, "Popen", lambda *a, **kw: proc)
+    monkeypatch.setattr(dispatch.Dispatcher, "run", lambda self, stream: os.kill(os.getpid(), signal.SIGTERM))
+    old = signal.getsignal(signal.SIGTERM)
+    fake_claude(env)
+    config = env.config()
+    dispatch.DEFAULT_CONFIG = config
+    try:
+        with pytest.raises(SystemExit) as exc:
+            dispatch.main(["--config", config, "--workdir", str(env.tmp)])
+    finally:
+        signal.signal(signal.SIGTERM, old)
+    assert exc.value.code == 143 and proc.terminated
+
+
+def test_watcher_lock_exit_is_logged(env, dispatch, monkeypatch):
+    class FakeProc:
+        stdout = iter([])
+
+        def poll(self):
+            return 3
+
+        def wait(self, timeout=None):
+            return 3
+
+    monkeypatch.setattr(dispatch.subprocess, "Popen", lambda *a, **kw: FakeProc())
+    fake_claude(env)
+    config = env.config()
+    dispatch.DEFAULT_CONFIG = config
+    err = io.StringIO()
+    with contextlib.redirect_stderr(err):
+        assert dispatch.main(["--config", config, "--workdir", str(env.tmp)]) == 3
+    assert "watch.lock" in err.getvalue()

@@ -20,6 +20,8 @@ import json
 import os
 import re
 import shlex
+import shutil
+import signal
 import subprocess
 import sys
 
@@ -77,7 +79,8 @@ def load_watch():
 
 def worker_prompt(job_id):
     return ("Handle agent-review-ready job %s with the agent-review-ready skill. Start with "
-            "`python3 %s next-job --job %s` and stop if it exits non-zero. Then follow the skill's "
+            "`python3 %s next-job --job %s`. If it exits 4 (a Baymax or network error), wait a minute and run it "
+            "again, up to 5 times; stop on any other non-zero exit. Then follow the skill's "
             "\"Handling a job\" steps for that job only, including its gate, and do not take any other job."
             % (job_id, shlex.quote(WATCH), shlex.quote(job_id)))
 
@@ -111,6 +114,17 @@ def claude_problem(claude):
                 return "--claude: %s needs a value" % flag
         i += 1
     return None
+
+
+def resolve_claude(claude):
+    """The claude command with its executable as an absolute path, or None if it can't be found. The pane's interactive
+    shell would expand an alias or function named claude (which could add permission flags); a path is never expanded."""
+    exe = shutil.which(os.path.expanduser(claude[0]))
+    return [os.path.abspath(exe)] + claude[1:] if exe else None
+
+
+def stop_on_sigterm(signum, frame):
+    raise SystemExit(143)  # unwinds through main's finally, so the watcher is stopped too
 
 
 def workdir_settings_problem(workdir):
@@ -251,11 +265,16 @@ def main(argv=None):
     if problem:
         log(problem)
         return 1
-    d = Dispatcher(os.path.join(cfg.state_dir, SEEN_FILE), workdir, args.layout, claude, args.dry_run)
+    resolved = resolve_claude(claude)
+    if not resolved:
+        log("--claude: %s not found on PATH; workers could not start" % claude[0])
+        return 1
+    d = Dispatcher(os.path.join(cfg.state_dir, SEEN_FILE), workdir, args.layout, resolved, args.dry_run)
     if args.stdin:
         d.run(sys.stdin)
         return 0
     cmd = [sys.executable, WATCH, "--loop"] + (["--config", args.config] if args.config else [])
+    signal.signal(signal.SIGTERM, stop_on_sigterm)
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True, bufsize=1)
     try:
         d.run(proc.stdout)
@@ -265,7 +284,11 @@ def main(argv=None):
         if proc.poll() is None:  # whatever ended the loop, a watcher left running would keep claiming PRs
             proc.terminate()
             proc.wait()
-    return proc.wait()
+    code = proc.wait()
+    if code:
+        log("watch.py exited %d%s" % (code, " (watch.lock is held: is another watch.py --loop running?)"
+                                      if code == 3 else ""))
+    return code
 
 
 if __name__ == "__main__":
