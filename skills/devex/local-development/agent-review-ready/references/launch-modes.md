@@ -40,11 +40,15 @@ the skill's "Handling a job" steps for that job only, so its Post / Edit / Disca
   cycle tries again.
 - Workers need permission prompts: the `post` and `ack` prompts are the session gate. `--claude` (default `claude`)
   accepts only the `claude` command (or a path to it) plus `--model <name>` and `--verbose`, since other flags
-  (`--allowedTools`, `--settings`, `--permission-mode`, ...) can pre-approve those prompts. The dispatcher also refuses
-  to start if the `--workdir` project's `.claude/settings.json` or `.claude/settings.local.json` sets
-  `permissions.defaultMode` to anything but `default`. Put the hardening from SKILL.md setup step 3 in the settings of
-  the `--workdir` project, or in your user settings. It does not read your user settings, so keep `defaultMode` out
-  of `~/.claude/settings.json` too, and don't allow `post` or `ack` there.
+  (`--allowedTools`, `--settings`, `--permission-mode`, ...) can pre-approve those prompts. Every worker starts with
+  `--permission-mode manual`: from Claude Code 2.1.283 a session with no mode set starts in auto mode, where a
+  classifier can approve `post` and `ack`, and the flag outranks `defaultMode` in any settings file. The dispatcher
+  also refuses to start if the `--workdir` project's `.claude/settings.json` or `.claude/settings.local.json` sets
+  `permissions.defaultMode` to anything but `default` or `manual`. Put the hardening from SKILL.md setup step 3 in the
+  settings of the `--workdir` project, or in your user settings.
+- The dispatcher does not check `permissions.allow` rules in any settings file (workdir, parent, user or managed).
+  An allow rule that matches `watch.py post` or `watch.py ack`, or a broad one such as `Bash(python3:*)`, approves
+  them without a prompt and removes the gate. Keep such rules out of every settings layer the workers load.
 - Workers run every `watch.py` command with the default config path, so the dispatcher refuses any `--config` other
   than `~/.agent-review-ready/config.json`.
 - `--stdin` reads job lines from stdin (`watch.py --loop | dispatch.py --stdin`). `--dry-run` needs `--stdin`: it

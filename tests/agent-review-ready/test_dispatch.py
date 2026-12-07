@@ -53,7 +53,8 @@ def test_one_pane_per_job_despite_reprints(env, dispatch):
     cmd = calls[0][2]
     assert job_id not in calls[0][1]  # the command is an argv item, never part of the AppleScript text
     argv = shlex.split(cmd.split(" && ", 1)[1])
-    assert argv[0] == "claude" and "next-job --job %s" % job_id in argv[1]
+    assert argv[0] == "claude" and "next-job --job %s" % job_id in argv[-1]
+    assert argv[1:3] == ["--permission-mode", "manual"]  # an unset mode starts in auto from Claude Code 2.1.283
 
 
 def test_worker_confirms_claim_with_next_job(env, dispatch):
@@ -162,10 +163,11 @@ def test_refuses_workdir_settings_without_prompts(env, dispatch, name, body):
     assert code == 1 and name in err
 
 
-def test_accepts_workdir_settings_default_mode(env, dispatch):
+@pytest.mark.parametrize("mode", ["default", "manual"])
+def test_accepts_workdir_settings_default_mode(env, dispatch, mode):
     wd = env.tmp / "wd"
     (wd / ".claude").mkdir(parents=True)
-    (wd / ".claude" / "settings.json").write_text(json.dumps({"permissions": {"defaultMode": "default"}}))
+    (wd / ".claude" / "settings.json").write_text(json.dumps({"permissions": {"defaultMode": mode}}))
     code, _, err = run_main(dispatch, env, "--stdin", "--workdir", str(wd))
     assert code == 0, err
 

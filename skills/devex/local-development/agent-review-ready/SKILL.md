@@ -144,8 +144,9 @@ consumer must dedupe by `job_id` (a stalled job returns once more as `<job_id>#2
    `post --job <id> --findings <file> --approve-in-session`, which records the approval and posts in one call. It
    exits 5 unless the file's sha256 equals the one the last `gate-open` recorded, so a file changed after the
    reviewer saw it is never posted. On Discard run `ack <job_id>`. Leave `post` and `ack` out of the session's
-   allow list so each one raises a permission prompt: that prompt is the human gate. With permission prompts off or
-   auto-accept the gate is gone, so do not use session mode there.
+   allow list so each one raises a permission prompt: that prompt is the human gate. With permission prompts off,
+   auto-accept or auto mode the gate is gone, so do not use session mode there. From Claude Code 2.1.283 a session
+   with no mode set starts in auto mode, so start it with `claude --permission-mode manual`.
    **Known limit:** the script prints the review, but the session relays it, so the reviewer trusts that the agent
    showed the output unaltered. Dialog mode has no such step, since `gate-run` renders the dialog itself. If either
    side says `dialog` the flag and `gate-open` exit 1; on an ungated job (`human_gate: false`) the flag is ignored.

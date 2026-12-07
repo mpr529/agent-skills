@@ -34,6 +34,10 @@ DEFAULT_CONFIG = "~/.agent-review-ready/config.json"  # what workers' watch.py c
 # allowlist: the claude binary plus these flags only. The value says whether the flag takes an argument.
 SAFE_CLAUDE_FLAGS = {"--model": True, "--verbose": False}
 SETTINGS_FILES = ("settings.json", "settings.local.json")
+SAFE_MODES = (None, "default", "manual")  # manual is the newer name for default
+# From Claude Code 2.1.283 a session with no mode set starts in auto, where a classifier can approve post and ack.
+# The CLI flag outranks defaultMode in every settings file, so each worker is started in manual mode explicitly.
+WORKER_MODE = ["--permission-mode", "manual"]
 OSASCRIPT_TIMEOUT = 60  # a hung iTerm or a pending automation dialog must not stop the dispatcher reading job lines
 
 ITERM_SCRIPT = """on run argv
@@ -79,7 +83,7 @@ def worker_prompt(job_id):
 
 
 def worker_command(job_id, workdir, claude):
-    return "cd %s && %s %s" % (shlex.quote(workdir), " ".join(shlex.quote(a) for a in claude),
+    return "cd %s && %s %s" % (shlex.quote(workdir), " ".join(shlex.quote(a) for a in claude + WORKER_MODE),
                                shlex.quote(worker_prompt(job_id)))
 
 
@@ -123,8 +127,8 @@ def workdir_settings_problem(workdir):
             return "could not read %s (%s); fix it so its permission mode can be checked" % (path, exc)
         perms = data.get("permissions") if isinstance(data, dict) else None
         mode = perms.get("defaultMode") if isinstance(perms, dict) else None
-        if mode not in (None, "default"):
-            return ("%s sets permissions.defaultMode to %r; workers need the default mode so post and ack prompt "
+        if mode not in SAFE_MODES:
+            return ("%s sets permissions.defaultMode to %r; workers need manual (default) mode so post and ack prompt "
                     "(the human gate)" % (path, mode))
     return None
 
