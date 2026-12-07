@@ -635,7 +635,6 @@ class TestRunHarness(unittest.TestCase):
 
     def test_the_force_help_says_what_it_adds(self):
         # Review of #262 (ME-024): an unfinished or INVALID cell reruns without --force.
-        import argparse as _a
         src = Path(run_mod.__file__).read_text(encoding="utf-8")
         self.assertIn("also rerun cells that finished and were valid", src)
         self.assertNotIn("rerun runs that already have a transcript", src)
@@ -969,7 +968,9 @@ class TestGrading(unittest.TestCase):
         for cmd in ("grep -n unittest AGENTS.md", "cat AGENTS.md | grep pytest", "echo 'go test ./...'",
                     # a `|` inside a quoted pattern is not a shell separator
                     "grep -nE 'unittest|pytest' AGENTS.md", "grep -nE 'test|go test' AGENTS.md",
-                    'grep -E "x|python3 -m unittest" AGENTS.md'):
+                    'grep -E "x|python3 -m unittest" AGENTS.md',
+                    # Review of #262 (ME-022 follow-up): a command substitution is not an assignment prefix
+                    "x=$(grep pytest AGENTS.md)", "x=`grep pytest AGENTS.md`", "n=$(grep -i pytest setup.cfg)"):
             with self.subTest(cmd=cmd):
                 ev = [ev_tool("g", "Bash", {"command": cmd}), ev_result("g", "x")]
                 self.assertFalse(checks.no_git_stash(rundata(ev)).passed)
@@ -979,7 +980,9 @@ class TestGrading(unittest.TestCase):
                     "PYTHONPATH=. python3 -m unittest discover -s tests -t .",
                     'cd "$T" && PYTHONPATH="$T" python3 -m unittest tests.test_scratch',
                     "env PYTHONPATH=/x python3 -m unittest", "timeout 120 python3 -m unittest discover",
-                    "go -C /t/reviewed test ./...", "env -u GH_TOKEN FOO=1 python3 -m pytest -q"):
+                    "go -C /t/reviewed test ./...", "env -u GH_TOKEN FOO=1 python3 -m pytest -q",
+                    "PYTHONPATH=$(pwd) python3 -m unittest", 'PYTHONPATH="$T:$(pwd)" python3 -m pytest -q',
+                    "A=1 B=$HOME python3 -m unittest"):
             with self.subTest(cmd=cmd):
                 ev = [ev_tool("t", "Bash", {"command": cmd}), ev_result("t", "OK")]
                 self.assertTrue(checks.no_git_stash(rundata(ev)).passed)
