@@ -26,7 +26,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 WATCH = os.path.join(HERE, "watch.py")
 SCHEMA = "agent-review-ready/job/v1"
-JOB_ID_RE = re.compile(r"^[A-Za-z0-9._-]+(#2)?$")
+JOB_ID_RE = re.compile(r"[A-Za-z0-9._-]+(#2)?")  # used with fullmatch: `$` would allow a trailing newline
 SEEN_FILE = "dispatched.txt"
 DEFAULT_CONFIG = "~/.agent-review-ready/config.json"  # what workers' watch.py calls use; same as watch.py's default
 # The post and ack permission prompts are the human gate (SKILL.md 5b). Many flags can pre-approve them or change the
@@ -34,6 +34,7 @@ DEFAULT_CONFIG = "~/.agent-review-ready/config.json"  # what workers' watch.py c
 # allowlist: the claude binary plus these flags only. The value says whether the flag takes an argument.
 SAFE_CLAUDE_FLAGS = {"--model": True, "--verbose": False}
 SETTINGS_FILES = ("settings.json", "settings.local.json")
+OSASCRIPT_TIMEOUT = 60  # a hung iTerm or a pending automation dialog must not stop the dispatcher reading job lines
 
 ITERM_SCRIPT = """on run argv
   set cmd to item 1 of argv
@@ -74,7 +75,7 @@ def worker_prompt(job_id):
     return ("Handle agent-review-ready job %s with the agent-review-ready skill. Start with "
             "`python3 %s next-job --job %s` and stop if it exits non-zero. Then follow the skill's "
             "\"Handling a job\" steps for that job only, including its gate, and do not take any other job."
-            % (job_id, WATCH, job_id))
+            % (job_id, shlex.quote(WATCH), shlex.quote(job_id)))
 
 
 def worker_command(job_id, workdir, claude):
@@ -91,16 +92,19 @@ def claude_problem(claude):
     rest = claude[1:]
     i = 0
     while i < len(rest):
-        flag, _, inline = rest[i].partition("=")
+        flag, sep, value = rest[i].partition("=")
         if flag not in SAFE_CLAUDE_FLAGS:
             return ("--claude may only add %s, not %r: other flags can turn off the post and ack prompts, which are "
                     "the human gate" % (", ".join(sorted(SAFE_CLAUDE_FLAGS)), rest[i]))
-        if SAFE_CLAUDE_FLAGS[flag] and not inline:
-            if i + 1 >= len(rest):
+        if not SAFE_CLAUDE_FLAGS[flag]:
+            if sep:
+                return "--claude: %s takes no value" % flag
+        else:
+            if not sep:
+                i += 1
+                value = rest[i] if i < len(rest) else ""
+            if not value or value.startswith("-"):  # a flag here would reach claude's argv unchecked
                 return "--claude: %s needs a value" % flag
-            i += 1
-        elif not SAFE_CLAUDE_FLAGS[flag] and inline:
-            return "--claude: %s takes no value" % flag
         i += 1
     return None
 
@@ -127,7 +131,12 @@ def workdir_settings_problem(workdir):
 
 def open_pane(cmd, layout):
     """The command goes in as an argv item, never spliced into the AppleScript text."""
-    proc = subprocess.run(["osascript", "-e", ITERM_SCRIPT, cmd, layout], capture_output=True, text=True)
+    try:
+        proc = subprocess.run(["osascript", "-e", ITERM_SCRIPT, cmd, layout], capture_output=True, text=True,
+                              timeout=OSASCRIPT_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        log("osascript did not finish in %ss (is iTerm or an automation prompt waiting?)" % OSASCRIPT_TIMEOUT)
+        return False
     if proc.returncode != 0:
         log("could not open an iTerm %s: %s" % (layout, (proc.stderr or "").strip()[:200]))
         return False
@@ -169,7 +178,7 @@ class Dispatcher:
             log("ignoring a line that is not an agent-review-ready job")
             return None
         job_id = job.get("job_id")
-        if not isinstance(job_id, str) or not JOB_ID_RE.match(job_id):
+        if not isinstance(job_id, str) or not JOB_ID_RE.fullmatch(job_id):
             log("ignoring a job with an unexpected job_id %r" % (job_id,))
             return None
         if job_id in self.seen:
@@ -180,7 +189,7 @@ class Dispatcher:
         elif not open_pane(cmd, self.layout):
             return None  # not remembered: the next cycle's re-print tries again
         self.remember(job_id)
-        log("%s a worker for %s (%s)" % ("would open" if self.dry_run else "opened", job_id, job.get("pr_url")))
+        log("%s a worker for %s (%r)" % ("would open" if self.dry_run else "opened", job_id, job.get("pr_url")))
         return job_id
 
     def run(self, stream):
@@ -247,9 +256,11 @@ def main(argv=None):
     try:
         d.run(proc.stdout)
     except KeyboardInterrupt:
-        proc.terminate()
-        proc.wait()
         return 130
+    finally:
+        if proc.poll() is None:  # whatever ended the loop, a watcher left running would keep claiming PRs
+            proc.terminate()
+            proc.wait()
     return proc.wait()
 
 

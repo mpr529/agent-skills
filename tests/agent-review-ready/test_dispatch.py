@@ -87,7 +87,8 @@ def test_stalled_reemit_gets_a_new_worker(env, dispatch):
 @pytest.mark.parametrize("line", ["not json", json.dumps({"schema": "other"}), json.dumps([1]),
                                   json.dumps({"schema": "agent-review-ready/job/v1", "job_id": "a; rm -rf ~"}),
                                   json.dumps({"schema": "agent-review-ready/job/v1", "job_id": "x\"y"}),
-                                  json.dumps({"schema": "agent-review-ready/job/v1"})])
+                                  json.dumps({"schema": "agent-review-ready/job/v1"}),
+                                  json.dumps({"schema": "agent-review-ready/job/v1", "job_id": "abc\n"})])
 def test_rejects_bad_lines(env, dispatch, line):
     assert make(dispatch, env).handle_line(line) is None
     assert env.osascript_calls() == []
@@ -135,7 +136,9 @@ def run_main(dispatch, env, *args, stdin=""):
 @pytest.mark.parametrize("claude", ["claude --dangerously-skip-permissions", "claude --permission-mode bypassPermissions",
                                     "claude --permission-mode acceptEdits", "", "claude --permission-mode auto",
                                     "claude --allowedTools 'Bash(python3:*)'", "claude --settings x.json",
-                                    "claude --model", "claude --verbose=1", "sh -c claude", "claude 'unterminated"])
+                                    "claude --model", "claude --verbose=1", "sh -c claude", "claude 'unterminated",
+                                    "claude --model= --dangerously-skip-permissions", "claude --verbose=",
+                                    "claude --model --dangerously-skip-permissions", "claude --model=-x"])
 def test_refuses_claude_without_prompts(env, dispatch, claude):
     code, _, err = run_main(dispatch, env, "--stdin", "--claude", claude)
     assert code == 1 and "--claude" in err
@@ -196,3 +199,53 @@ def test_main_stdin_dry_run(env, dispatch):
     code, out, _ = run_main(dispatch, env, "--stdin", "--dry-run", "--workdir", str(env.tmp), stdin="\n".join(lines))
     assert code == 0 and len(out.strip().splitlines()) == 1
     assert not (env.tmp / "state-rev" / dispatch.SEEN_FILE).exists()  # a dry run marks nothing as handled
+
+
+def test_prompt_quotes_watch_path_and_job_id(env, dispatch, monkeypatch):
+    monkeypatch.setattr(dispatch, "WATCH", "/Users/x/my skills/watch.py")
+    prompt = dispatch.worker_prompt("abc#2")
+    assert "`python3 %s next-job --job %s`" % (shlex.quote("/Users/x/my skills/watch.py"), shlex.quote("abc#2")) in prompt
+    assert shlex.split("python3 '/Users/x/my skills/watch.py' next-job --job 'abc#2'")[-1] == "abc#2"
+
+
+def test_open_pane_timeout_is_a_failed_open(dispatch, monkeypatch):
+    def hang(*a, **kw):
+        assert kw.get("timeout")
+        raise dispatch.subprocess.TimeoutExpired(a[0], kw["timeout"])
+    monkeypatch.setattr(dispatch.subprocess, "run", hang)
+    assert dispatch.open_pane("echo hi", "pane") is False
+
+
+def test_watcher_stopped_when_dispatcher_crashes(env, dispatch, monkeypatch):
+    class FakeProc:
+        stdout = iter(["x"])
+        terminated = False
+
+        def poll(self):
+            return None if not self.terminated else -15
+
+        def terminate(self):
+            self.terminated = True
+
+        def wait(self, timeout=None):
+            return -15
+
+    proc = FakeProc()
+    monkeypatch.setattr(dispatch.subprocess, "Popen", lambda *a, **kw: proc)
+
+    def boom(self, stream):
+        raise OSError("disk full")
+    monkeypatch.setattr(dispatch.Dispatcher, "run", boom)
+    config = env.config()
+    dispatch.DEFAULT_CONFIG = config
+    with pytest.raises(OSError):
+        dispatch.main(["--config", config, "--workdir", str(env.tmp)])
+    assert proc.terminated
+
+
+def test_pr_url_logged_escaped(env, dispatch):
+    job = json.loads(loop_job_lines(env)[0])
+    err = io.StringIO()
+    with contextlib.redirect_stderr(err):
+        make(dispatch, env).handle_line(json.dumps(dict(job, pr_url="x\x1b[2Jfake\nline")))
+    assert "\x1b" not in err.getvalue() and err.getvalue().count("\n") == 1
