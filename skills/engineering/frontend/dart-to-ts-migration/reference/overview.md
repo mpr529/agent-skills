@@ -79,7 +79,7 @@ scope for now, and run the browser tests locally rather than waiting for CI.
 
 ## Status
 
-Version 0.7.0. The methodology, the campaign machinery, and the repo-agnostic
+Version 0.8.0. The methodology, the campaign machinery, and the repo-agnostic
 settings contract all ship here. Repo-specific details live behind that
 contract.
 
@@ -108,7 +108,7 @@ contract.
 - **Scripts**
   - `check_campaign_contract.py` — is this repo's settings file usable?
   - `validate_dart_to_ts_campaign.py` — is this campaign's state coherent?
-  - `approve_dart_to_ts_plan.py` — a human approves a plan.
+  - `approve_dart_to_ts_plan.py` — records a person's approval of a plan.
 - **Templates** — blank `WORK.md`, `MIGRATION.md`, `RUN.md`, `DECISIONS.md`, and
   `REVIEW.md`.
 
@@ -126,38 +126,27 @@ Workiva/agent-skills. Its tests live in that repository's
 ## Known limitations
 
 **Plan approval is not enforced against the agent.**
-`<skill-dir>/scripts/approve_dart_to_ts_plan.py` records a named person's
-approval of a migration plan and commits it, but nothing stops an agent from
-running it itself, and `--identity` is free text. An agent could approve its
-own plan and start the unattended run that follows. **What to do:** run the
-approval command yourself, in your own terminal, only after you have read the
-plan, and never ask the agent to run it. Before a campaign continues past the
-plan gate, find the approval commit
-(`dart-to-ts(<slug>): approve migration plan revision N`) and confirm you ran
-it. The commit author is whatever git identity the session uses, so a commit
-authored by `cursoragent` was not made by a person, and a commit under your own
-name only counts if you ran the command (check the session transcript). If you
-did not approve, do not let the campaign continue: revert that commit and
-approve the plan yourself. Reviewers of a campaign pull request should check
-the same thing. Changing this behavior requires a reviewed change to this
-skill's files.
+`<skill-dir>/scripts/approve_dart_to_ts_plan.py` commits an approval under
+whatever `--identity` it is given, and nothing in code stops an agent from
+running it. The skill lets the agent run it only after you approve the current
+plan revision in its conversation, but that is an instruction, not a control.
+The same commit records every `--override` of a review finding, and rewrites
+each `assumed` decision as an answer from you ("accepted at plan approval").
+**What to do:** approve only after you have read the plan. Before a campaign
+continues past the plan gate, find the approval commit
+(`dart-to-ts(<slug>): approve migration plan revision N`). Its author is the
+session's git identity, so use the session transcript to confirm that you ran
+the command or approved that revision in the agent's conversation. Then confirm
+that its changes to `MIGRATION.md`, `REVIEW.md`, and `DECISIONS.md` hold only
+what you approved. If either check fails, revert that commit and stop the
+campaign. Reviewers of a campaign pull request should check the same thing.
 
-**The same gap applies to two more things.** (1)
-`approve_dart_to_ts_plan.py` also accepts `--override ID="reason"`, which marks
-a plan-review finding (blocker or should-fix) as overridden, and when it
-approves it rewrites every decision the agent marked `assumed` as an answer
-from the named person ("accepted at plan approval"). Both are recorded under
-whatever `--identity` was typed, in the same approval commit, and the validator
-accepts any non-empty identity; it does not check who authored the approval
-commit. When you check the approval commit, read its changes to `REVIEW.md` and
-`DECISIONS.md` as well as `MIGRATION.md`: an override or an "accepted at plan
-approval" line is yours only if you ran the command. (2) Final-readiness
-approval has no helper and no approval commit. The `Final approval` block in
-`RUN.md` is accepted when `Identity` is filled in (not `pending`), `Date` is a
-valid date, `Decision` is `approved`, and `Approved SHA` equals
-`last_verified_sha`, so an agent can write it. Before you merge or mark a
-campaign pull request ready, check who wrote that block and do not rely on its
-identity field.
+**Final-readiness approval has no helper and no approval commit.** The
+`Final approval` block in `RUN.md` is accepted when `Identity` is filled in
+(not `pending`), `Date` is a valid date, `Decision` is `approved`, and
+`Approved SHA` equals `last_verified_sha`, so an agent can write it. Before you
+merge or mark a campaign pull request ready, check who wrote that block and do
+not rely on its identity field.
 
 ## Adopt this in your repo
 
