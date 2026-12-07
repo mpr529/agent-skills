@@ -257,7 +257,7 @@ the one list of them:
 - Gate 1, and its nested re-run offers;
 - step 5's bulk offer;
 - the Gate 2 walk;
-- the Gate 2 closing gate (approvals, inquiry, and posting);
+- the Gate 2 closing gate (approvals, inquiry, and posting), and its withhold-reasons prompt;
 - **the cheap-artifact confirmation** -- a round that never reaches the setup stop, and
   still posts a re-approval under the invoker's name.
 

@@ -735,6 +735,30 @@ class TestVerify(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertRegex(result.stderr, r"STOP:.*qa consent is not yes but QA row is not WITHHELD")
 
+    def test_withheld_row_must_carry_a_reason(self):
+        """B22: a withheld sign-off tells the author why, or the post stops."""
+        for status, error in (
+            ("**WITHHELD**", r"QA row is WITHHELD with no reason"),
+            ("**WITHHELD —**", r"QA row is WITHHELD with no reason"),
+            ("**WITHHELD — not selected at Gate 2**", r"QA row gives no reason the author can act on"),
+        ):
+            with self.subTest(status=status):
+                body = build_signoffs_body(post_code=True, post_qa=True)
+                body = body.replace("**WITHHELD — tests pending**", status)
+                result, _ = self._verify(body, qa_consent="no", post_code="yes", post_qa="yes")
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertRegex(result.stderr, rf"STOP:.*{error}")
+
+        for status in (
+            "**WITHHELD** — would like TD-003 (timeout is hard-coded) addressed first",
+            "**WITHHELD** — *Reviewer's note:* We forgot to test the empty case.",
+        ):
+            with self.subTest(status=status):
+                body = build_signoffs_body(post_code=True, post_qa=True)
+                body = body.replace("**WITHHELD — tests pending**", status)
+                result, _ = self._verify(body, qa_consent="no", post_code="yes", post_qa="yes")
+                self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_absent_aspect_cannot_have_consent(self):
         body = build_signoffs_body(post_code=True, post_qa=True, qa_consent="yes")
         result, _ = self._verify(

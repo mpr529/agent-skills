@@ -573,6 +573,29 @@ def _row_status(body: str, aspect: str) -> str | None:
     return match.group(1).strip()
 
 
+# A withheld row must tell the author why, so they know what would earn the
+# sign-off. A bare **WITHHELD**, or the retired "not selected at Gate 2"
+# wording that says only that a box went unticked, fails closed.
+_WITHHELD_REASON_RE = re.compile(r"^\*\*WITHHELD(?:\*\*)?[ \t]*—(?P<reason>.*)$")
+_RETIRED_WITHHELD_RE = re.compile(r"not selected at Gate 2", re.IGNORECASE)
+
+
+def _withheld_reason_errors(body: str, aspect_label: str) -> list[str]:
+    status = _row_status(body, aspect_label) or ""
+    match = _WITHHELD_REASON_RE.match(status)
+    if match is None or not match.group("reason").strip(" \t*_"):
+        return [
+            f"{aspect_label} row is WITHHELD with no reason "
+            "(expected **WITHHELD** — <reason>)",
+        ]
+    if _RETIRED_WITHHELD_RE.search(status):
+        return [
+            f"{aspect_label} row gives no reason the author can act on "
+            "('not selected at Gate 2' is retired: post the reason given at 6f)",
+        ]
+    return []
+
+
 def _payload_texts(payload):
     texts: list[tuple[str, object]] = [("body", payload.get("body"))]
     comments = payload.get("comments", [])
@@ -610,6 +633,8 @@ def _validate_aspect_presence(
             errors.append(
                 f"{aspect_key} consent is not yes but {aspect_label} row is not WITHHELD",
             )
+        else:
+            errors.extend(_withheld_reason_errors(body, aspect_label))
     else:
         if present:
             if aspect_label == "Code review":

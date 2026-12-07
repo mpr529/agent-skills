@@ -79,7 +79,7 @@ ever ran them — so re-review quietly stopped resolving threads and reported su
 - **When you add a rule, name what fails loudly if it does not fire.** If the answer is
   "nothing", you have written a suggestion.
 
-**Invariants:** D9, F3, F4, F7, G9, G10, G11, B19, B20, B21, E11, E12, F21, F22, F24, C4, F11, F13, F14, B13, B15, D11, F18, E9, E10.
+**Invariants:** D9, F3, F4, F7, G9, G10, G11, B19, B20, B21, E11, E12, F21, F22, F24, C4, F11, F13, F14, B13, B15, D11, F18, E9, E10, B22.
 
 ## M5. A rule competes with the text around it
 
@@ -104,7 +104,7 @@ The draft/sketch split originally keyed on severity, which is not a measure of d
 QA's Gaps live at 🟡 and a Gap *is* the deliverable (`ff9fab1`). Severity measures whether
 something blocks. When you need a new distinction, add the field.
 
-**Invariants:** E1, E6, E7, F11, B16.
+**Invariants:** E1, E6, E7, F11, B16, B22.
 
 ## M7. Two things that look identical need one table, not two sections
 
@@ -171,7 +171,7 @@ text printed before it. So the subject is printed first, the question is the las
 the turn, and the question's own text restates the identifying line rather than pointing
 back at "above". Re-print it before every return to the decision.
 
-**Invariants:** F3, F4, B10, B11, B12, B13, B14, B17, B18.
+**Invariants:** F3, F4, B10, B11, B12, B13, B14, B17, B18, B22.
 
 ## M11. Change the check and the invariant together, never the check alone
 

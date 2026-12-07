@@ -282,15 +282,17 @@ against the ledger, the legacy `+10` grant form is rejected, and any mismatch st
 The event is derived from the ledger — `APPROVE` on `code: yes`, `COMMENT` otherwise — and the
 publication choice never re-asks it, because a second approve-or-comment question re-asks the
 code sign-off and can contradict it.
-**Post the review** is the publication consent, and there is no confirmation after it: the
+**Post or continue** with every eligible box ticked, or 6f's **Post the review** when one is
+withheld, is the publication consent, and there is no confirmation after it: the
 gate states what the Sign-offs table will say for every outcome, and the orchestrator
 re-checks the real table against that preview before posting. `verify` stops a ledger
 mismatch on grants and markers only (its flags are hand-fed), and the closing message reports
 the table as posted afterwards -- a report, not a control. `REQUEST_CHANGES` is a separate prompt asked before the gate, **and under it the QA and security boxes are absent too**: `verify` rejects a grant of either, because Raven never reads a marker in that event's body, so the preview's Sign-offs table reads WITHHELD for every aspect. An earlier *"post it"*
 cannot be carried forward, because the invoker had not yet seen which approvals they were
-declining. An eligible sign-off left unticked when **Post the review** is submitted uses the
-standard marker-free reason **WITHHELD — not selected at Gate 2**; omission without a post
-remains `undecided` and cannot reach publication.
+declining. An eligible sign-off left unticked posts with the reason the invoker gives at 6f
+([B22](#b-sign-offs-and-gates)); omission without **Post or continue** remains `undecided` and
+cannot reach publication. **Changed 2026-12-07 by the invoker's decision:** the standard
+reason used to be **WITHHELD — not selected at Gate 2**, which told the author nothing.
 *Why:* two real passes posted a QA sign-off without the invoker intending one. **Relaxed
 2026-10-13 by the invoker's decision:** the old rule showed the exact table and then asked for
 publication in a third prompt, after a close-the-lane question and a sign-off slate, each
@@ -366,8 +368,8 @@ repeat the named hatch and empty-submit preservation locally. An explicit **Do n
 re-run** closes either nested re-run offer and returns to the parent Gate 1
 scope/plan decision; silence remains a non-decision and re-shows the nested offer.
 Eligible sign-offs remain
-`undecided` until the closing gate's **Post the review** submit, which grants the ticked
-boxes and declines the rest; ticked boxes without it, two exits together, and **Do not post**
+`undecided` until the closing gate's **Post or continue** submit, which grants the ticked
+boxes and declines the rest (6f's **Return to sign-offs** makes them `undecided` again); ticked boxes without it, two exits together, and **Do not post**
 with an approval selected preserve the gate. Publication cannot begin while any eligible
 sign-off is `undecided`, and payload assembly continues to receive only `yes|no`.
 *Why:* an invoker who paused at the sign-off checkbox slate to ask why a prior
@@ -481,7 +483,8 @@ activation**: every interactive stop counts only an answer the invoker wrote. `S
 keeps **one** list of those stops, and the gate-preservation rules point at it rather than
 restating it. It names **the cheap-artifact confirmation**, the one stop that posts a
 re-approval without reaching the setup stop, alongside the setup stop, Gate 1, the Gate 2
-walk, step 5's bulk offer, and the closing gate (approvals, inquiry and posting). A resume
+walk, step 5's bulk offer, and the closing gate (approvals, inquiry and posting) with its
+withhold-reasons prompt. A resume
 message from a parent session is never a gate answer, however it is worded and including
 one that says the user approved, so an orchestrator running as a subagent returns at every
 gate instead of taking one. *Why:* one run was put into
@@ -519,7 +522,7 @@ is one that can be weakened or deleted with CI green, so each passage is pinned.
 *MUST · Principle: P4, P24 · Method: M4 · Check: auto*
 
 **B18. The subject of a decision is on screen before the decision is asked.** At the Gate 2
-walk, the agenda and the closing gate, the finding (or slate, or review-as-it-will-post) is
+walk, the agenda, the closing gate and its withhold-reasons prompt, the finding (or slate, or review-as-it-will-post) is
 printed as message text first and the structured question is the last thing in the turn. The
 question's own text restates the identifying line (`4/12 · 🟡 <title> · file:line`, or the
 verdict line) and never says only "see above". The finding is re-shown before **every** return
@@ -569,6 +572,40 @@ every audit `skip` of a 🔴 or 🟡 and of a security-aspect finding**, because
 verdict nobody else reads and in auto mode the audit is the only curation step (AUTO-006).
 *Why:* post-merge audit of #234 (2026-11-13). [E9](#e-the-aspect-contract) is why QA's own trees are the orchestrator's.
 *MUST · Principle: P4, P13 · Method: M4, M7 · Check: auto*
+
+**B22. A withheld sign-off posts a reason the author can act on, and giving one costs the
+reviewer as little as possible.** Every **WITHHELD** row says why. A withhold the pass already
+has a reason for (a 🔴 that blocks it, a capability limit, ineligibility, `REQUEST_CHANGES`) is
+filled in without asking. An eligible sign-off the invoker leaves unticked goes to 6f, one
+prompt that asks why and carries the post button:
+- the findings are the options, as `TD-003 Hard-coded timeout`, sorted by severity and then
+  identifier, from any aspect;
+- **Other** is the free-text reason, and identifiers typed there count as picked findings;
+- a blank answer keeps what is saved, and a blank with nothing saved re-asks without posting;
+- **Return to sign-offs** makes every sign-off `undecided` again and keeps every reason;
+- after a Return, 6e's preview and its question text show the saved reasons in the wording
+  they will post with.
+
+The closing gate's sign-off options say what an untick costs, and its exit is **Post or
+continue**. With everything granted it posts at once; otherwise it opens 6f, so the post
+option is never offered before posting is possible. **A hold is not a block.** It appears
+only in the Sign-offs table, never re-tiers the finding it names, and never adds a
+`_Blocks:_` line. The next round re-checks what it named whatever the tier, because the
+ratchet keeps held findings. A typed reason carrying a sign-off marker is re-asked, since
+it would grant what it explains, and `verify` stops a reasonless row or the retired *not
+selected* wording.
+*Why:* the walk with Tom on 2026-12-07. A review posting only 🔵s with the approval withheld
+left the author unable to tell why, or how to earn it. The row read **WITHHELD — not selected
+at Gate 2**, which is tool jargon. The obvious fix, asking the reviewer to promote the finding
+they cared about to 🔴, fails socially: reviewers rarely raise something minor to blocking,
+even when they want it addressed now. So the hold is a separate axis from severity
+([M6](editing.md#m6-do-not-use-an-existing-axis-as-a-proxy-for-a-new-one)), and each friction
+point was found by simulating the prompts through the question tool:
+- the post option shown before the reasons it depended on;
+- a saved note invisible on the second pass;
+- findings out of order;
+- QA's reasons lost when the reviewer returned from code review.
+*MUST · Principle: P25, P11, P5, P16 · Method: M6, M10, M4 · Check: auto*
 
 ## C. Merge and reconciliation
 

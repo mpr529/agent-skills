@@ -24,11 +24,11 @@ WORKSPACE_ROOT = REPO_ROOT / "skills" / "devex" / "local-development" / "guided-
 CREATOR = REPO_ROOT / "skills" / "devex" / "local-development" / "general-skill-creator"
 
 # preset -> [(eval ids, runs per cell)]. quick is every eval that stops at a gate or answers a
-# prompt with no repo (3 and 9, the only one on severity); full adds the unattended passes, which
+# prompt with no repo (3; 9, the only one on severity; 11-13 on withhold reasons); full adds the unattended passes, which
 # run subagents and cost most of the money.
 PRESETS = {
-    "quick": [("1,2,3,4,7,8,9", 1)],
-    "full": [("1,2,4,7,8", 3), ("3,5,6,9,10", 1)],
+    "quick": [("1,2,3,4,7,8,9,11,12,13", 1)],
+    "full": [("1,2,4,7,8", 3), ("3,5,6,9,10,11,12,13", 1)],
 }
 
 

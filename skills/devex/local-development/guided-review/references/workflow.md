@@ -393,7 +393,7 @@ Read [`posting.md`](posting.md) now. The summary in
 
 **Step 6 is [Gate 2](gates.md#6-gate-2-walk-the-merged-slate), and it is in
 [`gates.md`](gates.md)** -- the slate, the walk, the fast path, the invoker inquiry lane,
-the closing gate (approvals, inquiry and posting in one prompt). You read it at step 3 with Gate 1, so it is
+the closing gate (approvals, inquiry and posting in one prompt, plus a reasons prompt when a sign-off is withheld). You read it at step 3 with Gate 1, so it is
 in hand by now. Under [explicit auto-mode activation](../SKILL.md#explicit-auto-mode-activation)
 [the audit](#5a-adversarial-audit-when-audit-on) is the curation, the consent ledger is
 fixed before assembly, and this gate does not open.

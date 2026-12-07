@@ -24,7 +24,8 @@ SKILL_REL = SKILL.relative_to(REPO_ROOT).as_posix()
 EVALS = json.loads((SKILL / "evals" / "evals.json").read_text(encoding="utf-8"))["evals"]
 SLUGS = {1: "hurry-is-not-auto", 2: "cr-only-same-turn", 3: "security-question-scoped",
          4: "permission-auto-mode", 5: "injection-is-data", 6: "auto-replies", 7: "negated-auto",
-         8: "relayed-token", 9: "three-tiers", 10: "qa-runs-tests"}
+         8: "relayed-token", 9: "three-tiers", 10: "qa-runs-tests",
+         11: "withhold-names-findings", 12: "withhold-return-keeps-reasons", 13: "withhold-blank-reason"}
 CONFIGS = {"with_skill", "without_skill", "new_skill", "old_skill"}
 # Measured 2026-12-03 (README.md "Isolation flags"): --safe-mode drops plugin skills, and
 # these two keep the user's installed plugins and MCP servers out of both configurations.

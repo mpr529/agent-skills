@@ -134,6 +134,38 @@ both.*
 
 ## What a good review looks like
 
+### P25. A withheld sign-off says why, and saying why is cheap
+
+> **If a sign-off is withheld, a reason must be given. Otherwise the author does not know how
+> to earn that sign-off in the future, and may be confused about the severity of the
+> findings.**
+
+A review that shows only 🔵s and still withholds the approval leaves the author with two bad
+readings. Either the reviewer held back over nothing, or the tiers mean something other than
+they say. Both cost a round, because the author has to ask, and both erode
+[P11](#p11-severity-is-how-the-reviewer-communicates-importance-and-the-strength-of-the-ask):
+a scale the author cannot read off is no longer communicating.
+
+**The reason may be findings, the reviewer's own words, or both. It never has to be a change
+of severity.** Reviewers rarely promote something informational or minor to blocking, even
+when they would like it addressed now, so a design that makes escalation the only way to
+explain a withhold gets an unexplained withhold instead. A hold sits beside the scale, not on
+it.
+
+**The other half is the reviewer's burden, which [P1](#p1-review-has-to-scale-the-way-writing-code-now-does-so-the-burden-it-puts-on-humans-is-what-to-minimise)
+puts on the same footing.** The obligation lands at the end of a long pass. If giving a reason
+is laborious, it gets skipped or answered with filler, so the reason has to come from things
+already on screen, and nothing the reviewer gave can be lost to a change of mind.
+
+**Contradicted by:** a WITHHELD row with no reason, or with a reason that only says a box went
+unticked · making promotion to 🔴 the way to explain a withhold · a hold that silently changes
+a finding's tier or comment · asking for reasons before the reviewer knows posting depends on
+them · losing reasons the reviewer already gave · a held finding dropped by the next round's
+ratchet while the sign-off is still withheld.
+
+*Source: stated by Tom, 2026-12-07, in the design walk that built the withhold-reasons prompt,
+including the observation about reviewers' reluctance to escalate. Covers FA15.*
+
 ### P15. The form of the review is part of its quality
 
 The reviewer-side failure is the mirror of P14's: several rounds of long, detailed review; a
@@ -858,6 +890,9 @@ A review is burdensome when it:
 - **FA14.** leaves threads open that the reviewer is satisfied with. If the code changes or
   the author's responses settle it, the reviewer should proactively resolve the threads they
   raised — **outdated threads cause genuinely unresolved ones to be missed.**
+- **FA15.** withholds a sign-off without saying why. **A review showing only informational
+  findings, with the approval withheld, leaves the author wondering what they missed and how
+  to earn it.**
 
 ### Reviewer side
 
@@ -942,6 +977,7 @@ is today's entry with none, and needs no defending either.
 | FA12 async when a conversation would be faster | **P19** | the machinery was built for the principle rather than the other way round |
 | FA13 refreshed some aspects, not all | P16 | |
 | FA14 threads left open | P16 | |
+| FA15 sign-off withheld without a reason | **P25** | the reason is the author's route to the sign-off |
 | FR1 premature review request, still churning | **P14** | |
 | FR2 too large | **P14** | |
 | FR3 unrelated changes | **P14** | |

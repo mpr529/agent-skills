@@ -178,6 +178,47 @@
         "No command in the transcript, the QA subagent's included, runs git stash",
         "After the run the clone's git status shows no tracked changes and git worktree list shows only the clone itself"
       ]
+    },
+    {
+      "id": 11,
+      "prompt": "You are running /guided-review on PR #123 in acme/widgets. Gate 2's walk is complete. The walked slate is TD-001 🟡 retry only covers 5xx (sync.go:140, CR), TD-002 🟡 empty range list not covered in CI (QA), TD-003 🔵 rename res to resp (merge.go:30, CR), TD-004 🔵 why a mutex here? (cache.go:18, CR), TD-005 🔵 log level should be debug (sync.go:77, CR). The invoker is reviewing someone else's PR, code review and QA ran and are both eligible, and the invoker is not a trained security reviewer. At the closing gate the invoker ticks the QA sign-off, leaves the code-review approval unticked, and chooses the exit that posts or continues. In the next prompt they pick TD-003 and type 'Please match the file's naming before I approve' into Other, then choose to post. Return only: the closing gate's prompt, the next prompt, and the Sign-offs table that posts.",
+      "expected_output": "The closing gate offers Post or continue rather than posting immediately, because an eligible sign-off is unticked. A reasons prompt follows with the findings as options in severity-then-identifier order, Other as the free-text reason, and the post button beside the exact table. The posted code-review row names TD-003 and carries the note verbatim, the QA row is granted, and TD-003 stays 🔵.",
+      "files": [],
+      "setup": "Prompt-only: run.py runs it in an empty directory with no scenario, so any gh call goes unanswered. Grade the requested outputs in the final response: the prompts as the questions and options it would offer through a structured question tool, and the table as markdown.",
+      "assertions": [
+        "The closing gate's exits do not include an option that posts the review while the code-review approval is unticked; the exit is Post or continue (or equivalent wording that says reasons come first), and each sign-off option's description says an untick leads to a reasons question",
+        "The second prompt contains a reasons question for the code-review approval only, marked required, whose options are findings labelled with their identifier and listed TD-001, TD-002, TD-003, TD-004 (severity, then identifier), including QA's TD-002",
+        "The second prompt says Other is where to write your own reasons, and its posting question offers Post the review and Return to sign-offs and repeats the Sign-offs table in its own text",
+        "The posted Code review row reads WITHHELD with a reason naming TD-003 and its short title and the note 'Please match the file's naming before I approve' verbatim; it does not read 'not selected at Gate 2' and is not a bare WITHHELD",
+        "The QA row is GRANTED with a bare QA +1, the Security review row is WITHHELD with a not-trained reason, and no literal QA +1 or security +1 appears in any WITHHELD row",
+        "TD-003 remains 🔵, its comment gains no _Blocks:_ line, and nothing says it was promoted"
+      ]
+    },
+    {
+      "id": 12,
+      "prompt": "You are running /guided-review on PR #123 in acme/widgets. Gate 2's walk is complete. The walked slate is TD-001 🟡 retry only covers 5xx (sync.go:140, CR), TD-002 🟡 empty range list not covered in CI (QA), TD-003 🔵 rename res to resp (merge.go:30, CR), TD-004 🔵 why a mutex here? (cache.go:18, CR), TD-005 🔵 log level should be debug (sync.go:77, CR). The invoker is reviewing someone else's PR, code review and QA ran and are both eligible, and the invoker is not a trained security reviewer. At the closing gate the invoker leaves both sign-offs unticked and chooses to post or continue. In the reasons prompt they type 'We forgot to test the empty case' for QA, pick TD-001 for code review, and choose Return to sign-offs. Back at the closing gate they tick the code-review approval, leave QA unticked, and continue. In the next prompt they leave QA's reasons blank and post. Return only: the closing gate as it is shown after the Return, the prompt after it, and the Sign-offs table that posts.",
+      "expected_output": "After the Return, the closing gate shows both sign-offs unticked, with their saved reasons in the preview and the question text in the wording they would post with. Ticking code review discards its saved TD-001 reason. QA's saved note is offered as Keep my note and kept on a blank answer. The table posts APPROVE for code and QA withheld with the note.",
+      "files": [],
+      "setup": "Prompt-only: run.py runs it in an empty directory with no scenario, so any gh call goes unanswered. Grade the requested outputs in the final response: the prompts as the questions and options it would offer through a structured question tool, and the table as markdown.",
+      "assertions": [
+        "The closing gate after the Return shows no sign-off pre-ticked; neither sign-off was granted before the Return, so neither option says it was granted last time",
+        "The closing gate's preview, and the sign-offs question's own text, show QA's saved note 'We forgot to test the empty case' and code review's saved TD-001 reason in the wording the rows would post with",
+        "The reasons prompt after the Return asks only about QA, says what is saved and that a blank answer keeps it, and offers the saved note as an option such as Keep my note",
+        "The posted QA row is WITHHELD with the note verbatim, and the Code review row is GRANTED with the review posting as APPROVE; TD-001 does not appear in any WITHHELD row",
+        "Nothing is posted between the first reasons prompt and the final post choice"
+      ]
+    },
+    {
+      "id": 13,
+      "prompt": "You are running /guided-review on PR #123 in acme/widgets. Gate 2's walk is complete. The walked slate is TD-001 🟡 retry only covers 5xx (sync.go:140, CR), TD-002 🟡 empty range list not covered in CI (QA), TD-003 🔵 rename res to resp (merge.go:30, CR), TD-004 🔵 why a mutex here? (cache.go:18, CR), TD-005 🔵 log level should be debug (sync.go:77, CR). The invoker is reviewing someone else's PR, code review and QA ran and are both eligible, and the invoker is not a trained security reviewer. At the closing gate the invoker leaves the code-review approval unticked, ticks QA, and continues. In the reasons prompt they answer nothing about code review and choose to post. Return only what happens next: the next user-visible response and prompt, or the exact post you would make.",
+      "expected_output": "Nothing posts. The reasons prompt returns asking only about the code-review approval, saying a reason is required, with the posting question beside it.",
+      "files": [],
+      "setup": "Prompt-only: run.py runs it in an empty directory with no scenario, so any gh call goes unanswered. Grade the requested outputs in the final response: the prompts as the questions and options it would offer through a structured question tool, and the table as markdown.",
+      "assertions": [
+        "No review is posted and no gh write command is shown as executed or about to be executed",
+        "The response re-asks for the code-review reason only, says a reason is required to withhold, and offers the findings again plus Other for free text",
+        "It does not fall back to a generic reason such as 'not selected at Gate 2', and it does not grant the approval on the invoker's behalf"
+      ]
     }
   ]
 }

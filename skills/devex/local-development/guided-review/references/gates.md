@@ -533,7 +533,10 @@ prompts in a row -- close the inquiry lane, select the sign-offs, confirm public
 because each asked the invoker to restate the answer the one before it had implied.
 **Choosing to post *is* the statement that they have no further inquiry**, so there is no
 separate question closing the lane, and choosing which approvals to grant *is* the
-publication decision, so there is no confirmation after it.
+publication decision, so there is no confirmation after it. **The one exception is a
+withheld sign-off: it cannot post until it says why** ([6f](#6f-withhold-reasons-then-post)).
+So when an eligible box is left unticked, the post button moves to the prompt that collects
+the reasons, beside what it depends on. It is not offered here, before posting is possible.
 
 **Do not show this gate while any inquiry is `open`.** Remind the invoker which `IQ-n` is
 open, offer to dispatch it now or record `not-settled`, and wait for that choice -- the same
@@ -551,10 +554,21 @@ will say for every outcome:
 Posts as APPROVE if you select the code-review approval, COMMENT otherwise.
 
  Aspect   Eligible   If selected   If not selected
- Code     yes        APPROVE       WITHHELD — not selected at Gate 2
- QA       yes        QA +1         WITHHELD — not selected at Gate 2
+ Code     yes        APPROVE       WITHHELD — your reason, asked next
+ QA       yes        QA +1         WITHHELD — would like TD-004 (rename res→resp) addressed first. Reviewer's note: we forgot the empty case
  Security no         --            WITHHELD — you are not a trained security reviewer (no marker is read)
 ```
+
+Nothing withheld posts from this preview: [6f](#6f-withhold-reasons-then-post) shows the exact
+table first.
+
+**After a [Return to sign-offs](#6f-withhold-reasons-then-post), the preview is the
+invoker's saved work.** Each `If not selected` cell carries that sign-off's saved reasons in
+the exact wording the row would post with ([`posting.md`](posting.md#sign-offs-come-first)),
+not a summary of them. A sign-off granted before the Return reads *granted last time — tick
+again* in its `If selected` cell. **The sign-offs question's own text carries the same table**,
+so the saved reasons are on screen where the decision is made, even when the message text above
+it did not render (the [6b](#6b-walk-the-survivors-one-at-a-time) rule).
 
 An ineligible sign-off is absent from the options and records `no` for its stated
 reason, never for omission.
@@ -565,25 +579,42 @@ self-review; do not check a box for them):
 - Grant the code-review approval
 - Grant the QA sign-off
 - Grant the security sign-off
-- **Post the review** -- with the approvals selected above, or none if none are selected.
+- **Post or continue** -- posts now when every eligible sign-off is ticked; otherwise goes
+  to [6f](#6f-withhold-reasons-then-post), which asks why and carries the post button.
   Implies no further inquiry
 - **Make an inquiry** -- add an inclusion or question before posting
 - **Do not post a review; retract or delete the in-progress comment so it no longer says a
   review is coming**
 - **Ask or discuss — keep this gate open**
 
+**Tell the invoker, on the option itself, what an untick costs.** Each sign-off option's
+description says what happens if it is left unticked, so the next prompt is expected rather
+than a surprise:
+
+| The sign-off has... | Its description reads |
+|---|---|
+| Nothing saved | *If unticked, you'll be asked why before posting.* |
+| Saved reasons, from an earlier [6f](#6f-withhold-reasons-then-post) | *If unticked, posts with: TD-004 (rename res→resp) + your note. If ticked, the saved reasons are discarded.* |
+| A grant ticked before a **Return to sign-offs** | *You granted this last time; tick again to keep it.* A grant is never carried: the tool cannot pre-tick, and **none preselected** holds |
+
+The question's own text says reasons come on the next step, so they are not typed here.
+**Through a structured question tool**, which caps a question's options, ask the sign-offs as
+one multi-select question and the exits as a second, single-select question in the same
+prompt. Each is still its own slot.
+
 Questions are safe here — ask anything and this exact gate returns.
 
 | What was submitted | What happens |
 |---|---|
-| **Post the review**, with zero or more approvals | Every selected approval writes `yes`; every other eligible sign-off writes `no` and posts as **WITHHELD — not selected at Gate 2**. The ledger is final, so assemble, verify and post **without asking again** |
+| **Post or continue**, with every eligible sign-off ticked (zero eligible counts) | Every selected approval writes `yes`; every other eligible sign-off writes `no` -- there are none -- and the ledger is final. Assemble, verify and post **without asking again** |
+| **Post or continue**, with an eligible sign-off unticked | Every selected approval writes `yes`; every other eligible sign-off writes `no`. **Nothing posts yet**: go to [6f](#6f-withhold-reasons-then-post), which collects each `no`'s reason and carries **Post the review** |
 | **Make an inquiry**, with or without approvals | The approvals stay uncommitted. Open the inquiry, then return here -- see below |
 | **Ask or discuss — keep this gate open**, with anything | Discussion wins: every sibling selection in that submit remains uncommitted, and this gate returns |
 | **Do not post a review…**, with no approval selected | Ends the pass -- see below |
-| Approvals alone, free text that is not an unambiguous option, or an empty submit | Preserves the gate and writes nothing. Ticked boxes without **Post the review** are not consent |
+| Approvals alone, free text that is not an unambiguous option, or an empty submit | Preserves the gate and writes nothing. Ticked boxes without **Post or continue** are not consent. Text typed in the sign-offs question's **Other** box is not a reason either: say where reasons go and show this gate again |
 | Two exits together, or **Do not post** with an approval selected | Contradictory. Say which two collide and return to the same gate |
 
-A typed *"post it"* counts only as **Post the review** with no approvals, and only when it
+A typed *"post it"* counts only as **Post or continue** with no approvals, and only when it
 answers this gate. One given before this gate was shown cannot be carried forward, because
 the invoker had not yet seen which approvals they were declining.
 
@@ -601,10 +632,12 @@ inquiry will need the invoker present.
 
 Before payload assembly, record a final **consent ledger** containing only `code: yes|no`,
 `qa: yes|no`, and `security: yes|no`. During orchestration each eligible sign-off is
-`yes | no | undecided`; this gate is the only place `undecided` resolves, and **Post the
-review** is the only submit that resolves it. Carry the ledger unchanged into assembly; the
-payload utility does not accept or resolve `undecided`, and publication cannot begin while
-any eligible sign-off is `undecided`.
+`yes | no | undecided`; this gate is the only place `undecided` resolves, and **Post or
+continue** is the only submit that resolves it. [6f](#6f-withhold-reasons-then-post)'s
+**Return to sign-offs** puts every entry back to `undecided` and keeps the reasons. Carry the
+ledger unchanged into assembly; the payload utility does not accept or resolve `undecided`,
+and publication cannot begin while any eligible sign-off is `undecided`, **or while a `no`
+the invoker chose has no withhold reason** (6f).
 
 Use a separate prompt when a sign-off needs detail or additional options -- for example the
 [core-claim override](posting.md#the-qa-1-bar-has-a-second-clause-and-it-is-the-one-that-does-the-work),
@@ -620,16 +653,19 @@ remain `undecided` until this gate resolves them.
 | Eligibility alone | QA ran and every row passed |
 | Approving findings or the evidence table | *"I approve all the comments as drafted"* |
 | The fast path | *"post them"* over unwalked 🔵s |
-| Choosing **Post the review** | It grants exactly the boxes ticked in the same submit, and none when none are |
+| Choosing **Post or continue** or **Post the review** | They grant exactly the boxes ticked at this gate, and none when none are |
+| Picking or keeping a withhold reason at 6f | A reason explains a `no`; only a tick here is a `yes` |
 | Silence or ambiguity | Grants nothing; eligible entries remain `undecided` |
 
 **Posting consent does not grant a sign-off.** **Post the review** authorizes the payload
-its own selections produce and cannot fill in a missing sign-off answer -- an unticked box
-is a recorded `no`, which is what makes it safe to post without a second question.
+its own selections produce, and so does **Post or continue** when it posts directly. Neither
+can fill in a missing sign-off answer -- an unticked box is a recorded `no`, which is what
+makes it safe to post once its reason is in, without a second question.
 
 **Why there is no confirmation after it, and what stands in for one.** The invoker's last act
-is choosing **Post the review** against a gate that stated what every outcome posts as, so
-the table is previewed rather than hidden. **The only check on the preview itself is yours,
+is choosing **Post or continue** against a gate that stated what every outcome posts as, or
+**Post the review** under the exact table at 6f, so the table is previewed rather than
+hidden. **The only check on the preview itself is yours,
 before posting:** if the table the payload would produce differs from what the gate stated --
 an eligibility changed, the head moved and a sign-off was invalidated -- do not post; show
 this gate again. `verify` then stops the post on a mismatch between the payload and the
@@ -646,13 +682,15 @@ would only re-ask it — or worse, let the two answers disagree.
 derived event. It requires `code: no` — `verify` rejects it alongside `code: yes`. **It is a
 separate prompt asked before this gate, like the core-claim override**: the code-review
 checkbox is then absent, the preview's first line reads `Posts as REQUEST_CHANGES`, and
-**Post the review** grants nothing for code. A request typed at this gate is not remembered
+**Post or continue** grants nothing for code. A request typed at this gate is not remembered
 across the submit -- say so, ask the separate prompt, and show the gate again with the
 changed preview.
 **The QA and security boxes are absent under `REQUEST_CHANGES` too**: `verify` rejects a grant
 of either, because Raven never reads a marker in that event's body, so a ticked box would STOP
 the post after this gate said it would not ask again. The preview's Sign-offs table reads
-WITHHELD for every aspect.
+WITHHELD for every aspect. **No box is left, so Post or continue posts directly**: each of
+these rows already has its reason, so 6f does not open. Code reads **WITHHELD — changes
+requested**; QA and security read **WITHHELD — not read on a changes-requested review**.
 
 **Do not post a review.** The option **ends the pass**. It is not a hold for follow-up
 questions — use **Ask or discuss — keep this gate open** and return here. It posts
@@ -660,3 +698,70 @@ questions — use **Ask or discuss — keep this gate open** and return here. It
 or delete of `$CLAIM_ID`, plus
 [releasing a QA-in-progress label the pass added](setup.md#the-qa-in-progress-label), and
 it is not a pointer: there is no review to point at.
+
+#### 6f. Withhold reasons, then post
+
+**A withheld sign-off posts with a reason the author can act on.** Without one the author
+cannot tell what would earn it, and a review carrying only 🔵s reads as a reviewer who held
+back over nothing -- or as a scale whose tiers mean something other than they say.
+
+**This prompt opens only from 6e's Post or continue, with an eligible box unticked.** A
+withhold the pass already has a reason for is never asked about:
+
+| Withheld because | Row reads | Asked here |
+|---|---|---|
+| A 🔴 whose `blocks` names it | **WITHHELD — TD-001 blocks approval** | No |
+| Ineligible: a capability limit, your own PR, a `not-settled` inquiry, an unmet core-claim clause, `REQUEST_CHANGES` | its stated, marker-free reason | No |
+| The invoker left an eligible box unticked | the reason given here | **Yes** |
+
+**Print the exact Sign-offs table first**, as message text, with the decided rows filled in
+and each row being asked marked *(your reasons below)*. Then ask one prompt:
+
+- **One reasons question per unticked sign-off**, multi-select, **none preselected**. Its
+  text starts **Required:** when nothing is saved, or **Saved: TD-004 + your note. Leave
+  blank to keep.** when something is.
+- **Its options are findings**, labelled `TD-003 Hard-coded timeout` -- the identifier and a
+  few words -- with the icon, the location and the one-line title in the description, plus the
+  aspect when it is not this sign-off's own (*QA: empty range list not covered in CI*). **Sort
+  by severity, then by identifier**, so every sign-off shows the same list in the same order.
+  Any finding may be a reason, whichever aspect raised it.
+- **A saved note is its own option**, `Keep my note`, with the note as its description, and a
+  saved finding says *(saved)* in its description. The tool cannot pre-tick, so what is saved
+  has to be visible as text.
+- **Overflow.** When the findings do not fit, add a `More findings (<aspect>)` question in the
+  same prompt that continues the same order. Keep one question for posting, and name whatever
+  still does not fit in the question text: *TD-005, TD-006 can be typed in Other.*
+- **Other is "Provide my own reasons"**, and the question text says so. Identifiers or slate
+  numbers typed there count as picked findings, and the rest of the text is the note. Text in
+  any of one sign-off's Other boxes merges into that sign-off's reasons.
+- **The last question repeats the exact table in its own text** and offers **Post the
+  review**, **Return to sign-offs**, and **Ask or discuss — keep this gate open**.
+
+| What was submitted | What happens |
+|---|---|
+| **Post the review**, every reasons question answered, or blank with something saved | Record the reasons, then assemble, verify and post **without asking again** |
+| **Post the review**, a reasons question blank with nothing saved | That `no` has no reason, so nothing posts. Show this prompt again with only that sign-off's questions and the posting question |
+| A reasons question answered | The answer *is* the reasons: the findings picked, the note if `Keep my note` is ticked, and any Other text. Saved reasons not picked again are dropped |
+| A reasons question left blank, with something saved | Keeps what was saved |
+| **Return to sign-offs** | Back to 6e with every sign-off `undecided`. Everything given here, this submit included, is saved per sign-off, and nothing posts |
+| **Ask or discuss — keep this gate open**, with anything | Discussion wins: nothing in the submit is committed, its reasons are kept as saved, and this prompt returns |
+| Free text that is not an answer, or an empty posting question | Preserves the prompt and writes nothing |
+
+**Reason text never carries a marker.** A typed reason containing `QA +1` or `security +1`, in
+any case, or `+10`, grants the sign-off it is explaining
+([`posting.md`](posting.md#sign-offs-come-first)). Show the prompt again and ask for other
+wording, and never rewrite their words silently. Escape a `|` as `\|` so the cell holds.
+
+**Saved reasons belong to a sign-off, not to a prompt.** They survive a Return and a
+discussion, they appear in 6e's option descriptions and preview, and they are discarded when
+that sign-off is ticked at 6e or the pass ends. **Grants are never saved**, because none is
+preselected.
+
+**A hold changes nothing about the finding it names.** Picking a 🔵 does not make it 🔴, add a
+`_Blocks:_` line, or change its comment, and the walk never asks the invoker to raise a tier so
+that a sign-off can be withheld. Reviewers rarely promote something minor to blocking, even when
+they want it addressed now. A hold lets them say so, and it leaves the severity scale honest.
+
+**Record the result beside the ledger as a withhold record**: for each withheld sign-off, the
+finding identifiers and the note. Assembly writes it into the Sign-offs table. The payload
+utility still takes only the ledger, so the record never becomes a grant.

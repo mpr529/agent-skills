@@ -302,7 +302,10 @@ table, or a walk is severity-ranked.
 | 🟡 | Non-blocking | No. Worth acting on, now or in a follow-up; the author may decline. Most real findings land here |
 | 🔵 | Info | No. FYI, a question, or a nit; **lowest, because no action is necessarily wanted** |
 
-**Only 🔴 blocks anything.** An aspect proposing 🔴 with an empty `blocks` field gets
+**Only 🔴 blocks anything.** A reviewer may still withhold a sign-off over a 🟡 or a 🔵 by
+naming it at [6f](gates.md#6f-withhold-reasons-then-post). That is a *hold*: it shows only in
+the Sign-offs table and changes neither the finding's tier nor its comment. An aspect
+proposing 🔴 with an empty `blocks` field gets
 corrected to 🟡 -- but `blocks` means *would hold that sign-off, whoever grants it*, so a
 sign-off this pass cannot grant is still blockable. **Never demote a 🔴 because the marker
 is being withheld**; withholding it is the consequence, not a reason the finding was
@@ -858,10 +861,25 @@ followed by a short reason when withheld. The table must agree with the [consent
 ledger](gates.md#6e-the-closing-gate-approvals-and-post-or-inquire) from Gate 2 -- or, in auto mode, with the
 locked all-`no` ledger that stands in for it, since there was no Gate 2 to record one.
 
-An eligible, otherwise clean sign-off left unticked when **Post the review** is submitted
-posts as **WITHHELD — not selected at Gate 2**. An unticked box without that submit, an empty
-submit, a question, or an ambiguous reply remains `undecided` and cannot reach this table or
-publication.
+An eligible, otherwise clean sign-off the invoker left unticked posts with **the reason they
+gave at [6f](gates.md#6f-withhold-reasons-then-post)** -- never a bare **WITHHELD**, and never
+a line that only says it was not selected, which tells the author nothing about how to earn it:
+
+| Reason given | The row reads |
+|---|---|
+| Findings | `**WITHHELD** — would like TD-003 (timeout is hard-coded) and TD-005 (log level should be debug) addressed first` |
+| A note | `**WITHHELD** — *Reviewer's note:* We forgot to test the empty case.` |
+| Both | The findings sentence, then the note |
+
+Write the identifiers bare, as everywhere else: [`link`](#the-ones-you-are-posting-get-linked-after-posting)
+turns them into links. Each identifier is followed by its slate title, lower-cased and short.
+**The note is the invoker's own words, verbatim** except for an escaped `|`. It is their voice
+on the page, so do not tidy it. **A hold is not a block**: the findings it names keep their
+tier and their comments, no `_Blocks:_` line is added to them, and the comment says nothing
+about the hold -- this table is the one place it appears.
+
+An unticked box without **Post or continue**, an empty submit, a question, or an ambiguous
+reply remains `undecided` and cannot reach this table or publication.
 Capability limits, blockers, and ineligibility continue to use their specific
 marker-free reasons.
 

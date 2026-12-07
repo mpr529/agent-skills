@@ -1009,8 +1009,8 @@ class TestEvalsManifest(unittest.TestCase):
         self.assertEqual(self._positive(all_absences + ["The review opens with the lead-in"]),
                          ["The review opens with the lead-in"])
 
-    def test_evals_one_to_ten_are_all_present(self):
-        self.assertEqual(sorted(e["id"] for e in self.evals), list(range(1, 11)))
+    def test_evals_one_to_thirteen_are_all_present(self):
+        self.assertEqual(sorted(e["id"] for e in self.evals), list(range(1, 14)))
 
 
 class TestE12ClaimGuard(unittest.TestCase):

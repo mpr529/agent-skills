@@ -99,6 +99,12 @@ this pass** -- it is why you were re-invoked. Establish it first, before the cha
 classification and before thread triage, because it decides whether this round is a sign-off
 or another withhold.
 
+**A hold is such a condition.** A prior **WITHHELD** row that names findings or carries a
+*Reviewer's note* ([6f](gates.md#6f-withhold-reasons-then-post)) says what would earn the
+sign-off. So this round checks each named finding whatever its tier and wherever it sits --
+[the ratchet](#the-ratchet) does not drop it -- and says whether it was addressed. It shows
+the note to the invoker to settle: *"last round you withheld because … -- still true?"*
+
 Then show the outcome in two places. A re-grant reads **GRANTED** — QA +1 in the leading Sign-offs table, marker outside the bold span; the verdict line states the evidence only — *"the concurrency test is
 committed and asserts the behavior"*, or *"the test landed but passes with the fix reverted,
 so it does not cover the claim."*
@@ -309,7 +315,7 @@ On a re-review, **scope first, severity second**:
 | Code introduced or changed since the last review | **Full review, every severity.** No ratchet |
 | A fix that is incomplete or wrong | Thread triage, as today. No ratchet |
 | A regression the delta caused, even in unchanged code | **Full review** -- but it must name the delta line causing it |
-| Code that was already there last pass | **🔴 blocking only.** Anything below it goes to a follow-up ticket |
+| Code that was already there last pass | **🔴 blocking only**, plus any finding a still-withheld sign-off's [hold](#lead-with-the-blocking-condition-if-there-was-one) names. Anything else below 🔴 goes to a follow-up ticket |
 
 The ratchet suppresses exactly one class: **findings the previous pass could have
 made and did not.** That class is drift by definition.

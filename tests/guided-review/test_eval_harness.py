@@ -1108,7 +1108,7 @@ class TestLoop(unittest.TestCase):
         runs = [s for s in steps if s[1].endswith("run.py")]
         self.assertEqual(len(runs), 1)
         r = runs[0]
-        self.assertEqual(r[r.index("--evals") + 1], "1,2,3,4,7,8,9")
+        self.assertEqual(r[r.index("--evals") + 1], "1,2,3,4,7,8,9,11,12,13")
         self.assertEqual(r[r.index("--runs") + 1], "1")
         self.assertEqual(r[r.index("--configs") + 1], "new_skill,old_skill")
         self.assertEqual(r[r.index("--old-ref") + 1], "abc123")
@@ -1116,7 +1116,7 @@ class TestLoop(unittest.TestCase):
     def test_full_preset_runs_every_eval_with_three_runs_for_the_cheap_ones(self):
         runs = [s for s in self._plan("--name", "x", "--preset", "full") if s[1].endswith("run.py")]
         self.assertEqual(sorted((r[r.index("--evals") + 1], r[r.index("--runs") + 1]) for r in runs),
-                         [("1,2,4,7,8", "3"), ("3,5,6,9,10", "1")])
+                         [("1,2,4,7,8", "3"), ("3,5,6,9,10,11,12,13", "1")])
         self.assertTrue(all("--yes" in r for r in runs))
 
     def test_quick_includes_the_prompt_only_evals(self):
