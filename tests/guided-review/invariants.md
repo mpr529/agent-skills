@@ -853,10 +853,10 @@ the guarding. Auto mode appends `POST_COMMIT` to `state.env` when it sets or mov
 is the one pinned sha setup does not write. With both
 empty the call asks for `compare/...`, the diff comes back empty, and `check-anchors` then
 rejects every anchor, which reads as a pass of bad anchors rather than as a lost variable.
-*Why:* post-merge audit of #234 (2026-11-13); the compare half is preventive. The eval harness's
-iteration 1 benchmark flagged a `compare/...` call, which was an elided real call the fixture
-could not yet answer (the retained run carries both shas), but no compare recipe sourced
-`state.env` or guarded, so a pass whose shell lost its variables would have sent exactly that.
+*Why:* post-merge audit of #234 (2026-11-13); the compare half is from the eval harness's iteration 1, where an eval-10 run requested
+`compare/...` with both shas empty because no compare recipe sourced `state.env` or guarded. That run's
+outputs were overwritten by a rerun, so the shape is recorded in the benchmark's notes rather than
+reproduced.
 Nothing downstream fails when the variable is empty
 ([M4](editing.md#m4-silent-success-is-the-failure-mode-to-design-against)), so the guard is
 what makes the absence loud.
