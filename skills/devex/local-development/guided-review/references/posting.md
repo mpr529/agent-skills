@@ -64,7 +64,7 @@ running:
 |---|---|
 | `+10` from another reviewer | Code review **and** QA are already covered. Ask before running QA again; never ask about code review, since a second approval is the norm |
 | `+10` from you, on an earlier round | Both were yours. On a re-review, default to re-running both -- they are the two the push dismissed |
-| Its author holds the QA context | Same [routing hint](SKILL.md#claim-the-aspect-before-running-it) as the QA label: a follow-up round is cheapest for them, so offer to hand it back |
+| Its author holds the QA context | Same [routing hint](../SKILL.md#claim-the-aspect-before-running-it) as the QA label: a follow-up round is cheapest for them, so offer to hand it back |
 
 **These are not matched by reading, and the reasons are here because this is the reference.**
 `scan-pr` does the matching at setup and reports which convention it found; what follows is
@@ -192,7 +192,7 @@ the code review blocks on the code. That answer has not changed -- what changed 
   the shape most likely to look wrong to the author.
 
 > [!IMPORTANT]
-> **Those three are guided mode's, and [auto mode](SKILL.md#explicit-auto-mode-activation)
+> **Those three are guided mode's, and [auto mode](../SKILL.md#explicit-auto-mode-activation)
 > replaces the first two.** No 🔴 carries a `_Blocks:_` line there at all
 > ([the rule below](#which-sign-offs-a-comment-blocks)), and an auto verdict line
 > **states aspect results and code blockers as facts, never a first-person sign-off posture.**
@@ -244,7 +244,7 @@ is matched by Raven, and five of its rules change what posting has to do:
 | Rule | Consequence |
 |---|---|
 | Matches `security\s*\+1`, **case-insensitively, anywhere in the body** | **Never write the string except to grant.** A sentence saying the sign-off is *withheld* grants it. See below |
-| Read from issue comments **only when unedited**, and from reviews only in state `APPROVED` or `COMMENTED` | Grant it in the review body. A `REQUEST_CHANGES` body is never read, and [the in-progress comment](SKILL.md#post-the-in-progress-comment) gets edited later, so it must never carry it. The unedited rule is **comments only** -- so [the identifier PUT](#the-ones-you-are-posting-get-linked-after-posting) is safe on a review body carrying the marker |
+| Read from issue comments **only when unedited**, and from reviews only in state `APPROVED` or `COMMENTED` | Grant it in the review body. A `REQUEST_CHANGES` body is never read, and [the in-progress comment](../SKILL.md#post-the-in-progress-comment) gets edited later, so it must never carry it. The unedited rule is **comments only** -- so [the identifier PUT](#the-ones-you-are-posting-get-linked-after-posting) is safe on a review body carrying the marker |
 | Must postdate **every** commit | Commit-scoped by construction -- more strictly than an approval, which persists until dismissed |
 | Discarded if the granter authored any commit on the PR | The self-grant rule, and it is mechanical rather than conventional |
 | `gha-security` stays red until it re-runs, and **nothing you post triggers it** | [Offer the re-run](#a-granted-security-marker-does-not-unblock-the-merge-on-its-own). Otherwise a correctly granted sign-off reads as having failed, and the merge stays blocked |
@@ -282,7 +282,7 @@ and not "I'm done reviewing."
 Sign-off markers are suppressed or conditional per the table above.
 
 **This default is guided mode's and does not survive
-[auto mode](SKILL.md#explicit-auto-mode-activation)**, which posts on the invoker's own PR
+[auto mode](../SKILL.md#explicit-auto-mode-activation)**, which posts on the invoker's own PR
 like any other: there is no walk to hand them instead, so the review is the only record the
 pass leaves. Nothing is granted on that review in any case, so the suppression rules above
 have nothing to bite on.
@@ -575,7 +575,7 @@ implying you withheld it.
 before everything is fixed, it tells the next reviewer *already seen, on the list*. Resolve
 your own threads once the code addresses them.
 
-**In [auto mode](SKILL.md#explicit-auto-mode-activation), omit the line from every finding.**
+**In [auto mode](../SKILL.md#explicit-auto-mode-activation), omit the line from every finding.**
 Not just the held contradiction -- every one, at every severity, and none of the guided
 substitutes above stands in for it either. The line's whole subject is whose sign-offs are
 blocked, and an auto pass holds none: `_Blocks: my approval._` on a review the invoker never
@@ -865,7 +865,7 @@ publication.
 Capability limits, blockers, and ineligibility continue to use their specific
 marker-free reasons.
 
-In [auto mode](SKILL.md#explicit-auto-mode-activation) every aspect in the posting moment
+In [auto mode](../SKILL.md#explicit-auto-mode-activation) every aspect in the posting moment
 posts as **WITHHELD — auto mode (informational)** instead, with no per-aspect variation:
 the reason is not a blocker and not a decline but the fact that the pass was never eligible
 to grant, having had no human at any gate. For the same reason nothing in that review carries

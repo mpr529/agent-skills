@@ -1,6 +1,6 @@
 {
     "name": "@workiva/agent-skills",
-    "version": "0.0.78",
+    "version": "0.0.83",
     "description": "The Engineering domain's governed repository of reusable AI agent skills.",
     "files": [
         "skills",

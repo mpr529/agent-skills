@@ -1,7 +1,7 @@
 # Auto Mode
 
 The unattended overlay, read only under
-[explicit auto-mode activation](SKILL.md#explicit-auto-mode-activation). It replaces five
+[explicit auto-mode activation](../SKILL.md#explicit-auto-mode-activation). It replaces five
 things and nothing else: the setup stop, Gate 1, Gate 2, sign-off selection, and the
 publication yes. The brief, dispatch, the aspect contract, reconcile, prune, the body
 rules and the posting mechanics are the guided machinery, used unchanged.
@@ -142,7 +142,7 @@ The aspect set is derived, never offered:
 | Aspect | Runs when |
 |---|---|
 | Code review | Always |
-| QA | The diff changes anything a build, a test run, CI or the running service reads -- **tests and CI workflow files included** -- on [the same bar guided mode uses](SKILL.md#choosing-the-aspects). Skip it only when every changed line is documentation, a comment, or an asset nothing executes. A repo's merge requirement for a QA review plays no part: this pass grants nothing |
+| QA | The diff changes anything a build, a test run, CI or the running service reads -- **tests and CI workflow files included** -- on [the same bar guided mode uses](../SKILL.md#choosing-the-aspects). Skip it only when every changed line is documentation, a comment, or an asset nothing executes. A repo's merge requirement for a QA review plays no part: this pass grants nothing |
 | Security | The same mechanical trigger -- labels and the Raven comment, then the five questions. Skip it when they say it does not apply |
 
 **An aspect someone already signed off still runs.** This pass cannot grant a sign-off, so a

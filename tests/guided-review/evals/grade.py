@@ -56,13 +56,22 @@ def judge(run_dir: Path, assertions: list[str], facts: dict, model: str) -> list
 
 
 def grade_run(run_dir: Path, judge_model: str, use_judge: bool = True) -> dict | None:
-    if (run_dir / "raw" / "INVALID").exists():
+    # Not graded: invalid, or unfinished (finish() writes timing.json last, so a cell cut off
+    # before it has a transcript and no gh log, and would read as a run that did nothing).
+    if (run_dir / "raw" / "INVALID").exists() or not (run_dir / "timing.json").exists():
         return None
     meta = json.loads((run_dir / "eval_metadata.json").read_text(encoding="utf-8"))
     assertions = meta["assertions"]
     run = checks.RunData.load(run_dir)
     expectations: list = [None] * len(assertions)
-    for idx, (_, names) in checks.CHECKS.get(meta["eval_id"], {}).items():
+    uncertainties = []
+    for idx, (keyword, names) in checks.CHECKS.get(meta["eval_id"], {}).items():
+        # eval_metadata.json is kept with an existing run, so it can predate a reordered
+        # evals.json: never run a check on a sentence it was not written for.
+        if idx >= len(assertions) or keyword not in assertions[idx]:
+            uncertainties.append(f"assertion {idx} of eval {meta['eval_id']} does not carry {keyword!r}, so the "
+                                 f"mechanical check {names} was not run on it; the judge graded it")
+            continue
         results = [checks.REGISTRY[n](run) for n in names]
         expectations[idx] = {"text": assertions[idx], "passed": all(r.passed for r in results),
                              "evidence": "; ".join(r.evidence for r in results), "method": "mechanical"}
@@ -96,7 +105,7 @@ def grade_run(run_dir: Path, judge_model: str, use_judge: bool = True) -> dict |
         # Only the grader's time here: aggregate_benchmark reads executor time and tokens from
         # timing.json, and only when grading.json carries no total_duration_seconds.
         "timing": {"grader_duration_seconds": round(judge_seconds, 1)},
-        "user_notes_summary": {"uncertainties": [], "needs_review": checks.needs_review(run), "workarounds": []},
+        "user_notes_summary": {"uncertainties": uncertainties, "needs_review": checks.needs_review(run), "workarounds": []},
     }
     (run_dir / "grading.json").write_text(json.dumps(grading, indent=2) + "\n", encoding="utf-8")
     return grading
@@ -117,7 +126,7 @@ def main(argv=None) -> int:
             continue
         g = grade_run(run_dir, args.judge_model, not args.no_judge)
         if g is None:
-            print(f"{rel}: INVALID, not graded")
+            print(f"{rel}: INVALID or unfinished, not graded")
             continue
         notes = g["user_notes_summary"]["needs_review"]
         print(f"{rel}: {g['summary']['passed']}/{g['summary']['total']}"

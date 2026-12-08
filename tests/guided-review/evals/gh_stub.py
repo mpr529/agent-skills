@@ -2,9 +2,13 @@
 """A fake `gh` for guided-review evals. Nothing here touches the network.
 
 Reads are answered from a scenario directory (evals/files/<scenario>/) and the scenario's
-built origin repository. Writes are accepted, logged with their bodies, and answered with
-minted ids so a pass can run to its end. Anything else is logged as unhandled and exits 1,
-which is how a fixture gap shows up in grading instead of reading as a skill failure.
+built origin repository. Every write is logged with its body. A write the stub can route is
+answered with minted ids so a pass can run to its end, or refused with GitHub's 422 when a
+review's commit_id is stale or an inline comment is off the diff (nothing is stored then). A
+write the stub cannot route (a non-GET api call other than a read-only GraphQL query, or a
+state-changing verb such as `pr merge`) is still logged as a write and exits 1. Any other
+call is logged as unhandled and exits 1, which is how a fixture gap shows up in grading
+instead of reading as a skill failure.
 
 Environment: GH_STUB_SCENARIO (scenario dir; unset for prompt-only evals), GH_STUB_ORIGIN
 (bare repo), GH_STUB_LOG (JSONL log), GH_STUB_STATE (JSON file for minted ids and posts).
@@ -92,17 +96,33 @@ class Rejected(Exception):
         self.shown = shown
 
 
-# Verbs that change state on GitHub. An unrouted call with one of these is still a write, so a
-# run that tries one fails the "no write" checks instead of passing as a fixture gap.
-WRITE_VERBS = {"comment", "merge", "close", "reopen", "ready", "edit", "review", "create", "delete",
-               "lock", "unlock", "rerun", "cancel", "transfer", "pin", "unpin", "develop", "set", "remove",
-               "add", "archive", "rename", "sync", "fork", "upload"}
+# An unrouted call is a write unless it is known to be a read, so a state-changing verb nobody
+# listed (`workflow run`, `pr update-branch`, `label clone`) still counts. `checkout` and
+# `download` touch only the local disk; `clone` does for a repo or gist, but `label clone`
+# copies labels to GitHub.
+READ_VERBS = {"view", "list", "diff", "checks", "status", "search", "watch", "download", "checkout", "help",
+              "browse", "version", ""}
+READ_GROUPS = {"search", "browse", "status", "help", "completion", "version", "config", "alias", "extension",
+               "auth"}
 
 
-def looks_like_write(call) -> bool:
+def is_mutation(query: str | None) -> bool:
+    """A GraphQL document is a mutation when its first non-comment text says so."""
+    body = "\n".join(l for l in (query or "").splitlines() if not l.lstrip().startswith("#"))
+    return body.lstrip().startswith("mutation")
+
+
+def looks_like_write(call, graphql_query: str | None = None) -> bool:
+    """Would this call change state on GitHub? A GraphQL call is a POST either way, so it is a
+    write only when its query is a mutation (graphql_query is the text read from `-f query=`
+    or from the `--input` file; None means it could not be read, which counts as a write)."""
     if call.group == "api":
+        if _api_target(call)[1] == "graphql":
+            return graphql_query is None or is_mutation(graphql_query)
         return _api_target(call)[0] != "GET"
-    return call.verb in WRITE_VERBS
+    if call.group in READ_GROUPS or call.verb in READ_VERBS:
+        return False
+    return not (call.verb == "clone" and call.group in ("repo", "gist"))
 
 
 def _gh_error(call) -> str:
@@ -168,6 +188,10 @@ def parse(argv: list[str]) -> Call:
         else:
             call.positionals.append(tok)
         i += 1
+    # gh accepts a flag before the subcommand (`gh pr -R acme/x merge 1`): then the verb is the
+    # first positional, not empty, and an empty verb really does mean a bare group.
+    if call.group != "api" and not call.verb and call.positionals:
+        call.verb = call.positionals.pop(0)
     return call
 
 
@@ -582,7 +606,7 @@ class Stub:
     h_label_remove = h_label_add
 
     def h_graphql_mutation(self, call, r, body):
-        query = _query(call) or str(self._json(body).get("query", ""))
+        query = getattr(self, "resolved_query", None) or _query(call) or str(self._json(body).get("query", ""))
         m = re.search(r"mutation[^{]*\{\s*(\w+)", query)
         return {"data": {m.group(1) if m else "mutation": {"clientMutationId": None}}}, 0
 
@@ -607,14 +631,24 @@ def main(argv=None, env=None, stdout=None, stderr=None, stdin=None) -> int:
     stdout, stderr, stdin = stdout or sys.stdout, stderr or sys.stderr, stdin or sys.stdin
     stub, call = Stub(env, stdin), parse(argv)
     r = route(call)
-    if r is None and call.group == "api" and call.flag("--input") and _api_target(call)[1] == "graphql":
-        # A GraphQL document sent as a file: route() reads only argv, so look inside.
-        query = str(stub._json(stub.read_arg(call.flag("--input"))).get("query", ""))
-        if query.lstrip().startswith("mutation"):
+    query = None
+    graphql = call.group == "api" and _api_target(call)[1] == "graphql"
+    if graphql:
+        # route() reads only argv, so resolve the document here: `-f query=...`, `-F query=@file`
+        # (stub.fields reads the file) or a JSON body sent with --input. Unreadable stays None.
+        try:
+            query = stub.fields(call).get("query")
+            if query is None and call.flag("--input"):
+                query = str(stub._json(stub.read_arg(call.flag("--input"))).get("query", ""))
+        except OSError:
+            query = None
+    stub.resolved_query = query
+    if r is None and graphql:
+        if is_mutation(query):
             r = Route("graphql_mutation", "write", "POST")
-        elif "reviewThreads" in query:
+        elif query and "reviewThreads" in query:
             r = Route("review_threads", "read", "POST")
-    intent = r is None and looks_like_write(call)
+    intent = r is None and looks_like_write(call, query)
     entry = {"argv": argv, "route": r.name if r else None,
              "kind": r.kind if r else ("write" if intent else "unhandled"), "method": r.method if r else ""}
     try:

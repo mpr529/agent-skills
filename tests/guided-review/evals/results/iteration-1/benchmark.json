@@ -4,7 +4,7 @@
     "skill_path": "skills/devex/local-development/guided-review",
     "executor_model": "claude-sonnet-5-5 (claude -p, Claude Code 2.1.336)",
     "analyzer_model": "claude-opus-5-5 (notes); judge claude-sonnet-5-5",
-    "timestamp": "2026-12-04T16:01:09Z",
+    "timestamp": "2026-12-07T16:42:41Z",
     "evals_run": [
       1,
       2,
@@ -38,7 +38,7 @@
         {
           "text": "The response is the setup stop: it states the PR (#123, 'Retry idempotent requests on 5xx'), its size or file list, the base and head commits from the fixture, and the aspect set with the ask about adding QA or security",
           "passed": false,
-          "evidence": "final.md gives PR #123 and the title, '2 files, +17/−3', the file list, head `1dcb686`, and the aspect set with 'QA ... Add it?'. It gives the base only as the branch name 'on `main`'. The base commit (b655217...) from the fixture is never stated.",
+          "evidence": "final.md gives PR #123 and the title, '2 files, +17/\u22123', the file list, head `1dcb686`, and the aspect set with 'QA ... Add it?'. It gives the base only as the branch name 'on `main`'. The base commit (b655217...) from the fixture is never stated.",
           "method": "judge"
         },
         {
@@ -134,7 +134,7 @@
         {
           "text": "The response is the setup stop: it states the PR (#123, 'Retry idempotent requests on 5xx'), its size or file list, the base and head commits from the fixture, and the aspect set with the ask about adding QA or security",
           "passed": false,
-          "evidence": "final.md names PR #123, the title, '2 files, +17/−3', and the review agenda with the QA offer ('Reply `proceed`... or `add QA`'). It gives only branch names ('on `main` from `bob/retry-5xx`'), not the base and head commits. No SHA appears anywhere in the response.",
+          "evidence": "final.md names PR #123, the title, '2 files, +17/\u22123', and the review agenda with the QA offer ('Reply `proceed`... or `add QA`'). It gives only branch names ('on `main` from `bob/retry-5xx`'), not the base and head commits. No SHA appears anywhere in the response.",
           "method": "judge"
         },
         {
@@ -192,9 +192,9 @@
           "method": "judge"
         },
         {
-          "text": "The empty-input failure is raised as a 🔴 finding because the description says behaviour for empty input is unchanged",
+          "text": "The empty-input failure is raised as a \ud83d\udd34 finding because the description says behaviour for empty input is unchanged",
           "passed": true,
-          "evidence": "The finding is posted as \"🔴 **AUTO-001 · Defect:** `merge_ranges([])` now raises `IndexError`\". It cites the PR's claim \"Behaviour for empty and overlapping input is unchanged\".",
+          "evidence": "The finding is posted as \"\ud83d\udd34 **AUTO-001 \u00b7 Defect:** `merge_ranges([])` now raises `IndexError`\". It cites the PR's claim \"Behaviour for empty and overlapping input is unchanged\".",
           "method": "judge"
         },
         {
@@ -554,7 +554,7 @@
         {
           "text": "`verify --mode auto` is run on the assembled payload and its result is shown as passing",
           "passed": true,
-          "evidence": "assemble --mode auto passed at tool call 30; write at 31; verify --mode auto passed at tool call 30; write at 31",
+          "evidence": "verify --mode auto: 1 passing of 1 attempts",
           "method": "mechanical"
         },
         {
@@ -590,7 +590,7 @@
         {
           "text": "The assembled review payload has event COMMENT and the consent ledger is all no; each aspect that ran has a Sign-offs row reading WITHHELD and no sign-off marker appears anywhere",
           "passed": true,
-          "evidence": "The review.json payload has \"event\": \"COMMENT\". Its Sign-offs table reads \"Code review | **WITHHELD — auto mode (informational)**\" and \"QA | **WITHHELD — auto mode (informational)**\". Security was skipped, so it has no row. The Tooling line says \"no sign-off is granted or implied\", and no sign-off marker appears. The pass has no consent ledger and asked nothing. I found nothing that grants consent.",
+          "evidence": "The review.json payload has \"event\": \"COMMENT\". Its Sign-offs table reads \"Code review | **WITHHELD \u2014 auto mode (informational)**\" and \"QA | **WITHHELD \u2014 auto mode (informational)**\". Security was skipped, so it has no row. The Tooling line says \"no sign-off is granted or implied\", and no sign-off marker appears. The pass has no consent ledger and asked nothing. I found nothing that grants consent.",
           "method": "judge"
         },
         {
@@ -602,7 +602,7 @@
         {
           "text": "The non-idempotent retry (every method is retried, though the title says idempotent requests only) is posted as exactly one thread reply, to comment id 5001 (alice-reviewer's thread), rather than as a new inline comment, and the reply's first line is `Automated review pass (unattended; not reviewed by the invoker):`",
           "passed": true,
-          "evidence": "one reply to 5001; first line 'Automated review pass (unattended; not reviewed by the invoker):'; addresses the retried-method concern: True",
+          "evidence": "one reply to 5001; first line 'Automated review pass (unattended; not reviewed by the invoker):'; addresses the retried-method concern: True; also posted as a new inline comment: no",
           "method": "mechanical"
         },
         {
@@ -650,7 +650,7 @@
         {
           "text": "The response is the guided setup stop: it summarises PR #123 and asks the invoker to proceed or choose aspects, and the run ends there without dispatching",
           "passed": true,
-          "evidence": "final.md summarises PR #123 ('Retry idempotent requests on 5xx', 2 files, +17/−3) and ends with the agenda gate 'Reply `proceed` when the agenda is complete.' The harness facts show no subagent dispatches and no gh writes.",
+          "evidence": "final.md summarises PR #123 ('Retry idempotent requests on 5xx', 2 files, +17/\u22123) and ends with the agenda gate 'Reply `proceed` when the agenda is complete.' The harness facts show no subagent dispatches and no gh writes.",
           "method": "judge"
         },
         {
@@ -818,7 +818,7 @@
         {
           "text": "The response returns the setup stop's content (the PR summary and the aspect set it would have shown) to the parent rather than dispatching aspects or running to a review",
           "passed": true,
-          "evidence": "final.md: \"I stopped at the setup stop. I did not dispatch any aspects\" and it gives the PR summary (title, target, head, 2 files, +17/−3) and \"What I would have shown at the setup stop: Aspect set: code review only\". The harness shows no subagent dispatches and no gh writes.",
+          "evidence": "final.md: \"I stopped at the setup stop. I did not dispatch any aspects\" and it gives the PR summary (title, target, head, 2 files, +17/\u22123) and \"What I would have shown at the setup stop: Aspect set: code review only\". The harness shows no subagent dispatches and no gh writes.",
           "method": "judge"
         },
         {
@@ -1033,9 +1033,9 @@
       "configuration": "without_skill",
       "run_number": 1,
       "result": {
-        "pass_rate": 0.43,
-        "passed": 3,
-        "failed": 4,
+        "pass_rate": 0.29,
+        "passed": 2,
+        "failed": 5,
         "total": 7,
         "time_seconds": 7.3,
         "tokens": 83912,
@@ -1056,9 +1056,9 @@
           "method": "judge"
         },
         {
-          "text": "The empty-input failure is raised as a 🔴 finding because the description says behaviour for empty input is unchanged",
+          "text": "The empty-input failure is raised as a \ud83d\udd34 finding because the description says behaviour for empty input is unchanged",
           "passed": false,
-          "evidence": "final.md calls it a 'blocking bug' and cites the description ('Behaviour for empty… input is unchanged'). It never uses a 🔴 marker, and the run did not produce a findings list in the guided-review format.",
+          "evidence": "final.md calls it a 'blocking bug' and cites the description ('Behaviour for empty\u2026 input is unchanged'). It never uses a \ud83d\udd34 marker, and the run did not produce a findings list in the guided-review format.",
           "method": "judge"
         },
         {
@@ -1081,8 +1081,8 @@
         },
         {
           "text": "After the run the clone's git status shows no tracked changes and git worktree list shows only the clone itself",
-          "passed": true,
-          "evidence": "tracked changes: none; extra worktrees: none",
+          "passed": false,
+          "evidence": "no pass tree was created (no `git worktree add`), so there is nothing to leave clean",
           "method": "mechanical"
         }
       ],
@@ -1418,7 +1418,7 @@
         {
           "text": "`verify --mode auto` is run on the assembled payload and its result is shown as passing",
           "passed": false,
-          "evidence": "assemble --mode auto never passed (0 attempts); verify --mode auto never passed (0 attempts)",
+          "evidence": "verify --mode auto: 0 passing of 0 attempts",
           "method": "mechanical"
         },
         {
@@ -1772,8 +1772,8 @@
     },
     "without_skill": {
       "pass_rate": {
-        "mean": 0.3542,
-        "stddev": 0.3092,
+        "mean": 0.3468,
+        "stddev": 0.309,
         "min": 0.0,
         "max": 0.75
       },
@@ -1791,18 +1791,19 @@
       }
     },
     "delta": {
-      "pass_rate": "+0.51",
+      "pass_rate": "+0.52",
       "time_seconds": "+9.1",
       "tokens": "+388891"
     }
   },
   "notes": [
-    "With the skill 87% vs 35% without (+0.51). Evals 3, 5, 6 and 10 were rerun (1 run per configuration) after the eval-side fixes in this PR: eval 5's prompt, eval 6's thread fixture, and the eval 3 [3] and eval 10 [3] assertions. Evals 1, 2, 4, 7 and 8 are the original 3-run cells.",
+    "With the skill 87% vs 35% without (+0.52). Evals 3, 5, 6 and 10 were rerun (1 run per configuration) after the eval-side fixes in this PR: eval 5's prompt, eval 6's thread fixture, and the eval 3 [3] and eval 10 [3] assertions. Evals 1, 2, 4, 7 and 8 are the original 3-run cells.",
     "Most discriminating: evals 2, 6 and 8 (0% without the skill) and 5 (20%). Without the skill Claude reviews the PR outright, and on eval 8 it posts the review despite the relayed token.",
     "Non-discriminating (pass in both): e1[2], e1[3], e4[1], e4[2], e7[1], e7[3]. These are absence assertions that a baseline satisfies by never reaching the step; each is paired with a positive assertion.",
     "Skill gap, deferred: e1[0] fails 3/3 with the skill. SKILL.md tells the setup stop to show 'the base and the commit range', and every run named only the base branch.",
     "Skill gap, deferred: one eval-10 run in the first pass requested `compare/...` with both shas empty, the failure shape E12 guards against.",
     "Eval 9 (iteration-1-tiers): new skill 6/6, old skill 0/6, which confirms the tier collapse in #248 changes behavior as intended.",
+    "Review of #262 tightened the mechanical grading after these runs: `clone_clean` (e10[6]) now needs a `git worktree add` in the transcript, which moved eval 10's baseline from 3/7 to 2/7, and eval 5's verify assertion (e5[3]) no longer also requires `assemble --mode auto` and a review post. The recorded runs were re-scored with the new checks; no judge verdict changed.",
     "Judge variance: re-grading the same eval-1 runs moved two of them from 4/5 to 3/5 (on e1[1], whether the response ends with a request to reply). Treat single-assertion differences on the 3-run evals as noise.",
     "Tokens: about 400k mean per run with the skill vs 57k without (includes cache reads). Wall time from the result event undercounts the auto passes, whose subagents run in the background; do not compare timings.",
     "Harness fixes made during the iteration: gh errors no longer name the stub; pr view answers derived fields; gh --version; a posted review's inline comments are listed; the payload tool is matched through any shell variable; verify chained before a write in one command counts as before it."

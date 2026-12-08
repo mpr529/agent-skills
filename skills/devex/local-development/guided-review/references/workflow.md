@@ -1,11 +1,11 @@
 # The guided-review workflow, from dispatch to the close
 
-Read at [the setup stop](SKILL.md#setup-ends-with-a-stop-not-with-a-dispatch), once the
+Read at [the setup stop](../SKILL.md#setup-ends-with-a-stop-not-with-a-dispatch), once the
 aspect set is settled and before you dispatch anything -- **or before
 [the cheap artifact](re-review.md#the-cheap-artifact) posts**, on a re-review that runs no
 aspects and so never reaches that stop but still posts and still owes thread actions. Everything up to that stop --
 whether to review at all, which aspects, the brief, the two claims -- is
-[`SKILL.md`](SKILL.md); everything from the first plan gate to the closing message is
+[`SKILL.md`](../SKILL.md); everything from the first plan gate to the closing message is
 here or in [`gates.md`](gates.md), which holds the two human gates and is read at step 3.
 
 **The split is along the one branch that matters for cost.** A pass that concludes there is
@@ -24,7 +24,7 @@ you think you are on is how a gate gets treated as a formality.
 [`gates.md`](gates.md)** -- the merged plan, the matrix diff on a re-review, and the
 editable tables. Read that file here, in guided mode, and read both its
 gates at once. Under
-[explicit auto-mode activation](SKILL.md#explicit-auto-mode-activation) you never read it:
+[explicit auto-mode activation](../SKILL.md#explicit-auto-mode-activation) you never read it:
 you apply Gate 1's operations to the returned plans yourself and dispatch execute.
 
 ### 4. Execute
@@ -51,7 +51,7 @@ silence is the worst part of the pass, and three lines fix it:
 - **Report each aspect as it lands**, with a count. *"Code review is back — 7 findings.
   QA is on row 9 of 21, ~25 min left."*
 - **Do not narrate progress they cannot act on.** A line per aspect landing, not a line
-  per row. This is [report outcomes, not checks](SKILL.md#report-outcomes-not-checks) applied to
+  per row. This is [report outcomes, not checks](../SKILL.md#report-outcomes-not-checks) applied to
   waiting.
 
 Three things arrive from subagents and each needs a different response:
@@ -333,7 +333,7 @@ drafts, but here it is the first thing they are asked and they have seen even le
 whole tiers and nothing finer: anything that needs the row, let alone the comment, in order
 to judge belongs in the walk.
 
-**Under [explicit auto-mode activation](SKILL.md#explicit-auto-mode-activation) the offer is
+**Under [explicit auto-mode activation](../SKILL.md#explicit-auto-mode-activation) the offer is
 not made** -- resume for every survivor. There is nobody to answer it, and answering it
 yourself would drop whole tiers before [the audit](#5a-adversarial-audit-when-audit-on), which
 is auto mode's only curation, has seen them.
@@ -396,7 +396,7 @@ Read [`posting.md`](posting.md) now. The summary in
 **Step 6 is [Gate 2](gates.md#6-gate-2-walk-the-merged-slate), and it is in
 [`gates.md`](gates.md)** -- the slate, the walk, the fast path, the invoker inquiry lane,
 the closing gate (approvals, inquiry and posting in one prompt). You read it at step 3 with Gate 1, so it is
-in hand by now. Under [explicit auto-mode activation](SKILL.md#explicit-auto-mode-activation)
+in hand by now. Under [explicit auto-mode activation](../SKILL.md#explicit-auto-mode-activation)
 [the audit](#5a-adversarial-audit-when-audit-on) is the curation, the consent ledger is
 fixed before assembly, and this gate does not open.
 
@@ -457,7 +457,7 @@ posted:
 | Another reviewer approved, or requested changes | **In guided mode,** your `_Blocks:_` lines may be wrong, and the PR's state is not what the verdict assumes. **In auto mode,** there is no `_Blocks:_` line to be wrong -- re-check the verdict lines' facts instead |
 | The author pushed | Anchors are invalid and QA's matrix may be. See [anchor verification](#verify-every-inline-anchor-before-the-walk) |
 | The author pushed a fix for something you found | The finding may be stale. Posting it anyway reads as not having looked |
-| Someone posted a QA review, granted a `+10`, or claimed an aspect | You may be about to duplicate a whole aspect. [The claim comment](SKILL.md#post-the-in-progress-comment) narrows this race but does not close it |
+| Someone posted a QA review, granted a `+10`, or claimed an aspect | You may be about to duplicate a whole aspect. [The claim comment](../SKILL.md#post-the-in-progress-comment) narrows this race but does not close it |
 | Another reviewer posted a considered-and-dismissed block | Read it. Their judgment on a finding you are about to raise is worth knowing, even if you raise it anyway |
 | Identifiers were used on this PR already | `scan-pr --pr $REVIEW_DIR/pr.now.json --inline-comments $REVIEW_DIR/pr-comments.json`, **on the refetch below and not on setup's copies**, reports the highest suffix per prefix across every author's inline comments, summary bodies, dismissed blocks and replies — **read its `ident  not counted` line too**, since a ticket key is identifier-shaped and an identifier written in an unrecognized form would otherwise be silently uncounted. **In guided mode,** continue above the highest number with **your initials**; a matching thread **adopts that thread's identifier** (`TD-001` → `TD-002`; if `TD-001` exists from you, Kaitlyn's next is `KC-002`). **In auto mode,** mint only the prefix **`AUTO`** and continue above the highest PR-wide suffix (`AUTO-001`, or `AUTO-002` if `TD-001` already exists); a match on an existing thread still adopts its identifier. When the matched thread has no identifier, mint the next id for that mode and lead the reply with it. Never reuse a number or mint `F1` / `F2`. The [number is PR-wide](posting.md#initials-name-the-reviewer-numbers-are-pr-wide) |
 
@@ -520,7 +520,7 @@ modes — auto mode has no human walk, but it still has a final array and one ba
 
 #### The review posting is half of step 7. Then execute the thread actions
 
-**In [auto mode](SKILL.md#explicit-auto-mode-activation), the review and its identifier `PUT`
+**In [auto mode](../SKILL.md#explicit-auto-mode-activation), the review and its identifier `PUT`
 are most of step 7; what remains is replies only.** After the `COMMENT` review posts and
 the identifier `PUT` lands, post one REST reply per matching existing **human or AI-reviewer** thread
 ([`auto-mode.md`](auto-mode.md#post-and-report),
@@ -667,7 +667,7 @@ can see what the author actually did -- **rules in
 
 **Then remove the pass trees** whenever any QA worker ran, the aspect or a scoped inquiry -- `git -C "$REPO" worktree remove --force` on
 `$PASS_TREES/reviewed` and `$PASS_TREES/base`, then `prune` and check neither is still listed
-([why they are yours](SKILL.md#2-dispatch-the-plan-phase); the commands are in
+([why they are yours](../SKILL.md#2-dispatch-the-plan-phase); the commands are in
 [the checklist](setup.md#ending-the-pass-one-checklist-for-the-close-and-every-abort), which
 every abort runs too). Nothing needs them once the post and the thread actions are done, and
 nothing else removes them.
@@ -686,14 +686,14 @@ Then suggest a session name once, if the conversation has one worth having.
 round, and including the one-line re-approval.
 
 **One narrow exception within guided mode, and it is the only one:**
-[the in-progress comment](SKILL.md#post-the-in-progress-comment) at dispatch. It is authorized
+[the in-progress comment](../SKILL.md#post-the-in-progress-comment) at dispatch. It is authorized
 by the yes at the setup gate, it states only the aspect set the human just approved,
 and it carries no findings. It is also the one post that must never be submitted as a
 *review*, because that would dismiss a pending review request. Everything with a
 finding, a verdict, or a sign-off in it needs its own go-ahead.
 
 **Auto mode does not widen that, it relocates the yes.**
-[Explicit auto-mode activation](SKILL.md#explicit-auto-mode-activation) is publication consent for
+[Explicit auto-mode activation](../SKILL.md#explicit-auto-mode-activation) is publication consent for
 one informational `COMMENT` review with every sign-off withheld, and for replies on
 matching existing review threads (human or AI reviewer) -- no in-progress comment, no label,
 no resolve, no unresolve, no re-run, no ticket. New findings use `AUTO-` identifiers,
@@ -724,7 +724,7 @@ conversation.
 
 ### One session, one role, in both directions
 
-The inbound half is [checked up front](SKILL.md#before-anything-one-session-one-role): if this
+The inbound half is [checked up front](../SKILL.md#before-anything-one-session-one-role): if this
 session wrote the code, it does not review it. The outbound half is the same rule
 running the other way, and it is the one that gets breached, because breaching it looks
 like helpfulness.

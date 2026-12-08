@@ -36,6 +36,13 @@ RUN_TIMEOUT = 1800
 COST_GUARD = 10
 
 
+def cell_done(run_dir: Path) -> bool:
+    """A cell is done when finish() ran (it writes timing.json) and the run was valid. The
+    transcript exists from the first line of a run, so it proves nothing: a cell that was
+    cut off, or that died before finish, is rerun."""
+    return (run_dir / "timing.json").exists() and not (run_dir / "raw" / "INVALID").exists()
+
+
 def write_json(path: Path, data) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
@@ -187,7 +194,7 @@ def finish(run_dir: Path, sb, config: str, exit_code, elapsed: float) -> None:
 def run_one(e, config: str, k: int, ws: Path, args) -> Path:
     eval_dir = ws / f"eval-{e['id']}-{SLUGS[e['id']]}"
     run_dir = eval_dir / config / f"run-{k}"
-    if (run_dir / "raw" / "transcript.jsonl").exists() and not args.force:
+    if cell_done(run_dir) and not args.force:
         return run_dir
     shutil.rmtree(run_dir, ignore_errors=True)
     (run_dir / "outputs").mkdir(parents=True)
@@ -224,7 +231,7 @@ def main(argv=None) -> int:
     p.add_argument("--old-ref", help="git ref for old_skill, e.g. 'fe8a414^'")
     p.add_argument("--model", default="sonnet")
     p.add_argument("--parallel", type=int, default=4)
-    p.add_argument("--force", action="store_true", help="rerun runs that already have a transcript")
+    p.add_argument("--force", action="store_true", help="also rerun cells that finished and were valid")
     p.add_argument("--keep-sandboxes", action="store_true")
     p.add_argument("--yes", action="store_true", help=f"allow more than {COST_GUARD} runs")
     args = p.parse_args(argv)
