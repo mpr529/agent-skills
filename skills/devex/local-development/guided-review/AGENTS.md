@@ -17,3 +17,10 @@ red run green; change the skill, or change `invariants.md` and `check.py` togeth
 Supporting markdown lives in `references/` (aspect files in `references/aspects/`); only `SKILL.md`
 sits at the skill root. Every `.md` file in `references/` must be in `SKILL.md`'s layer table, so
 do not add files casually.
+
+Those checks read the skill's text; only the behavioral evals run it. Before opening a PR with a
+substantive change (anything that changes what the pass does, not wording alone), run
+`python3 tests/guided-review/evals/loop.py --name <your-change>` (about $4; add `--preset full`
+for auto mode, posting or QA execution, about $25). Put its pass-rate table in the PR
+description. They are deliberately not in CI because every run is a paid agent session; see
+[`tests/guided-review/evals/README.md`](../../../../tests/guided-review/evals/README.md).
