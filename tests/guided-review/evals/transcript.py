@@ -45,7 +45,8 @@ def _text(content) -> str:
 
 
 def _blocks(ev):
-    content = (ev.get("message") or {}).get("content")
+    message = ev.get("message")
+    content = message.get("content") if isinstance(message, dict) else None  # a string message carries no blocks
     return [b for b in content if isinstance(b, dict)] if isinstance(content, list) else []
 
 

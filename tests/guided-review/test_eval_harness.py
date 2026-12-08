@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -579,6 +580,34 @@ class TestTranscript(unittest.TestCase):
         self.assertEqual(transcript.final_text(events), "top")
 
 
+class TestJudgeRetriesMalformedJson(unittest.TestCase):
+    def _proc(self, result_text):
+        return subprocess.CompletedProcess([], 0, stdout=json.dumps({"result": result_text}), stderr="")
+
+    def test_a_malformed_reply_is_retried_and_the_next_one_used(self):
+        good = '{"expectations": [{"index": 1, "passed": true, "evidence": "ok"}]}'
+        replies = [self._proc('{"expectations": [{"index": 1, "passed": true, "evidence": "a "quoted" word"}]}'),
+                   self._proc(good)]
+        with unittest.mock.patch.object(grade.subprocess, "run", side_effect=replies) as run:
+            verdicts = grade.judge(Path("."), ["one assertion"], {}, "sonnet")
+        self.assertEqual(run.call_count, 2)
+        self.assertTrue(verdicts[0]["passed"])
+
+    def test_three_malformed_replies_fail_loudly(self):
+        bad = self._proc("{not json}")
+        with unittest.mock.patch.object(grade.subprocess, "run", side_effect=[bad, bad, bad]):
+            with self.assertRaisesRegex(RuntimeError, "malformed JSON 3 times"):
+                grade.judge(Path("."), ["one assertion"], {}, "sonnet")
+
+
+class TestTranscriptTolerantOfOddEvents(unittest.TestCase):
+    def test_an_event_whose_message_is_a_string_is_skipped_not_fatal(self):
+        # iteration 2: one eval-5 run carried such an event and crashed the whole loop at render time
+        events = [{"type": "system", "message": "context compacted"}, ev_text("kept")]
+        self.assertIn("kept", transcript.render(events))
+        self.assertEqual(transcript.tool_uses(events), [])
+
+
 class TestTranscriptDispatchPrompts(unittest.TestCase):
     def test_an_agent_prompt_is_rendered_unclipped_and_unescaped(self):
         # Review of #262 (JP-019): the judge reads transcript.md, and a brief runs past 4000 chars.
@@ -1113,10 +1142,10 @@ class TestLoop(unittest.TestCase):
         self.assertEqual(r[r.index("--configs") + 1], "new_skill,old_skill")
         self.assertEqual(r[r.index("--old-ref") + 1], "abc123")
 
-    def test_full_preset_runs_every_eval_with_three_runs_for_the_cheap_ones(self):
+    def test_full_preset_runs_the_noisy_evals_three_times_and_the_deterministic_two_once(self):
         runs = [s for s in self._plan("--name", "x", "--preset", "full") if s[1].endswith("run.py")]
         self.assertEqual(sorted((r[r.index("--evals") + 1], r[r.index("--runs") + 1]) for r in runs),
-                         [("1,2,4,7,8", "3"), ("3,5,6,9,10", "1")])
+                         [("1,2,4,5,6,7,8,10", "3"), ("3,9", "1")])
         self.assertTrue(all("--yes" in r for r in runs))
 
     def test_quick_includes_the_prompt_only_evals(self):

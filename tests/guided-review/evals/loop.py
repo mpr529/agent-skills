@@ -2,7 +2,7 @@
 """Run the whole guided-review eval loop in one command: runs, grading, benchmark, viewer.
 
     python3 tests/guided-review/evals/loop.py --name my-change              # quick, ~$4
-    python3 tests/guided-review/evals/loop.py --name my-change --preset full  # ~$25
+    python3 tests/guided-review/evals/loop.py --name my-change --preset full  # ~$40
 
 The baseline is the skill as it stands at the merge-base with origin/master (`old_skill`),
 so the benchmark answers "did my change help or hurt?". `--baseline without_skill` compares
@@ -28,7 +28,7 @@ CREATOR = REPO_ROOT / "skills" / "devex" / "local-development" / "general-skill-
 # run subagents and cost most of the money.
 PRESETS = {
     "quick": [("1,2,3,4,7,8,9", 1)],
-    "full": [("1,2,4,7,8", 3), ("3,5,6,9,10", 1)],
+    "full": [("1,2,4,5,6,7,8,10", 3), ("3,9", 1)],
 }
 
 

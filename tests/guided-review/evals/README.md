@@ -20,7 +20,7 @@ Wording-only edits, link fixes and changes to `tests/guided-review/` alone don't
 | Your change | Command | Cost (Sonnet 5.5) |
 |---|---|---|
 | Most substantive changes, severity included (eval 9 is in this preset) | `python3 tests/guided-review/evals/loop.py --name <your-change>` | about $4 |
-| Auto mode, posting, replies, QA execution, or anything evals 5, 6 or 10 cover | add `--preset full` | about $25 |
+| Auto mode, posting, replies, QA execution, or anything evals 5, 6 or 10 cover | add `--preset full` | about $40 |
 
 **Running it again after you edit the skill:** `loop.py` refuses a workspace that already exists, because
 `run.py` and `grade.py` skip finished work and would rebuild the report from the old skill's runs. Pass
