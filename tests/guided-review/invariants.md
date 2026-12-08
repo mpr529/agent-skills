@@ -849,7 +849,9 @@ commands source it (appending with `>>`), and the claim-comment recipes and each
 claim recipe prints `$REVIEWED` unguarded. **The pinned-diff recipes follow the same rule**:
 every fenced `gh api .../compare/...` block sources `state.env` and guards each of `$BASE`,
 `$REVIEWED` and `$POST_COMMIT` it reads, and `check.py` fails if one lacks either the sourcing or
-the guarding. Auto mode appends `POST_COMMIT` to `state.env` when it sets or moves it, because it
+the guarding. **A defaulted read, `${POST_COMMIT:-$REVIEWED}`, counts as guarded** because it falls back to
+`$REVIEWED`, which the same recipe guards; `check.py` skips a `:-` read on purpose, so the exemption is
+not an oversight. A bare `$POST_COMMIT` has no fallback and needs its own `:?`. Auto mode appends `POST_COMMIT` to `state.env` when it sets or moves it, because it
 is the one pinned sha setup does not write. With both
 empty the call asks for `compare/...`, the diff comes back empty, and `check-anchors` then
 rejects every anchor, which reads as a pass of bad anchors rather than as a lost variable.
