@@ -13,7 +13,7 @@ You implement **one ticket**. You do not decide what the standards are, and you 
 
 **The standards live elsewhere and this skill restates none of them.** `ts-standards-network`, `ts-standards-hooks`, and `ts-standards-react` are the single source of truth for their layers, and `ts-standards-base` carries the comment policy, package layout, path ownership, and type placement under all three. If you find yourself explaining in this flow how a hook or a network function should be written, stop — that belongs in the layer skill, and duplicating it here is the drift this arrangement exists to prevent.
 
-**Requires** the `ts-standards-base`, `ts-standards-network`, `ts-standards-hooks`, and `ts-standards-react` skills. Install the whole `skills/engineering/frontend` folder to get them together. If one is missing, stop and tell the user which.
+**Requires** the `ts-standards-base`, `ts-standards-network`, `ts-standards-hooks`, and `ts-standards-react` skills. Before starting, check that all four are available. If any are missing, stop and tell the user which.
 
 **Portability.** Written for Claude Code and Cursor, which both support subagents. The coder subagent is `agents/scoped-ts-implementation-coder-subagent.md` in this skill's directory. If your tool has no subagents, do each layer yourself in a fresh pass that follows that agent file exactly, and say in the report that no subagents were used.
 
