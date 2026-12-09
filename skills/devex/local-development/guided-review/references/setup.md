@@ -126,7 +126,8 @@ cost of the second call the one-fetch rule avoids.
 the `jq` reads below are the point of writing it to a file rather than to the transcript.
 
 ```bash
-jq '{title, author: .author.login, base: .baseRefName, head: .headRefName}' $REVIEW_DIR/pr.json
+jq '{title, author: .author.login, base: .baseRefName, head: .headRefName,
+     range: "\((.baseRefOid // "?")[:7])...\((.headRefOid // "?")[:7])"}' $REVIEW_DIR/pr.json
 jq -r '.body' $REVIEW_DIR/pr.json
 ```
 
@@ -199,8 +200,8 @@ aspect's pinned reads add `: "${REVIEWED:?}"` after it** (`: "${BASE:?}"` where 
 used) -- those are the commands where an empty value is silent, and `assemble` already rejects
 an empty `--commit-id` on its own. An unset `$REVIEWED` does not fail on
 its own: `"${REVIEWED}:path"` becomes `:path`, the index of whatever checkout the shell is in,
-and the claim comment posts publicly as "Reviewing now at  —". Add `ME`, `REPO`, `CLAIM_ID`
-and `PASS_TREES` to `state.env` as they are set, **appending with `>>`** (`>` would replace
+and the claim comment posts publicly as "Reviewing now at  —". Add `ME`, `REPO`, `CLAIM_ID`,
+`PASS_TREES` and, in auto mode, `POST_COMMIT` to `state.env` as they are set, **appending with `>>`** (`>` would replace
 the file and drop `REVIEWED` and `BASE`). The file lives in `$REVIEW_DIR`,
 so [the checklist below](#ending-the-pass-one-checklist-for-the-close-and-every-abort) removes
 it with the rest.

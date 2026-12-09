@@ -285,7 +285,10 @@ when the author pushes mid-pass; a moved head is a pinning problem, not a fresh 
 
 `POST_COMMIT` starts at `$REVIEWED` and **moves off `$REVIEWED` at most once** — resetting
 to the safe original pin is not a second retarget. Auto mode will re-pin once and then stop
-retargeting. Two observations, and the second one is the last:
+retargeting. **Persist it**: append `POST_COMMIT=<sha>` to `$REVIEW_DIR/state.env` (`>>`) when
+it is first set to `$REVIEWED` and again each time it moves, because a shell that lost the
+variable would otherwise set it back to `$REVIEWED` and post against the wrong commit. Two
+observations, and the second one is the last:
 
 ```text
 keep ORIGINAL = the comment array and anchors built against REVIEWED
@@ -355,6 +358,8 @@ walk — one bad anchor still 422s the whole submit.
 ```bash
 # pin it to POST_COMMIT -- `gh pr diff` always returns the live head, which on
 # a moving-head pass is exactly the commit you are not posting against
+. "$REVIEW_DIR/state.env"   # first: shell state does not survive between commands
+: "${BASE:?not set -- source $REVIEW_DIR/state.env}" "${POST_COMMIT:?not set -- source $REVIEW_DIR/state.env}"
 gh api repos/{owner}/{repo}/compare/$BASE...$POST_COMMIT \
   -H "Accept: application/vnd.github.v3.diff" > $REVIEW_DIR/pr.diff
 python3 "$PAYLOAD_TOOL" check-anchors \

@@ -220,6 +220,8 @@ lines by eye.
 ```bash
 # $BASE is the PR's base sha from setup. `gh pr diff` has no revision flag --
 # it always diffs the live head, which is not what the aspects read.
+. "$REVIEW_DIR/state.env"   # first: shell state does not survive between commands
+: "${BASE:?not set -- source $REVIEW_DIR/state.env}" "${REVIEWED:?not set -- source $REVIEW_DIR/state.env}"
 gh api repos/{owner}/{repo}/compare/$BASE...$REVIEWED \
   -H "Accept: application/vnd.github.v3.diff" > $REVIEW_DIR/pr.diff
 python3 "$PAYLOAD_TOOL" check-anchors \
@@ -499,6 +501,8 @@ and run the same check over the final array:
 
 ```bash
 # pin it: `gh pr diff` always returns the live head, not the commit you name
+. "$REVIEW_DIR/state.env"   # first: shell state does not survive between commands
+: "${BASE:?not set -- source $REVIEW_DIR/state.env}" "${REVIEWED:?not set -- source $REVIEW_DIR/state.env}"
 gh api repos/{owner}/{repo}/compare/$BASE...${POST_COMMIT:-$REVIEWED} \
   -H "Accept: application/vnd.github.v3.diff" > $REVIEW_DIR/pr.diff
 python3 "$PAYLOAD_TOOL" check-anchors \
