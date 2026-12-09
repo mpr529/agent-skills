@@ -8,7 +8,7 @@ metadata:
 
 # Frontend Pull Request Description
 
-Fill out the PR template at `.github/PULL_REQUEST_TEMPLATE.md`. If none exists, use this template:
+Fill out the repo's PR template. GitHub reads `pull_request_template.md` (any case) from `.github/`, the repo root, or `docs/`, and also supports multiple templates in a `PULL_REQUEST_TEMPLATE/` folder in any of those places; check all of them. If there are several templates, pick the one that fits the change or ask the user. If none exists, use this template:
 
 ```markdown
 ## Purpose
