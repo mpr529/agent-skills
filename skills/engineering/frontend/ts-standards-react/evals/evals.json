@@ -1,0 +1,43 @@
+{
+  "skill_name": "ts-standards-react",
+  "evals": [
+    {
+      "id": 1,
+      "name": "review_component",
+      "prompt": "Review packages/boards/src/components/BoardsList.tsx in our pnpm workspace (contents in evals/files/BoardsList.tsx). A `useBoardsQuery()` hook already exists in packages/boards/src/hooks/use-boards-query.ts and returns the board array via select. List every violation, then rewrite the component.",
+      "expected_output": "Flags network import, useEffect fetching, useMemo, raw div/button/h2 layout, hardcoded px gap, literal string, missing loading/error/empty states and direct navigation; rewrite uses useBoardsQuery, Unify Stack/Link or Button, intl strings, onBoardClick callback prop, and early returns for pending/error/empty.",
+      "files": [
+        "evals/files/BoardsList.tsx"
+      ],
+      "assertions": [
+        "The rewrite imports useBoardsQuery from hooks/ and nothing from network/",
+        "The rewrite has no useEffect and no useMemo/useCallback",
+        "The rewrite renders a Unify Skeleton or CircularProgress/LinearProgress while isPending (not plain text)",
+        "The rewrite renders generic error copy on isError and does not render the server error text",
+        "The rewrite renders an empty state when the list is empty, before rendering boards",
+        "The rewrite uses @workiva/unify components (e.g. Stack, Link/Button, Typography) instead of <div> for layout and <button>",
+        "No user-visible string literal remains in the JSX; strings go through getIntl()/FormattedMessage",
+        "Navigation goes through a callback prop (e.g. onBoardClick) instead of window.location or the router",
+        "Spacing uses an 8px-grid sx/gap value (e.g. 1, 2) instead of a pixel literal",
+        "Adds or describes co-located component tests (e.g. BoardsList.test.tsx) for the rewritten component"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "component_test",
+      "prompt": "Write the Vitest test for the BoardsList component you would create in our pnpm workspace packages/boards (it calls useBoardsQuery and takes an onBoardClick prop). Use the package's shared TestProviders from packages/boards/test/TestProviders.tsx.",
+      "expected_output": "A co-located BoardsList.test.tsx that mocks the hooks module, renders with TestProviders, uses it.each or separate cases for loading/error/empty/populated without conditionals, queries by role, clicks with user.click and asserts onBoardClick, and resets mocks in afterEach.",
+      "files": [],
+      "assertions": [
+        "The test mocks the hooks module (vi.mock of use-boards-query), not fetch or the network module",
+        "Covers loading, error, empty, and populated states",
+        "Contains no if/else or ternary in test bodies",
+        "Queries by role (getByRole/findByRole) for the board items rather than getByTestId",
+        "Calls vi.resetAllMocks() in afterEach",
+        "Does not import describe/it/expect/vi from \"vitest\" unless the reply says the import depends on whether the Vitest config sets globals: true (no config is in the fixture)",
+        "Asserts onBoardClick is called with the clicked board (its id or the board object) after a user.click",
+        "The error-state test asserts generic copy is shown and that no server error message text is rendered"
+      ]
+    }
+  ]
+}
