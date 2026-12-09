@@ -23,3 +23,6 @@
 # agent-review-ready backup owner: Conrad Miller (@conradmiller-wk)
 /skills/devex/local-development/agent-review-ready/ @jeffrudnick-wk @conradmiller-wk
 /tests/agent-review-ready/ @jeffrudnick-wk @conradmiller-wk
+
+# ts-standards-hooks backup owner: @fionamatthews-wk
+/skills/engineering/frontend/ts-standards-hooks/ @lauracallahan-wk @fionamatthews-wk
