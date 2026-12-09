@@ -1,22 +1,82 @@
 [
-  {"query": "in our pnpm monorepo, should formatBoardDate go in packages/boards/src/utils or in the board-list feature folder's utils/? only board-list uses it right now", "should_trigger": true},
-  {"query": "whats our standard for index.ts barrels? packages/shell exports a ./sidebar subpath, do I also need to re-export SidebarItemProps from it?", "should_trigger": true},
-  {"query": "is this right? I left console.log('session', session) in packages/files/src/network/get-files.ts behind an isDebug flag so we can turn it on in prod", "should_trigger": true},
-  {"query": "tidy up packages/hotkeys/src/hotkeys.ts - the comments are a mess and consumers are writing HotkeyBinding['ui'] to get at a type", "should_trigger": true},
-  {"query": "where should the BoardStatus enum live? network/get-boards.ts defines it but now hooks/use-boards-query.ts and components/BoardRow.tsx both import it", "should_trigger": true},
-  {"query": "can packages/boards just import SidebarItem from packages/shell/src/sidebar/components/SidebarItem.tsx directly? adding it to the barrel feels like overkill", "should_trigger": true},
-  {"query": "our vitest tests in packages/files use `let fetchOverride` with a setFetchOverrideForTesting() helper, and one test takes about 6s. is that ok by our standards?", "should_trigger": true},
-  {"query": "review packages/permissions/src/utils/permission-utils.ts in our pnpm workspace and point out anything that isn't how we do things", "should_trigger": true},
-  {"query": "I need a debounce hook for the search box in app/src/search - does it go in hooks/ next to the query hooks or somewhere else?", "should_trigger": true},
-  {"query": "jsdoc question for packages/intl-utils: my reviewer says I shouldn't put @param and @returns on every exported function. who's right?", "should_trigger": true},
-  {"query": "what's the actual difference between type and interface in typescript? asking in general, not about our code", "should_trigger": false},
-  {"query": "packages/boards tsconfig has moduleResolution bundler and our .js extension imports fail under vitest. how do I fix the config?", "should_trigger": false},
-  {"query": "where should this go in w_common - lib/src/utils or lib/src/services? it's a Dart helper for parsing durations", "should_trigger": false},
-  {"query": "implement BRD-210 in packages/boards, AC are in jira", "should_trigger": false},
-  {"query": "/dart-to-ts-migration files-campaign, continue with the next slice", "should_trigger": false},
-  {"query": "set up eslint flat config and knip for the new pnpm workspace we just created", "should_trigger": false},
-  {"query": "where should the terraform module for the new S3 bucket go, infra/modules or inside the service repo?", "should_trigger": false},
-  {"query": "migrate packages/boards from prettier to oxfmt", "should_trigger": false},
-  {"query": "is this right? def get_user(user_id): return db.session.query(User).get(user_id)  -- flask app, sqlalchemy 2", "should_trigger": false},
-  {"query": "how do I configure vite to split the vendor chunk in app/? the main bundle is 4MB", "should_trigger": false}
+  {
+    "query": "pr review comment says I shouldn't export `parseRoleRows` from packages/roles/src/utils/role-utils.ts since nothing outside the file uses it yet. is that actually our rule? feels like overkill",
+    "should_trigger": true
+  },
+  {
+    "query": "consumers of @scope/boards are writing `type BoardCardProps = Parameters<typeof BoardCard>[0]` because the package never exported the props type. how should packages/boards fix this properly",
+    "should_trigger": true
+  },
+  {
+    "query": "packages/settings/src/notifications/utils has a formatDigestTime helper and now packages/settings/src/profile needs it too. do I move it, copy it, or import across features?",
+    "should_trigger": true
+  },
+  {
+    "query": "quick sanity check before I push: I added `// TODO: clean this up later` and `// ported from notifications_service.dart` in app/src/notifications/hooks/use-notifications-query.ts. ok to leave those?",
+    "should_trigger": true
+  },
+  {
+    "query": "in our workspace the files package needs to go to /files/:id when a row is clicked. can I just call useNavigate() from @tanstack/react-router inside packages/files/src/components/FileRow.tsx?",
+    "should_trigger": true
+  },
+  {
+    "query": "our vitest suite for packages/comments has vi.mock('../network/get-comments') at the top and one test wrapped in `if (process.env.CI) it.skip(...)`. what does our standard say about that",
+    "should_trigger": true
+  },
+  {
+    "query": "where does a useLocalStorage hook belong in app/src/workspace-switcher/? it doesn't touch react query at all",
+    "should_trigger": true
+  },
+  {
+    "query": "can you go through packages/audit-log/src and flag anything that breaks our ts conventions - barrels, comments, logging, folder layout. pnpm monorepo, app/ consumes it",
+    "should_trigger": true
+  },
+  {
+    "query": "the session token is read once in App.tsx and passed down as a prop to every fetch in packages/reports. a teammate says that's against our standards, is that right and what should it look like?",
+    "should_trigger": true
+  },
+  {
+    "query": "starting a standalone TS package repo (not in the monorepo) for shared date helpers. what folder layout do we use and what goes in src/index.ts?",
+    "should_trigger": true
+  },
+  {
+    "query": "what does `satisfies` do in typescript 5 and when would I use it instead of a type annotation",
+    "should_trigger": false
+  },
+  {
+    "query": "pnpm install fails in our workspace with ERR_PNPM_PEER_DEP_ISSUES for react 19 in packages/boards, how do I fix it",
+    "should_trigger": false
+  },
+  {
+    "query": "convert lib/src/board_service.dart in w_boards to typescript, we're doing the dart-to-ts migration slice by slice",
+    "should_trigger": false
+  },
+  {
+    "query": "set up turborepo caching for our pnpm workspace so `pnpm -r build` stops rebuilding packages that didn't change",
+    "should_trigger": false
+  },
+  {
+    "query": "eslint in packages/files flags @typescript-eslint/no-floating-promises on every useEffect, can I turn that rule off in eslint.config.js?",
+    "should_trigger": false
+  },
+  {
+    "query": "review this Go handler in workspace-service/internal/http/shares.go and point out anything that isn't idiomatic",
+    "should_trigger": false
+  },
+  {
+    "query": "how should I lay out folders in a new python fastapi service - routers/, services/, models/?",
+    "should_trigger": false
+  },
+  {
+    "query": "vitest runs out of memory on CI for packages/reports, how do I set pool options / max threads in vitest.config.ts",
+    "should_trigger": false
+  },
+  {
+    "query": "pick up ticket FILES-482 and implement it across network, hooks and components, the brief is in .agents/tickets/FILES-482/brief.md",
+    "should_trigger": false
+  },
+  {
+    "query": "purely a syntax question: what's the difference between `export type { X }` and `export { type X }` in typescript",
+    "should_trigger": false
+  }
 ]

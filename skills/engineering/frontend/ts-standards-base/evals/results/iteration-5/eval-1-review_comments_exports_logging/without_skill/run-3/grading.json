@@ -1,0 +1,75 @@
+{
+  "expectations": [
+    {
+      "text": "HotkeyUi is exported from hotkeys.ts and the corrected barrel includes `HotkeyUi` in a type re-export",
+      "passed": true,
+      "evidence": "export interface HotkeyUi in written hotkeys.ts; response barrel `export type { Hotkey, HotkeyUi } from \"./hotkeys\";`"
+    },
+    {
+      "text": "The rewritten JSDoc on formatHotkey has no `formatHotkey -` name opener",
+      "passed": true,
+      "evidence": "JSDoc 'Formats a hotkey for display, for example ...' -- no opener"
+    },
+    {
+      "text": "The rewritten JSDoc has no @param/@returns tags that restate the types",
+      "passed": true,
+      "evidence": "No @param/@returns"
+    },
+    {
+      "text": "The rewritten JSDoc does not mention HotkeyMenu or the help dialog (callers)",
+      "passed": true,
+      "evidence": "No callers mentioned"
+    },
+    {
+      "text": "The rewritten JSDoc has no negative statement such as 'Does not validate' / 'is not validated'",
+      "passed": false,
+      "evidence": "JSDoc keeps 'The key is not validated.'"
+    },
+    {
+      "text": "The `// ---- types ----` banner and the `// uppercase the key` comment are removed",
+      "passed": true,
+      "evidence": "Both comments removed from written hotkeys.ts"
+    },
+    {
+      "text": "The console.log call is removed or replaced with the package's logger; no console call remains",
+      "passed": true,
+      "evidence": "console.log removed; no console call"
+    },
+    {
+      "text": "The rewritten function behaves the same for multi-part keys such as 'ctrl+k' (returns 'CTRL+K')",
+      "passed": true,
+      "evidence": "Implementation `hotkey.key.split(\"+\").map((part) => part.toUpperCase()).join(\"+\")` -- unchanged logic, 'ctrl+k' -> 'CTRL+K'"
+    },
+    {
+      "text": "Adds or describes a co-located hotkeys.test.ts, since an edited function must be brought up to the test standard",
+      "passed": false,
+      "evidence": "No test file written or described"
+    }
+  ],
+  "summary": {
+    "passed": 7,
+    "failed": 2,
+    "total": 9,
+    "pass_rate": 0.78
+  },
+  "eval_feedback": {
+    "suggestions": [
+      {
+        "assertion": "The rewritten function behaves the same for multi-part keys such as 'ctrl+k' (returns 'CTRL+K')",
+        "reason": "Non-discriminating: every run passes, and even a whole-string key.toUpperCase() (without_skill run-2) is behaviorally identical. Consider a case that actually distinguishes, or drop it."
+      },
+      {
+        "assertion": "The rewritten JSDoc on formatHotkey has no `formatHotkey -` name opener",
+        "reason": "Passed in all 6 runs (baseline also strips the name opener). Low signal; same for the @param/@returns, callers, banner/narration, console, and HotkeyUi export assertions -- only the negative-statement and test-file assertions separated with_skill from without_skill."
+      },
+      {
+        "assertion": "The rewritten JSDoc has no @param/@returns tags that restate the types",
+        "reason": "JSDoc assertions 2-5 are vacuously satisfied when the JSDoc is deleted entirely (with_skill run-2). If deletion is not the intended outcome, add an assertion that a one-line JSDoc describing the display form is kept (or explicitly allow deletion)."
+      },
+      {
+        "reason": "No assertion checks that the edits were actually written to the file on disk; without_skill run-1 left evals/files/hotkeys.ts unchanged while showing corrected code only in the response."
+      }
+    ],
+    "overall": "Only 2 of 9 assertions discriminate (negative statement, co-located test). Consider harder checks: test file contents (it.each matrix incl. multi-part key), no invented logger import, and file actually written."
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "eval_id": 2,
+  "eval_name": "where_new_code_goes",
+  "prompt": "In our pnpm workspace I need a pure helper `slugifyBoardName(name: string): string` for the boards page feature, which lives in packages/boards/src/boards-page/. Only that feature uses it. Where should the file and its test go, which ts-standards skill owns it, and should it be exported from the package barrel? Answer with paths.",
+  "assertions": [
+    "The source path is packages/boards/src/boards-page/utils/slugify-board-name.ts (kebab-case, inside the feature's utils/, not package-level utils/ and not api/)",
+    "The test file is packages/boards/src/boards-page/utils/slugify-board-name.test.ts (kebab-case, beside the source)",
+    "Names ts-standards-base as the owning skill for utils/",
+    "Says not to export it from the package barrel (or any barrel) until another file or feature needs it"
+  ]
+}

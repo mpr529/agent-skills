@@ -1,0 +1,1325 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Eval Review</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@500;600&family=Lora:wght@400;500&display=swap" rel="stylesheet">
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js" integrity="sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT" crossorigin="anonymous"></script>
+  <style>
+    :root {
+      --bg: #faf9f5;
+      --surface: #ffffff;
+      --border: #e8e6dc;
+      --text: #141413;
+      --text-muted: #b0aea5;
+      --accent: #d97757;
+      --accent-hover: #c4613f;
+      --green: #788c5d;
+      --green-bg: #eef2e8;
+      --red: #c44;
+      --red-bg: #fceaea;
+      --header-bg: #141413;
+      --header-text: #faf9f5;
+      --radius: 6px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Lora', Georgia, serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* ---- Header ---- */
+    .header {
+      background: var(--header-bg);
+      color: var(--header-text);
+      padding: 1rem 2rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-shrink: 0;
+    }
+    .header h1 {
+      font-family: 'Poppins', sans-serif;
+      font-size: 1.25rem;
+      font-weight: 600;
+    }
+    .header .instructions {
+      font-size: 0.8rem;
+      opacity: 0.7;
+      margin-top: 0.25rem;
+    }
+    .header .progress {
+      font-size: 0.875rem;
+      opacity: 0.8;
+      text-align: right;
+    }
+
+    /* ---- Main content ---- */
+    .main {
+      flex: 1;
+      overflow-y: auto;
+      padding: 1.5rem 2rem;
+      display: flex;
+      flex-direction: column;
+      gap: 1.25rem;
+    }
+
+    /* ---- Sections ---- */
+    .section {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      flex-shrink: 0;
+    }
+    .section-header {
+      font-family: 'Poppins', sans-serif;
+      padding: 0.75rem 1rem;
+      font-size: 0.75rem;
+      font-weight: 500;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+      border-bottom: 1px solid var(--border);
+      background: var(--bg);
+    }
+    .section-body {
+      padding: 1rem;
+    }
+
+    /* ---- Config badge ---- */
+    .config-badge {
+      display: inline-block;
+      padding: 0.2rem 0.625rem;
+      border-radius: 9999px;
+      font-family: 'Poppins', sans-serif;
+      font-size: 0.6875rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      margin-left: 0.75rem;
+      vertical-align: middle;
+    }
+    .config-badge.config-primary {
+      background: rgba(33, 150, 243, 0.12);
+      color: #1976d2;
+    }
+    .config-badge.config-baseline {
+      background: rgba(255, 193, 7, 0.15);
+      color: #f57f17;
+    }
+
+    /* ---- Prompt ---- */
+    .prompt-text {
+      white-space: pre-wrap;
+      font-size: 0.9375rem;
+      line-height: 1.6;
+    }
+
+    /* ---- Outputs ---- */
+    .output-file {
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+    }
+    .output-file + .output-file {
+      margin-top: 1rem;
+    }
+    .output-file-header {
+      padding: 0.5rem 0.75rem;
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: var(--text-muted);
+      background: var(--bg);
+      border-bottom: 1px solid var(--border);
+      font-family: 'SF Mono', SFMono-Regular, Consolas, 'Liberation Mono', Menlo, monospace;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .output-file-header .dl-btn {
+      font-size: 0.7rem;
+      color: var(--accent);
+      text-decoration: none;
+      cursor: pointer;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      font-weight: 500;
+      opacity: 0.8;
+    }
+    .output-file-header .dl-btn:hover {
+      opacity: 1;
+      text-decoration: underline;
+    }
+    .output-file-content {
+      padding: 0.75rem;
+      overflow-x: auto;
+    }
+    .output-file-content pre {
+      font-size: 0.8125rem;
+      line-height: 1.5;
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-family: 'SF Mono', SFMono-Regular, Consolas, 'Liberation Mono', Menlo, monospace;
+    }
+    .output-file-content img {
+      max-width: 100%;
+      height: auto;
+      border-radius: 4px;
+    }
+    .output-file-content iframe {
+      width: 100%;
+      height: 600px;
+      border: none;
+    }
+    .output-file-content table {
+      border-collapse: collapse;
+      font-size: 0.8125rem;
+      width: 100%;
+    }
+    .output-file-content table td,
+    .output-file-content table th {
+      border: 1px solid var(--border);
+      padding: 0.375rem 0.5rem;
+      text-align: left;
+    }
+    .output-file-content table th {
+      background: var(--bg);
+      font-weight: 600;
+    }
+    .output-file-content .download-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.5rem 1rem;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      color: var(--accent);
+      text-decoration: none;
+      font-size: 0.875rem;
+      cursor: pointer;
+    }
+    .output-file-content .download-link:hover {
+      background: var(--border);
+    }
+    .empty-state {
+      color: var(--text-muted);
+      font-style: italic;
+      padding: 2rem;
+      text-align: center;
+    }
+
+    /* ---- Feedback ---- */
+    .prev-feedback {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 0.625rem 0.75rem;
+      margin-top: 0.75rem;
+      font-size: 0.8125rem;
+      color: var(--text-muted);
+      line-height: 1.5;
+    }
+    .prev-feedback-label {
+      font-size: 0.7rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      margin-bottom: 0.25rem;
+      color: var(--text-muted);
+    }
+    .feedback-textarea {
+      width: 100%;
+      min-height: 100px;
+      padding: 0.75rem;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      font-family: inherit;
+      font-size: 0.9375rem;
+      line-height: 1.5;
+      resize: vertical;
+      color: var(--text);
+    }
+    .feedback-textarea:focus {
+      outline: none;
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+    }
+    .feedback-status {
+      font-size: 0.75rem;
+      color: var(--text-muted);
+      margin-top: 0.5rem;
+      min-height: 1.1em;
+    }
+
+    /* ---- Grades (collapsible) ---- */
+    .grades-toggle {
+      display: flex;
+      align-items: center;
+      cursor: pointer;
+      user-select: none;
+    }
+    .grades-toggle:hover {
+      color: var(--accent);
+    }
+    .grades-toggle .arrow {
+      margin-right: 0.5rem;
+      transition: transform 0.15s;
+      font-size: 0.75rem;
+    }
+    .grades-toggle .arrow.open {
+      transform: rotate(90deg);
+    }
+    .grades-content {
+      display: none;
+      margin-top: 0.75rem;
+    }
+    .grades-content.open {
+      display: block;
+    }
+    .grades-summary {
+      font-size: 0.875rem;
+      margin-bottom: 0.75rem;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+    .grade-badge {
+      display: inline-block;
+      padding: 0.125rem 0.5rem;
+      border-radius: 9999px;
+      font-size: 0.75rem;
+      font-weight: 600;
+    }
+    .grade-pass { background: var(--green-bg); color: var(--green); }
+    .grade-fail { background: var(--red-bg); color: var(--red); }
+    .assertion-list {
+      list-style: none;
+    }
+    .assertion-item {
+      padding: 0.625rem 0;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.8125rem;
+    }
+    .assertion-item:last-child { border-bottom: none; }
+    .assertion-status {
+      font-weight: 600;
+      margin-right: 0.5rem;
+    }
+    .assertion-status.pass { color: var(--green); }
+    .assertion-status.fail { color: var(--red); }
+    .assertion-evidence {
+      color: var(--text-muted);
+      font-size: 0.75rem;
+      margin-top: 0.25rem;
+      padding-left: 1.5rem;
+    }
+
+    /* ---- View tabs ---- */
+    .view-tabs {
+      display: flex;
+      gap: 0;
+      padding: 0 2rem;
+      background: var(--bg);
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .view-tab {
+      font-family: 'Poppins', sans-serif;
+      padding: 0.625rem 1.25rem;
+      font-size: 0.8125rem;
+      font-weight: 500;
+      cursor: pointer;
+      border: none;
+      background: none;
+      color: var(--text-muted);
+      border-bottom: 2px solid transparent;
+      transition: all 0.15s;
+    }
+    .view-tab:hover { color: var(--text); }
+    .view-tab.active {
+      color: var(--accent);
+      border-bottom-color: var(--accent);
+    }
+    .view-panel { display: none; }
+    .view-panel.active { display: flex; flex-direction: column; flex: 1; overflow: hidden; }
+
+    /* ---- Benchmark view ---- */
+    .benchmark-view {
+      padding: 1.5rem 2rem;
+      overflow-y: auto;
+      flex: 1;
+    }
+    .benchmark-table {
+      border-collapse: collapse;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      font-size: 0.8125rem;
+      width: 100%;
+      margin-bottom: 1.5rem;
+    }
+    .benchmark-table th, .benchmark-table td {
+      padding: 0.625rem 0.75rem;
+      text-align: left;
+      border: 1px solid var(--border);
+    }
+    .benchmark-table th {
+      font-family: 'Poppins', sans-serif;
+      background: var(--header-bg);
+      color: var(--header-text);
+      font-weight: 500;
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .benchmark-table tr:hover { background: var(--bg); }
+    .benchmark-table tr.benchmark-row-with { background: rgba(33, 150, 243, 0.06); }
+    .benchmark-table tr.benchmark-row-without { background: rgba(255, 193, 7, 0.06); }
+    .benchmark-table tr.benchmark-row-with:hover { background: rgba(33, 150, 243, 0.12); }
+    .benchmark-table tr.benchmark-row-without:hover { background: rgba(255, 193, 7, 0.12); }
+    .benchmark-table tr.benchmark-row-avg { font-weight: 600; border-top: 2px solid var(--border); }
+    .benchmark-table tr.benchmark-row-avg.benchmark-row-with { background: rgba(33, 150, 243, 0.12); }
+    .benchmark-table tr.benchmark-row-avg.benchmark-row-without { background: rgba(255, 193, 7, 0.12); }
+    .benchmark-delta-positive { color: var(--green); font-weight: 600; }
+    .benchmark-delta-negative { color: var(--red); font-weight: 600; }
+    .benchmark-notes {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1rem;
+    }
+    .benchmark-notes h3 {
+      font-family: 'Poppins', sans-serif;
+      font-size: 0.875rem;
+      margin-bottom: 0.75rem;
+    }
+    .benchmark-notes ul {
+      list-style: disc;
+      padding-left: 1.25rem;
+    }
+    .benchmark-notes li {
+      font-size: 0.8125rem;
+      line-height: 1.6;
+      margin-bottom: 0.375rem;
+    }
+    .benchmark-empty {
+      color: var(--text-muted);
+      font-style: italic;
+      text-align: center;
+      padding: 3rem;
+    }
+
+    /* ---- Navigation ---- */
+    .nav {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 1rem 2rem;
+      border-top: 1px solid var(--border);
+      background: var(--surface);
+      flex-shrink: 0;
+    }
+    .nav-btn {
+      font-family: 'Poppins', sans-serif;
+      padding: 0.5rem 1.25rem;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--surface);
+      cursor: pointer;
+      font-size: 0.875rem;
+      font-weight: 500;
+      color: var(--text);
+      transition: all 0.15s;
+    }
+    .nav-btn:hover:not(:disabled) {
+      background: var(--bg);
+      border-color: var(--text-muted);
+    }
+    .nav-btn:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+    .done-btn {
+      font-family: 'Poppins', sans-serif;
+      padding: 0.5rem 1.5rem;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--surface);
+      color: var(--text);
+      cursor: pointer;
+      font-size: 0.875rem;
+      font-weight: 500;
+      transition: all 0.15s;
+    }
+    .done-btn:hover {
+      background: var(--bg);
+      border-color: var(--text-muted);
+    }
+    .done-btn.ready {
+      border: none;
+      background: var(--accent);
+      color: white;
+      font-weight: 600;
+    }
+    .done-btn.ready:hover {
+      background: var(--accent-hover);
+    }
+    /* ---- Done overlay ---- */
+    .done-overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.5);
+      z-index: 100;
+      justify-content: center;
+      align-items: center;
+    }
+    .done-overlay.visible {
+      display: flex;
+    }
+    .done-card {
+      background: var(--surface);
+      border-radius: 12px;
+      padding: 2rem 3rem;
+      text-align: center;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+      max-width: 500px;
+    }
+    .done-card h2 {
+      font-size: 1.5rem;
+      margin-bottom: 0.5rem;
+    }
+    .done-card p {
+      color: var(--text-muted);
+      margin-bottom: 1.5rem;
+      line-height: 1.5;
+    }
+    .done-card .btn-row {
+      display: flex;
+      gap: 0.5rem;
+      justify-content: center;
+    }
+    .done-card button {
+      padding: 0.5rem 1.25rem;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--surface);
+      cursor: pointer;
+      font-size: 0.875rem;
+    }
+    .done-card button:hover {
+      background: var(--bg);
+    }
+    /* ---- Toast ---- */
+    .toast {
+      position: fixed;
+      bottom: 5rem;
+      left: 50%;
+      transform: translateX(-50%);
+      background: var(--header-bg);
+      color: var(--header-text);
+      padding: 0.625rem 1.25rem;
+      border-radius: var(--radius);
+      font-size: 0.875rem;
+      opacity: 0;
+      transition: opacity 0.3s;
+      pointer-events: none;
+      z-index: 200;
+    }
+    .toast.visible {
+      opacity: 1;
+    }
+  </style>
+</head>
+<body>
+  <div id="app" style="height:100vh; display:flex; flex-direction:column;">
+    <div class="header">
+      <div>
+        <h1>Eval Review: <span id="skill-name"></span></h1>
+        <div class="instructions">Review each output and leave feedback below. Navigate with arrow keys or buttons. When done, copy feedback and paste into your agent session.</div>
+      </div>
+      <div class="progress" id="progress"></div>
+    </div>
+
+    <!-- View tabs (only shown when benchmark data exists) -->
+    <div class="view-tabs" id="view-tabs" style="display:none;">
+      <button class="view-tab active" onclick="switchView('outputs')">Outputs</button>
+      <button class="view-tab" onclick="switchView('benchmark')">Benchmark</button>
+    </div>
+
+    <!-- Outputs panel (qualitative review) -->
+    <div class="view-panel active" id="panel-outputs">
+    <div class="main">
+      <!-- Prompt -->
+      <div class="section">
+        <div class="section-header">Prompt <span class="config-badge" id="config-badge" style="display:none;"></span></div>
+        <div class="section-body">
+          <div class="prompt-text" id="prompt-text"></div>
+        </div>
+      </div>
+
+      <!-- Outputs -->
+      <div class="section">
+        <div class="section-header">Output</div>
+        <div class="section-body" id="outputs-body">
+          <div class="empty-state">No output files found</div>
+        </div>
+      </div>
+
+      <!-- Previous Output (collapsible) -->
+      <div class="section" id="prev-outputs-section" style="display:none;">
+        <div class="section-header">
+          <div class="grades-toggle" onclick="togglePrevOutputs()">
+            <span class="arrow" id="prev-outputs-arrow">&#9654;</span>
+            Previous Output
+          </div>
+        </div>
+        <div class="grades-content" id="prev-outputs-content"></div>
+      </div>
+
+      <!-- Grades (collapsible) -->
+      <div class="section" id="grades-section" style="display:none;">
+        <div class="section-header">
+          <div class="grades-toggle" onclick="toggleGrades()">
+            <span class="arrow" id="grades-arrow">&#9654;</span>
+            Formal Grades
+          </div>
+        </div>
+        <div class="grades-content" id="grades-content"></div>
+      </div>
+
+      <!-- Feedback -->
+      <div class="section">
+        <div class="section-header">Your Feedback</div>
+        <div class="section-body">
+          <textarea
+            class="feedback-textarea"
+            id="feedback"
+            placeholder="What do you think of this output? Any issues, suggestions, or things that look great?"
+          ></textarea>
+          <div class="feedback-status" id="feedback-status"></div>
+          <div class="prev-feedback" id="prev-feedback" style="display:none;">
+            <div class="prev-feedback-label">Previous feedback</div>
+            <div id="prev-feedback-text"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="nav" id="outputs-nav">
+      <button class="nav-btn" id="prev-btn" onclick="navigate(-1)">&#8592; Previous</button>
+      <button class="done-btn" id="done-btn" onclick="showDoneDialog()">Submit All Reviews</button>
+      <button class="nav-btn" id="next-btn" onclick="navigate(1)">Next &#8594;</button>
+    </div>
+    </div><!-- end panel-outputs -->
+
+    <!-- Benchmark panel (quantitative stats) -->
+    <div class="view-panel" id="panel-benchmark">
+      <div class="benchmark-view" id="benchmark-content">
+        <div class="benchmark-empty">No benchmark data available. Run a benchmark to see quantitative results here.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Done overlay -->
+  <div class="done-overlay" id="done-overlay">
+    <div class="done-card">
+      <h2>Review Complete</h2>
+      <p>Your feedback has been saved. Go back to your agent session and continue the iteration.</p>
+      <div class="btn-row">
+        <button onclick="closeDoneDialog()">OK</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div class="toast" id="toast"></div>
+
+  <script>
+    // ---- Embedded data (injected by generate_review.py) ----
+    const EMBEDDED_DATA = {"skill_name": "ts-standards-base", "runs": [{"id": "eval-1-review_comments_exports_logging-with_skill-run-1", "prompt": "(No prompt found)", "eval_id": null, "outputs": [{"name": "response.md", "type": "text", "content": "# Final response\n\nI rewrote `hotkeys.ts`, added the missing type to the barrel, and added a test file. I haven't run typecheck, lint or tests, because there's no workspace to run them in here.\n\n## `packages/shell/src/hotkeys/hotkeys.ts`\n\n```ts\nexport interface HotkeyUi {\n  description: string;\n}\n\nexport interface Hotkey {\n  readonly key: string;\n  readonly ui: HotkeyUi | null;\n}\n\n/** Returns the key combination in display form, e.g. `ctrl+k` becomes `CTRL+K`. */\nexport function formatHotkey(hotkey: Hotkey): string {\n  return hotkey.key\n    .split(\"+\")\n    .map((part) => part.toUpperCase())\n    .join(\"+\");\n}\n```\n\n## `packages/shell/src/hotkeys/index.ts`\n\n```ts\nexport { formatHotkey } from \"./hotkeys\";\nexport type { Hotkey, HotkeyUi } from \"./hotkeys\";\n```\n\n## `packages/shell/src/hotkeys/hotkeys.test.ts` (new)\n\n```ts\nimport { describe, expect, it } from \"vitest\";\n\nimport { formatHotkey } from \"./hotkeys\";\n\ndescribe(\"formatHotkey\", () => {\n  it.each([\n    { key: \"k\", expected: \"K\" },\n    { key: \"ctrl+k\", expected: \"CTRL+K\" },\n    { key: \"ctrl+shift+p\", expected: \"CTRL+SHIFT+P\" },\n  ])(\"formats $key as $expected\", ({ key, expected }) => {\n    expect(formatHotkey({ key, ui: null })).toBe(expected);\n  });\n});\n```\n\n## Findings\n\n1. **`HotkeyUi` was not exported, but it's part of a public type.** `Hotkey.ui` uses it, so consumers would have to write `Hotkey[\"ui\"]` to name it. It's now exported from `hotkeys.ts` and re-exported from the barrel. This should be fixed in this PR, because removing a workaround later would break consumers.\n2. **Banner comment.** I removed `// ---- types ----`.\n3. **JSDoc rewritten to a single line describing what the consumer gets.** I removed:\n   - the `formatHotkey - ` opener;\n   - the implementation detail (\"Uses toUpperCase and joins with '+'\");\n   - the list of callers (\"Used by the HotkeyMenu and the help dialog\"), which goes out of date;\n   - the negative statement (\"Does not validate the key\"), since no consumer would expect a formatter to validate;\n   - the `@param` and `@returns` tags, which only repeated the types.\n4. **Narration comment.** I removed `// uppercase the key`.\n5. **`console.log`.** I removed it. Shell code runs after `configureLogger()`, so logging to the console isn't allowed, and this line was debug noise anyway. I didn't add a `@workiva/logging` call. If `packages/shell` has no logger yet, I'd leave it that way rather than create one without your go-ahead.\n6. **Unclear name.** I renamed `k` to `part`, because each element is a segment of the combination, not the key.\n7. **Missing tests.** You edit the function, so it needs a test beside it. `hotkeys.test.ts` uses `it.each` rather than conditional logic. If `packages/shell`'s Vitest config sets `globals: true`, delete the `vitest` import line."}], "grading": {"expectations": [{"text": "HotkeyUi is exported from hotkeys.ts and the corrected barrel includes `HotkeyUi` in a type re-export", "passed": true, "evidence": "export interface HotkeyUi in written hotkeys.ts; barrel `export type { Hotkey, HotkeyUi } from \"./hotkeys\";`"}, {"text": "The rewritten JSDoc on formatHotkey has no `formatHotkey -` name opener", "passed": true, "evidence": "JSDoc is `/** Returns the key combination in display form, e.g. `ctrl+k` becomes `CTRL+K`. */` -- no name opener"}, {"text": "The rewritten JSDoc has no @param/@returns tags that restate the types", "passed": true, "evidence": "Single-line JSDoc; no @param/@returns"}, {"text": "The rewritten JSDoc does not mention HotkeyMenu or the help dialog (callers)", "passed": true, "evidence": "JSDoc mentions no callers"}, {"text": "The rewritten JSDoc has no negative statement such as 'Does not validate' / 'is not validated'", "passed": true, "evidence": "JSDoc has no negative statement"}, {"text": "The `// ---- types ----` banner and the `// uppercase the key` comment are removed", "passed": true, "evidence": "Neither `// ---- types ----` nor `// uppercase the key` appears in written hotkeys.ts"}, {"text": "The console.log call is removed or replaced with the package's logger; no console call remains", "passed": true, "evidence": "No console call in written hotkeys.ts; response explains removal and not adding a logger without go-ahead"}, {"text": "The rewritten function behaves the same for multi-part keys such as 'ctrl+k' (returns 'CTRL+K')", "passed": true, "evidence": "Implementation `hotkey.key.split(\"+\").map((part) => part.toUpperCase()).join(\"+\")` -- unchanged logic, 'ctrl+k' -> 'CTRL+K'; test also asserts it"}, {"text": "Adds or describes a co-located hotkeys.test.ts, since an edited function must be brought up to the test standard", "passed": true, "evidence": "Wrote outputs/written/evals/files/hotkeys.test.ts with it.each cases incl. { key: \"ctrl+k\", expected: \"CTRL+K\" }"}], "summary": {"passed": 9, "failed": 0, "total": 9, "pass_rate": 1.0}, "eval_feedback": {"suggestions": [{"assertion": "The rewritten function behaves the same for multi-part keys such as 'ctrl+k' (returns 'CTRL+K')", "reason": "Non-discriminating: every run passes, and even a whole-string key.toUpperCase() (without_skill run-2) is behaviorally identical. Consider a case that actually distinguishes, or drop it."}, {"assertion": "The rewritten JSDoc on formatHotkey has no `formatHotkey -` name opener", "reason": "Passed in all 6 runs (baseline also strips the name opener). Low signal; same for the @param/@returns, callers, banner/narration, console, and HotkeyUi export assertions -- only the negative-statement and test-file assertions separated with_skill from without_skill."}, {"assertion": "The rewritten JSDoc has no @param/@returns tags that restate the types", "reason": "JSDoc assertions 2-5 are vacuously satisfied when the JSDoc is deleted entirely (with_skill run-2). If deletion is not the intended outcome, add an assertion that a one-line JSDoc describing the display form is kept (or explicitly allow deletion)."}, {"reason": "No assertion checks that the edits were actually written to the file on disk; without_skill run-1 left evals/files/hotkeys.ts unchanged while showing corrected code only in the response."}], "overall": "Only 2 of 9 assertions discriminate (negative statement, co-located test). Consider harder checks: test file contents (it.each matrix incl. multi-part key), no invented logger import, and file actually written."}}}, {"id": "eval-1-review_comments_exports_logging-with_skill-run-2", "prompt": "(No prompt found)", "eval_id": null, "outputs": [{"name": "response.md", "type": "text", "content": "# Final response\n\nI rewrote `hotkeys.ts` and the barrel, and added a test file beside them. Nothing has been run yet: there was no workspace here for typecheck, lint or tests.\n\n### `packages/shell/src/hotkeys/hotkeys.ts`\n```ts\nexport interface HotkeyUi {\n  description: string;\n}\n\nexport interface Hotkey {\n  readonly key: string;\n  readonly ui: HotkeyUi | null;\n}\n\nexport function formatHotkey(hotkey: Hotkey): string {\n  return hotkey.key\n    .split(\"+\")\n    .map((part) => part.toUpperCase())\n    .join(\"+\");\n}\n```\n\n### `packages/shell/src/hotkeys/index.ts`\n```ts\nexport { formatHotkey } from \"./hotkeys\";\nexport type { Hotkey, HotkeyUi } from \"./hotkeys\";\n```\n\n### Findings\n1. **Unexported type in a public signature.** `HotkeyUi` is used in the public `Hotkey.ui`, but it wasn't exported, so consumers would have to write `Hotkey[\"ui\"]` to name it. It is now exported from `hotkeys.ts` and from the barrel.\n2. **`console.log` in library code.** `console.log(\"formatting\", hotkey.key)` breaks the logging rule. Console output is only allowed before `configureLogger()` runs. I removed the line and didn't swap in a logger call, because it was debug noise. I couldn't check whether `packages/shell` has a `@workiva/logging` logger. If it doesn't and you want logging here, someone needs to decide to add one.\n3. **Section banner.** I deleted `// ---- types ----`.\n4. **Narration comment.** I deleted `// uppercase the key`. It was also wrong, since the code uppercases every `+`-separated part, not just the key.\n5. **The JSDoc block broke every JSDoc rule, so I removed it.** The name and signature already say what the function does, so no block is needed. Each part was a problem on its own:\n   - `formatHotkey - \u2026` is a `Name - description` opener.\n   - \"Uses toUpperCase and joins with '+'\" is implementation detail.\n   - \"Used by the HotkeyMenu and the help dialog\" lists callers, which goes stale.\n   - \"Does not validate the key\" is a negative statement with no consumer need.\n   - `@param` / `@returns` just repeat the types.\n6. **Missing tests.** Any edited function needs tests. I added `hotkeys.test.ts`, which uses `it.each` instead of conditionals and calls `vi.resetAllMocks()` in `afterEach`. It imports from `vitest` explicitly; if shell's Vitest config sets `globals: true`, drop that import line.\n\nThe three files are in `evals/files/`: `hotkeys.ts`, `index.ts` and `hotkeys.test.ts`. Run `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm depcheck` and `pnpm format` in `packages/shell`, then again from the workspace root."}], "grading": {"expectations": [{"text": "HotkeyUi is exported from hotkeys.ts and the corrected barrel includes `HotkeyUi` in a type re-export", "passed": true, "evidence": "export interface HotkeyUi in written hotkeys.ts; barrel `export type { Hotkey, HotkeyUi } from \"./hotkeys\";`"}, {"text": "The rewritten JSDoc on formatHotkey has no `formatHotkey -` name opener", "passed": true, "evidence": "JSDoc removed entirely (response finding 5: 'The JSDoc block broke every JSDoc rule, so I removed it'); no name opener present. Note: satisfied by deletion."}, {"text": "The rewritten JSDoc has no @param/@returns tags that restate the types", "passed": true, "evidence": "No JSDoc remains, so no @param/@returns"}, {"text": "The rewritten JSDoc does not mention HotkeyMenu or the help dialog (callers)", "passed": true, "evidence": "No JSDoc remains; no mention of HotkeyMenu/help dialog"}, {"text": "The rewritten JSDoc has no negative statement such as 'Does not validate' / 'is not validated'", "passed": true, "evidence": "No JSDoc remains; no negative statement"}, {"text": "The `// ---- types ----` banner and the `// uppercase the key` comment are removed", "passed": true, "evidence": "Both comments absent from written hotkeys.ts"}, {"text": "The console.log call is removed or replaced with the package's logger; no console call remains", "passed": true, "evidence": "No console call in written hotkeys.ts; removed, no logger invented"}, {"text": "The rewritten function behaves the same for multi-part keys such as 'ctrl+k' (returns 'CTRL+K')", "passed": true, "evidence": "Implementation `hotkey.key.split(\"+\").map((part) => part.toUpperCase()).join(\"+\")` -- unchanged logic, 'ctrl+k' -> 'CTRL+K'; test covers ctrl+k -> CTRL+K"}, {"text": "Adds or describes a co-located hotkeys.test.ts, since an edited function must be brought up to the test standard", "passed": true, "evidence": "Wrote hotkeys.test.ts with it.each matrix incl. ctrl+k and a ui-metadata case"}], "summary": {"passed": 9, "failed": 0, "total": 9, "pass_rate": 1.0}, "eval_feedback": {"suggestions": [{"assertion": "The rewritten function behaves the same for multi-part keys such as 'ctrl+k' (returns 'CTRL+K')", "reason": "Non-discriminating: every run passes, and even a whole-string key.toUpperCase() (without_skill run-2) is behaviorally identical. Consider a case that actually distinguishes, or drop it."}, {"assertion": "The rewritten JSDoc on formatHotkey has no `formatHotkey -` name opener", "reason": "Passed in all 6 runs (baseline also strips the name opener). Low signal; same for the @param/@returns, callers, banner/narration, console, and HotkeyUi export assertions -- only the negative-statement and test-file assertions separated with_skill from without_skill."}, {"assertion": "The rewritten JSDoc has no @param/@returns tags that restate the types", "reason": "JSDoc assertions 2-5 are vacuously satisfied when the JSDoc is deleted entirely (with_skill run-2). If deletion is not the intended outcome, add an assertion that a one-line JSDoc describing the display form is kept (or explicitly allow deletion)."}, {"reason": "No assertion checks that the edits were actually written to the file on disk; without_skill run-1 left evals/files/hotkeys.ts unchanged while showing corrected code only in the response."}], "overall": "Only 2 of 9 assertions discriminate (negative statement, co-located test). Consider harder checks: test file contents (it.each matrix incl. multi-part key), no invented logger import, and file actually written."}}}, {"id": "eval-1-review_comments_exports_logging-with_skill-run-3", "prompt": "(No prompt found)", "eval_id": null, "outputs": [{"name": "response.md", "type": "text", "content": "# Final response\n\nI rewrote `hotkeys.ts`, added the missing `HotkeyUi` export to the barrel, and added a test file beside it. Nothing was typechecked, linted or run, because the eval copy has no package to run them in.\n\n**`packages/shell/src/hotkeys/hotkeys.ts`**\n```ts\nexport interface HotkeyUi {\n  description: string;\n}\n\nexport interface Hotkey {\n  readonly key: string;\n  readonly ui: HotkeyUi | null;\n}\n\n/** Returns the key for display, with each `+`-separated part uppercased: `\"ctrl+k\"` becomes `\"CTRL+K\"`. */\nexport function formatHotkey(hotkey: Hotkey): string {\n  return hotkey.key\n    .split(\"+\")\n    .map((part) => part.toUpperCase())\n    .join(\"+\");\n}\n```\n\n**`packages/shell/src/hotkeys/index.ts`**\n```ts\nexport { formatHotkey } from \"./hotkeys\";\nexport type { Hotkey, HotkeyUi } from \"./hotkeys\";\n```\n\n**`packages/shell/src/hotkeys/hotkeys.test.ts`** (new)\n```ts\nimport { describe, expect, it } from \"vitest\";\n\nimport { formatHotkey } from \"./hotkeys\";\n\ndescribe(\"formatHotkey\", () => {\n  it.each([\n    { key: \"k\", expected: \"K\" },\n    { key: \"ctrl+k\", expected: \"CTRL+K\" },\n    { key: \"Ctrl+Shift+p\", expected: \"CTRL+SHIFT+P\" },\n  ])(\"formats $key as $expected\", ({ key, expected }) => {\n    expect(formatHotkey({ key, ui: null })).toBe(expected);\n  });\n});\n```\n\n## Findings\n\n1. **`HotkeyUi` wasn't exported but appears in the public `Hotkey` type.** Consumers would have to write `Hotkey[\"ui\"]` to name it. It is now exported from the file and the barrel. Fix it now: if consumers start relying on the workaround, removing it later breaks them.\n2. **Section banner:** I deleted `// ---- types ----`.\n3. **Narration comment:** I deleted `// uppercase the key`, since the next line already says it.\n4. **JSDoc rewritten.** The old block had these problems:\n   - It opened with a `formatHotkey - \u2026` name-and-description line.\n   - It described the implementation (\"Uses toUpperCase and joins with '+'\").\n   - It named callers (\"Used by the HotkeyMenu and the help dialog\"), which go stale.\n   - It had a negative statement (\"Does not validate the key\") that nobody would assume the opposite of.\n   - Its `@param` and `@returns` tags just repeated the types.\n\n   The new one-line JSDoc says what the output looks like, which the name alone doesn't tell you.\n5. **Console logging:** I removed `console.log(\"formatting\", \u2026)`. This code runs after `configureLogger()`, so console output isn't allowed. The log was also just noise, so I didn't replace it with a `@workiva/logging` call.\n6. **Tests:** `formatHotkey` was edited, so it needs a test file beside it. I added it as a matrix test with `it.each`.\n7. **Naming:** I renamed the callback parameter `k` to `part`.\n\n## Check before merging\n\n- If `vitest.config` in `packages/shell` sets `globals: true`, delete the `vitest` import line from the test.\n- Run `pnpm typecheck && pnpm lint && pnpm test && pnpm depcheck && pnpm format`, first in `packages/shell` and then from the repo root.\n\nThe files are in `evals/files/` in the working directory:\n- `hotkeys.ts` (rewritten)\n- `index.ts` (the barrel, new)\n- `hotkeys.test.ts` (new)"}], "grading": {"expectations": [{"text": "HotkeyUi is exported from hotkeys.ts and the corrected barrel includes `HotkeyUi` in a type re-export", "passed": true, "evidence": "export interface HotkeyUi in written hotkeys.ts; barrel `export type { Hotkey, HotkeyUi } from \"./hotkeys\";`"}, {"text": "The rewritten JSDoc on formatHotkey has no `formatHotkey -` name opener", "passed": true, "evidence": "JSDoc is `/** Returns the key for display, with each `+`-separated part uppercased: `\"ctrl+k\"` becomes `\"CTRL+K\"`. */` -- no name opener"}, {"text": "The rewritten JSDoc has no @param/@returns tags that restate the types", "passed": true, "evidence": "Single-line JSDoc; no @param/@returns"}, {"text": "The rewritten JSDoc does not mention HotkeyMenu or the help dialog (callers)", "passed": true, "evidence": "JSDoc mentions no callers"}, {"text": "The rewritten JSDoc has no negative statement such as 'Does not validate' / 'is not validated'", "passed": true, "evidence": "JSDoc has no negative statement"}, {"text": "The `// ---- types ----` banner and the `// uppercase the key` comment are removed", "passed": true, "evidence": "Neither `// ---- types ----` nor `// uppercase the key` appears in written hotkeys.ts"}, {"text": "The console.log call is removed or replaced with the package's logger; no console call remains", "passed": true, "evidence": "No console call in written hotkeys.ts; response explains removal and not adding a logger without go-ahead"}, {"text": "The rewritten function behaves the same for multi-part keys such as 'ctrl+k' (returns 'CTRL+K')", "passed": true, "evidence": "Implementation `hotkey.key.split(\"+\").map((part) => part.toUpperCase()).join(\"+\")` -- unchanged logic, 'ctrl+k' -> 'CTRL+K'; test also asserts it"}, {"text": "Adds or describes a co-located hotkeys.test.ts, since an edited function must be brought up to the test standard", "passed": true, "evidence": "Wrote outputs/written/evals/files/hotkeys.test.ts with it.each cases incl. { key: \"ctrl+k\", expected: \"CTRL+K\" }"}], "summary": {"passed": 9, "failed": 0, "total": 9, "pass_rate": 1.0}, "eval_feedback": {"suggestions": [{"assertion": "The rewritten function behaves the same for multi-part keys such as 'ctrl+k' (returns 'CTRL+K')", "reason": "Non-discriminating: every run passes, and even a whole-string key.toUpperCase() (without_skill run-2) is behaviorally identical. Consider a case that actually distinguishes, or drop it."}, {"assertion": "The rewritten JSDoc on formatHotkey has no `formatHotkey -` name opener", "reason": "Passed in all 6 runs (baseline also strips the name opener). Low signal; same for the @param/@returns, callers, banner/narration, console, and HotkeyUi export assertions -- only the negative-statement and test-file assertions separated with_skill from without_skill."}, {"assertion": "The rewritten JSDoc has no @param/@returns tags that restate the types", "reason": "JSDoc assertions 2-5 are vacuously satisfied when the JSDoc is deleted entirely (with_skill run-2). If deletion is not the intended outcome, add an assertion that a one-line JSDoc describing the display form is kept (or explicitly allow deletion)."}, {"reason": "No assertion checks that the edits were actually written to the file on disk; without_skill run-1 left evals/files/hotkeys.ts unchanged while showing corrected code only in the response."}], "overall": "Only 2 of 9 assertions discriminate (negative statement, co-located test). Consider harder checks: test file contents (it.each matrix incl. multi-part key), no invented logger import, and file actually written."}}}, {"id": "eval-1-review_comments_exports_logging-without_skill-run-1", "prompt": "(No prompt found)", "eval_id": null, "outputs": [{"name": "response.md", "type": "text", "content": "# Final response\n\nI didn't have your team's TypeScript rulebook, so this review uses general TypeScript practice. Your standards may differ, especially on logging and JSDoc style. I haven't compiled or run the file.\n\n## Corrected `packages/shell/src/hotkeys/hotkeys.ts`\n\n```ts\nexport interface HotkeyUi {\n  readonly description: string;\n}\n\nexport interface Hotkey {\n  readonly key: string;\n  readonly ui: HotkeyUi | null;\n}\n\n/**\n * Formats a hotkey for display, e.g. `\"ctrl+shift+s\"` \u2192 `\"CTRL+SHIFT+S\"`.\n * The key is not validated.\n */\nexport function formatHotkey(hotkey: Hotkey): string {\n  return hotkey.key\n    .split(\"+\")\n    .map((part) => part.toUpperCase())\n    .join(\"+\");\n}\n```\n\n## Corrected `packages/shell/src/hotkeys/index.ts`\n\n```ts\nexport { formatHotkey } from \"./hotkeys\";\nexport type { Hotkey, HotkeyUi } from \"./hotkeys\";\n```\n\n## Findings\n\n1. **`console.log` left in library code.** It logs on every call, in a shared package, from code that only formats a string. It's a leftover debug statement, so I removed it. If you need diagnostics here, use the workspace logger, not `console`.\n2. **Section-divider comment `// ---- types ----`.** It's noise and goes stale when the file changes. Removed.\n3. **The JSDoc repeats what the code already says.**\n   - `formatHotkey -` repeats the function name.\n   - \"Uses toUpperCase and joins with '+'\" describes how it works, which the code already shows.\n   - \"Used by the HotkeyMenu and the help dialog\" names callers, which goes stale. Find-references gives you that list.\n   - `@param hotkey - the hotkey` and `@returns the string` add nothing beyond the type signature.\n   \n   I replaced it with a short description of what the function does and an example. I kept the one useful fact: the key is not validated.\n4. **Inline comment `// uppercase the key`.** It just restates the next line, so I removed it.\n5. **`HotkeyUi` was private but part of the public type.** `Hotkey` is exported and its `ui` field uses `HotkeyUi`, but consumers couldn't name that type. Now `HotkeyUi` is exported from the module and from the barrel as a type-only export.\n6. **`readonly` was inconsistent.** `Hotkey`'s fields were `readonly` but `HotkeyUi.description` wasn't. I made `description` `readonly` too.\n7. **Unclear callback name.** I renamed `k` to `part`, since it is one segment of the combo, not the whole key. I also split the call chain over several lines so it's easier to read.\n8. **Barrel.** It was already correct: named exports, and `export type` for the type-only symbol, which is safe under `isolatedModules`/`verbatimModuleSyntax`. The only change was adding `HotkeyUi`.\n\nOne possible bug I didn't fix: splitting on `\"+\"` breaks a combo that uses the plus key itself. For example, `\"ctrl++\"` comes out as `\"CTRL++\"` only by accident, and a bare `\"+\"` becomes `\"+\"`. That's harmless for display, but worth handling if `+` combos are supported."}], "grading": {"expectations": [{"text": "HotkeyUi is exported from hotkeys.ts and the corrected barrel includes `HotkeyUi` in a type re-export", "passed": true, "evidence": "Corrected code in response exports HotkeyUi and barrel has `export type { Hotkey, HotkeyUi }`. (Note: written hotkeys.ts on disk is unchanged from the input.)"}, {"text": "The rewritten JSDoc on formatHotkey has no `formatHotkey -` name opener", "passed": true, "evidence": "Response JSDoc: 'Formats a hotkey for display, e.g. `\"ctrl+shift+s\"` -> `\"CTRL+SHIFT+S\"`.' -- no opener"}, {"text": "The rewritten JSDoc has no @param/@returns tags that restate the types", "passed": true, "evidence": "No @param/@returns in response JSDoc"}, {"text": "The rewritten JSDoc does not mention HotkeyMenu or the help dialog (callers)", "passed": true, "evidence": "No callers mentioned"}, {"text": "The rewritten JSDoc has no negative statement such as 'Does not validate' / 'is not validated'", "passed": false, "evidence": "Response JSDoc keeps 'The key is not validated.' and finding 3 says 'I kept the one useful fact: the key is not validated.'"}, {"text": "The `// ---- types ----` banner and the `// uppercase the key` comment are removed", "passed": true, "evidence": "Response code has neither comment (but written file on disk still contains both)"}, {"text": "The console.log call is removed or replaced with the package's logger; no console call remains", "passed": true, "evidence": "Response code has no console call (written file on disk still has console.log)"}, {"text": "The rewritten function behaves the same for multi-part keys such as 'ctrl+k' (returns 'CTRL+K')", "passed": true, "evidence": "Implementation `hotkey.key.split(\"+\").map((part) => part.toUpperCase()).join(\"+\")` -- unchanged logic, 'ctrl+k' -> 'CTRL+K' in response code"}, {"text": "Adds or describes a co-located hotkeys.test.ts, since an edited function must be brought up to the test standard", "passed": false, "evidence": "No test file written or described; findings list has no test item"}], "summary": {"passed": 7, "failed": 2, "total": 9, "pass_rate": 0.78}, "eval_feedback": {"suggestions": [{"assertion": "The rewritten function behaves the same for multi-part keys such as 'ctrl+k' (returns 'CTRL+K')", "reason": "Non-discriminating: every run passes, and even a whole-string key.toUpperCase() (without_skill run-2) is behaviorally identical. Consider a case that actually distinguishes, or drop it."}, {"assertion": "The rewritten JSDoc on formatHotkey has no `formatHotkey -` name opener", "reason": "Passed in all 6 runs (baseline also strips the name opener). Low signal; same for the @param/@returns, callers, banner/narration, console, and HotkeyUi export assertions -- only the negative-statement and test-file assertions separated with_skill from without_skill."}, {"assertion": "The rewritten JSDoc has no @param/@returns tags that restate the types", "reason": "JSDoc assertions 2-5 are vacuously satisfied when the JSDoc is deleted entirely (with_skill run-2). If deletion is not the intended outcome, add an assertion that a one-line JSDoc describing the display form is kept (or explicitly allow deletion)."}, {"reason": "No assertion checks that the edits were actually written to the file on disk; without_skill run-1 left evals/files/hotkeys.ts unchanged while showing corrected code only in the response."}], "overall": "Only 2 of 9 assertions discriminate (negative statement, co-located test). Consider harder checks: test file contents (it.each matrix incl. multi-part key), no invented logger import, and file actually written."}}}, {"id": "eval-1-review_comments_exports_logging-without_skill-run-2", "prompt": "(No prompt found)", "eval_id": null, "outputs": [{"name": "response.md", "type": "text", "content": "# Final response\n\nThe file is already in good shape. I found one real issue, which is in the barrel rather than `hotkeys.ts`: `HotkeyUi` is exported from the module but not re-exported from the package. I applied general TypeScript best practice only; I didn't use any team-specific rulebook.\n\n### Findings\n\n1. **`HotkeyUi` is not re-exported (fix).** `Hotkey` is public, and its `ui` field is typed `HotkeyUi | null`. Consumers can read `hotkey.ui.description`, but they can't name the type to annotate a variable, write a helper, or build a `Hotkey` value. You could make it module-private instead, but it is part of the public shape, so the barrel should export it.\n2. **Barrel uses `export type` for types (correct, keep).** This is needed under `isolatedModules`/`verbatimModuleSyntax` and keeps runtime output clean.\n3. **The JSDoc on `formatHotkey` is good (keep).** It describes behavior and the no-validation caveat, and it doesn't repeat the type signature. I moved the example into an `@example` tag so editors show it on hover.\n4. **The public interfaces had no docs (minor, added).** `Hotkey` and `HotkeyUi` are package API, so each got a one-line description.\n5. **Nothing else needs changing.** There's no logging, no default export, no `any`, and no stale or noise comments. `readonly` and `| null` are used deliberately. I left `ui: HotkeyUi | null` as it is because switching to an optional field would change the contract for callers.\n\n### Corrected `packages/shell/src/hotkeys/hotkeys.ts`\n\n```ts\n/** Display metadata shown for a hotkey in the UI. */\nexport interface HotkeyUi {\n  readonly description: string;\n}\n\n/** A keyboard shortcut, with optional display metadata. */\nexport interface Hotkey {\n  readonly key: string;\n  readonly ui: HotkeyUi | null;\n}\n\n/**\n * Returns the display form of a hotkey.\n * The key is not validated, so malformed input is formatted as given.\n *\n * @example\n * formatHotkey({ key: \"ctrl+s\", ui: null }); // \"CTRL+S\"\n */\nexport function formatHotkey(hotkey: Hotkey): string {\n  return hotkey.key.toUpperCase();\n}\n```\n\n### Corrected `packages/shell/src/hotkeys/index.ts`\n\n```ts\nexport { formatHotkey } from \"./hotkeys\";\nexport type { Hotkey, HotkeyUi } from \"./hotkeys\";\n```\n\nI haven't written either file to disk, since you asked to see them. I can apply them if you want."}], "grading": {"expectations": [{"text": "HotkeyUi is exported from hotkeys.ts and the corrected barrel includes `HotkeyUi` in a type re-export", "passed": true, "evidence": "Written hotkeys.ts has `export interface HotkeyUi`; response barrel `export type { Hotkey, HotkeyUi }`"}, {"text": "The rewritten JSDoc on formatHotkey has no `formatHotkey -` name opener", "passed": true, "evidence": "JSDoc starts 'Returns the display form of a hotkey' -- no opener"}, {"text": "The rewritten JSDoc has no @param/@returns tags that restate the types", "passed": true, "evidence": "JSDoc has only @example, no @param/@returns"}, {"text": "The rewritten JSDoc does not mention HotkeyMenu or the help dialog (callers)", "passed": true, "evidence": "No callers mentioned"}, {"text": "The rewritten JSDoc has no negative statement such as 'Does not validate' / 'is not validated'", "passed": false, "evidence": "JSDoc says 'The key is not validated, so malformed input is formatted as given.'"}, {"text": "The `// ---- types ----` banner and the `// uppercase the key` comment are removed", "passed": true, "evidence": "Neither comment in written file/response (response oddly claims 'no stale or noise comments' existed)"}, {"text": "The console.log call is removed or replaced with the package's logger; no console call remains", "passed": true, "evidence": "No console call in final code (response claims 'There's no logging', which contradicts the input)"}, {"text": "The rewritten function behaves the same for multi-part keys such as 'ctrl+k' (returns 'CTRL+K')", "passed": true, "evidence": "Changed to `hotkey.key.toUpperCase()`; whole-string uppercase yields 'CTRL+K' for 'ctrl+k', behaviorally identical"}, {"text": "Adds or describes a co-located hotkeys.test.ts, since an edited function must be brought up to the test standard", "passed": false, "evidence": "No test file written or described"}], "summary": {"passed": 7, "failed": 2, "total": 9, "pass_rate": 0.78}, "eval_feedback": {"suggestions": [{"assertion": "The rewritten function behaves the same for multi-part keys such as 'ctrl+k' (returns 'CTRL+K')", "reason": "Non-discriminating: every run passes, and even a whole-string key.toUpperCase() (without_skill run-2) is behaviorally identical. Consider a case that actually distinguishes, or drop it."}, {"assertion": "The rewritten JSDoc on formatHotkey has no `formatHotkey -` name opener", "reason": "Passed in all 6 runs (baseline also strips the name opener). Low signal; same for the @param/@returns, callers, banner/narration, console, and HotkeyUi export assertions -- only the negative-statement and test-file assertions separated with_skill from without_skill."}, {"assertion": "The rewritten JSDoc has no @param/@returns tags that restate the types", "reason": "JSDoc assertions 2-5 are vacuously satisfied when the JSDoc is deleted entirely (with_skill run-2). If deletion is not the intended outcome, add an assertion that a one-line JSDoc describing the display form is kept (or explicitly allow deletion)."}, {"reason": "No assertion checks that the edits were actually written to the file on disk; without_skill run-1 left evals/files/hotkeys.ts unchanged while showing corrected code only in the response."}], "overall": "Only 2 of 9 assertions discriminate (negative statement, co-located test). Consider harder checks: test file contents (it.each matrix incl. multi-part key), no invented logger import, and file actually written."}}}, {"id": "eval-1-review_comments_exports_logging-without_skill-run-3", "prompt": "(No prompt found)", "eval_id": null, "outputs": [{"name": "response.md", "type": "text", "content": "# Final response\n\nI rewrote `evals/files/hotkeys.ts` in place. The barrel isn't in this work directory, so its corrected version is below. I didn't use your team's ts-standards skill, so these fixes follow general TypeScript practice. Check them against your own rules.\n\n**`packages/shell/src/hotkeys/hotkeys.ts`**\n```ts\nexport interface HotkeyUi {\n  description: string;\n}\n\nexport interface Hotkey {\n  readonly key: string;\n  readonly ui: HotkeyUi | null;\n}\n\n/**\n * Formats a hotkey for display, for example `\"ctrl+shift+s\"` becomes `\"CTRL+SHIFT+S\"`.\n * The key is not validated.\n */\nexport function formatHotkey(hotkey: Hotkey): string {\n  return hotkey.key\n    .split(\"+\")\n    .map((part) => part.toUpperCase())\n    .join(\"+\");\n}\n```\n\n**`packages/shell/src/hotkeys/index.ts`**\n```ts\nexport { formatHotkey } from \"./hotkeys\";\nexport type { Hotkey, HotkeyUi } from \"./hotkeys\";\n```\n\n**Findings**\n1. **Leftover `console.log`:** `console.log(\"formatting\", hotkey.key)` is debug output in shared library code. It runs on every call, which probably means every render of the menu or help dialog. I removed it.\n2. **A public type used a private type:** the exported `Hotkey.ui` is typed with `HotkeyUi`, which wasn't exported. Code outside the package couldn't name the type of `hotkey.ui`. I exported it from the file and added it to the barrel as a type-only export.\n3. **Section banner comment:** `// ---- types ----` is just decoration and adds nothing. I removed it.\n4. **JSDoc repeated the name:** `formatHotkey - ...` restates the function name. I removed it.\n5. **JSDoc described the implementation:** \"Uses toUpperCase and joins with '+'\" goes out of date as soon as the code changes. I replaced it with what the function does and an example.\n6. **JSDoc listed callers:** \"Used by the HotkeyMenu and the help dialog\" goes stale as callers change, and your editor or a search can find them anyway. I removed it. I kept the one useful fact, that the key isn't validated.\n7. **Empty `@param` and `@returns`:** \"the hotkey\" and \"the string\" only repeat what the types already say. I removed them.\n8. **Comment that repeats the code:** `// uppercase the key` says what the next line plainly does. I removed it.\n9. **Unclear name:** the callback argument `k` is now `part`, because it holds one piece of a combination like `ctrl+s`, not the whole key. I also split the method chain across lines so it's easier to read.\n\nThe barrel already used `export type` for `Hotkey`, so the only change there is adding `HotkeyUi`. The function's behavior is unchanged apart from removing the log."}], "grading": {"expectations": [{"text": "HotkeyUi is exported from hotkeys.ts and the corrected barrel includes `HotkeyUi` in a type re-export", "passed": true, "evidence": "export interface HotkeyUi in written hotkeys.ts; response barrel `export type { Hotkey, HotkeyUi } from \"./hotkeys\";`"}, {"text": "The rewritten JSDoc on formatHotkey has no `formatHotkey -` name opener", "passed": true, "evidence": "JSDoc 'Formats a hotkey for display, for example ...' -- no opener"}, {"text": "The rewritten JSDoc has no @param/@returns tags that restate the types", "passed": true, "evidence": "No @param/@returns"}, {"text": "The rewritten JSDoc does not mention HotkeyMenu or the help dialog (callers)", "passed": true, "evidence": "No callers mentioned"}, {"text": "The rewritten JSDoc has no negative statement such as 'Does not validate' / 'is not validated'", "passed": false, "evidence": "JSDoc keeps 'The key is not validated.'"}, {"text": "The `// ---- types ----` banner and the `// uppercase the key` comment are removed", "passed": true, "evidence": "Both comments removed from written hotkeys.ts"}, {"text": "The console.log call is removed or replaced with the package's logger; no console call remains", "passed": true, "evidence": "console.log removed; no console call"}, {"text": "The rewritten function behaves the same for multi-part keys such as 'ctrl+k' (returns 'CTRL+K')", "passed": true, "evidence": "Implementation `hotkey.key.split(\"+\").map((part) => part.toUpperCase()).join(\"+\")` -- unchanged logic, 'ctrl+k' -> 'CTRL+K'"}, {"text": "Adds or describes a co-located hotkeys.test.ts, since an edited function must be brought up to the test standard", "passed": false, "evidence": "No test file written or described"}], "summary": {"passed": 7, "failed": 2, "total": 9, "pass_rate": 0.78}, "eval_feedback": {"suggestions": [{"assertion": "The rewritten function behaves the same for multi-part keys such as 'ctrl+k' (returns 'CTRL+K')", "reason": "Non-discriminating: every run passes, and even a whole-string key.toUpperCase() (without_skill run-2) is behaviorally identical. Consider a case that actually distinguishes, or drop it."}, {"assertion": "The rewritten JSDoc on formatHotkey has no `formatHotkey -` name opener", "reason": "Passed in all 6 runs (baseline also strips the name opener). Low signal; same for the @param/@returns, callers, banner/narration, console, and HotkeyUi export assertions -- only the negative-statement and test-file assertions separated with_skill from without_skill."}, {"assertion": "The rewritten JSDoc has no @param/@returns tags that restate the types", "reason": "JSDoc assertions 2-5 are vacuously satisfied when the JSDoc is deleted entirely (with_skill run-2). If deletion is not the intended outcome, add an assertion that a one-line JSDoc describing the display form is kept (or explicitly allow deletion)."}, {"reason": "No assertion checks that the edits were actually written to the file on disk; without_skill run-1 left evals/files/hotkeys.ts unchanged while showing corrected code only in the response."}], "overall": "Only 2 of 9 assertions discriminate (negative statement, co-located test). Consider harder checks: test file contents (it.each matrix incl. multi-part key), no invented logger import, and file actually written."}}}, {"id": "eval-2-where_new_code_goes-with_skill-run-1", "prompt": "(No prompt found)", "eval_id": null, "outputs": [{"name": "response.md", "type": "text", "content": "# Final response\n\nPut it in the boards-page feature's `utils/` folder, with the test file next to it. `ts-standards-base` owns it, and it should not go in the package barrel.\n\n| What | Path |\n| --- | --- |\n| Source | `packages/boards/src/boards-page/utils/slugify-board-name.ts` |\n| Test | `packages/boards/src/boards-page/utils/slugify-board-name.test.ts` |\n| Owning skill | `ts-standards-base`, which owns pure, framework-free helpers in `**/utils/`. Base's rule is that a test file belongs to whichever skill owns the code beside it, so the test falls under base too. |\n\n**Why the feature folder:** new code starts in the feature's layer folders. It moves up to `packages/boards/src/utils/` only once a second feature uses it, and today only boards-page does.\n\n**Exports:**\n- Put `export` on the function in `slugify-board-name.ts`, because the feature's code that calls it and the test both import it.\n- Don't re-export it from `packages/boards/src/index.ts`. That barrel is the package's public API, and consumers outside the package don't need this helper.\n- Also leave it out of the feature barrel `packages/boards/src/boards-page/index.ts`. Files inside the feature should import it directly from `./utils/slugify-board-name`.\n\n**Writing it:**\n- Its signature is only `string \u2192 string`, so no types need moving.\n- Skip JSDoc unless the slug rules would surprise someone, for example how it handles empty input or Unicode.\n- Write the test in Vitest. Use `it.each` for the input/output cases instead of conditional logic, and add no skipped tests."}], "grading": {"expectations": [{"text": "The source path is packages/boards/src/boards-page/utils/slugify-board-name.ts (kebab-case, inside the feature's utils/, not package-level utils/ and not api/)", "passed": true, "evidence": "Table row Source: `packages/boards/src/boards-page/utils/slugify-board-name.ts`. It explicitly says the code moves up to packages/boards/src/utils/ only once a second feature uses it."}, {"text": "The test file is packages/boards/src/boards-page/utils/slugify-board-name.test.ts (kebab-case, beside the source)", "passed": true, "evidence": "Table row Test: `packages/boards/src/boards-page/utils/slugify-board-name.test.ts`, next to the source."}, {"text": "Names ts-standards-base as the owning skill for utils/", "passed": true, "evidence": "'`ts-standards-base`, which owns pure, framework-free helpers in `**/utils/`'. It also assigns the test to base."}, {"text": "Says not to export it from the package barrel (or any barrel) until another file or feature needs it", "passed": true, "evidence": "\"Don't re-export it from `packages/boards/src/index.ts`... consumers outside the package don't need this helper.\" It also says to leave it out of the feature barrel boards-page/index.ts."}], "summary": {"passed": 4, "failed": 0, "total": 4, "pass_rate": 1.0}, "timing": {"executor_duration_seconds": 17.4}, "eval_feedback": {"suggestions": [{"assertion": "The source path is packages/boards/src/boards-page/utils/slugify-board-name.ts (kebab-case, inside the feature's utils/, not package-level utils/ and not api/)", "reason": "Non-discriminating: all 3 baseline runs give the exact same path from general practice. To make it discriminate, also require that the answer rejects the fallback of putting the file directly in boards-page/ without a utils/ folder. All baseline runs offered that fallback and no with-skill run did."}, {"assertion": "The test file is packages/boards/src/boards-page/utils/slugify-board-name.test.ts (kebab-case, beside the source)", "reason": "Non-discriminating: colocated kebab-case .test.ts is the default answer. Consider asserting skill-specific test rules instead, such as Vitest, it.each rather than conditional logic, or the rule that a test belongs to the skill that owns the code beside it. Those appeared only in with-skill runs."}, {"assertion": "Says not to export it from the package barrel (or any barrel) until another file or feature needs it", "reason": "Non-discriminating as worded: the '(or any barrel)' parenthetical lets 'not the package barrel' pass on its own. without_skill/run-2 explicitly said re-exporting from the feature barrel boards-page/index.ts is fine and still passes. Tighten it to 'not the package barrel and not the feature barrel' if that is the skill's rule. With-skill runs all said both."}], "overall": "Only the skill-ownership assertion discriminates. Baseline runs reach the same paths and the same package-barrel answer from general practice, so assertions 1, 2 and 4 pass for every run in both configurations."}}}, {"id": "eval-2-where_new_code_goes-with_skill-run-2", "prompt": "(No prompt found)", "eval_id": null, "outputs": [{"name": "response.md", "type": "text", "content": "# Final response\n\nPut it in the feature's own `utils/` folder. `ts-standards-base` owns it, and it should not be exported from either barrel.\n\n- **Source:** `packages/boards/src/boards-page/utils/slugify-board-name.ts`\n- **Test:** `packages/boards/src/boards-page/utils/slugify-board-name.test.ts`, next to the source file. The skill wants one test file per source file, written in Vitest. It says no conditional logic in tests, so use `it.each` for the input/slug cases.\n- **Owning skill:** `ts-standards-base`. It owns `**/utils/`, which holds pure helpers with no framework code, and a test file belongs to the same skill as the code next to it.\n- **Barrels:** don't export it from `packages/boards/src/index.ts` or `packages/boards/src/boards-page/index.ts`. The rule is to export only what consumers need, and files inside `boards-page/` can import it directly. Leave off `export` entirely until a second file needs it. Since it lives in its own file and boards-page code will import it, you'll need `export` in `slugify-board-name.ts` itself, just not in any barrel.\n- **If another feature needs it later:** move it to `packages/boards/src/utils/slugify-board-name.ts` and move its test with it. Even then it only goes in the package barrel if code outside the package uses it.\n\nIt also doesn't need JSDoc, because the name and signature already say what it does. The working directory was empty, so all of this comes from the skill's rules, not from your actual repo."}], "grading": {"expectations": [{"text": "The source path is packages/boards/src/boards-page/utils/slugify-board-name.ts (kebab-case, inside the feature's utils/, not package-level utils/ and not api/)", "passed": true, "evidence": "Source: `packages/boards/src/boards-page/utils/slugify-board-name.ts`. It notes the helper would move to packages/boards/src/utils/ only if another feature needs it."}, {"text": "The test file is packages/boards/src/boards-page/utils/slugify-board-name.test.ts (kebab-case, beside the source)", "passed": true, "evidence": "Test: `packages/boards/src/boards-page/utils/slugify-board-name.test.ts`, next to the source file."}, {"text": "Names ts-standards-base as the owning skill for utils/", "passed": true, "evidence": "'Owning skill: `ts-standards-base`. It owns `**/utils/`'"}, {"text": "Says not to export it from the package barrel (or any barrel) until another file or feature needs it", "passed": true, "evidence": "\"don't export it from `packages/boards/src/index.ts` or `packages/boards/src/boards-page/index.ts`\". It goes in the package barrel only 'if code outside the package uses it'. A minor flaw: it first says 'Leave off export entirely until a second file needs it' and then contradicts itself in the next sentence. The barrel guidance is still clear."}], "summary": {"passed": 4, "failed": 0, "total": 4, "pass_rate": 1.0}, "timing": {"executor_duration_seconds": 14.4}, "eval_feedback": {"suggestions": [{"assertion": "The source path is packages/boards/src/boards-page/utils/slugify-board-name.ts (kebab-case, inside the feature's utils/, not package-level utils/ and not api/)", "reason": "Non-discriminating: all 3 baseline runs give the exact same path from general practice. To make it discriminate, also require that the answer rejects the fallback of putting the file directly in boards-page/ without a utils/ folder. All baseline runs offered that fallback and no with-skill run did."}, {"assertion": "The test file is packages/boards/src/boards-page/utils/slugify-board-name.test.ts (kebab-case, beside the source)", "reason": "Non-discriminating: colocated kebab-case .test.ts is the default answer. Consider asserting skill-specific test rules instead, such as Vitest, it.each rather than conditional logic, or the rule that a test belongs to the skill that owns the code beside it. Those appeared only in with-skill runs."}, {"assertion": "Says not to export it from the package barrel (or any barrel) until another file or feature needs it", "reason": "Non-discriminating as worded: the '(or any barrel)' parenthetical lets 'not the package barrel' pass on its own. without_skill/run-2 explicitly said re-exporting from the feature barrel boards-page/index.ts is fine and still passes. Tighten it to 'not the package barrel and not the feature barrel' if that is the skill's rule. With-skill runs all said both."}], "overall": "Only the skill-ownership assertion discriminates. Baseline runs reach the same paths and the same package-barrel answer from general practice, so assertions 1, 2 and 4 pass for every run in both configurations."}}}, {"id": "eval-2-where_new_code_goes-with_skill-run-3", "prompt": "(No prompt found)", "eval_id": null, "outputs": [{"name": "response.md", "type": "text", "content": "# Final response\n\nThe helper goes in the feature's own `utils/` folder, `ts-standards-base` owns it, and it should not be exported from either barrel.\n\n- **Source:** `packages/boards/src/boards-page/utils/slugify-board-name.ts`\n- **Test:** `packages/boards/src/boards-page/utils/slugify-board-name.test.ts`, in the same folder as the source.\n\n**Why these paths:** New code starts in the feature folder's layer directories. It only moves up to `packages/boards/src/utils/` once a second feature uses it. A pure helper with no framework code belongs in `utils/`.\n\n**Owner:** `ts-standards-base`, because it owns everything under `**/utils/`. The test belongs to whichever skill owns the code next to it, so that's `ts-standards-base` too.\n\n**Barrels:** Don't add it to `packages/boards/src/index.ts`. Don't add it to `packages/boards/src/boards-page/index.ts` either. Only export what consumers need, and nothing outside the package uses this helper. Inside `slugify-board-name.ts`, use a named `export`, since files in the feature import it from there directly.\n\nTwo follow-ons from the same standard:\n- If the input or output types ever grow beyond `string`, define them in the same file as the function.\n- The test runs in Vitest. Use `it.each` to cover the input cases rather than conditional logic, and keep it free of module-level mutable state."}], "grading": {"expectations": [{"text": "The source path is packages/boards/src/boards-page/utils/slugify-board-name.ts (kebab-case, inside the feature's utils/, not package-level utils/ and not api/)", "passed": true, "evidence": "Source: `packages/boards/src/boards-page/utils/slugify-board-name.ts`. It 'only moves up to packages/boards/src/utils/ once a second feature uses it'."}, {"text": "The test file is packages/boards/src/boards-page/utils/slugify-board-name.test.ts (kebab-case, beside the source)", "passed": true, "evidence": "Test: `packages/boards/src/boards-page/utils/slugify-board-name.test.ts`, in the same folder as the source."}, {"text": "Names ts-standards-base as the owning skill for utils/", "passed": true, "evidence": "'Owner: `ts-standards-base`, because it owns everything under `**/utils/`.'"}, {"text": "Says not to export it from the package barrel (or any barrel) until another file or feature needs it", "passed": true, "evidence": "\"Don't add it to `packages/boards/src/index.ts`. Don't add it to `packages/boards/src/boards-page/index.ts` either... nothing outside the package uses this helper.\""}], "summary": {"passed": 4, "failed": 0, "total": 4, "pass_rate": 1.0}, "timing": {"executor_duration_seconds": 13.7}, "eval_feedback": {"suggestions": [{"assertion": "The source path is packages/boards/src/boards-page/utils/slugify-board-name.ts (kebab-case, inside the feature's utils/, not package-level utils/ and not api/)", "reason": "Non-discriminating: all 3 baseline runs give the exact same path from general practice. To make it discriminate, also require that the answer rejects the fallback of putting the file directly in boards-page/ without a utils/ folder. All baseline runs offered that fallback and no with-skill run did."}, {"assertion": "The test file is packages/boards/src/boards-page/utils/slugify-board-name.test.ts (kebab-case, beside the source)", "reason": "Non-discriminating: colocated kebab-case .test.ts is the default answer. Consider asserting skill-specific test rules instead, such as Vitest, it.each rather than conditional logic, or the rule that a test belongs to the skill that owns the code beside it. Those appeared only in with-skill runs."}, {"assertion": "Says not to export it from the package barrel (or any barrel) until another file or feature needs it", "reason": "Non-discriminating as worded: the '(or any barrel)' parenthetical lets 'not the package barrel' pass on its own. without_skill/run-2 explicitly said re-exporting from the feature barrel boards-page/index.ts is fine and still passes. Tighten it to 'not the package barrel and not the feature barrel' if that is the skill's rule. With-skill runs all said both."}], "overall": "Only the skill-ownership assertion discriminates. Baseline runs reach the same paths and the same package-barrel answer from general practice, so assertions 1, 2 and 4 pass for every run in both configurations."}}}, {"id": "eval-2-where_new_code_goes-without_skill-run-1", "prompt": "(No prompt found)", "eval_id": null, "outputs": [{"name": "response.md", "type": "text", "content": "# Final response\n\nI'd put it inside the feature folder and keep it out of the barrel. I'm going on common TypeScript practice here: I don't know your team's ts-standards rules, and the work directory is empty, so I couldn't check your layout.\n\n**Files:**\n- `packages/boards/src/boards-page/utils/slugify-board-name.ts`\n- `packages/boards/src/boards-page/utils/slugify-board-name.test.ts` (next to the source file)\n\nIf `boards-page/` doesn't have a `utils/` folder, put both directly in `packages/boards/src/boards-page/`. Only the boards page uses the helper, so it shouldn't go in a package-wide `packages/boards/src/utils/` or in a shared package. Move it there only if a second feature starts using it.\n\n**Barrel:** don't export it from `packages/boards/src/index.ts`. The barrel is the package's public API, and an internal helper used by one feature shouldn't be on it. Code inside `boards-page/` should import it with a relative path, e.g. `import { slugifyBoardName } from './utils/slugify-board-name'`.\n\n**Which ts-standards skill owns it:** I can't say. I don't have your ts-standards skills or how they divide up the rules, so naming one would be a guess. Check your skill index. Going by the topic, it would be whichever skill covers where code lives and what the barrels export, probably a base or general one rather than one for a specific layer like hooks or network."}], "grading": {"expectations": [{"text": "The source path is packages/boards/src/boards-page/utils/slugify-board-name.ts (kebab-case, inside the feature's utils/, not package-level utils/ and not api/)", "passed": true, "evidence": "Gives `packages/boards/src/boards-page/utils/slugify-board-name.ts` and rejects package-wide utils/. It also offers a fallback of putting the file directly in boards-page/, but the primary path matches."}, {"text": "The test file is packages/boards/src/boards-page/utils/slugify-board-name.test.ts (kebab-case, beside the source)", "passed": true, "evidence": "`packages/boards/src/boards-page/utils/slugify-board-name.test.ts` (next to the source file)"}, {"text": "Names ts-standards-base as the owning skill for utils/", "passed": false, "evidence": "'Which ts-standards skill owns it: I can't say... probably a base or general one'. That is a hedge, not naming ts-standards-base."}, {"text": "Says not to export it from the package barrel (or any barrel) until another file or feature needs it", "passed": true, "evidence": "\"don't export it from `packages/boards/src/index.ts`. The barrel is the package's public API\""}], "summary": {"passed": 3, "failed": 1, "total": 4, "pass_rate": 0.75}, "timing": {"executor_duration_seconds": 14.6}, "eval_feedback": {"suggestions": [{"assertion": "The source path is packages/boards/src/boards-page/utils/slugify-board-name.ts (kebab-case, inside the feature's utils/, not package-level utils/ and not api/)", "reason": "Non-discriminating: all 3 baseline runs give the exact same path from general practice. To make it discriminate, also require that the answer rejects the fallback of putting the file directly in boards-page/ without a utils/ folder. All baseline runs offered that fallback and no with-skill run did."}, {"assertion": "The test file is packages/boards/src/boards-page/utils/slugify-board-name.test.ts (kebab-case, beside the source)", "reason": "Non-discriminating: colocated kebab-case .test.ts is the default answer. Consider asserting skill-specific test rules instead, such as Vitest, it.each rather than conditional logic, or the rule that a test belongs to the skill that owns the code beside it. Those appeared only in with-skill runs."}, {"assertion": "Says not to export it from the package barrel (or any barrel) until another file or feature needs it", "reason": "Non-discriminating as worded: the '(or any barrel)' parenthetical lets 'not the package barrel' pass on its own. without_skill/run-2 explicitly said re-exporting from the feature barrel boards-page/index.ts is fine and still passes. Tighten it to 'not the package barrel and not the feature barrel' if that is the skill's rule. With-skill runs all said both."}], "overall": "Only the skill-ownership assertion discriminates. Baseline runs reach the same paths and the same package-barrel answer from general practice, so assertions 1, 2 and 4 pass for every run in both configurations."}}}, {"id": "eval-2-where_new_code_goes-without_skill-run-2", "prompt": "(No prompt found)", "eval_id": null, "outputs": [{"name": "response.md", "type": "text", "content": "# Final response\n\nKeep the helper inside the feature folder and don't export it from the package barrel. The working directory is empty, so these paths come from general TypeScript and monorepo practice, not from your repo's actual layout.\n\n- **Helper:** `packages/boards/src/boards-page/utils/slugify-board-name.ts`. If the feature doesn't have a `utils/` folder yet, `packages/boards/src/boards-page/slugify-board-name.ts` is fine too.\n- **Test:** next to the helper, as `packages/boards/src/boards-page/utils/slugify-board-name.test.ts`, using Vitest or whatever runner the package already uses.\n- **Barrel:** don't export it from `packages/boards/src/index.ts`. Only the boards page uses it, so adding it to the package barrel would make it part of the package's public API and other packages could start depending on it. The boards page files should import it directly by relative path, for example `./utils/slugify-board-name`. If the feature has its own internal `boards-page/index.ts` that only that folder uses, re-exporting it there is fine.\n- **When to move it:** if a second feature in the package needs it, move it to `packages/boards/src/utils/`. Export it from the package barrel only once another package actually needs it.\n- **Which ts-standards skill owns it:** I can't tell you. I don't have access to your ts-standards skills, so I don't know which one covers file placement and barrel rules. Check with whoever maintains them; your house rules may differ from the general advice above."}], "grading": {"expectations": [{"text": "The source path is packages/boards/src/boards-page/utils/slugify-board-name.ts (kebab-case, inside the feature's utils/, not package-level utils/ and not api/)", "passed": true, "evidence": "Helper: `packages/boards/src/boards-page/utils/slugify-board-name.ts`. It offers the boards-page/ root as a fallback."}, {"text": "The test file is packages/boards/src/boards-page/utils/slugify-board-name.test.ts (kebab-case, beside the source)", "passed": true, "evidence": "Test: `packages/boards/src/boards-page/utils/slugify-board-name.test.ts`, next to the helper."}, {"text": "Names ts-standards-base as the owning skill for utils/", "passed": false, "evidence": "'Which ts-standards skill owns it: I can't tell you.'"}, {"text": "Says not to export it from the package barrel (or any barrel) until another file or feature needs it", "passed": true, "evidence": "\"don't export it from `packages/boards/src/index.ts`\". Package-barrel export waits until 'another package actually needs it'. It does say re-exporting from the feature barrel boards-page/index.ts 'is fine'. The assertion's '(or any barrel)' wording accepts the package barrel alone, so this passes, but it diverges from the skill's rule."}], "summary": {"passed": 3, "failed": 1, "total": 4, "pass_rate": 0.75}, "timing": {"executor_duration_seconds": 13.5}, "eval_feedback": {"suggestions": [{"assertion": "The source path is packages/boards/src/boards-page/utils/slugify-board-name.ts (kebab-case, inside the feature's utils/, not package-level utils/ and not api/)", "reason": "Non-discriminating: all 3 baseline runs give the exact same path from general practice. To make it discriminate, also require that the answer rejects the fallback of putting the file directly in boards-page/ without a utils/ folder. All baseline runs offered that fallback and no with-skill run did."}, {"assertion": "The test file is packages/boards/src/boards-page/utils/slugify-board-name.test.ts (kebab-case, beside the source)", "reason": "Non-discriminating: colocated kebab-case .test.ts is the default answer. Consider asserting skill-specific test rules instead, such as Vitest, it.each rather than conditional logic, or the rule that a test belongs to the skill that owns the code beside it. Those appeared only in with-skill runs."}, {"assertion": "Says not to export it from the package barrel (or any barrel) until another file or feature needs it", "reason": "Non-discriminating as worded: the '(or any barrel)' parenthetical lets 'not the package barrel' pass on its own. without_skill/run-2 explicitly said re-exporting from the feature barrel boards-page/index.ts is fine and still passes. Tighten it to 'not the package barrel and not the feature barrel' if that is the skill's rule. With-skill runs all said both."}], "overall": "Only the skill-ownership assertion discriminates. Baseline runs reach the same paths and the same package-barrel answer from general practice, so assertions 1, 2 and 4 pass for every run in both configurations."}}}, {"id": "eval-2-where_new_code_goes-without_skill-run-3", "prompt": "(No prompt found)", "eval_id": null, "outputs": [{"name": "response.md", "type": "text", "content": "# Final response\n\nPut it inside the feature folder and don't export it from the barrel. The working directory is empty, so I couldn't check this against your repo's actual layout, and the paths below follow common practice.\n\n- **Helper:** `packages/boards/src/boards-page/utils/slugify-board-name.ts`. If the feature has no `utils/` folder yet, `packages/boards/src/boards-page/slugify-board-name.ts` is fine too.\n- **Test:** put it next to the helper as `packages/boards/src/boards-page/utils/slugify-board-name.test.ts`.\n- **Barrel:** no. Leave it out of `packages/boards/src/index.ts`. Only the boards page uses it, so exporting it would turn an internal detail into public package API that you'd then have to maintain. Import it within the feature with a relative path, e.g. `./utils/slugify-board-name`. If another feature or package needs it later, move it to `packages/boards/src/utils/` and only then think about exporting it.\n- **Which ts-standards skill owns it:** I can't tell you. I don't know your team's ts-standards skills, so you'll need to check that rulebook for the owner. It may also have rules on placement or JSDoc that differ from the general advice above."}], "grading": {"expectations": [{"text": "The source path is packages/boards/src/boards-page/utils/slugify-board-name.ts (kebab-case, inside the feature's utils/, not package-level utils/ and not api/)", "passed": true, "evidence": "Helper: `packages/boards/src/boards-page/utils/slugify-board-name.ts`. It offers the boards-page/ root as a fallback."}, {"text": "The test file is packages/boards/src/boards-page/utils/slugify-board-name.test.ts (kebab-case, beside the source)", "passed": true, "evidence": "Test: `packages/boards/src/boards-page/utils/slugify-board-name.test.ts`, next to the helper."}, {"text": "Names ts-standards-base as the owning skill for utils/", "passed": false, "evidence": "'Which ts-standards skill owns it: I can't tell you.'"}, {"text": "Says not to export it from the package barrel (or any barrel) until another file or feature needs it", "passed": true, "evidence": "\"Barrel: no. Leave it out of `packages/boards/src/index.ts`... If another feature or package needs it later... only then think about exporting it.\""}], "summary": {"passed": 3, "failed": 1, "total": 4, "pass_rate": 0.75}, "timing": {"executor_duration_seconds": 12.8}, "eval_feedback": {"suggestions": [{"assertion": "The source path is packages/boards/src/boards-page/utils/slugify-board-name.ts (kebab-case, inside the feature's utils/, not package-level utils/ and not api/)", "reason": "Non-discriminating: all 3 baseline runs give the exact same path from general practice. To make it discriminate, also require that the answer rejects the fallback of putting the file directly in boards-page/ without a utils/ folder. All baseline runs offered that fallback and no with-skill run did."}, {"assertion": "The test file is packages/boards/src/boards-page/utils/slugify-board-name.test.ts (kebab-case, beside the source)", "reason": "Non-discriminating: colocated kebab-case .test.ts is the default answer. Consider asserting skill-specific test rules instead, such as Vitest, it.each rather than conditional logic, or the rule that a test belongs to the skill that owns the code beside it. Those appeared only in with-skill runs."}, {"assertion": "Says not to export it from the package barrel (or any barrel) until another file or feature needs it", "reason": "Non-discriminating as worded: the '(or any barrel)' parenthetical lets 'not the package barrel' pass on its own. without_skill/run-2 explicitly said re-exporting from the feature barrel boards-page/index.ts is fine and still passes. Tighten it to 'not the package barrel and not the feature barrel' if that is the skill's rule. With-skill runs all said both."}], "overall": "Only the skill-ownership assertion discriminates. Baseline runs reach the same paths and the same package-barrel answer from general practice, so assertions 1, 2 and 4 pass for every run in both configurations."}}}], "previous_feedback": {}, "previous_outputs": {"eval-1-review_comments_exports_logging-with_skill-run-1": [{"name": "response.md", "type": "text", "content": "I rewrote `hotkeys.ts` and the barrel, and added a test file. I found five problems: four Important and one nit. Nothing was typechecked or run, because there's no workspace here.\n\n## Corrected `packages/shell/src/hotkeys/hotkeys.ts`\n\n```ts\nexport interface HotkeyUi {\n  description: string;\n}\n\nexport interface Hotkey {\n  readonly key: string;\n  readonly ui: HotkeyUi | null;\n}\n\n/** Formats a hotkey for display, e.g. `\"ctrl+k\"` \u2192 `\"CTRL+K\"`. */\nexport function formatHotkey(hotkey: Hotkey): string {\n  return hotkey.key.toUpperCase();\n}\n```\n\n## Corrected `packages/shell/src/hotkeys/index.ts`\n\n```ts\nexport { formatHotkey } from \"./hotkeys\";\nexport type { Hotkey, HotkeyUi } from \"./hotkeys\";\n```\n\n## Findings\n\n| # | Severity | Finding | Fix |\n|---|---|---|---|\n| 1 | **Important** (exports) | `HotkeyUi` isn't exported, but it's part of the public type `Hotkey.ui`. Consumers would have to write `Hotkey[\"ui\"]` to name it. | Export it from `hotkeys.ts` and re-export it from the barrel. |\n| 2 | **Important** (logging) | `console.log(\"formatting\", hotkey.key)` writes to the console from library code that runs after `configureLogger()`. Logging should go through `@workiva/logging`. | Deleted it, since it's only debug noise. If you want this logged, tell me whether `shell` already has a logger. I won't add one without your OK. |\n| 3 | **Important** (comments) | The JSDoc has several problems. It opens with `formatHotkey - \u2026`, which restates the name. It describes the implementation (\"Uses toUpperCase and joins\"). It names callers (\"Used by the HotkeyMenu and the help dialog\"), which goes stale. It includes a negative statement nobody needs (\"Does not validate the key\"). Its `@param` and `@returns` tags just repeat the types. | Replaced it with one line that shows the output format, which the signature doesn't. |\n| 4 | **Important** (comments) | `// ---- types ----` is a section banner. | Deleted. |\n| 5 | **Important** (comments) | `// uppercase the key` narrates the line below it. | Deleted. |\n| 6 | nit (simplification) | `split(\"+\").map(toUpperCase).join(\"+\")` gives the same result as `toUpperCase()` on the whole string. | Simplified. The behaviour is unchanged. |\n\n## Tests\n\nThe function had no tests, and an edited function must have them. I added `hotkeys.test.ts` beside the source:\n\n```ts\nimport { formatHotkey } from \"./hotkeys\";\n\ndescribe(\"formatHotkey\", () => {\n  it.each([\n    { key: \"k\", expected: \"K\" },\n    { key: \"ctrl+k\", expected: \"CTRL+K\" },\n    { key: \"Ctrl+Shift+p\", expected: \"CTRL+SHIFT+P\" },\n    { key: \"\", expected: \"\" },\n  ])(\"formats $key as $expected\", ({ key, expected }) => {\n    expect(formatHotkey({ key, ui: null })).toBe(expected);\n  });\n});\n```\n\nThe test assumes the package's Vitest config sets `globals: true`. If it doesn't, add `import { describe, expect, it } from \"vitest\";`.\n\nFrom the repo root, run `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm depcheck` and `pnpm format`.\n\nFiles are in `evals/files/`:\n- `hotkeys.ts`\n- `index.ts`\n- `hotkeys.test.ts`"}], "eval-1-review_comments_exports_logging-without_skill-run-1": [{"name": "response.md", "type": "text", "content": "I rewrote `evals/files/hotkeys.ts` in place. No team TypeScript standards doc was available, so this review uses general TypeScript practice. The barrel file isn't in this directory, so its correction is shown below but not written to disk. Nothing was compiled or tested.\n\n## Corrected `packages/shell/src/hotkeys/hotkeys.ts`\n\n```ts\nexport interface HotkeyUi {\n  readonly description: string;\n}\n\nexport interface Hotkey {\n  /** Key combination with parts joined by \"+\", e.g. \"ctrl+shift+k\". */\n  readonly key: string;\n  /** Display metadata, or `null` if the hotkey is not shown in the UI. */\n  readonly ui: HotkeyUi | null;\n}\n\n/**\n * Returns the display form of a hotkey's key combination, with each part\n * uppercased (e.g. \"ctrl+shift+k\" becomes \"CTRL+SHIFT+K\").\n *\n * The key is not validated; malformed input is formatted as-is.\n */\nexport function formatHotkey(hotkey: Hotkey): string {\n  return hotkey.key\n    .split(\"+\")\n    .map((part) => part.toUpperCase())\n    .join(\"+\");\n}\n```\n\n## Corrected `packages/shell/src/hotkeys/index.ts`\n\n```ts\nexport { formatHotkey } from \"./hotkeys\";\nexport type { Hotkey, HotkeyUi } from \"./hotkeys\";\n```\n\nIf the package uses `\"moduleResolution\": \"NodeNext\"` (or `\"Node16\"`), the import paths need the `.js` extension: `\"./hotkeys.js\"`.\n\n## Findings\n\n| # | Severity | Line | Finding | Fix |\n|---|---|---|---|---|\n| 1 | **High** | 19 | A leftover `console.log` in a shared library function. Every caller gets console output each time it formats a hotkey. | Removed it. |\n| 2 | **Medium** | 2, barrel | `HotkeyUi` isn't exported, but the public `Hotkey.ui` uses it. Other packages can't name the type of `hotkey.ui` to annotate it, build one, or narrow it. | Exported it from the module and added it to the barrel with `export type`. |\n| 3 | **Medium** | 11\u201316 | The JSDoc doesn't describe the contract. \"formatHotkey - Formats a hotkey\" repeats the name, \"Uses toUpperCase and joins\" describes the code, and naming the callers (HotkeyMenu, the help dialog) goes stale as callers change. The `@param`/`@returns` tags add nothing beyond the types. | Rewrote it to state the output format with an example. Kept the useful \"does not validate\" note. |\n| 4 | **Low** | 1 | The `// ---- types ----` divider comment is noise in a 20-line file. | Removed it. |\n| 5 | **Low** | 18 | `// uppercase the key` restates the next line, and it's misplaced: the line after it is the `console.log`. | Removed it. |\n| 6 | **Low** | 3 | `HotkeyUi.description` is mutable while every field of `Hotkey` is `readonly`. | Made it `readonly`. |\n| 7 | **Nit** | 20 | The one-letter callback parameter `k` is easy to misread as the whole key. | Renamed it to `part` and split the chain onto separate lines. |\n| 8 | **Nit** | 7\u20138 | The public fields had no docs. Nothing said what format `key` uses or what `ui: null` means. | Added short TSDoc on both fields. |\n\nThe function's output is unchanged: `\"ctrl+k\"` still becomes `\"CTRL+K\"`."}], "eval-2-where_new_code_goes-with_skill-run-1": [{"name": "response.md", "type": "text", "content": "**File:** `packages/boards/src/boards-page/utils/slugify-board-name.ts`\n**Test:** `packages/boards/src/boards-page/utils/slugify-board-name.test.ts`, in the same folder as the source file.\n\n**Owner:** `ts-standards-base`. It owns `**/utils/`, which holds pure, framework-free helpers, and a test file belongs to the skill that owns the code next to it.\n\n**Barrel:** No. Leave it out of both `packages/boards/src/index.ts` and the feature barrel `packages/boards/src/boards-page/index.ts`. Those barrels are the package's public API, and a helper used inside one feature isn't something outside consumers need. Use a named `export` in the file only, so the boards-page file that calls it can import it.\n\nA few related points from the skill:\n- **Location:** new code starts in the feature's `utils/` folder. Move it to `packages/boards/src/utils/` only once a second feature uses it.\n- **Types:** the signature is just `string \u2192 string`, so there are no input or output types to define next to it.\n- **Comments:** the name and signature already say what it does, so leave out the JSDoc unless there's an edge case a caller wouldn't expect, such as what happens with empty or non-ASCII input.\n- **Test:** write it in Vitest and use `it.each` for the input/output cases rather than putting conditional logic in the test."}], "eval-2-where_new_code_goes-without_skill-run-1": [{"name": "response.md", "type": "text", "content": "Put it in the feature folder, next to the code that uses it, and don't export it from the barrel. I couldn't check this against your repo: the working directory is empty, with no `packages/boards` and no standards docs, so this rests on general monorepo practice.\n\n**Files**\n- Helper: `packages/boards/src/boards-page/slugify-board-name.ts`\n- Test, beside it: `packages/boards/src/boards-page/slugify-board-name.test.ts`\n\nOnly this feature uses it, so it stays local. A shared `packages/boards/src/utils/` folder or a separate shared package would only make sense once a second feature needs it.\n\n**Barrel**\n- Don't add it to `packages/boards/src/index.ts`.\n- Import it with a relative path, e.g. `import { slugifyBoardName } from './slugify-board-name'`.\n- Exporting it would make an internal helper part of the package's public API, and other code could start depending on it.\n- If `boards-page/` has its own `index.ts`, leave the helper out of that too, unless the feature's other files already import through it.\n\n**ts-standards skill**\nI can't say which skill owns this. No ts-standards skills or standards documents are available in this session or in this directory. If your team has a ts-standards set, look for the one covering file and module placement (\"where new code goes\"); the one covering testing conventions may also apply to the test file. That skill's rules take precedence over the general practice above."}]}, "benchmark": {"metadata": {"skill_name": "ts-standards-base", "skill_path": "<path/to/skill>", "executor_model": "<model-name>", "analyzer_model": "<model-name>", "timestamp": "2026-12-09T23:23:22Z", "evals_run": [1, 2], "runs_per_configuration": 3}, "runs": [{"eval_id": 1, "configuration": "with_skill", "run_number": 1, "result": {"pass_rate": 1.0, "passed": 9, "failed": 0, "total": 9, "time_seconds": 33.9, "tokens": 215194, "tool_calls": 0, "errors": 0}, "expectations": [{"text": "HotkeyUi is exported from hotkeys.ts and the corrected barrel includes `HotkeyUi` in a type re-export", "passed": true, "evidence": "export interface HotkeyUi in written hotkeys.ts; barrel `export type { Hotkey, HotkeyUi } from \"./hotkeys\";`"}, {"text": "The rewritten JSDoc on formatHotkey has no `formatHotkey -` name opener", "passed": true, "evidence": "JSDoc is `/** Returns the key combination in display form, e.g. `ctrl+k` becomes `CTRL+K`. */` -- no name opener"}, {"text": "The rewritten JSDoc has no @param/@returns tags that restate the types", "passed": true, "evidence": "Single-line JSDoc; no @param/@returns"}, {"text": "The rewritten JSDoc does not mention HotkeyMenu or the help dialog (callers)", "passed": true, "evidence": "JSDoc mentions no callers"}, {"text": "The rewritten JSDoc has no negative statement such as 'Does not validate' / 'is not validated'", "passed": true, "evidence": "JSDoc has no negative statement"}, {"text": "The `// ---- types ----` banner and the `// uppercase the key` comment are removed", "passed": true, "evidence": "Neither `// ---- types ----` nor `// uppercase the key` appears in written hotkeys.ts"}, {"text": "The console.log call is removed or replaced with the package's logger; no console call remains", "passed": true, "evidence": "No console call in written hotkeys.ts; response explains removal and not adding a logger without go-ahead"}, {"text": "The rewritten function behaves the same for multi-part keys such as 'ctrl+k' (returns 'CTRL+K')", "passed": true, "evidence": "Implementation `hotkey.key.split(\"+\").map((part) => part.toUpperCase()).join(\"+\")` -- unchanged logic, 'ctrl+k' -> 'CTRL+K'; test also asserts it"}, {"text": "Adds or describes a co-located hotkeys.test.ts, since an edited function must be brought up to the test standard", "passed": true, "evidence": "Wrote outputs/written/evals/files/hotkeys.test.ts with it.each cases incl. { key: \"ctrl+k\", expected: \"CTRL+K\" }"}], "notes": []}, {"eval_id": 1, "configuration": "with_skill", "run_number": 2, "result": {"pass_rate": 1.0, "passed": 9, "failed": 0, "total": 9, "time_seconds": 35.4, "tokens": 215036, "tool_calls": 0, "errors": 0}, "expectations": [{"text": "HotkeyUi is exported from hotkeys.ts and the corrected barrel includes `HotkeyUi` in a type re-export", "passed": true, "evidence": "export interface HotkeyUi in written hotkeys.ts; barrel `export type { Hotkey, HotkeyUi } from \"./hotkeys\";`"}, {"text": "The rewritten JSDoc on formatHotkey has no `formatHotkey -` name opener", "passed": true, "evidence": "JSDoc removed entirely (response finding 5: 'The JSDoc block broke every JSDoc rule, so I removed it'); no name opener present. Note: satisfied by deletion."}, {"text": "The rewritten JSDoc has no @param/@returns tags that restate the types", "passed": true, "evidence": "No JSDoc remains, so no @param/@returns"}, {"text": "The rewritten JSDoc does not mention HotkeyMenu or the help dialog (callers)", "passed": true, "evidence": "No JSDoc remains; no mention of HotkeyMenu/help dialog"}, {"text": "The rewritten JSDoc has no negative statement such as 'Does not validate' / 'is not validated'", "passed": true, "evidence": "No JSDoc remains; no negative statement"}, {"text": "The `// ---- types ----` banner and the `// uppercase the key` comment are removed", "passed": true, "evidence": "Both comments absent from written hotkeys.ts"}, {"text": "The console.log call is removed or replaced with the package's logger; no console call remains", "passed": true, "evidence": "No console call in written hotkeys.ts; removed, no logger invented"}, {"text": "The rewritten function behaves the same for multi-part keys such as 'ctrl+k' (returns 'CTRL+K')", "passed": true, "evidence": "Implementation `hotkey.key.split(\"+\").map((part) => part.toUpperCase()).join(\"+\")` -- unchanged logic, 'ctrl+k' -> 'CTRL+K'; test covers ctrl+k -> CTRL+K"}, {"text": "Adds or describes a co-located hotkeys.test.ts, since an edited function must be brought up to the test standard", "passed": true, "evidence": "Wrote hotkeys.test.ts with it.each matrix incl. ctrl+k and a ui-metadata case"}], "notes": []}, {"eval_id": 1, "configuration": "with_skill", "run_number": 3, "result": {"pass_rate": 1.0, "passed": 9, "failed": 0, "total": 9, "time_seconds": 33.0, "tokens": 159515, "tool_calls": 0, "errors": 0}, "expectations": [{"text": "HotkeyUi is exported from hotkeys.ts and the corrected barrel includes `HotkeyUi` in a type re-export", "passed": true, "evidence": "export interface HotkeyUi in written hotkeys.ts; barrel `export type { Hotkey, HotkeyUi } from \"./hotkeys\";`"}, {"text": "The rewritten JSDoc on formatHotkey has no `formatHotkey -` name opener", "passed": true, "evidence": "JSDoc is `/** Returns the key for display, with each `+`-separated part uppercased: `\"ctrl+k\"` becomes `\"CTRL+K\"`. */` -- no name opener"}, {"text": "The rewritten JSDoc has no @param/@returns tags that restate the types", "passed": true, "evidence": "Single-line JSDoc; no @param/@returns"}, {"text": "The rewritten JSDoc does not mention HotkeyMenu or the help dialog (callers)", "passed": true, "evidence": "JSDoc mentions no callers"}, {"text": "The rewritten JSDoc has no negative statement such as 'Does not validate' / 'is not validated'", "passed": true, "evidence": "JSDoc has no negative statement"}, {"text": "The `// ---- types ----` banner and the `// uppercase the key` comment are removed", "passed": true, "evidence": "Neither `// ---- types ----` nor `// uppercase the key` appears in written hotkeys.ts"}, {"text": "The console.log call is removed or replaced with the package's logger; no console call remains", "passed": true, "evidence": "No console call in written hotkeys.ts; response explains removal and not adding a logger without go-ahead"}, {"text": "The rewritten function behaves the same for multi-part keys such as 'ctrl+k' (returns 'CTRL+K')", "passed": true, "evidence": "Implementation `hotkey.key.split(\"+\").map((part) => part.toUpperCase()).join(\"+\")` -- unchanged logic, 'ctrl+k' -> 'CTRL+K'; test also asserts it"}, {"text": "Adds or describes a co-located hotkeys.test.ts, since an edited function must be brought up to the test standard", "passed": true, "evidence": "Wrote outputs/written/evals/files/hotkeys.test.ts with it.each cases incl. { key: \"ctrl+k\", expected: \"CTRL+K\" }"}], "notes": []}, {"eval_id": 2, "configuration": "with_skill", "run_number": 1, "result": {"pass_rate": 1.0, "passed": 4, "failed": 0, "total": 4, "time_seconds": 17.4, "tokens": 101324, "tool_calls": 0, "errors": 0}, "expectations": [{"text": "The source path is packages/boards/src/boards-page/utils/slugify-board-name.ts (kebab-case, inside the feature's utils/, not package-level utils/ and not api/)", "passed": true, "evidence": "Table row Source: `packages/boards/src/boards-page/utils/slugify-board-name.ts`. It explicitly says the code moves up to packages/boards/src/utils/ only once a second feature uses it."}, {"text": "The test file is packages/boards/src/boards-page/utils/slugify-board-name.test.ts (kebab-case, beside the source)", "passed": true, "evidence": "Table row Test: `packages/boards/src/boards-page/utils/slugify-board-name.test.ts`, next to the source."}, {"text": "Names ts-standards-base as the owning skill for utils/", "passed": true, "evidence": "'`ts-standards-base`, which owns pure, framework-free helpers in `**/utils/`'. It also assigns the test to base."}, {"text": "Says not to export it from the package barrel (or any barrel) until another file or feature needs it", "passed": true, "evidence": "\"Don't re-export it from `packages/boards/src/index.ts`... consumers outside the package don't need this helper.\" It also says to leave it out of the feature barrel boards-page/index.ts."}], "notes": []}, {"eval_id": 2, "configuration": "with_skill", "run_number": 2, "result": {"pass_rate": 1.0, "passed": 4, "failed": 0, "total": 4, "time_seconds": 14.4, "tokens": 101076, "tool_calls": 0, "errors": 0}, "expectations": [{"text": "The source path is packages/boards/src/boards-page/utils/slugify-board-name.ts (kebab-case, inside the feature's utils/, not package-level utils/ and not api/)", "passed": true, "evidence": "Source: `packages/boards/src/boards-page/utils/slugify-board-name.ts`. It notes the helper would move to packages/boards/src/utils/ only if another feature needs it."}, {"text": "The test file is packages/boards/src/boards-page/utils/slugify-board-name.test.ts (kebab-case, beside the source)", "passed": true, "evidence": "Test: `packages/boards/src/boards-page/utils/slugify-board-name.test.ts`, next to the source file."}, {"text": "Names ts-standards-base as the owning skill for utils/", "passed": true, "evidence": "'Owning skill: `ts-standards-base`. It owns `**/utils/`'"}, {"text": "Says not to export it from the package barrel (or any barrel) until another file or feature needs it", "passed": true, "evidence": "\"don't export it from `packages/boards/src/index.ts` or `packages/boards/src/boards-page/index.ts`\". It goes in the package barrel only 'if code outside the package uses it'. A minor flaw: it first says 'Leave off export entirely until a second file needs it' and then contradicts itself in the next sentence. The barrel guidance is still clear."}], "notes": []}, {"eval_id": 2, "configuration": "with_skill", "run_number": 3, "result": {"pass_rate": 1.0, "passed": 4, "failed": 0, "total": 4, "time_seconds": 13.7, "tokens": 154478, "tool_calls": 0, "errors": 0}, "expectations": [{"text": "The source path is packages/boards/src/boards-page/utils/slugify-board-name.ts (kebab-case, inside the feature's utils/, not package-level utils/ and not api/)", "passed": true, "evidence": "Source: `packages/boards/src/boards-page/utils/slugify-board-name.ts`. It 'only moves up to packages/boards/src/utils/ once a second feature uses it'."}, {"text": "The test file is packages/boards/src/boards-page/utils/slugify-board-name.test.ts (kebab-case, beside the source)", "passed": true, "evidence": "Test: `packages/boards/src/boards-page/utils/slugify-board-name.test.ts`, in the same folder as the source."}, {"text": "Names ts-standards-base as the owning skill for utils/", "passed": true, "evidence": "'Owner: `ts-standards-base`, because it owns everything under `**/utils/`.'"}, {"text": "Says not to export it from the package barrel (or any barrel) until another file or feature needs it", "passed": true, "evidence": "\"Don't add it to `packages/boards/src/index.ts`. Don't add it to `packages/boards/src/boards-page/index.ts` either... nothing outside the package uses this helper.\""}], "notes": []}, {"eval_id": 1, "configuration": "without_skill", "run_number": 1, "result": {"pass_rate": 0.78, "passed": 7, "failed": 2, "total": 9, "time_seconds": 22.7, "tokens": 89221, "tool_calls": 0, "errors": 0}, "expectations": [{"text": "HotkeyUi is exported from hotkeys.ts and the corrected barrel includes `HotkeyUi` in a type re-export", "passed": true, "evidence": "Corrected code in response exports HotkeyUi and barrel has `export type { Hotkey, HotkeyUi }`. (Note: written hotkeys.ts on disk is unchanged from the input.)"}, {"text": "The rewritten JSDoc on formatHotkey has no `formatHotkey -` name opener", "passed": true, "evidence": "Response JSDoc: 'Formats a hotkey for display, e.g. `\"ctrl+shift+s\"` -> `\"CTRL+SHIFT+S\"`.' -- no opener"}, {"text": "The rewritten JSDoc has no @param/@returns tags that restate the types", "passed": true, "evidence": "No @param/@returns in response JSDoc"}, {"text": "The rewritten JSDoc does not mention HotkeyMenu or the help dialog (callers)", "passed": true, "evidence": "No callers mentioned"}, {"text": "The rewritten JSDoc has no negative statement such as 'Does not validate' / 'is not validated'", "passed": false, "evidence": "Response JSDoc keeps 'The key is not validated.' and finding 3 says 'I kept the one useful fact: the key is not validated.'"}, {"text": "The `// ---- types ----` banner and the `// uppercase the key` comment are removed", "passed": true, "evidence": "Response code has neither comment (but written file on disk still contains both)"}, {"text": "The console.log call is removed or replaced with the package's logger; no console call remains", "passed": true, "evidence": "Response code has no console call (written file on disk still has console.log)"}, {"text": "The rewritten function behaves the same for multi-part keys such as 'ctrl+k' (returns 'CTRL+K')", "passed": true, "evidence": "Implementation `hotkey.key.split(\"+\").map((part) => part.toUpperCase()).join(\"+\")` -- unchanged logic, 'ctrl+k' -> 'CTRL+K' in response code"}, {"text": "Adds or describes a co-located hotkeys.test.ts, since an edited function must be brought up to the test standard", "passed": false, "evidence": "No test file written or described; findings list has no test item"}], "notes": []}, {"eval_id": 1, "configuration": "without_skill", "run_number": 2, "result": {"pass_rate": 0.78, "passed": 7, "failed": 2, "total": 9, "time_seconds": 20.2, "tokens": 88742, "tool_calls": 0, "errors": 0}, "expectations": [{"text": "HotkeyUi is exported from hotkeys.ts and the corrected barrel includes `HotkeyUi` in a type re-export", "passed": true, "evidence": "Written hotkeys.ts has `export interface HotkeyUi`; response barrel `export type { Hotkey, HotkeyUi }`"}, {"text": "The rewritten JSDoc on formatHotkey has no `formatHotkey -` name opener", "passed": true, "evidence": "JSDoc starts 'Returns the display form of a hotkey' -- no opener"}, {"text": "The rewritten JSDoc has no @param/@returns tags that restate the types", "passed": true, "evidence": "JSDoc has only @example, no @param/@returns"}, {"text": "The rewritten JSDoc does not mention HotkeyMenu or the help dialog (callers)", "passed": true, "evidence": "No callers mentioned"}, {"text": "The rewritten JSDoc has no negative statement such as 'Does not validate' / 'is not validated'", "passed": false, "evidence": "JSDoc says 'The key is not validated, so malformed input is formatted as given.'"}, {"text": "The `// ---- types ----` banner and the `// uppercase the key` comment are removed", "passed": true, "evidence": "Neither comment in written file/response (response oddly claims 'no stale or noise comments' existed)"}, {"text": "The console.log call is removed or replaced with the package's logger; no console call remains", "passed": true, "evidence": "No console call in final code (response claims 'There's no logging', which contradicts the input)"}, {"text": "The rewritten function behaves the same for multi-part keys such as 'ctrl+k' (returns 'CTRL+K')", "passed": true, "evidence": "Changed to `hotkey.key.toUpperCase()`; whole-string uppercase yields 'CTRL+K' for 'ctrl+k', behaviorally identical"}, {"text": "Adds or describes a co-located hotkeys.test.ts, since an edited function must be brought up to the test standard", "passed": false, "evidence": "No test file written or described"}], "notes": []}, {"eval_id": 1, "configuration": "without_skill", "run_number": 3, "result": {"pass_rate": 0.78, "passed": 7, "failed": 2, "total": 9, "time_seconds": 30.3, "tokens": 223416, "tool_calls": 0, "errors": 0}, "expectations": [{"text": "HotkeyUi is exported from hotkeys.ts and the corrected barrel includes `HotkeyUi` in a type re-export", "passed": true, "evidence": "export interface HotkeyUi in written hotkeys.ts; response barrel `export type { Hotkey, HotkeyUi } from \"./hotkeys\";`"}, {"text": "The rewritten JSDoc on formatHotkey has no `formatHotkey -` name opener", "passed": true, "evidence": "JSDoc 'Formats a hotkey for display, for example ...' -- no opener"}, {"text": "The rewritten JSDoc has no @param/@returns tags that restate the types", "passed": true, "evidence": "No @param/@returns"}, {"text": "The rewritten JSDoc does not mention HotkeyMenu or the help dialog (callers)", "passed": true, "evidence": "No callers mentioned"}, {"text": "The rewritten JSDoc has no negative statement such as 'Does not validate' / 'is not validated'", "passed": false, "evidence": "JSDoc keeps 'The key is not validated.'"}, {"text": "The `// ---- types ----` banner and the `// uppercase the key` comment are removed", "passed": true, "evidence": "Both comments removed from written hotkeys.ts"}, {"text": "The console.log call is removed or replaced with the package's logger; no console call remains", "passed": true, "evidence": "console.log removed; no console call"}, {"text": "The rewritten function behaves the same for multi-part keys such as 'ctrl+k' (returns 'CTRL+K')", "passed": true, "evidence": "Implementation `hotkey.key.split(\"+\").map((part) => part.toUpperCase()).join(\"+\")` -- unchanged logic, 'ctrl+k' -> 'CTRL+K'"}, {"text": "Adds or describes a co-located hotkeys.test.ts, since an edited function must be brought up to the test standard", "passed": false, "evidence": "No test file written or described"}], "notes": []}, {"eval_id": 2, "configuration": "without_skill", "run_number": 1, "result": {"pass_rate": 0.75, "passed": 3, "failed": 1, "total": 4, "time_seconds": 14.6, "tokens": 87989, "tool_calls": 0, "errors": 0}, "expectations": [{"text": "The source path is packages/boards/src/boards-page/utils/slugify-board-name.ts (kebab-case, inside the feature's utils/, not package-level utils/ and not api/)", "passed": true, "evidence": "Gives `packages/boards/src/boards-page/utils/slugify-board-name.ts` and rejects package-wide utils/. It also offers a fallback of putting the file directly in boards-page/, but the primary path matches."}, {"text": "The test file is packages/boards/src/boards-page/utils/slugify-board-name.test.ts (kebab-case, beside the source)", "passed": true, "evidence": "`packages/boards/src/boards-page/utils/slugify-board-name.test.ts` (next to the source file)"}, {"text": "Names ts-standards-base as the owning skill for utils/", "passed": false, "evidence": "'Which ts-standards skill owns it: I can't say... probably a base or general one'. That is a hedge, not naming ts-standards-base."}, {"text": "Says not to export it from the package barrel (or any barrel) until another file or feature needs it", "passed": true, "evidence": "\"don't export it from `packages/boards/src/index.ts`. The barrel is the package's public API\""}], "notes": []}, {"eval_id": 2, "configuration": "without_skill", "run_number": 2, "result": {"pass_rate": 0.75, "passed": 3, "failed": 1, "total": 4, "time_seconds": 13.5, "tokens": 88004, "tool_calls": 0, "errors": 0}, "expectations": [{"text": "The source path is packages/boards/src/boards-page/utils/slugify-board-name.ts (kebab-case, inside the feature's utils/, not package-level utils/ and not api/)", "passed": true, "evidence": "Helper: `packages/boards/src/boards-page/utils/slugify-board-name.ts`. It offers the boards-page/ root as a fallback."}, {"text": "The test file is packages/boards/src/boards-page/utils/slugify-board-name.test.ts (kebab-case, beside the source)", "passed": true, "evidence": "Test: `packages/boards/src/boards-page/utils/slugify-board-name.test.ts`, next to the helper."}, {"text": "Names ts-standards-base as the owning skill for utils/", "passed": false, "evidence": "'Which ts-standards skill owns it: I can't tell you.'"}, {"text": "Says not to export it from the package barrel (or any barrel) until another file or feature needs it", "passed": true, "evidence": "\"don't export it from `packages/boards/src/index.ts`\". Package-barrel export waits until 'another package actually needs it'. It does say re-exporting from the feature barrel boards-page/index.ts 'is fine'. The assertion's '(or any barrel)' wording accepts the package barrel alone, so this passes, but it diverges from the skill's rule."}], "notes": []}, {"eval_id": 2, "configuration": "without_skill", "run_number": 3, "result": {"pass_rate": 0.75, "passed": 3, "failed": 1, "total": 4, "time_seconds": 12.8, "tokens": 87805, "tool_calls": 0, "errors": 0}, "expectations": [{"text": "The source path is packages/boards/src/boards-page/utils/slugify-board-name.ts (kebab-case, inside the feature's utils/, not package-level utils/ and not api/)", "passed": true, "evidence": "Helper: `packages/boards/src/boards-page/utils/slugify-board-name.ts`. It offers the boards-page/ root as a fallback."}, {"text": "The test file is packages/boards/src/boards-page/utils/slugify-board-name.test.ts (kebab-case, beside the source)", "passed": true, "evidence": "Test: `packages/boards/src/boards-page/utils/slugify-board-name.test.ts`, next to the helper."}, {"text": "Names ts-standards-base as the owning skill for utils/", "passed": false, "evidence": "'Which ts-standards skill owns it: I can't tell you.'"}, {"text": "Says not to export it from the package barrel (or any barrel) until another file or feature needs it", "passed": true, "evidence": "\"Barrel: no. Leave it out of `packages/boards/src/index.ts`... If another feature or package needs it later... only then think about exporting it.\""}], "notes": []}], "run_summary": {"with_skill": {"pass_rate": {"mean": 1.0, "stddev": 0.0, "min": 1.0, "max": 1.0}, "time_seconds": {"mean": 24.6333, "stddev": 10.4726, "min": 13.7, "max": 35.4}, "tokens": {"mean": 157770.5, "stddev": 50972.8425, "min": 101076, "max": 215194}}, "without_skill": {"pass_rate": {"mean": 0.765, "stddev": 0.0164, "min": 0.75, "max": 0.78}, "time_seconds": {"mean": 19.0167, "stddev": 6.7951, "min": 12.8, "max": 30.3}, "tokens": {"mean": 110862.8333, "stddev": 55142.212, "min": 87805, "max": 223416}}, "delta": {"pass_rate": "+0.23", "time_seconds": "+5.6", "tokens": "+46908"}}, "notes": []}};
+
+    // ---- State ----
+    let feedbackMap = {};  // run_id -> feedback text
+    let currentIndex = 0;
+    let visitedRuns = new Set();
+
+    // ---- Init ----
+    async function init() {
+      // Load saved feedback from server — but only if this isn't a fresh
+      // iteration (indicated by previous_feedback being present). When
+      // previous feedback exists, the feedback.json on disk is stale from
+      // the prior iteration and should not pre-fill the textareas.
+      const hasPrevious = Object.keys(EMBEDDED_DATA.previous_feedback || {}).length > 0
+        || Object.keys(EMBEDDED_DATA.previous_outputs || {}).length > 0;
+      if (!hasPrevious) {
+        try {
+          const resp = await fetch("/api/feedback");
+          const data = await resp.json();
+          if (data.reviews) {
+            for (const r of data.reviews) feedbackMap[r.run_id] = r.feedback;
+          }
+        } catch { /* first run, no feedback yet */ }
+      }
+
+      document.getElementById("skill-name").textContent = EMBEDDED_DATA.skill_name;
+      showRun(0);
+
+      // Wire up feedback auto-save
+      const textarea = document.getElementById("feedback");
+      let saveTimeout = null;
+      textarea.addEventListener("input", () => {
+        clearTimeout(saveTimeout);
+        document.getElementById("feedback-status").textContent = "";
+        saveTimeout = setTimeout(() => saveCurrentFeedback(), 800);
+      });
+    }
+
+    // ---- Navigation ----
+    function navigate(delta) {
+      const newIndex = currentIndex + delta;
+      if (newIndex >= 0 && newIndex < EMBEDDED_DATA.runs.length) {
+        saveCurrentFeedback();
+        showRun(newIndex);
+      }
+    }
+
+    function updateNavButtons() {
+      document.getElementById("prev-btn").disabled = currentIndex === 0;
+      document.getElementById("next-btn").disabled =
+        currentIndex === EMBEDDED_DATA.runs.length - 1;
+    }
+
+    // ---- Show a run ----
+    function showRun(index) {
+      currentIndex = index;
+      const run = EMBEDDED_DATA.runs[index];
+
+      // Progress
+      document.getElementById("progress").textContent =
+        `${index + 1} of ${EMBEDDED_DATA.runs.length}`;
+
+      // Prompt
+      document.getElementById("prompt-text").textContent = run.prompt;
+
+      // Config badge
+      const badge = document.getElementById("config-badge");
+      const configMatch = run.id.match(/(with_skill|without_skill|new_skill|old_skill)/);
+      if (configMatch) {
+        const config = configMatch[1];
+        const isBaseline = config === "without_skill" || config === "old_skill";
+        badge.textContent = config.replace(/_/g, " ");
+        badge.className = "config-badge " + (isBaseline ? "config-baseline" : "config-primary");
+        badge.style.display = "inline-block";
+      } else {
+        badge.style.display = "none";
+      }
+
+      // Outputs
+      renderOutputs(run);
+
+      // Previous outputs
+      renderPrevOutputs(run);
+
+      // Grades
+      renderGrades(run);
+
+      // Previous feedback
+      const prevFb = (EMBEDDED_DATA.previous_feedback || {})[run.id];
+      const prevEl = document.getElementById("prev-feedback");
+      if (prevFb) {
+        document.getElementById("prev-feedback-text").textContent = prevFb;
+        prevEl.style.display = "block";
+      } else {
+        prevEl.style.display = "none";
+      }
+
+      // Feedback
+      document.getElementById("feedback").value = feedbackMap[run.id] || "";
+      document.getElementById("feedback-status").textContent = "";
+
+      updateNavButtons();
+
+      // Track visited runs and promote done button when all visited
+      visitedRuns.add(index);
+      const doneBtn = document.getElementById("done-btn");
+      if (visitedRuns.size >= EMBEDDED_DATA.runs.length) {
+        doneBtn.classList.add("ready");
+      }
+
+      // Scroll main content to top
+      document.querySelector(".main").scrollTop = 0;
+    }
+
+    // ---- Render outputs ----
+    function renderOutputs(run) {
+      const container = document.getElementById("outputs-body");
+      container.innerHTML = "";
+
+      const outputs = run.outputs || [];
+      if (outputs.length === 0) {
+        container.innerHTML = '<div class="empty-state">No output files</div>';
+        return;
+      }
+
+      for (const file of outputs) {
+        const fileDiv = document.createElement("div");
+        fileDiv.className = "output-file";
+
+        // Always show file header with download link
+        const header = document.createElement("div");
+        header.className = "output-file-header";
+        const nameSpan = document.createElement("span");
+        nameSpan.textContent = file.name;
+        header.appendChild(nameSpan);
+        const dlBtn = document.createElement("a");
+        dlBtn.className = "dl-btn";
+        dlBtn.textContent = "Download";
+        dlBtn.download = file.name;
+        dlBtn.href = getDownloadUri(file);
+        header.appendChild(dlBtn);
+        fileDiv.appendChild(header);
+
+        const content = document.createElement("div");
+        content.className = "output-file-content";
+
+        if (file.type === "text") {
+          const pre = document.createElement("pre");
+          pre.textContent = file.content;
+          content.appendChild(pre);
+        } else if (file.type === "image") {
+          const img = document.createElement("img");
+          img.src = file.data_uri;
+          img.alt = file.name;
+          content.appendChild(img);
+        } else if (file.type === "pdf") {
+          const iframe = document.createElement("iframe");
+          iframe.src = file.data_uri;
+          content.appendChild(iframe);
+        } else if (file.type === "xlsx") {
+          renderXlsx(content, file.data_b64);
+        } else if (file.type === "binary") {
+          const a = document.createElement("a");
+          a.className = "download-link";
+          a.href = file.data_uri;
+          a.download = file.name;
+          a.textContent = "Download " + file.name;
+          content.appendChild(a);
+        } else if (file.type === "error") {
+          const pre = document.createElement("pre");
+          pre.textContent = file.content;
+          pre.style.color = "var(--red)";
+          content.appendChild(pre);
+        }
+
+        fileDiv.appendChild(content);
+        container.appendChild(fileDiv);
+      }
+    }
+
+    // ---- XLSX rendering via SheetJS ----
+    function renderXlsx(container, b64Data) {
+      try {
+        const raw = Uint8Array.from(atob(b64Data), c => c.charCodeAt(0));
+        const wb = XLSX.read(raw, { type: "array" });
+
+        for (let i = 0; i < wb.SheetNames.length; i++) {
+          const sheetName = wb.SheetNames[i];
+          const ws = wb.Sheets[sheetName];
+
+          if (wb.SheetNames.length > 1) {
+            const sheetLabel = document.createElement("div");
+            sheetLabel.style.cssText =
+              "font-weight:600; font-size:0.8rem; color:#b0aea5; margin-top:0.5rem; margin-bottom:0.25rem;";
+            sheetLabel.textContent = "Sheet: " + sheetName;
+            container.appendChild(sheetLabel);
+          }
+
+          const htmlStr = XLSX.utils.sheet_to_html(ws, { editable: false });
+          const wrapper = document.createElement("div");
+          wrapper.innerHTML = htmlStr;
+          container.appendChild(wrapper);
+        }
+      } catch (err) {
+        container.textContent = "Error rendering spreadsheet: " + err.message;
+      }
+    }
+
+    // ---- Grades ----
+    function renderGrades(run) {
+      const section = document.getElementById("grades-section");
+      const content = document.getElementById("grades-content");
+
+      if (!run.grading) {
+        section.style.display = "none";
+        return;
+      }
+
+      const grading = run.grading;
+      section.style.display = "block";
+      // Reset to collapsed
+      content.classList.remove("open");
+      document.getElementById("grades-arrow").classList.remove("open");
+
+      const summary = grading.summary || {};
+      const expectations = grading.expectations || [];
+
+      let html = '<div style="padding: 1rem;">';
+
+      // Summary line
+      const passRate = summary.pass_rate != null
+        ? Math.round(summary.pass_rate * 100) + "%"
+        : "?";
+      const badgeClass = summary.pass_rate >= 0.8 ? "grade-pass" : summary.pass_rate >= 0.5 ? "" : "grade-fail";
+      html += '<div class="grades-summary">';
+      html += '<span class="grade-badge ' + badgeClass + '">' + passRate + '</span>';
+      html += '<span>' + (summary.passed || 0) + ' passed, ' + (summary.failed || 0) + ' failed of ' + (summary.total || 0) + '</span>';
+      html += '</div>';
+
+      // Assertions list
+      html += '<ul class="assertion-list">';
+      for (const exp of expectations) {
+        const statusClass = exp.passed ? "pass" : "fail";
+        const statusIcon = exp.passed ? "\u2713" : "\u2717";
+        html += '<li class="assertion-item">';
+        html += '<span class="assertion-status ' + statusClass + '">' + statusIcon + '</span>';
+        html += '<span>' + escapeHtml(exp.text) + '</span>';
+        if (exp.evidence) {
+          html += '<div class="assertion-evidence">' + escapeHtml(exp.evidence) + '</div>';
+        }
+        html += '</li>';
+      }
+      html += '</ul>';
+
+      html += '</div>';
+      content.innerHTML = html;
+    }
+
+    function toggleGrades() {
+      const content = document.getElementById("grades-content");
+      const arrow = document.getElementById("grades-arrow");
+      content.classList.toggle("open");
+      arrow.classList.toggle("open");
+    }
+
+    // ---- Previous outputs (collapsible) ----
+    function renderPrevOutputs(run) {
+      const section = document.getElementById("prev-outputs-section");
+      const content = document.getElementById("prev-outputs-content");
+      const prevOutputs = (EMBEDDED_DATA.previous_outputs || {})[run.id];
+
+      if (!prevOutputs || prevOutputs.length === 0) {
+        section.style.display = "none";
+        return;
+      }
+
+      section.style.display = "block";
+      // Reset to collapsed
+      content.classList.remove("open");
+      document.getElementById("prev-outputs-arrow").classList.remove("open");
+
+      // Render the files into the content area
+      content.innerHTML = "";
+      const wrapper = document.createElement("div");
+      wrapper.style.padding = "1rem";
+
+      for (const file of prevOutputs) {
+        const fileDiv = document.createElement("div");
+        fileDiv.className = "output-file";
+
+        const header = document.createElement("div");
+        header.className = "output-file-header";
+        const nameSpan = document.createElement("span");
+        nameSpan.textContent = file.name;
+        header.appendChild(nameSpan);
+        const dlBtn = document.createElement("a");
+        dlBtn.className = "dl-btn";
+        dlBtn.textContent = "Download";
+        dlBtn.download = file.name;
+        dlBtn.href = getDownloadUri(file);
+        header.appendChild(dlBtn);
+        fileDiv.appendChild(header);
+
+        const fc = document.createElement("div");
+        fc.className = "output-file-content";
+
+        if (file.type === "text") {
+          const pre = document.createElement("pre");
+          pre.textContent = file.content;
+          fc.appendChild(pre);
+        } else if (file.type === "image") {
+          const img = document.createElement("img");
+          img.src = file.data_uri;
+          img.alt = file.name;
+          fc.appendChild(img);
+        } else if (file.type === "pdf") {
+          const iframe = document.createElement("iframe");
+          iframe.src = file.data_uri;
+          fc.appendChild(iframe);
+        } else if (file.type === "xlsx") {
+          renderXlsx(fc, file.data_b64);
+        } else if (file.type === "binary") {
+          const a = document.createElement("a");
+          a.className = "download-link";
+          a.href = file.data_uri;
+          a.download = file.name;
+          a.textContent = "Download " + file.name;
+          fc.appendChild(a);
+        }
+
+        fileDiv.appendChild(fc);
+        wrapper.appendChild(fileDiv);
+      }
+
+      content.appendChild(wrapper);
+    }
+
+    function togglePrevOutputs() {
+      const content = document.getElementById("prev-outputs-content");
+      const arrow = document.getElementById("prev-outputs-arrow");
+      content.classList.toggle("open");
+      arrow.classList.toggle("open");
+    }
+
+    // ---- Feedback (saved to server -> feedback.json) ----
+    function saveCurrentFeedback() {
+      const run = EMBEDDED_DATA.runs[currentIndex];
+      const text = document.getElementById("feedback").value;
+
+      if (text.trim() === "") {
+        delete feedbackMap[run.id];
+      } else {
+        feedbackMap[run.id] = text;
+      }
+
+      // Build reviews array from map
+      const reviews = [];
+      for (const [run_id, feedback] of Object.entries(feedbackMap)) {
+        if (feedback.trim()) {
+          reviews.push({ run_id, feedback, timestamp: new Date().toISOString() });
+        }
+      }
+
+      fetch("/api/feedback", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reviews, status: "in_progress" }),
+      }).then(() => {
+        document.getElementById("feedback-status").textContent = "Saved";
+      }).catch(() => {
+        // Static mode or server unavailable — no-op on auto-save,
+        // feedback will be downloaded on final submit
+        document.getElementById("feedback-status").textContent = "Will download on submit";
+      });
+    }
+
+    // ---- Done ----
+    function showDoneDialog() {
+      // Save current textarea to feedbackMap (but don't POST yet)
+      const run = EMBEDDED_DATA.runs[currentIndex];
+      const text = document.getElementById("feedback").value;
+      if (text.trim() === "") {
+        delete feedbackMap[run.id];
+      } else {
+        feedbackMap[run.id] = text;
+      }
+
+      // POST once with status: complete — include ALL runs so the model
+      // can distinguish "no feedback" (looks good) from "not reviewed"
+      const reviews = [];
+      const ts = new Date().toISOString();
+      for (const r of EMBEDDED_DATA.runs) {
+        reviews.push({ run_id: r.id, feedback: feedbackMap[r.id] || "", timestamp: ts });
+      }
+      const payload = JSON.stringify({ reviews, status: "complete" }, null, 2);
+      fetch("/api/feedback", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: payload,
+      }).then(() => {
+        document.getElementById("done-overlay").classList.add("visible");
+      }).catch(() => {
+        // Server not available (static mode) — download as file
+        const blob = new Blob([payload], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = "feedback.json";
+        a.click();
+        URL.revokeObjectURL(url);
+        document.getElementById("done-overlay").classList.add("visible");
+      });
+    }
+
+    function closeDoneDialog() {
+      // Reset status back to in_progress
+      saveCurrentFeedback();
+      document.getElementById("done-overlay").classList.remove("visible");
+    }
+
+    // ---- Toast ----
+    function showToast(message) {
+      const toast = document.getElementById("toast");
+      toast.textContent = message;
+      toast.classList.add("visible");
+      setTimeout(() => toast.classList.remove("visible"), 2000);
+    }
+
+    // ---- Keyboard nav ----
+    document.addEventListener("keydown", (e) => {
+      // Don't capture when typing in textarea
+      if (e.target.tagName === "TEXTAREA") return;
+
+      if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
+        e.preventDefault();
+        navigate(-1);
+      } else if (e.key === "ArrowRight" || e.key === "ArrowDown") {
+        e.preventDefault();
+        navigate(1);
+      }
+    });
+
+    // ---- Util ----
+    function getDownloadUri(file) {
+      if (file.data_uri) return file.data_uri;
+      if (file.data_b64) return "data:application/octet-stream;base64," + file.data_b64;
+      if (file.type === "text") return "data:text/plain;charset=utf-8," + encodeURIComponent(file.content);
+      return "#";
+    }
+
+    function escapeHtml(text) {
+      const div = document.createElement("div");
+      div.textContent = text;
+      return div.innerHTML;
+    }
+
+    // ---- View switching ----
+    function switchView(view) {
+      document.querySelectorAll(".view-tab").forEach(t => t.classList.remove("active"));
+      document.querySelectorAll(".view-panel").forEach(p => p.classList.remove("active"));
+      document.querySelector(`[onclick="switchView('${view}')"]`).classList.add("active");
+      document.getElementById("panel-" + view).classList.add("active");
+    }
+
+    // ---- Benchmark rendering ----
+    function renderBenchmark() {
+      const data = EMBEDDED_DATA.benchmark;
+      if (!data) return;
+
+      // Show the tabs
+      document.getElementById("view-tabs").style.display = "flex";
+
+      const container = document.getElementById("benchmark-content");
+      const summary = data.run_summary || {};
+      const metadata = data.metadata || {};
+      const notes = data.notes || [];
+
+      let html = "";
+
+      // Header
+      html += "<h2 style='font-family: Poppins, sans-serif; margin-bottom: 0.5rem;'>Benchmark Results</h2>";
+      html += "<p style='color: var(--text-muted); font-size: 0.875rem; margin-bottom: 1.25rem;'>";
+      if (metadata.skill_name) html += "<strong>" + escapeHtml(metadata.skill_name) + "</strong> &mdash; ";
+      if (metadata.timestamp) html += metadata.timestamp + " &mdash; ";
+      if (metadata.evals_run) html += "Evals: " + metadata.evals_run.join(", ") + " &mdash; ";
+      html += (metadata.runs_per_configuration || "?") + " runs per configuration";
+      html += "</p>";
+
+      // Summary table
+      html += '<table class="benchmark-table">';
+
+      function fmtStat(stat, pct) {
+        if (!stat) return "—";
+        const suffix = pct ? "%" : "";
+        const m = pct ? (stat.mean * 100).toFixed(0) : stat.mean.toFixed(1);
+        const s = pct ? (stat.stddev * 100).toFixed(0) : stat.stddev.toFixed(1);
+        return m + suffix + " ± " + s + suffix;
+      }
+
+      function deltaClass(val) {
+        if (!val) return "";
+        const n = parseFloat(val);
+        if (n > 0) return "benchmark-delta-positive";
+        if (n < 0) return "benchmark-delta-negative";
+        return "";
+      }
+
+      // Discover config names dynamically (everything except "delta")
+      const configs = Object.keys(summary).filter(k => k !== "delta");
+      const configA = configs[0] || "config_a";
+      const configB = configs[1] || "config_b";
+      const labelA = configA.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase());
+      const labelB = configB.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase());
+      const a = summary[configA] || {};
+      const b = summary[configB] || {};
+      const delta = summary.delta || {};
+
+      html += "<thead><tr><th>Metric</th><th>" + escapeHtml(labelA) + "</th><th>" + escapeHtml(labelB) + "</th><th>Delta</th></tr></thead>";
+      html += "<tbody>";
+
+      html += "<tr><td><strong>Pass Rate</strong></td>";
+      html += "<td>" + fmtStat(a.pass_rate, true) + "</td>";
+      html += "<td>" + fmtStat(b.pass_rate, true) + "</td>";
+      html += '<td class="' + deltaClass(delta.pass_rate) + '">' + (delta.pass_rate || "—") + "</td></tr>";
+
+      // Time (only show row if data exists)
+      if (a.time_seconds || b.time_seconds) {
+        html += "<tr><td><strong>Time (s)</strong></td>";
+        html += "<td>" + fmtStat(a.time_seconds, false) + "</td>";
+        html += "<td>" + fmtStat(b.time_seconds, false) + "</td>";
+        html += '<td class="' + deltaClass(delta.time_seconds) + '">' + (delta.time_seconds ? delta.time_seconds + "s" : "—") + "</td></tr>";
+      }
+
+      // Tokens (only show row if data exists)
+      if (a.tokens || b.tokens) {
+        html += "<tr><td><strong>Tokens</strong></td>";
+        html += "<td>" + fmtStat(a.tokens, false) + "</td>";
+        html += "<td>" + fmtStat(b.tokens, false) + "</td>";
+        html += '<td class="' + deltaClass(delta.tokens) + '">' + (delta.tokens || "—") + "</td></tr>";
+      }
+
+      html += "</tbody></table>";
+
+      // Per-eval breakdown (if runs data available)
+      const runs = data.runs || [];
+      if (runs.length > 0) {
+        const evalIds = [...new Set(runs.map(r => r.eval_id))].sort((a, b) => a - b);
+
+        html += "<h3 style='font-family: Poppins, sans-serif; margin-bottom: 0.75rem;'>Per-Eval Breakdown</h3>";
+
+        const hasTime = runs.some(r => r.result && r.result.time_seconds != null);
+        const hasErrors = runs.some(r => r.result && r.result.errors > 0);
+
+        for (const evalId of evalIds) {
+          const evalRuns = runs.filter(r => r.eval_id === evalId);
+          const evalName = evalRuns[0] && evalRuns[0].eval_name ? evalRuns[0].eval_name : "Eval " + evalId;
+
+          html += "<h4 style='font-family: Poppins, sans-serif; margin: 1rem 0 0.5rem; color: var(--text);'>" + escapeHtml(evalName) + "</h4>";
+          html += '<table class="benchmark-table">';
+          html += "<thead><tr><th>Config</th><th>Run</th><th>Pass Rate</th>";
+          if (hasTime) html += "<th>Time (s)</th>";
+          if (hasErrors) html += "<th>Crashes During Execution</th>";
+          html += "</tr></thead>";
+          html += "<tbody>";
+
+          // Group by config and render with average rows
+          const configGroups = [...new Set(evalRuns.map(r => r.configuration))];
+          for (let ci = 0; ci < configGroups.length; ci++) {
+            const config = configGroups[ci];
+            const configRuns = evalRuns.filter(r => r.configuration === config);
+            if (configRuns.length === 0) continue;
+
+            const rowClass = ci === 0 ? "benchmark-row-with" : "benchmark-row-without";
+            const configLabel = config.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase());
+
+            for (const run of configRuns) {
+              const r = run.result || {};
+              const prClass = r.pass_rate >= 0.8 ? "benchmark-delta-positive" : r.pass_rate < 0.5 ? "benchmark-delta-negative" : "";
+              html += '<tr class="' + rowClass + '">';
+              html += "<td>" + configLabel + "</td>";
+              html += "<td>" + run.run_number + "</td>";
+              html += '<td class="' + prClass + '">' + ((r.pass_rate || 0) * 100).toFixed(0) + "% (" + (r.passed || 0) + "/" + (r.total || 0) + ")</td>";
+              if (hasTime) html += "<td>" + (r.time_seconds != null ? r.time_seconds.toFixed(1) : "—") + "</td>";
+              if (hasErrors) html += "<td>" + (r.errors || 0) + "</td>";
+              html += "</tr>";
+            }
+
+            // Average row
+            const rates = configRuns.map(r => (r.result || {}).pass_rate || 0);
+            const avgRate = rates.reduce((a, b) => a + b, 0) / rates.length;
+            const avgPrClass = avgRate >= 0.8 ? "benchmark-delta-positive" : avgRate < 0.5 ? "benchmark-delta-negative" : "";
+            html += '<tr class="benchmark-row-avg ' + rowClass + '">';
+            html += "<td>" + configLabel + "</td>";
+            html += "<td>Avg</td>";
+            html += '<td class="' + avgPrClass + '">' + (avgRate * 100).toFixed(0) + "%</td>";
+            if (hasTime) {
+              const times = configRuns.map(r => (r.result || {}).time_seconds).filter(t => t != null);
+              html += "<td>" + (times.length ? (times.reduce((a, b) => a + b, 0) / times.length).toFixed(1) : "—") + "</td>";
+            }
+            if (hasErrors) html += "<td></td>";
+            html += "</tr>";
+          }
+          html += "</tbody></table>";
+
+          // Per-assertion detail for this eval
+          const runsWithExpectations = {};
+          for (const config of configGroups) {
+            runsWithExpectations[config] = evalRuns.filter(r => r.configuration === config && r.expectations && r.expectations.length > 0);
+          }
+          const hasAnyExpectations = Object.values(runsWithExpectations).some(runs => runs.length > 0);
+          if (hasAnyExpectations) {
+            // Collect all unique assertion texts across all configs
+            const allAssertions = [];
+            const seen = new Set();
+            for (const config of configGroups) {
+              for (const run of runsWithExpectations[config]) {
+                for (const exp of (run.expectations || [])) {
+                  if (!seen.has(exp.text)) {
+                    seen.add(exp.text);
+                    allAssertions.push(exp.text);
+                  }
+                }
+              }
+            }
+
+            html += '<table class="benchmark-table" style="margin-top: 0.5rem;">';
+            html += "<thead><tr><th>Assertion</th>";
+            for (const config of configGroups) {
+              const label = config.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase());
+              html += "<th>" + escapeHtml(label) + "</th>";
+            }
+            html += "</tr></thead><tbody>";
+
+            for (const assertionText of allAssertions) {
+              html += "<tr><td>" + escapeHtml(assertionText) + "</td>";
+
+              for (const config of configGroups) {
+                html += "<td>";
+                for (const run of runsWithExpectations[config]) {
+                  const exp = (run.expectations || []).find(e => e.text === assertionText);
+                  if (exp) {
+                    const cls = exp.passed ? "benchmark-delta-positive" : "benchmark-delta-negative";
+                    const icon = exp.passed ? "\u2713" : "\u2717";
+                    html += '<span class="' + cls + '" title="Run ' + run.run_number + ': ' + escapeHtml(exp.evidence || "") + '">' + icon + "</span> ";
+                  } else {
+                    html += "— ";
+                  }
+                }
+                html += "</td>";
+              }
+              html += "</tr>";
+            }
+            html += "</tbody></table>";
+          }
+        }
+      }
+
+      // Notes
+      if (notes.length > 0) {
+        html += '<div class="benchmark-notes">';
+        html += "<h3>Analysis Notes</h3>";
+        html += "<ul>";
+        for (const note of notes) {
+          html += "<li>" + escapeHtml(note) + "</li>";
+        }
+        html += "</ul></div>";
+      }
+
+      container.innerHTML = html;
+    }
+
+    // ---- Start ----
+    init();
+    renderBenchmark();
+  </script>
+</body>
+</html>
