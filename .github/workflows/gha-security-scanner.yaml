@@ -1,0 +1,19 @@
+name: Semgrep Cron
+
+on:
+  schedule:
+    # Weekly, randomly staggered by batch.yaml
+    - cron: '55 03 * * 0'
+  workflow_dispatch:
+
+permissions:
+  contents: read # Required for actions/checkout
+  actions: read # Allow upload-sarif to get the action run status
+  security-events: write # Allow upload-sarif to upload the SARIF file
+
+jobs:
+  semgrep:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Workiva/gha-security-scanner@master
