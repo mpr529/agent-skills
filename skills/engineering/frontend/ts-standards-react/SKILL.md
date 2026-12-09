@@ -121,7 +121,7 @@ Tabular data uses `DataGridPro` from Unify. `Table` is only for simple static da
 
 Cover every string, not just body copy: labels, button text, column headers, placeholders, errors, empty states, tooltips, ARIA labels, and confirmation dialogs.
 
-Format dates with `undefined` as the locale (`toLocaleDateString(undefined, …)`) so the browser setting is respected.
+Where this section leaves an intl question unclear (dates, numbers, plurals, message formatting), defer to the `workiva-intl` skill.
 
 ## State management
 
