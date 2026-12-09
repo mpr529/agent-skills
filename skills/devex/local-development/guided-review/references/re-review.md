@@ -41,6 +41,8 @@ now.** Fetch both ends -- the old sha is named explicitly because after a force-
 points at it -- and let `range-diff` pair the commits:
 
 ```bash
+. "$REVIEW_DIR/state.env"   # first: shell state does not survive between commands
+: "${BASE:?not set -- source $REVIEW_DIR/state.env}" "${REVIEWED:?not set -- source $REVIEW_DIR/state.env}"
 git fetch origin "pull/<n>/head" "$BASE"
 git fetch origin <last_reviewed_sha> \
   || echo "old sha unavailable (garbage-collected after a force-push): use the compare fallback below"

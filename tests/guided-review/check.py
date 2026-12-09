@@ -2430,7 +2430,12 @@ PHRASES = [
      "the setup stop is told to show the range between the two commits as shas"),
     ("B11", "setup.md", r'range: "\\\(\(\.baseRefOid // "\?"\)\[:7\]\)\.\.\.\\\(\(\.headRefOid // "\?"\)\[:7\]\)"',
      "setup's summary read prints the base...head range, with ? for a sha the fetch lacks"),
+    ("B11", "SKILL.md", r"`main · [0-9a-f]{7}\.\.\.[0-9a-f]{7}`",
+     "the setup stop's range example shows two seven-character shas"),
     # E12: the pinned sha is never read through an unset variable.
+    ("E12", "re-review.md",
+     r'\. "\$REVIEW_DIR/state\.env"[^\n]*\n: "\$\{BASE:\?[^\n]*"\$\{REVIEWED:\?[^\n]*\ngit fetch origin "pull/<n>/head"',
+     "the re-review range-diff recipe sources state.env and guards BASE and REVIEWED before it reads them"),
     ("E12", "setup.md", r"> \"\$REVIEW_DIR/state\.env\"",
      "setup writes REVIEWED and BASE to state.env, because shell state does not survive"),
     ("E12", "setup.md", r"The claim-comment recipes and an\s+aspect's pinned reads add",
@@ -2611,7 +2616,7 @@ def check_compare_guard(r):
     for rel in md_files():
         for block in FENCED_BLOCK.finditer(read(rel)):
             text = block.group(1)
-            for match in re.finditer(r"gh api \S*compare/(\S*)", text):
+            for match in re.finditer(r"gh api\b(?:[^\n]|\\\n)*?compare/(\S*)", text):
                 seen += 1
                 before = text[:match.start()]
                 if '. "$REVIEW_DIR/state.env"' not in before:

@@ -1092,7 +1092,7 @@ class TestE12CompareGuard(unittest.TestCase):
     """Every recipe that pins a diff through `compare/` sources `state.env` and guards the
     shas it reads, and the check goes red for each one with either line removed."""
 
-    COMPARE = re.compile(r"^gh api \S*compare/\S*", re.M)
+    COMPARE = re.compile(r"^gh api\b(?:[^\n]|\\\n)*?compare/\S*", re.M)
     GUARD = re.compile(r'^: "\$\{(?:BASE|REVIEWED|POST_COMMIT):\?[^\n]*\n', re.M)
     SOURCE = re.compile(r'^\. "\$REVIEW_DIR/state\.env"[^\n]*\n', re.M)
     LINES = (("guard", GUARD, r": a compare recipe reads"),
@@ -1130,6 +1130,29 @@ class TestE12CompareGuard(unittest.TestCase):
                                          result.stdout[-800:])
 
 
+class TestE12CompareGuardSeesOptionsFirst(unittest.TestCase):
+    """A compare recipe written with options before the path is still checked."""
+
+    def test_an_options_first_recipe_without_its_guard_fails_e12(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            skill_copy = Path(tmp) / "guided-review"
+            _copy_skill(skill_copy)
+            target = _p(skill_copy, "workflow.md")
+            text = target.read_text(encoding="utf-8")
+            old = ('gh api repos/{owner}/{repo}/compare/$BASE...$REVIEWED \\\n'
+                   '  -H "Accept: application/vnd.github.v3.diff" > $REVIEW_DIR/pr.diff')
+            self.assertEqual(text.count(old), 1, "fixture assumption about workflow.md moved")
+            reordered = ('gh api -H "Accept: application/vnd.github.v3.diff" '
+                         'repos/{owner}/{repo}/compare/$BASE...$REVIEWED > $REVIEW_DIR/pr.diff')
+            text = text.replace(old, reordered)
+            guard = re.search(r'^: "\$\{BASE:\?[^\n]*\n', text, re.M)
+            self.assertIsNotNone(guard)
+            target.write_text(text[:guard.start()] + text[guard.end():], encoding="utf-8")
+            result = _run_check(skill_copy)
+            self.assertRegex(result.stdout, r"FAIL\s+E12 workflow\.md: a compare recipe reads \$BASE",
+                             result.stdout[-800:])
+
+
 class TestPostAuditPinsEachFailWhenTheirSentenceIsRemoved(unittest.TestCase):
     """A pin nobody has watched fail is not a check. For every phrase pin added by the
     post-merge audit work, delete exactly the text it matches and require that pin, and
@@ -1141,7 +1164,7 @@ class TestPostAuditPinsEachFailWhenTheirSentenceIsRemoved(unittest.TestCase):
         self.assertEqual(_AUDIT_PIN_COUNT, len(_AUDIT_PINS), [p[3] for p in _AUDIT_PINS])
 
 
-_AUDIT_PIN_COUNT = 45
+_AUDIT_PIN_COUNT = 46
 _AUDIT_PIN_IDS = {"B20", "B21", "E11", "E12", "F22", "F23", "F24"}
 _AUDIT_PINS = [p for p in _CHECK.PHRASES if p[0] in _AUDIT_PIN_IDS and isinstance(p[1], str)]
 _add_one_test_per_pin(TestPostAuditPinsEachFailWhenTheirSentenceIsRemoved, _AUDIT_PINS)
@@ -1154,6 +1177,7 @@ class TestSetupStopRangePinsFailWhenTheirSentenceIsRemoved(unittest.TestCase):
     MEANINGS = (
         "the setup stop is told to show the range between the two commits as shas",
         "setup's summary read prints the base...head range, with ? for a sha the fetch lacks",
+        "the setup stop's range example shows two seven-character shas",
     )
 
     def test_every_meaning_names_exactly_one_pin(self):
