@@ -1,0 +1,94 @@
+diff --git a/packages/home/src/widgets/BoardsWidget.tsx b/packages/home/src/widgets/BoardsWidget.tsx
+index 6c1d2e3..a8b9f04 100644
+--- a/packages/home/src/widgets/BoardsWidget.tsx
++++ b/packages/home/src/widgets/BoardsWidget.tsx
+@@ -1,24 +1,52 @@
+-import { Card, Spinner } from '@acme/ui';
++import { Button, Card, EmptyState, ErrorState, Spinner } from '@acme/ui';
++import { useNavigate } from 'react-router-dom';
+ import { useDashboards } from '../data/useDashboards';
+ import { DashboardList } from './DashboardList';
+ 
+ export function BoardsWidget() {
+-  const { data, isLoading } = useDashboards();
++  const { data, isLoading, isError, refetch } = useDashboards();
++  const navigate = useNavigate();
+ 
+-  if (isLoading || !data) {
++  if (isLoading) {
+     return (
+-      <Card title="Boards">
++      <Card title="Dashboards">
+         <Spinner />
+       </Card>
+     );
+   }
+ 
++  if (isError) {
++    return (
++      <Card title="Dashboards">
++        <ErrorState
++          message="Couldn't load dashboards"
++          action={<Button onClick={() => refetch()}>Try again</Button>}
++        />
++      </Card>
++    );
++  }
++
++  if (!data || data.length === 0) {
++    return (
++      <Card title="Dashboards">
++        <EmptyState
++          message="No dashboards yet"
++          action={
++            <Button variant="primary" onClick={() => navigate('/dashboards/new')}>
++              New dashboard
++            </Button>
++          }
++        />
++      </Card>
++    );
++  }
++
+   return (
+-    <Card title="Boards">
++    <Card title="Dashboards">
+       <DashboardList dashboards={data} />
+     </Card>
+   );
+ }
+diff --git a/packages/home/src/widgets/BoardsWidget.test.tsx b/packages/home/src/widgets/BoardsWidget.test.tsx
+new file mode 100644
+index 0000000..d4e5f60
+--- /dev/null
++++ b/packages/home/src/widgets/BoardsWidget.test.tsx
+@@ -0,0 +1,30 @@
++import { render, screen } from '@testing-library/react';
++import userEvent from '@testing-library/user-event';
++import { mockUseDashboards } from '../data/testing';
++import { BoardsWidget } from './BoardsWidget';
++
++describe('BoardsWidget', () => {
++  it('shows the empty state with no dashboards', () => {
++    mockUseDashboards({ data: [] });
++    render(<BoardsWidget />);
++    expect(screen.getByText('No dashboards yet')).toBeVisible();
++    expect(screen.getByRole('button', { name: 'New dashboard' })).toBeVisible();
++  });
++
++  it('shows an error with retry when loading fails', async () => {
++    const refetch = vi.fn();
++    mockUseDashboards({ isError: true, refetch });
++    render(<BoardsWidget />);
++    expect(screen.getByText("Couldn't load dashboards")).toBeVisible();
++    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
++    expect(refetch).toHaveBeenCalled();
++  });
++
++  it('uses the Dashboards heading', () => {
++    mockUseDashboards({ data: [{ id: '1', name: 'Close tracker' }] });
++    render(<BoardsWidget />);
++    expect(screen.getByText('Dashboards')).toBeVisible();
++  });
++});
++

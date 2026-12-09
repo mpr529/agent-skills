@@ -1,0 +1,112 @@
+diff --git a/packages/app/src/create-menu/CreateMenu.tsx b/packages/app-components/src/create-menu/CreateMenu.tsx
+similarity index 100%
+rename from packages/app/src/create-menu/CreateMenu.tsx
+rename to packages/app-components/src/create-menu/CreateMenu.tsx
+diff --git a/packages/app/src/create-menu/create-menu-items.ts b/packages/app-components/src/create-menu/create-menu-items.ts
+similarity index 100%
+rename from packages/app/src/create-menu/create-menu-items.ts
+rename to packages/app-components/src/create-menu/create-menu-items.ts
+diff --git a/packages/app/src/create-menu/index.ts b/packages/app-components/src/create-menu/index.ts
+similarity index 100%
+rename from packages/app/src/create-menu/index.ts
+rename to packages/app-components/src/create-menu/index.ts
+diff --git a/packages/app-components/src/index.ts b/packages/app-components/src/index.ts
+index 11a2b3c..4d5e6f7 100644
+--- a/packages/app-components/src/index.ts
++++ b/packages/app-components/src/index.ts
+@@ -3,3 +3,4 @@ export * from './profile-menu';
+ export * from './help-menu';
+ export * from './shell-header';
++export * from './create-menu';
+diff --git a/packages/app-components/src/shell-header/ShellHeader.tsx b/packages/app-components/src/shell-header/ShellHeader.tsx
+index 2b7c1d0..9f3e4a8 100644
+--- a/packages/app-components/src/shell-header/ShellHeader.tsx
++++ b/packages/app-components/src/shell-header/ShellHeader.tsx
+@@ -1,22 +1,26 @@
+ import { HelpMenu } from '../help-menu';
+ import { ProfileMenu } from '../profile-menu';
+-import { CreateMenu } from '@acme/app/create-menu';
++import { CreateMenu } from '../create-menu';
++import { useAbilities } from '@acme/abilities';
+ import styles from './ShellHeader.module.css';
+ 
+ export interface ShellHeaderProps {
+   workspaceName: string;
+ }
+ 
+ export function ShellHeader({ workspaceName }: ShellHeaderProps) {
++  const abilities = useAbilities();
++  const canUseCreateMenu = abilities.has('create-menu:use');
++
+   return (
+     <header className={styles.header}>
+       <span className={styles.workspace}>{workspaceName}</span>
+       <nav className={styles.menus}>
+-        <CreateMenu />
++        {canUseCreateMenu && <CreateMenu />}
+         <HelpMenu />
+         <ProfileMenu />
+       </nav>
+     </header>
+   );
+ }
+diff --git a/packages/app-components/src/shell-header/ShellHeader.test.tsx b/packages/app-components/src/shell-header/ShellHeader.test.tsx
+new file mode 100644
+index 0000000..5a6b7c8
+--- /dev/null
++++ b/packages/app-components/src/shell-header/ShellHeader.test.tsx
+@@ -0,0 +1,28 @@
++import { render, screen } from '@testing-library/react';
++import { AbilitiesProvider } from '@acme/abilities/testing';
++import { ShellHeader } from './ShellHeader';
++
++describe('ShellHeader', () => {
++  it('shows the Create menu when the user has create-menu:use', () => {
++    render(
++      <AbilitiesProvider abilities={['create-menu:use']}>
++        <ShellHeader workspaceName="Q3 Close" />
++      </AbilitiesProvider>,
++    );
++    expect(screen.getByRole('button', { name: 'Create' })).toBeVisible();
++  });
++
++  it('hides the Create menu without create-menu:use', () => {
++    render(
++      <AbilitiesProvider abilities={[]}>
++        <ShellHeader workspaceName="Q3 Close" />
++      </AbilitiesProvider>,
++    );
++    expect(screen.queryByRole('button', { name: 'Create' })).toBeNull();
++  });
++
++  it('always shows Help and Profile menus', () => {
++    render(<AbilitiesProvider abilities={[]}><ShellHeader workspaceName="Q3 Close" /></AbilitiesProvider>);
++    expect(screen.getByRole('button', { name: 'Help' })).toBeVisible();
++  });
++});
+diff --git a/packages/app-components/src/create-menu/CreateMenu.stories.tsx b/packages/app-components/src/create-menu/CreateMenu.stories.tsx
+new file mode 100644
+index 0000000..8c9d0e1
+--- /dev/null
++++ b/packages/app-components/src/create-menu/CreateMenu.stories.tsx
+@@ -0,0 +1,10 @@
++import type { Meta, StoryObj } from '@storybook/react';
++import { CreateMenu } from './CreateMenu';
++
++const meta: Meta<typeof CreateMenu> = {
++  title: 'Shell/CreateMenu',
++  component: CreateMenu,
++};
++export default meta;
++
++export const Default: StoryObj<typeof CreateMenu> = {};
+diff --git a/packages/app/package.json b/packages/app/package.json
+index 3e4f5a6..7b8c9d0 100644
+--- a/packages/app/package.json
++++ b/packages/app/package.json
+@@ -8,7 +8,6 @@
+   "exports": {
+     ".": "./src/index.ts",
+-    "./create-menu": "./src/create-menu/index.ts",
+     "./routes": "./src/routes/index.ts"
+   },

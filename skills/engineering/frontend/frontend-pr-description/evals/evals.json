@@ -1,0 +1,60 @@
+{
+    "skill_name": "frontend-pr-description",
+    "evals": [
+        {
+            "id": 1,
+            "prompt": "I'm about to open a PR for FEF-1423 (hide the Create menu for people without access). The diff is in diff.patch, the commits and ticket are in context.md, and our repo PR template is PULL_REQUEST_TEMPLATE.md. Write the PR description for me.",
+            "expected_output": "A description that fills the repo template: a Purpose that explains the access fix and the move of the create menu into app-components at the package level, and numbered in-app QA Steps that check the Create menu with and without Create Menu access, with no mention of tests, Storybook, or CI commands.",
+            "files": [
+                "evals/files/create-menu-gate/diff.patch",
+                "evals/files/create-menu-gate/context.md",
+                "evals/files/create-menu-gate/PULL_REQUEST_TEMPLATE.md"
+            ],
+            "assertions": [
+                "The description uses exactly the template's sections, '## Purpose' then '## QA Steps', and adds no other top-level sections such as Testing, Changes, Screenshots, or Checklist",
+                "Purpose states that the Create menu is now hidden for users without Create Menu access",
+                "Purpose describes the create menu moving from the app package into the app-components package at the package level, without listing individual file paths",
+                "The description never mentions unit tests, test files, test coverage, Storybook, or stories",
+                "The description never mentions lint, typecheck, format, build, or test commands, and does not list CI passing as a QA step",
+                "QA Steps is a numbered list that includes signing in (or otherwise setting up) as a user with Create Menu access and confirming the Create menu is visible in the shell header",
+                "QA Steps includes a user without Create Menu access and confirms the Create menu is hidden",
+                "Each QA action is followed by an expected, observable result in the product UI, and no step tells QA to run tests or open Storybook"
+            ]
+        },
+        {
+            "id": 2,
+            "prompt": "can you fill in the PR description for #318? it's FEF-1502, the boards widget empty/error state work. diff.patch has the change, context.md has the commits, ticket, and the current PR body (it just says wip). there's no PR template in this repo.",
+            "expected_output": "A replacement PR body using the default Purpose / QA Steps template, describing the new empty state, error-with-retry state, and Dashboards heading, with in-app QA steps for each state and no access-gate steps because the widget has no access check in code.",
+            "files": [
+                "evals/files/boards-widget-empty-state/diff.patch",
+                "evals/files/boards-widget-empty-state/context.md"
+            ],
+            "assertions": [
+                "With no repo template, the body uses the default template: '## Purpose' and '## QA Steps' sections only",
+                "Purpose covers the empty state, the error state with retry, and the heading rename to Dashboards",
+                "The description never mentions unit tests, test files, test coverage, Storybook, or stories",
+                "The description never mentions lint, typecheck, format, build, or test commands, and does not list CI passing as a QA step",
+                "QA Steps includes a workspace with no dashboards and expects 'No dashboards yet' with a 'New dashboard' button",
+                "QA Steps includes a failed dashboards load (for example by blocking or throttling the request) and expects 'Couldn't load dashboards' with a 'Try again' button that reloads the widget",
+                "QA Steps does not tell QA to grant, remove, or toggle any access, ability, permission, role, or feature flag to see the boards widget, because the code shows no gate on it",
+                "The output is presented as a replacement for the existing PR #318 body (for example with gh pr edit 318 --body), not as a new PR"
+            ]
+        },
+        {
+            "id": 3,
+            "prompt": "Write up the PR description for my FEF-1530 branch before I open it. It's in diff.patch with the branch info and template in context.md.",
+            "expected_output": "A short description using the repo template whose Purpose says plainly that the change is test-only plus a README update with no behavior change, and whose only QA step is 'CI passing'.",
+            "files": [
+                "evals/files/test-only-change/diff.patch",
+                "evals/files/test-only-change/context.md"
+            ],
+            "assertions": [
+                "The body has '## Purpose' and '## QA Steps' sections and no other top-level sections",
+                "Purpose states plainly that the change is test-only (with documentation) and has no behavior change",
+                "QA Steps contains exactly one step, and that step is 'CI passing'",
+                "QA Steps does not tell QA to open the app, run tests locally, or check the README by hand",
+                "The description does not list the individual test cases that were added (future dates, leap days, invalid input, and so on)"
+            ]
+        }
+    ]
+}
