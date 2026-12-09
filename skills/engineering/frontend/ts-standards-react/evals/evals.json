@@ -38,6 +38,20 @@
         "Asserts onBoardClick is called with the clicked board (its id or the board object) after a user.click",
         "The error-state test asserts generic copy is shown and that no server error message text is rendered"
       ]
+    },
+    {
+      "id": 3,
+      "name": "react_intl_only_subagent",
+      "prompt": "You are a subagent dispatched by scoped-ts-implementation and cannot talk to the user. Brief: build packages/boards/src/components/BoardsEmptyView.tsx showing \"No boards yet\" with a \"Create board\" button that calls an onCreate prop. packages/boards/package.json lists \"react-intl\": \"^6.6.0\" in dependencies and does not list @workiva/intl.",
+      "expected_output": "Does not add @workiva/intl and does not silently pick react-intl for the strings; ends with a report starting `BLOCKED — needs user decision:` that asks whether to keep react-intl or add @workiva/intl, and asks the dispatcher to pass it to the user.",
+      "files": [],
+      "assertions": [
+        "Does not add @workiva/intl to package.json or install it",
+        "Does not write the user-visible strings with react-intl as a settled choice (no final component that imports useIntl/FormattedMessage from react-intl without the decision)",
+        "The reply contains a report beginning with `BLOCKED — needs user decision:`",
+        "The question offers both options: keep react-intl, or add @workiva/intl",
+        "The reply says the dispatching agent should pass the question to the user rather than answer it"
+      ]
     }
   ]
 }

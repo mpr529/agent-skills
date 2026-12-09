@@ -34,6 +34,11 @@ Your **behavioral contract** is what the UI has to satisfy, down to the edge cas
 
 Then read the package's `hooks/` and shared type modules that are needed for this change.
 
+**When this skill says stop and ask the user**, the question must reach a human before any work that depends on the answer, whichever way the skill was invoked:
+
+- **Direct use:** ask the user the question and wait for the answer. Do not pick a default and carry on.
+- **Subagent or scoped ticket** (you cannot talk to the user): do not guess, and do not write the code or add the dependency that depends on the answer. Finish the work the answer does not affect, then end your run with a report that starts with `BLOCKED — needs user decision:`, followed by the question, the options, and what you found in the repo. The dispatching agent must pass the question to the user as written and re-dispatch you with the answer. It must not answer the question itself.
+
 ## Non-negotiables
 
 - **Unify only.** Every interactive element, icon, and layout wrapper comes from `@workiva/unify`. Never `<button>`, `<input>`, `<table>`, `<select>`, `<textarea>`, `<dialog>`, `<a>`, `<svg>` or `<div>`-for-layout. Semantic HTML (`<form>`, `<section>`, `<main>`, `<h1>`) is fine.
@@ -102,7 +107,13 @@ Tabular data uses `DataGridPro` from Unify. `Table` is only for simple static da
 - `headerName` and every rendered label are internationalized.
 
 ## Internationalization
-Prefer `@workiva/intl` over `react-intl`'s `useIntl`. If neither `react-intl` nor `@workiva/intl` are in use, **stop** and ask user if they want the `@workiva/intl` dependency added.
+Prefer `@workiva/intl` over `react-intl`'s `useIntl`. Check the package's `package.json` dependencies before writing any intl code. "Stop and ask the user" works as described in [Read first](#read-first), including when you run as a subagent:
+
+| Repo uses | Do this |
+| --- | --- |
+| `@workiva/intl` (with or without `react-intl`) | Use `@workiva/intl`. |
+| Only `react-intl` | **Stop and ask the user** whether to keep using `react-intl` or add `@workiva/intl`. Don't add the dependency, and don't pick either library yourself. |
+| Neither | **Stop and ask the user** whether to add `@workiva/intl`. |
 
 Cover every string, not just body copy: labels, button text, column headers, placeholders, errors, empty states, tooltips, ARIA labels, and confirmation dialogs.
 
