@@ -9,7 +9,7 @@ metadata:
 
 # TypeScript Standards Base (ts-standards-base)
 
-What every layer of TypeScript work in a pnpm workspace shares, plus the standard for code no layer skill owns: `utils/` and app wiring. The network, hooks, and React layers each have their own skill (`ts-standards-network`, `ts-standards-hooks`, `ts-standards-react`). This skill is the ground those skills all stand on, so they do not each restate it and drift apart. Read it alongside the layer skill you were given, not instead of it. If a layer skill is not available, apply this skill together with the repo's `AGENTS.md`. Where the repo keeps architecture decision records, they add context to these rules; they do not override them.
+What every layer of TypeScript work in a pnpm workspace shares, plus the standard for code no layer skill owns: `utils/` and app wiring. The network, hooks, and React layers each have their own skill (`ts-standards-network`, `ts-standards-hooks`, `ts-standards-react`). This skill is the ground those skills all stand on, so they do not each restate it and drift apart. Read it alongside the layer skill you were given, not instead of it. If a layer skill is not available, apply this skill together with the repo's `AGENTS.md`. A repo's ADRs and AGENTS.md rules that override these standards win and override these rules. These skills' rules are defaults.
 
 ## Non-negotiables
 
