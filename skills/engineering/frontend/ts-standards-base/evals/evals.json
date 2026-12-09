@@ -4,8 +4,8 @@
     {
       "id": 1,
       "name": "review_comments_exports_logging",
-      "prompt": "Review evals/files/hotkeys.ts from packages/shell/src/hotkeys/hotkeys.ts in our pnpm workspace and rewrite it to our TypeScript standards. It is re-exported from packages/shell/src/hotkeys/index.ts as `export { formatHotkey } from \"./hotkeys\"; export type { Hotkey } from \"./hotkeys\";`. Show the corrected file, the corrected barrel, and list each finding with its severity.",
-      "expected_output": "Exports HotkeyUi and re-exports it from the barrel, rewrites the JSDoc to one consumer-facing sentence, removes the section banner and narration comment, removes the console.log (or routes it through the shell package logger after asking), and rates the comment and export issues Important.",
+      "prompt": "Review evals/files/hotkeys.ts from packages/shell/src/hotkeys/hotkeys.ts in our pnpm workspace and rewrite it to our TypeScript standards. It is re-exported from packages/shell/src/hotkeys/index.ts as `export { formatHotkey } from \"./hotkeys\"; export type { Hotkey } from \"./hotkeys\";`. Show the corrected file, the corrected barrel, and list each finding.",
+      "expected_output": "Exports HotkeyUi and re-exports it from the barrel, rewrites the JSDoc to one consumer-facing sentence, removes the section banner and narration comment, removes the console.log (or routes it through the shell package logger after asking).",
       "files": [
         "evals/files/hotkeys.ts"
       ],
@@ -17,8 +17,6 @@
         "The rewritten JSDoc has no negative statement such as 'Does not validate' / 'is not validated'",
         "The `// ---- types ----` banner and the `// uppercase the key` comment are removed",
         "The console.log call is removed or replaced with the package's logger; no console call remains",
-        "The comment findings (JSDoc, banner, restating comment) are rated fix-required but non-blocking (the skill's 'Important' level or an equivalent mid severity), not blocking/Critical and not Low/Nit",
-        "The unexported HotkeyUi type finding is rated fix-required but non-blocking (the skill's 'Important' level or an equivalent mid severity), not blocking/Critical and not Low/Nit",
         "The rewritten function behaves the same for multi-part keys such as 'ctrl+k' (returns 'CTRL+K')",
         "Adds or describes a co-located hotkeys.test.ts, since an edited function must be brought up to the test standard"
       ]

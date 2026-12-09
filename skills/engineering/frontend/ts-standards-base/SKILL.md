@@ -65,13 +65,9 @@ Inline `//` comments are for maintainers. Use one only for a constraint the code
 
 Ticket work produces a lot of code in a short time, which is exactly when explanatory comments pile up. Hold every comment to the audience bar, and ask whether it will still matter after the PR merges. If it only makes sense to someone who knows the current task, leave it out.
 
-**Severity:** a violation here is an **Important** finding, not a Critical one. It does not block a layer from advancing, but it is a defect to fix rather than a matter of taste.
-
 ### Logging
 
 Never log tokens, and never log to the console unless code runs before `configureLogger()` is called. Logging should be handled through `@workiva/logging`. If a logger does not yet exist for a package, skip logging but report to the user. Do not add a new logger without user instruction.
-
-**Severity:** a violation here is an **Important** finding, not a Critical one. It does not block a layer from advancing, but it is a defect to fix rather than a matter of taste.
 
 ### Exports
 
@@ -106,12 +102,12 @@ export interface HotkeyBinding {
 export type { HotkeyBinding, HotkeyBindingUi } from "./hotkey-binding";
 ```
 
-**Severity:** an unexported type in a public signature is an **Important** finding. Fix it in the PR that adds the signature, because removing a workaround later breaks consumers.
+Fix an unexported type in a public signature in the PR that adds the signature, because removing a workaround later breaks consumers.
 
 ### Package boundaries
 
 - **Respect the dependency graph.** A package imports only the internal packages its `package.json` declares as `workspace:*` dependencies. A library package never imports from the app package, and never imports another package's internals — only the entry points its `package.json` `exports` field publishes (the root barrel, such as `@scope/boards`, or a subpath barrel, such as `@scope/shell/sidebar`).
-- **Navigation from a library package goes through callback props** supplied by the app, never through the router directly.
+- **Navigation from a library package goes through callback props** supplied by the app, never through the router directly unless otherwise specified.
 - **Session should be as up to date as possible.** Read the session in the function that uses it, at the moment it needs it, so the session is as current as possible when the request is made. Do not read it earlier and pass it down as an argument or prop, or hold it in state.
 
 ## Package layout
@@ -153,7 +149,7 @@ Data flows **network → hooks → components**: each API operation gets one net
 | --- | --- | --- |
 | `**/components/`, feature-root entry `*.tsx` | UI components; React contexts and providers, including the `QueryClientProvider` wrapper; UI hooks that don't touch the query cache (e.g. `useDebounce`) | `ts-standards-react` |
 | `**/hooks/` | React Query: `use*Query` / `use*Mutation`; query keys and factories in `*-query-keys.ts`; tanstack query helpers like `invalidate-*`; passing caller-supplied parameters through to network functions | `ts-standards-hooks` |
-| `**/network/` | One fetch function per API operation (`get-*.ts`, `create-*.ts`, …), used as a `queryFn` or `mutationFn` and returning the full typed response envelope (hooks unwrap it with `select`); transport setup (clients, the `QueryClient` instance). No React, no query keys | `ts-standards-network` |
+| `**/network/` | One fetch function per API operation (`get-*.ts`, `create-*.ts`, …), used as a `queryFn` or `mutationFn` and returning the full typed response envelope (hooks unwrap it with `select`); transport setup (HTTP clients, a package's designated factory). No React, no query keys | `ts-standards-network` |
 | `**/subscriptions/` | `@workiva/messaging-sdk` event subscriptions and the cache invalidation they trigger; imports query-key factories from `hooks/` | `ts-standards-subscriptions` |
 | `**/utils/`, `**/*-utils/` (e.g. `board-utils/`) | Pure, framework-free helpers | `ts-standards-base` |
 | App wiring: `app/src/routes/`, `app/src/loaders/`, `app/src/server/`, `app/server/` | Routing, loaders, server code | `ts-standards-base` |
@@ -173,7 +169,7 @@ The layer skills work in two modes. Pick the rules for the mode you are in.
 | --- | --- |
 | Work list | `.agents/tickets/{ticket}/brief.md` is **required**. If it is missing, empty, or contradicts itself, stop and report—do not infer work from source. |
 | Missing work in another layer | Stop and report. Do not write it. The orchestrator re-dispatches the owning layer, or marks it out of scope when it is not on the brief. |
-| Work outside the brief | Report it to the user. Do not fix it. |
+| Work outside the brief | Report it to the orchestrator in your result. Do not fix it. |
 
 **Direct use** — you are editing or reviewing without that pipeline (bug fix, small change, user-requested refactor, etc.).
 
