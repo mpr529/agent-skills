@@ -8,6 +8,7 @@ plugins:
 
     skills:
       - engineering/frontend/typescript-development
+      - engineering/frontend/frontend-pr-description
 
   agent-readiness:
     name: Agent Readiness

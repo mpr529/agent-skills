@@ -1,6 +1,9 @@
 ---
 name: frontend-pr-description
 description: Writes or updates a frontend pull request description by filling out the repo's PR template with Purpose and QA Steps sections. Use when creating a pull request, writing or updating a PR body or description, or when the user asks for help describing a frontend change for review or QA.
+metadata:
+  owner: lauracallahan-wk
+  version: "1.0.0"
 ---
 
 # Frontend Pull Request Description
