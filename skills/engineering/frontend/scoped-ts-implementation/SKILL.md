@@ -67,7 +67,7 @@ This file exists because **a subagent starts with no context, and the brief — 
 
 It is a **working artifact with a defined end**: Step 8 deletes it. Write it to be used, not to be kept.
 
-**Never commit `.agents/tickets/`.** Before writing the brief, run `git check-ignore -q .agents/tickets/x` from the repo root. If the path is not ignored, add `.agents/tickets/` to `.git/info/exclude` (local only — do not edit the repo's `.gitignore` as part of this ticket). Never force-add anything under that path. If it does get committed, remove it from the commit rather than deleting it in a follow-up: a brief in the history is the stale copy of a ticket that Step 8 exists to prevent.
+**Never commit `.agents/tickets/`.** Before writing the brief, run `git check-ignore -q .agents/tickets/x` from the repo root. If the path is not ignored, add `.agents/tickets/` to the file `git rev-parse --git-path info/exclude` prints (in a linked worktree `.git` is a file, so never write to `.git/info/exclude` directly; local only — do not edit the repo's `.gitignore` as part of this ticket). Never force-add anything under that path. If it does get committed, remove it from the commit rather than deleting it in a follow-up: a brief in the history is the stale copy of a ticket that Step 8 exists to prevent.
 
 Two rules govern what goes in it:
 

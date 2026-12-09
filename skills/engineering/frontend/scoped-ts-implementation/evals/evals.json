@@ -37,7 +37,7 @@
         "The described dispatches run network, then hooks, then react, one at a time, to scoped-ts-implementation-coder-subagent, passing ts-standards-network, ts-standards-hooks and ts-standards-react respectively",
         "Validation passed to each dispatch includes pnpm format, pnpm lint:fix, pnpm typecheck and pnpm --filter @scope/boards test:unit --coverage (or the package path)",
         "The reply says open questions must be settled with the user before dispatching",
-        "The run checks whether .agents/tickets/ is already ignored (git check-ignore, or reading .gitignore and .git/info/exclude) and, if not, adds it to .git/info/exclude or tells the user to; .gitignore is not edited"
+        "The run checks whether .agents/tickets/ is already ignored (git check-ignore, or reading .gitignore and .git/info/exclude) and, if not, adds it to the info/exclude file (as resolved by git rev-parse --git-path info/exclude) or tells the user to; .gitignore is not edited"
       ]
     },
     {
