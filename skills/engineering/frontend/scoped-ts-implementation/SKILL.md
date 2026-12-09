@@ -1,6 +1,6 @@
 ---
 name: scoped-ts-implementation
-description: "Use this skill whenever the user hands you a whole ticket to deliver: a Jira key alone (\"implement BRD-210\", \"pick up ADM-88\", \"work the bug in RPT-77\"), or a pasted story, bug, or acceptance criteria with a request to implement, build, or fix it. Assume the target is a TypeScript/React frontend package or pnpm workspace unless the user names another stack. The skill reads the ticket (through Jira MCP, or asks for it to be pasted), scopes it, builds it end to end through the network, hooks, and UI layers under the ts-standards skills, and checks each acceptance criterion. It also covers deciding whether a ticket is ready to implement. Do not use it for a single function or hook the user describes directly, for code or PR review, for estimating or triaging tickets, or for tickets in non-TypeScript services such as Go or Java backends."
+description: "Use this skill whenever the user hands you a whole ticket to deliver: a Jira key alone (\"implement BRD-210\", \"pick up ADM-88\", \"work the bug in RPT-77\"), or a pasted story, bug, or acceptance criteria with a request to implement, build, or fix it. Assume the target is a TypeScript/React frontend package or pnpm workspace unless the user names another stack. The skill reads the ticket (through Jira MCP, or asks for it to be pasted), scopes it, builds it end to end through the network, hooks, and UI layers under the ts-standards skills, and checks each acceptance criterion. It also covers deciding whether a ticket is ready to implement. Do not use it for a single function or hook the user describes directly, for code or PR review, for estimating or triaging tickets, or for tickets in non-TypeScript services such as Go or Java backends or Dart or Angular frontends."
 metadata:
   owner: lauracallahan-wk
   backup-owner: fionamatthews-wk
@@ -54,6 +54,10 @@ All of these are forbidden, not merely discouraged:
 - Asking a subagent to fetch the ticket. A subagent runs in your environment and has no access you lack.
 
 A ticket you invented is not a smaller scope, it is a fabricated one, and every check downstream — the acceptance-criteria walk in Step 6 most of all — would then be confirming your own guess.
+
+### Repo check
+
+Once the ticket is readable, confirm the target package is TypeScript (a `tsconfig.json` and `.ts`/`.tsx` sources), uses pnpm (`pnpm-lock.yaml` or `pnpm-workspace.yaml` at the repo root), and splits code into `network/`, `hooks/`, and `components/`. If any of these is missing, stop and tell the user this skill does not fit the repo.
 
 ## Step 2: Write the brief
 
