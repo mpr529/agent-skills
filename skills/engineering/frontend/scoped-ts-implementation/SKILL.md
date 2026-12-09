@@ -112,7 +112,7 @@ Every dispatch passes:
 
 - The ticket id and the **brief path**, named as the layer's work list.
 - The layer's skill from the table. `ts-standards-base` is read by the subagent whether or not you name it.
-- The validation commands: the skill's own Validation section, plus `pnpm format`, `pnpm lint:fix`, `pnpm typecheck`, and `pnpm --filter <pkg> test:unit --coverage` for each package touched (use the repo's own script names when they differ).
+- The validation commands: the layer skill's own Validation section plus `ts-standards-base` — Validation, run for each package touched (use the repo's own script names when they differ).
 - The layers already built, so it consumes them rather than reaching past them.
 
 **A layer never fills or works around a gap in another layer.** When a subagent reports missing functionality that an earlier layer owns:
@@ -126,7 +126,7 @@ If a subagent reports something its own layer is responsible for but cannot impl
 
 **Bound each layer at three rounds.** If a layer has not passed its validation on the third attempt, stop and escalate with the outstanding failures rather than starting a fourth. Three rounds without convergence usually means the brief asks for something the layer below cannot support, and looping does not fix that.
 
-**No reviewer subagent.** Verification in this flow is Step 6 — the pre-push checklist plus scope and acceptance-criteria walks.
+**No reviewer subagent.** Verification in this flow is Step 6 — the `ts-standards-base` validation checks plus scope and acceptance-criteria walks.
 
 ## Step 5: Update with the base branch
 
@@ -141,14 +141,7 @@ Do not rebase. An explicit merge commit makes it easy to audit the history of th
 
 ## Step 6: Verify
 
-Run the pre-push checklist from the repo's `AGENTS.md`, in order. When a check fails, or a layer's tests fall short of the Tests section of `ts-standards-base`, re-dispatch the owning layer's subagent rather than fixing it yourself.
-
-```
-pnpm format
-pnpm lint:fix
-pnpm typecheck
-pnpm --filter <pkg> test:unit --coverage   # each package touched
-```
+Run the checks in `ts-standards-base` — Validation for each package touched, plus any extra step in the repo's `AGENTS.md` pre-push checklist. When a check fails, or a layer's tests fall short of the Tests section of `ts-standards-base`, re-dispatch the owning layer's subagent rather than fixing it yourself.
 
 Then two checks that the commands cannot make for you:
 
