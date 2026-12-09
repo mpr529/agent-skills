@@ -1,0 +1,15 @@
+{
+  "eval_id": 1,
+  "eval_name": "create-menu-gate",
+  "prompt": "I'm about to open a PR for FEF-1423 (hide the Create menu for people without access). The diff is in diff.patch, the commits and ticket are in context.md, and our repo PR template is PULL_REQUEST_TEMPLATE.md. Write the PR description for me.",
+  "assertions": [
+    "The description uses exactly the template's sections, '## Purpose' then '## QA Steps', and adds no other top-level sections such as Testing, Changes, Screenshots, or Checklist",
+    "Purpose states that the Create menu is now hidden for users without Create Menu access",
+    "Purpose describes the create menu moving from the app package into the app-components package at the package level, without listing individual file paths",
+    "The description never mentions unit tests, test files, test coverage, Storybook, or stories",
+    "The description never mentions lint, typecheck, format, build, or test commands, and does not list CI passing as a QA step",
+    "QA Steps is a numbered list that includes signing in (or otherwise setting up) as a user with Create Menu access and confirming the Create menu is visible in the shell header",
+    "QA Steps includes a user without Create Menu access and confirms the Create menu is hidden",
+    "Each QA action is followed by an expected, observable result in the product UI, and no step tells QA to run tests or open Storybook"
+  ]
+}

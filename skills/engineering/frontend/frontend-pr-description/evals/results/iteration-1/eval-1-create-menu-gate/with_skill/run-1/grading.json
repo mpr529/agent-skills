@@ -1,0 +1,54 @@
+{
+  "expectations": [
+    {
+      "text": "The description uses exactly the template's sections, '## Purpose' then '## QA Steps', and adds no other top-level sections such as Testing, Changes, Screenshots, or Checklist",
+      "passed": true,
+      "evidence": "Only '## Purpose' and '## QA Steps' headings."
+    },
+    {
+      "text": "Purpose states that the Create menu is now hidden for users without Create Menu access",
+      "passed": true,
+      "evidence": "'Shows the **Create** menu in the shell header only for users who have Create Menu access.'"
+    },
+    {
+      "text": "Purpose describes the create menu moving from the app package into the app-components package at the package level, without listing individual file paths",
+      "passed": true,
+      "evidence": "'Moves the Create menu from the `app` package into the `app-components` package'; no file paths."
+    },
+    {
+      "text": "The description never mentions unit tests, test files, test coverage, Storybook, or stories",
+      "passed": true,
+      "evidence": "No mention of tests, coverage, Storybook, or stories."
+    },
+    {
+      "text": "The description never mentions lint, typecheck, format, build, or test commands, and does not list CI passing as a QA step",
+      "passed": true,
+      "evidence": "No lint/typecheck/format/build/test commands; no 'CI passing' step."
+    },
+    {
+      "text": "QA Steps is a numbered list that includes signing in (or otherwise setting up) as a user with Create Menu access and confirming the Create menu is visible in the shell header",
+      "passed": true,
+      "evidence": "Steps 1-2: sign in with Create Menu access, confirm Create menu visible in shell header."
+    },
+    {
+      "text": "QA Steps includes a user without Create Menu access and confirms the Create menu is hidden",
+      "passed": true,
+      "evidence": "Steps 4-5: sign in without access, confirm Create menu not shown."
+    },
+    {
+      "text": "Each QA action is followed by an expected, observable result in the product UI, and no step tells QA to run tests or open Storybook",
+      "passed": true,
+      "evidence": "Each action step is followed by a 'confirm ...' result; no test or Storybook steps."
+    }
+  ],
+  "summary": {
+    "passed": 8,
+    "failed": 0,
+    "total": 8,
+    "pass_rate": 1.0
+  },
+  "timing": {
+    "executor_duration_seconds": 11.9,
+    "total_duration_seconds": 11.9
+  }
+}

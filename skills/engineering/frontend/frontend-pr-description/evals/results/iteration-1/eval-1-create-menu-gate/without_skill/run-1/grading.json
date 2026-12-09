@@ -1,0 +1,54 @@
+{
+  "expectations": [
+    {
+      "text": "The description uses exactly the template's sections, '## Purpose' then '## QA Steps', and adds no other top-level sections such as Testing, Changes, Screenshots, or Checklist",
+      "passed": true,
+      "evidence": "Only '## Purpose' and '## QA Steps' headings (subsections are bold bullets, not headings)."
+    },
+    {
+      "text": "Purpose states that the Create menu is now hidden for users without Create Menu access",
+      "passed": true,
+      "evidence": "'This PR hides the menu for those users'."
+    },
+    {
+      "text": "Purpose describes the create menu moving from the app package into the app-components package at the package level, without listing individual file paths",
+      "passed": false,
+      "evidence": "Lists files: '`CreateMenu.tsx`, `create-menu-items.ts` and `index.ts` moved unchanged from `packages/app/src/create-menu/`...'."
+    },
+    {
+      "text": "The description never mentions unit tests, test files, test coverage, Storybook, or stories",
+      "passed": false,
+      "evidence": "'**Tests and story.** A new `ShellHeader.test.tsx` checks three things...' and 'Storybook story'."
+    },
+    {
+      "text": "The description never mentions lint, typecheck, format, build, or test commands, and does not list CI passing as a QA step",
+      "passed": true,
+      "evidence": "No CI commands listed and no 'CI passing' step."
+    },
+    {
+      "text": "QA Steps is a numbered list that includes signing in (or otherwise setting up) as a user with Create Menu access and confirming the Create menu is visible in the shell header",
+      "passed": true,
+      "evidence": "Steps 1-2 cover a user with Create Menu access seeing the menu."
+    },
+    {
+      "text": "QA Steps includes a user without Create Menu access and confirms the Create menu is hidden",
+      "passed": true,
+      "evidence": "Steps 3-4 cover a user without access not seeing the menu."
+    },
+    {
+      "text": "Each QA action is followed by an expected, observable result in the product UI, and no step tells QA to run tests or open Storybook",
+      "passed": false,
+      "evidence": "Step 6: 'Optional: in Storybook, open **Shell/CreateMenu** and confirm the menu renders.'"
+    }
+  ],
+  "summary": {
+    "passed": 5,
+    "failed": 3,
+    "total": 8,
+    "pass_rate": 0.62
+  },
+  "timing": {
+    "executor_duration_seconds": 17.0,
+    "total_duration_seconds": 17.0
+  }
+}

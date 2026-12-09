@@ -1,0 +1,86 @@
+{
+  "train": [
+    {
+      "query": "update the description on https://github.com/acme/workspace-frontend/pull/902 - we added the feature flag check for the new comments panel, need purpose and qa steps for turning the flag on and off",
+      "should_trigger": true
+    },
+    {
+      "query": "I only touched some vitest tests and the README in packages/date-utils on this branch. draft the PR description before I open it",
+      "should_trigger": true
+    },
+    {
+      "query": "Opening a PR for FEF-1611 (Publish button disabled while the doc is locked by someone else). Write the PR description, we use the Purpose / QA Steps template",
+      "should_trigger": true
+    },
+    {
+      "query": "Can you help me describe this frontend change for review? I split the data-grid package into grid-core and grid-react and also fixed column resizing jumping in Safari. Ticket is WKS-883.",
+      "should_trigger": true
+    },
+    {
+      "query": "just pushed my branch FEF-2210-profile-menu-admin, can you open the PR? it's the react change that moves the admin checks into app-components. qa needs steps they can actually follow",
+      "should_trigger": true
+    },
+    {
+      "query": "write a PR body for this diff, it adds a toast in the shell when an upload fails. our template is .github/PULL_REQUEST_TEMPLATE.md (Purpose + QA Steps)",
+      "should_trigger": true
+    },
+    {
+      "query": "write a commit message for my staged changes, it's the react empty state for the boards widget on the home page",
+      "should_trigger": false
+    },
+    {
+      "query": "add a .github/PULL_REQUEST_TEMPLATE.md to our frontend repo with sections for Purpose, QA Steps and Screenshots",
+      "should_trigger": false
+    },
+    {
+      "query": "write playwright e2e tests that cover the QA steps listed in the description of PR #902 (comments panel flag)",
+      "should_trigger": false
+    },
+    {
+      "query": "my PR #771 got rebased and two commits were dropped, and the description still says it's stacked on #760 which already merged. sync the description with what's actually in the diff now",
+      "should_trigger": false
+    },
+    {
+      "query": "write the PR description for my go service change that adds a gRPC endpoint for exporting reports to csv, include how to test it with grpcurl",
+      "should_trigger": false
+    },
+    {
+      "query": "summarize everything that merged in the frontend monorepo this sprint for my standup update, grouped by package",
+      "should_trigger": false
+    }
+  ],
+  "test": [
+    {
+      "query": "my reviewer says the PR needs to explain how to QA the new keyboard shortcuts modal (cmd+/). can you write the description from the diff on this branch",
+      "should_trigger": true
+    },
+    {
+      "query": "gh pr create for my current branch please. it's the typescript/react change that adds search to the workspace picker dropdown, fill in the template",
+      "should_trigger": true
+    },
+    {
+      "query": "the QA steps on my PR #4412 are useless, they literally just say 'run pnpm test'. rewrite the description so QA can verify the sidebar collapse behavior in the app",
+      "should_trigger": true
+    },
+    {
+      "query": "pls write up purpose & QA steps for my PR that migrates the settings page from angular to react, QA is testing it in the dev env tomorrow",
+      "should_trigger": true
+    },
+    {
+      "query": "QA this PR in the browser and grab screenshots of the empty, error and loaded states: https://github.com/acme/workspace-frontend/pull/455",
+      "should_trigger": false
+    },
+    {
+      "query": "draft customer-facing release notes for the 3.4 web app release from the PRs merged since the last tag",
+      "should_trigger": false
+    },
+    {
+      "query": "review PR #318 in acme/workspace-frontend and leave inline comments on the useEffect cleanup and the hook dependencies",
+      "should_trigger": false
+    },
+    {
+      "query": "write a jira ticket for the bug where the Create menu shows up for users without access, with repro steps and acceptance criteria",
+      "should_trigger": false
+    }
+  ]
+}

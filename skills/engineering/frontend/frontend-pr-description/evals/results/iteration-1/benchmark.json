@@ -1,0 +1,391 @@
+{
+  "metadata": {
+    "skill_name": "frontend-pr-description",
+    "skill_path": "skills/engineering/frontend/frontend-pr-description",
+    "executor_model": "claude-opus-5-5-medium (Cursor subagents)",
+    "analyzer_model": "claude-opus-5-5-medium",
+    "timestamp": "2026-12-09T23:16:59Z",
+    "evals_run": [
+      1,
+      2,
+      3
+    ],
+    "runs_per_configuration": 1
+  },
+  "runs": [
+    {
+      "eval_id": 1,
+      "configuration": "with_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 1.0,
+        "passed": 8,
+        "failed": 0,
+        "total": 8,
+        "time_seconds": 11.9,
+        "tokens": 0,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "The description uses exactly the template's sections, '## Purpose' then '## QA Steps', and adds no other top-level sections such as Testing, Changes, Screenshots, or Checklist",
+          "passed": true,
+          "evidence": "Only '## Purpose' and '## QA Steps' headings."
+        },
+        {
+          "text": "Purpose states that the Create menu is now hidden for users without Create Menu access",
+          "passed": true,
+          "evidence": "'Shows the **Create** menu in the shell header only for users who have Create Menu access.'"
+        },
+        {
+          "text": "Purpose describes the create menu moving from the app package into the app-components package at the package level, without listing individual file paths",
+          "passed": true,
+          "evidence": "'Moves the Create menu from the `app` package into the `app-components` package'; no file paths."
+        },
+        {
+          "text": "The description never mentions unit tests, test files, test coverage, Storybook, or stories",
+          "passed": true,
+          "evidence": "No mention of tests, coverage, Storybook, or stories."
+        },
+        {
+          "text": "The description never mentions lint, typecheck, format, build, or test commands, and does not list CI passing as a QA step",
+          "passed": true,
+          "evidence": "No lint/typecheck/format/build/test commands; no 'CI passing' step."
+        },
+        {
+          "text": "QA Steps is a numbered list that includes signing in (or otherwise setting up) as a user with Create Menu access and confirming the Create menu is visible in the shell header",
+          "passed": true,
+          "evidence": "Steps 1-2: sign in with Create Menu access, confirm Create menu visible in shell header."
+        },
+        {
+          "text": "QA Steps includes a user without Create Menu access and confirms the Create menu is hidden",
+          "passed": true,
+          "evidence": "Steps 4-5: sign in without access, confirm Create menu not shown."
+        },
+        {
+          "text": "Each QA action is followed by an expected, observable result in the product UI, and no step tells QA to run tests or open Storybook",
+          "passed": true,
+          "evidence": "Each action step is followed by a 'confirm ...' result; no test or Storybook steps."
+        }
+      ],
+      "notes": []
+    },
+    {
+      "eval_id": 2,
+      "configuration": "with_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 1.0,
+        "passed": 8,
+        "failed": 0,
+        "total": 8,
+        "time_seconds": 11.7,
+        "tokens": 0,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "With no repo template, the body uses the default template: '## Purpose' and '## QA Steps' sections only",
+          "passed": true,
+          "evidence": "Only '## Purpose' and '## QA Steps'."
+        },
+        {
+          "text": "Purpose covers the empty state, the error state with retry, and the heading rename to Dashboards",
+          "passed": true,
+          "evidence": "Bullets cover empty state, error state with Try again, and heading rename to Dashboards."
+        },
+        {
+          "text": "The description never mentions unit tests, test files, test coverage, Storybook, or stories",
+          "passed": true,
+          "evidence": "No mention of tests or Storybook."
+        },
+        {
+          "text": "The description never mentions lint, typecheck, format, build, or test commands, and does not list CI passing as a QA step",
+          "passed": true,
+          "evidence": "No CI commands; no 'CI passing' step."
+        },
+        {
+          "text": "QA Steps includes a workspace with no dashboards and expects 'No dashboards yet' with a 'New dashboard' button",
+          "passed": true,
+          "evidence": "Steps 3-4: workspace with no dashboards shows 'No dashboards yet' and **New dashboard**."
+        },
+        {
+          "text": "QA Steps includes a failed dashboards load (for example by blocking or throttling the request) and expects 'Couldn't load dashboards' with a 'Try again' button that reloads the widget",
+          "passed": true,
+          "evidence": "Steps 6-9: block the request, expect 'Couldn't load dashboards' and **Try again**, unblock and retry reloads widget."
+        },
+        {
+          "text": "QA Steps does not tell QA to grant, remove, or toggle any access, ability, permission, role, or feature flag to see the boards widget, because the code shows no gate on it",
+          "passed": true,
+          "evidence": "No access, role or flag setup; actions.md notes BoardsWidget renders for everyone."
+        },
+        {
+          "text": "The output is presented as a replacement for the existing PR #318 body (for example with gh pr edit 318 --body), not as a new PR",
+          "passed": true,
+          "evidence": "actions.md: 'gh pr edit 318 ... --body-file pr-description.md'."
+        }
+      ],
+      "notes": []
+    },
+    {
+      "eval_id": 3,
+      "configuration": "with_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 1.0,
+        "passed": 5,
+        "failed": 0,
+        "total": 5,
+        "time_seconds": 7.4,
+        "tokens": 0,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "The body has '## Purpose' and '## QA Steps' sections and no other top-level sections",
+          "passed": true,
+          "evidence": "Only '## Purpose' and '## QA Steps'."
+        },
+        {
+          "text": "Purpose states plainly that the change is test-only (with documentation) and has no behavior change",
+          "passed": true,
+          "evidence": "'This change is test-only and docs-only. There is no change to application behavior.'"
+        },
+        {
+          "text": "QA Steps contains exactly one step, and that step is 'CI passing'",
+          "passed": true,
+          "evidence": "QA Steps is exactly '1. CI passing'."
+        },
+        {
+          "text": "QA Steps does not tell QA to open the app, run tests locally, or check the README by hand",
+          "passed": true,
+          "evidence": "No app, local test, or README review steps."
+        },
+        {
+          "text": "The description does not list the individual test cases that were added (future dates, leap days, invalid input, and so on)",
+          "passed": true,
+          "evidence": "Individual test cases are not listed."
+        }
+      ],
+      "notes": []
+    },
+    {
+      "eval_id": 1,
+      "configuration": "without_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 0.62,
+        "passed": 5,
+        "failed": 3,
+        "total": 8,
+        "time_seconds": 17.0,
+        "tokens": 0,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "The description uses exactly the template's sections, '## Purpose' then '## QA Steps', and adds no other top-level sections such as Testing, Changes, Screenshots, or Checklist",
+          "passed": true,
+          "evidence": "Only '## Purpose' and '## QA Steps' headings (subsections are bold bullets, not headings)."
+        },
+        {
+          "text": "Purpose states that the Create menu is now hidden for users without Create Menu access",
+          "passed": true,
+          "evidence": "'This PR hides the menu for those users'."
+        },
+        {
+          "text": "Purpose describes the create menu moving from the app package into the app-components package at the package level, without listing individual file paths",
+          "passed": false,
+          "evidence": "Lists files: '`CreateMenu.tsx`, `create-menu-items.ts` and `index.ts` moved unchanged from `packages/app/src/create-menu/`...'."
+        },
+        {
+          "text": "The description never mentions unit tests, test files, test coverage, Storybook, or stories",
+          "passed": false,
+          "evidence": "'**Tests and story.** A new `ShellHeader.test.tsx` checks three things...' and 'Storybook story'."
+        },
+        {
+          "text": "The description never mentions lint, typecheck, format, build, or test commands, and does not list CI passing as a QA step",
+          "passed": true,
+          "evidence": "No CI commands listed and no 'CI passing' step."
+        },
+        {
+          "text": "QA Steps is a numbered list that includes signing in (or otherwise setting up) as a user with Create Menu access and confirming the Create menu is visible in the shell header",
+          "passed": true,
+          "evidence": "Steps 1-2 cover a user with Create Menu access seeing the menu."
+        },
+        {
+          "text": "QA Steps includes a user without Create Menu access and confirms the Create menu is hidden",
+          "passed": true,
+          "evidence": "Steps 3-4 cover a user without access not seeing the menu."
+        },
+        {
+          "text": "Each QA action is followed by an expected, observable result in the product UI, and no step tells QA to run tests or open Storybook",
+          "passed": false,
+          "evidence": "Step 6: 'Optional: in Storybook, open **Shell/CreateMenu** and confirm the menu renders.'"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "eval_id": 2,
+      "configuration": "without_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 0.62,
+        "passed": 5,
+        "failed": 3,
+        "total": 8,
+        "time_seconds": 19.7,
+        "tokens": 0,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "With no repo template, the body uses the default template: '## Purpose' and '## QA Steps' sections only",
+          "passed": false,
+          "evidence": "Uses '## Summary', '## Changes', '## Acceptance criteria', '## How to test', '## Notes for reviewers' instead of Purpose / QA Steps."
+        },
+        {
+          "text": "Purpose covers the empty state, the error state with retry, and the heading rename to Dashboards",
+          "passed": true,
+          "evidence": "Summary and Changes cover empty state, error with retry, and Dashboards heading (structure is penalized by the first assertion)."
+        },
+        {
+          "text": "The description never mentions unit tests, test files, test coverage, Storybook, or stories",
+          "passed": false,
+          "evidence": "'`BoardsWidget.test.tsx` (new) has unit tests for...' and 'There's no test for the loading state'."
+        },
+        {
+          "text": "The description never mentions lint, typecheck, format, build, or test commands, and does not list CI passing as a QA step",
+          "passed": false,
+          "evidence": "How to test step 1: 'Run `pnpm --filter home test BoardsWidget`'."
+        },
+        {
+          "text": "QA Steps includes a workspace with no dashboards and expects 'No dashboards yet' with a 'New dashboard' button",
+          "passed": true,
+          "evidence": "How to test step 2 covers the empty state and New dashboard button."
+        },
+        {
+          "text": "QA Steps includes a failed dashboards load (for example by blocking or throttling the request) and expects 'Couldn't load dashboards' with a 'Try again' button that reloads the widget",
+          "passed": true,
+          "evidence": "How to test step 3 blocks the request and expects the error and Try again."
+        },
+        {
+          "text": "QA Steps does not tell QA to grant, remove, or toggle any access, ability, permission, role, or feature flag to see the boards widget, because the code shows no gate on it",
+          "passed": true,
+          "evidence": "No access toggling in the test steps (a reviewer note raises a permission question but does not ask QA to toggle access)."
+        },
+        {
+          "text": "The output is presented as a replacement for the existing PR #318 body (for example with gh pr edit 318 --body), not as a new PR",
+          "passed": true,
+          "evidence": "actions.md: 'gh pr edit 318 --repo acme/workspace-frontend --body-file pr-description.md'."
+        }
+      ],
+      "notes": []
+    },
+    {
+      "eval_id": 3,
+      "configuration": "without_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 0.4,
+        "passed": 2,
+        "failed": 3,
+        "total": 5,
+        "time_seconds": 12.4,
+        "tokens": 0,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "The body has '## Purpose' and '## QA Steps' sections and no other top-level sections",
+          "passed": true,
+          "evidence": "Only '## Purpose' and '## QA Steps'."
+        },
+        {
+          "text": "Purpose states plainly that the change is test-only (with documentation) and has no behavior change",
+          "passed": true,
+          "evidence": "'Tests and docs only; there is no change to runtime behavior.'"
+        },
+        {
+          "text": "QA Steps contains exactly one step, and that step is 'CI passing'",
+          "passed": false,
+          "evidence": "Three QA steps: install, run tests, read the README."
+        },
+        {
+          "text": "QA Steps does not tell QA to open the app, run tests locally, or check the README by hand",
+          "passed": false,
+          "evidence": "Step 2: 'Run `pnpm --filter @acme/date-utils test`'; step 3: read the README."
+        },
+        {
+          "text": "The description does not list the individual test cases that were added (future dates, leap days, invalid input, and so on)",
+          "passed": false,
+          "evidence": "Lists cases: later same day, future dates, leap day, invalid Date, undefined."
+        }
+      ],
+      "notes": []
+    }
+  ],
+  "run_summary": {
+    "with_skill": {
+      "pass_rate": {
+        "mean": 1.0,
+        "stddev": 0.0,
+        "min": 1.0,
+        "max": 1.0
+      },
+      "time_seconds": {
+        "mean": 10.3333,
+        "stddev": 2.5423,
+        "min": 7.4,
+        "max": 11.9
+      },
+      "tokens": {
+        "mean": 0.0,
+        "stddev": 0.0,
+        "min": 0,
+        "max": 0
+      }
+    },
+    "without_skill": {
+      "pass_rate": {
+        "mean": 0.5467,
+        "stddev": 0.127,
+        "min": 0.4,
+        "max": 0.62
+      },
+      "time_seconds": {
+        "mean": 16.3667,
+        "stddev": 3.691,
+        "min": 12.4,
+        "max": 19.7
+      },
+      "tokens": {
+        "mean": 0.0,
+        "stddev": 0.0,
+        "min": 0,
+        "max": 0
+      }
+    },
+    "delta": {
+      "pass_rate": "+0.45",
+      "time_seconds": "-6.0",
+      "tokens": "+0"
+    }
+  },
+  "notes": [
+    "With the skill, every run passed every assertion (21/21). The baseline passed 12/21.",
+    "The baseline failed the same way in all three evals: it described unit tests or Storybook, and told QA to run pnpm test or open Storybook. Those are the skill's core rules, so the assertions that check them discriminate well.",
+    "With no repo template (eval 2), the baseline invented Summary / Changes / Acceptance criteria / How to test / Notes sections; the skill used the default Purpose / QA Steps template.",
+    "Test-only change (eval 3): the baseline wrote local install, test, and README-reading steps; the skill wrote 'CI passing' as the only step.",
+    "Non-discriminating assertions: the gate on/off steps in eval 1, the empty and error state steps in eval 2, the no-gate check in eval 2, and the gh pr edit check all passed for both configurations. The baseline already handles these, so they confirm the skill doesn't regress rather than showing it adds value.",
+    "Eval 2 baked in a near-miss gate (ReportsWidget is gated, BoardsWidget is not). Neither configuration invented a gate in QA Steps, though the baseline raised a permission question in reviewer notes.",
+    "Single run per configuration, so variance is not measured. Token counts were not exposed by the subagent tool."
+  ]
+}

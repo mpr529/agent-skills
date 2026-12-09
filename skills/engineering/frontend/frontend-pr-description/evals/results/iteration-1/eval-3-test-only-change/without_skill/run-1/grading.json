@@ -1,0 +1,39 @@
+{
+  "expectations": [
+    {
+      "text": "The body has '## Purpose' and '## QA Steps' sections and no other top-level sections",
+      "passed": true,
+      "evidence": "Only '## Purpose' and '## QA Steps'."
+    },
+    {
+      "text": "Purpose states plainly that the change is test-only (with documentation) and has no behavior change",
+      "passed": true,
+      "evidence": "'Tests and docs only; there is no change to runtime behavior.'"
+    },
+    {
+      "text": "QA Steps contains exactly one step, and that step is 'CI passing'",
+      "passed": false,
+      "evidence": "Three QA steps: install, run tests, read the README."
+    },
+    {
+      "text": "QA Steps does not tell QA to open the app, run tests locally, or check the README by hand",
+      "passed": false,
+      "evidence": "Step 2: 'Run `pnpm --filter @acme/date-utils test`'; step 3: read the README."
+    },
+    {
+      "text": "The description does not list the individual test cases that were added (future dates, leap days, invalid input, and so on)",
+      "passed": false,
+      "evidence": "Lists cases: later same day, future dates, leap day, invalid Date, undefined."
+    }
+  ],
+  "summary": {
+    "passed": 2,
+    "failed": 3,
+    "total": 5,
+    "pass_rate": 0.4
+  },
+  "timing": {
+    "executor_duration_seconds": 12.4,
+    "total_duration_seconds": 12.4
+  }
+}

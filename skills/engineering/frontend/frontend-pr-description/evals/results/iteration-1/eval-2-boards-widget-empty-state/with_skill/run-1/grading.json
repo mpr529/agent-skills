@@ -1,0 +1,54 @@
+{
+  "expectations": [
+    {
+      "text": "With no repo template, the body uses the default template: '## Purpose' and '## QA Steps' sections only",
+      "passed": true,
+      "evidence": "Only '## Purpose' and '## QA Steps'."
+    },
+    {
+      "text": "Purpose covers the empty state, the error state with retry, and the heading rename to Dashboards",
+      "passed": true,
+      "evidence": "Bullets cover empty state, error state with Try again, and heading rename to Dashboards."
+    },
+    {
+      "text": "The description never mentions unit tests, test files, test coverage, Storybook, or stories",
+      "passed": true,
+      "evidence": "No mention of tests or Storybook."
+    },
+    {
+      "text": "The description never mentions lint, typecheck, format, build, or test commands, and does not list CI passing as a QA step",
+      "passed": true,
+      "evidence": "No CI commands; no 'CI passing' step."
+    },
+    {
+      "text": "QA Steps includes a workspace with no dashboards and expects 'No dashboards yet' with a 'New dashboard' button",
+      "passed": true,
+      "evidence": "Steps 3-4: workspace with no dashboards shows 'No dashboards yet' and **New dashboard**."
+    },
+    {
+      "text": "QA Steps includes a failed dashboards load (for example by blocking or throttling the request) and expects 'Couldn't load dashboards' with a 'Try again' button that reloads the widget",
+      "passed": true,
+      "evidence": "Steps 6-9: block the request, expect 'Couldn't load dashboards' and **Try again**, unblock and retry reloads widget."
+    },
+    {
+      "text": "QA Steps does not tell QA to grant, remove, or toggle any access, ability, permission, role, or feature flag to see the boards widget, because the code shows no gate on it",
+      "passed": true,
+      "evidence": "No access, role or flag setup; actions.md notes BoardsWidget renders for everyone."
+    },
+    {
+      "text": "The output is presented as a replacement for the existing PR #318 body (for example with gh pr edit 318 --body), not as a new PR",
+      "passed": true,
+      "evidence": "actions.md: 'gh pr edit 318 ... --body-file pr-description.md'."
+    }
+  ],
+  "summary": {
+    "passed": 8,
+    "failed": 0,
+    "total": 8,
+    "pass_rate": 1.0
+  },
+  "timing": {
+    "executor_duration_seconds": 11.7,
+    "total_duration_seconds": 11.7
+  }
+}

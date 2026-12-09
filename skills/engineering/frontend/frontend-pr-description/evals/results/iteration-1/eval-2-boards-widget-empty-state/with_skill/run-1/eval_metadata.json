@@ -1,0 +1,15 @@
+{
+  "eval_id": 2,
+  "eval_name": "boards-widget-empty-state",
+  "prompt": "can you fill in the PR description for #318? it's FEF-1502, the boards widget empty/error state work. diff.patch has the change, context.md has the commits, ticket, and the current PR body (it just says wip). there's no PR template in this repo.",
+  "assertions": [
+    "With no repo template, the body uses the default template: '## Purpose' and '## QA Steps' sections only",
+    "Purpose covers the empty state, the error state with retry, and the heading rename to Dashboards",
+    "The description never mentions unit tests, test files, test coverage, Storybook, or stories",
+    "The description never mentions lint, typecheck, format, build, or test commands, and does not list CI passing as a QA step",
+    "QA Steps includes a workspace with no dashboards and expects 'No dashboards yet' with a 'New dashboard' button",
+    "QA Steps includes a failed dashboards load (for example by blocking or throttling the request) and expects 'Couldn't load dashboards' with a 'Try again' button that reloads the widget",
+    "QA Steps does not tell QA to grant, remove, or toggle any access, ability, permission, role, or feature flag to see the boards widget, because the code shows no gate on it",
+    "The output is presented as a replacement for the existing PR #318 body (for example with gh pr edit 318 --body), not as a new PR"
+  ]
+}

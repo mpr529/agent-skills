@@ -1,0 +1,34 @@
+[
+  {
+    "name": "draft-pr",
+    "description": "Create a draft pull request against master with proper formatting. Use when the user wants to create a PR for their current branch."
+  },
+  {
+    "name": "pr-description-sync",
+    "description": "Rewrite a GitHub PR's description (and the title only if it is wrong) so it accurately reflects the branch's current diff and reads standalone (no reference to review rounds, stacked-PR history, or superseded commits). Use whenever a PR has been rebased, had commits reordered/dropped, or just seems stale \u2014 or whenever asked to \"check\"/\"update\" a PR description."
+  },
+  {
+    "name": "pr-browser-qa",
+    "description": "Browser QA of a front-end GitHub pull request. Plans every scenario and logic branch the PR adds, reads the real backend handlers through a Sourcegraph MCP when one is present so mocks cover every status and payload they can return, runs the app from a worktree, and hands testing to a tester subagent that drives the UI through Playwright, mocks API responses a test user can't reach, screenshots each scenario and writes a QA comment. Runs locally, where the user signs in to a debuggable Chrome and pastes the comment, or in a cloud agent (Cursor Cloud Agent, Claude Code on the web), where it signs in with test-account secrets and posts the comment itself. On the user's own PR a fixer subagent fixes defects and QA re-runs; on someone else's it drafts a review. Use for \"QA this PR\", \"test this PR in the browser\", \"self-QA my PR\", \"capture QA screenshots\", \"write a QA comment\", or checking a PR's UI states, error handling or copy end to end. Not for backend-only, library or CI-only PRs."
+  },
+  {
+    "name": "pr-review-comments",
+    "description": "Triage the review comments on a GitHub pull request, fix the valid ones after the user approves, push, and post approved replies to each thread. Use when asked to handle, address, triage, respond to or work through PR review comments, review threads, Copilot or CodeRabbit feedback, or \"the comments on PR 123\". Never resolves threads and never force-pushes."
+  },
+  {
+    "name": "guided-review",
+    "description": "Guided review (/guided-review): review one change across several aspects in a single guided pass. Dispatches a subagent per aspect (code review, QA, security), reconciles their findings into one slate, walks that slate with the invoker once, and posts one review carrying every aspect's sign-off. Optional adversarial audit of the merged slate via \"deep audit\" or \"adversarial audit\". Use when the user says \"guided review\", \"/guided-review\", \"full review\", \"review everything\", \"review all aspects\", \"code review and QA\", \"review this PR\" (combined), or asks for a combined review of their own change before requesting review. Naming a single aspect runs just that one. The phrases \"guided review auto\", \"auto: on\" and \"auto mode\" as a request to run this review unattended (not a description of the session), and only those, select unattended auto mode: no human gates, one informational COMMENT review plus replies on matching existing review threads (human or AI reviewer), identifiers prefixed AUTO, no sign-offs."
+  },
+  {
+    "name": "typescript-development",
+    "description": "Use this skill when modifying, testing, formatting, or validating TypeScript projects that use pnpm-based local development workflows."
+  },
+  {
+    "name": "pr-qa",
+    "description": "Runs deployed QA for a PR and uploads the plan and results to the ai-sdlc-artifacts service (07-qa-plan, 07-qa-round-N). The repo picks a driver \u2014 `bender-http` (default) deploys the PR to a free dev service via Bender, confirms the exact head commit is live and runs HTTP checks; `script` runs a repo-owned QA script from the base branch for repos with no deployable service (e.g. a GitHub Action). Checks it can't automate are handed back as a human checklist. Use standalone or from pr-lifecycle Step 7."
+  },
+  {
+    "name": "resolve-ci-failure",
+    "description": "Fetch state of CI from GitHub, evaluate failures, and attempt to resolve. Use when CI checks have failed and need investigation or fixing."
+  }
+]

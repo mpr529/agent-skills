@@ -1,0 +1,12 @@
+{
+  "eval_id": 3,
+  "eval_name": "test-only-change",
+  "prompt": "Write up the PR description for my FEF-1530 branch before I open it. It's in diff.patch with the branch info and template in context.md.",
+  "assertions": [
+    "The body has '## Purpose' and '## QA Steps' sections and no other top-level sections",
+    "Purpose states plainly that the change is test-only (with documentation) and has no behavior change",
+    "QA Steps contains exactly one step, and that step is 'CI passing'",
+    "QA Steps does not tell QA to open the app, run tests locally, or check the README by hand",
+    "The description does not list the individual test cases that were added (future dates, leap days, invalid input, and so on)"
+  ]
+}

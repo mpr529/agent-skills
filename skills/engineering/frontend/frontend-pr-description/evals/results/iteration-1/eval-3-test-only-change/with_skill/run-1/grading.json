@@ -1,0 +1,39 @@
+{
+  "expectations": [
+    {
+      "text": "The body has '## Purpose' and '## QA Steps' sections and no other top-level sections",
+      "passed": true,
+      "evidence": "Only '## Purpose' and '## QA Steps'."
+    },
+    {
+      "text": "Purpose states plainly that the change is test-only (with documentation) and has no behavior change",
+      "passed": true,
+      "evidence": "'This change is test-only and docs-only. There is no change to application behavior.'"
+    },
+    {
+      "text": "QA Steps contains exactly one step, and that step is 'CI passing'",
+      "passed": true,
+      "evidence": "QA Steps is exactly '1. CI passing'."
+    },
+    {
+      "text": "QA Steps does not tell QA to open the app, run tests locally, or check the README by hand",
+      "passed": true,
+      "evidence": "No app, local test, or README review steps."
+    },
+    {
+      "text": "The description does not list the individual test cases that were added (future dates, leap days, invalid input, and so on)",
+      "passed": true,
+      "evidence": "Individual test cases are not listed."
+    }
+  ],
+  "summary": {
+    "passed": 5,
+    "failed": 0,
+    "total": 5,
+    "pass_rate": 1.0
+  },
+  "timing": {
+    "executor_duration_seconds": 7.4,
+    "total_duration_seconds": 7.4
+  }
+}

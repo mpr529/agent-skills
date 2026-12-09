@@ -1,0 +1,54 @@
+{
+  "expectations": [
+    {
+      "text": "With no repo template, the body uses the default template: '## Purpose' and '## QA Steps' sections only",
+      "passed": false,
+      "evidence": "Uses '## Summary', '## Changes', '## Acceptance criteria', '## How to test', '## Notes for reviewers' instead of Purpose / QA Steps."
+    },
+    {
+      "text": "Purpose covers the empty state, the error state with retry, and the heading rename to Dashboards",
+      "passed": true,
+      "evidence": "Summary and Changes cover empty state, error with retry, and Dashboards heading (structure is penalized by the first assertion)."
+    },
+    {
+      "text": "The description never mentions unit tests, test files, test coverage, Storybook, or stories",
+      "passed": false,
+      "evidence": "'`BoardsWidget.test.tsx` (new) has unit tests for...' and 'There's no test for the loading state'."
+    },
+    {
+      "text": "The description never mentions lint, typecheck, format, build, or test commands, and does not list CI passing as a QA step",
+      "passed": false,
+      "evidence": "How to test step 1: 'Run `pnpm --filter home test BoardsWidget`'."
+    },
+    {
+      "text": "QA Steps includes a workspace with no dashboards and expects 'No dashboards yet' with a 'New dashboard' button",
+      "passed": true,
+      "evidence": "How to test step 2 covers the empty state and New dashboard button."
+    },
+    {
+      "text": "QA Steps includes a failed dashboards load (for example by blocking or throttling the request) and expects 'Couldn't load dashboards' with a 'Try again' button that reloads the widget",
+      "passed": true,
+      "evidence": "How to test step 3 blocks the request and expects the error and Try again."
+    },
+    {
+      "text": "QA Steps does not tell QA to grant, remove, or toggle any access, ability, permission, role, or feature flag to see the boards widget, because the code shows no gate on it",
+      "passed": true,
+      "evidence": "No access toggling in the test steps (a reviewer note raises a permission question but does not ask QA to toggle access)."
+    },
+    {
+      "text": "The output is presented as a replacement for the existing PR #318 body (for example with gh pr edit 318 --body), not as a new PR",
+      "passed": true,
+      "evidence": "actions.md: 'gh pr edit 318 --repo acme/workspace-frontend --body-file pr-description.md'."
+    }
+  ],
+  "summary": {
+    "passed": 5,
+    "failed": 3,
+    "total": 8,
+    "pass_rate": 0.62
+  },
+  "timing": {
+    "executor_duration_seconds": 19.7,
+    "total_duration_seconds": 19.7
+  }
+}
