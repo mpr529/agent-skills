@@ -1,6 +1,6 @@
 # Database safety for workspace deletion
 
-Lessons from reviewing and fixing 20 workspace-deletion PRs across Go, JVM, Python and TypeScript services. Read the section for each datastore and framework the service uses. The rules in SKILL.md step 4a apply everywhere; this file has the patterns and the engine-specific gotchas behind them.
+Lessons from reviewing and fixing 20 workspace-deletion PRs. Read the section for each datastore and framework the service uses. The rules in SKILL.md step 4a apply everywhere; this file has the patterns and the engine-specific gotchas behind them.
 
 ## Contents
 - [The recurring deletion job](#the-recurring-deletion-job)
@@ -106,8 +106,6 @@ Keep the delete on a single background worker (or the consumer thread, with matc
 |---|---|---|---|
 | JVM `platform-lifecycle` `DefaultConsumer` | latest | one thread per pod, batch ack, up to 500 records per poll, 5-minute `max.poll.interval`; a slow handler is evicted and the batch redelivered to another pod, which runs the same delete concurrently | hand off and return, or `maxPollRecords=1`, per-record ack, and an interval above the worst case |
 | Go `Workiva/lifecycle` | latest | heartbeats in the background; one record at a time per pod, so concurrency grows with pod count | cross-pod cap |
-| Python `w-platform-lifecycle` | latest (set explicitly with `auto.offset.reset`) | `handler_timeout` publishes FAILED; check `handler_cancelled()` between batches | nest budgets: work budget < handler timeout < poll interval |
-| TypeScript `@workiva/platform-lifecycle` (kafkajs) | latest | `rebalanceTimeout` 60 s: a long handler during scaling is redelivered | hand off to a worker |
 
 A consumer that explicitly sets an earliest offset (for example `withOffsetEarliest()`) replays every retained event when first enabled; remove it.
 
