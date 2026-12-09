@@ -1,0 +1,22 @@
+[
+  {"query": "in our pnpm monorepo, should formatBoardDate go in packages/boards/src/utils or in the board-list feature folder's utils/? only board-list uses it right now", "should_trigger": true},
+  {"query": "whats our standard for index.ts barrels? packages/shell exports a ./sidebar subpath, do I also need to re-export SidebarItemProps from it?", "should_trigger": true},
+  {"query": "is this right? I left console.log('session', session) in packages/files/src/network/get-files.ts behind an isDebug flag so we can turn it on in prod", "should_trigger": true},
+  {"query": "tidy up packages/hotkeys/src/hotkeys.ts - the comments are a mess and consumers are writing HotkeyBinding['ui'] to get at a type", "should_trigger": true},
+  {"query": "where should the BoardStatus enum live? network/get-boards.ts defines it but now hooks/use-boards-query.ts and components/BoardRow.tsx both import it", "should_trigger": true},
+  {"query": "can packages/boards just import SidebarItem from packages/shell/src/sidebar/components/SidebarItem.tsx directly? adding it to the barrel feels like overkill", "should_trigger": true},
+  {"query": "our vitest tests in packages/files use `let fetchOverride` with a setFetchOverrideForTesting() helper, and one test takes about 6s. is that ok by our standards?", "should_trigger": true},
+  {"query": "review packages/permissions/src/utils/permission-utils.ts in our pnpm workspace and point out anything that isn't how we do things", "should_trigger": true},
+  {"query": "I need a debounce hook for the search box in app/src/search - does it go in hooks/ next to the query hooks or somewhere else?", "should_trigger": true},
+  {"query": "jsdoc question for packages/intl-utils: my reviewer says I shouldn't put @param and @returns on every exported function. who's right?", "should_trigger": true},
+  {"query": "what's the actual difference between type and interface in typescript? asking in general, not about our code", "should_trigger": false},
+  {"query": "packages/boards tsconfig has moduleResolution bundler and our .js extension imports fail under vitest. how do I fix the config?", "should_trigger": false},
+  {"query": "where should this go in w_common - lib/src/utils or lib/src/services? it's a Dart helper for parsing durations", "should_trigger": false},
+  {"query": "implement BRD-210 in packages/boards, AC are in jira", "should_trigger": false},
+  {"query": "/dart-to-ts-migration files-campaign, continue with the next slice", "should_trigger": false},
+  {"query": "set up eslint flat config and knip for the new pnpm workspace we just created", "should_trigger": false},
+  {"query": "where should the terraform module for the new S3 bucket go, infra/modules or inside the service repo?", "should_trigger": false},
+  {"query": "migrate packages/boards from prettier to oxfmt", "should_trigger": false},
+  {"query": "is this right? def get_user(user_id): return db.session.query(User).get(user_id)  -- flask app, sqlalchemy 2", "should_trigger": false},
+  {"query": "how do I configure vite to split the vendor chunk in app/? the main bundle is 4MB", "should_trigger": false}
+]

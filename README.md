@@ -14,7 +14,7 @@ This repository defines the **standard, endorsed way of working with AI agents**
 
 | Plugin | Marketplace name | Skills |
 |---|---|---|
-| Frontend Development | `eng-frontend-development` | `add-analytics`, `typescript-development` |
+| Frontend Development | `eng-frontend-development` | `add-analytics`, `typescript-development`, `ts-standards-base` |
 | Agent Readiness | `eng-agent-readiness` | `agentic-repo-optimizer` |
 | Architecture | `eng-architecture` | `akf-architecture-assessment`, `workiva-api-design-system` |
 | Engineering Standards | `eng-standards` | `customer-data-deletion` |
