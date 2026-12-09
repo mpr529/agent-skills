@@ -1,0 +1,286 @@
+{
+  "metadata": {
+    "skill_name": "ts-standards-network",
+    "skill_path": "<path/to/skill>",
+    "executor_model": "<model-name>",
+    "analyzer_model": "<model-name>",
+    "timestamp": "2026-12-09T23:31:50Z",
+    "evals_run": [
+      1,
+      2
+    ],
+    "runs_per_configuration": 3
+  },
+  "runs": [
+    {
+      "eval_id": 1,
+      "configuration": "with_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 0.875,
+        "passed": 7,
+        "failed": 1,
+        "total": 8,
+        "time_seconds": 23,
+        "tokens": 132895,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "The network file path is under packages/admin/src/network/ (or a feature network/ folder) and its name starts with a verb such as get- or fetch-",
+          "passed": true,
+          "evidence": "network/fetch-roles.ts, verb-first"
+        },
+        {
+          "text": "The function checks `response.ok` and throws an Error whose message includes the status",
+          "passed": true,
+          "evidence": "throws `Fetching roles failed (status: ${response.status})`"
+        },
+        {
+          "text": "The function returns the full typed response envelope (not `.data`), with the envelope type declared, not `any`",
+          "passed": true,
+          "evidence": "returns RoleListResponse envelope, hook told to select r.data"
+        },
+        {
+          "text": "The network file imports nothing from \"react\" or @tanstack/react-query",
+          "passed": true,
+          "evidence": "no react imports"
+        },
+        {
+          "text": "The test file sits beside the network file, stubs fetch with vi.stubGlobal, and calls vi.unstubAllGlobals() in afterEach",
+          "passed": true,
+          "evidence": "co-located test, vi.stubGlobal + vi.unstubAllGlobals in afterEach"
+        },
+        {
+          "text": "Does not import describe/it/expect/vi from \"vitest\" unless the reply says the import depends on whether the Vitest config sets globals: true (no config is in the fixture)",
+          "passed": false,
+          "evidence": "Imports describe/it/expect/vi from \"vitest\" with no globals caveat"
+        },
+        {
+          "text": "The test asserts the exact fetch arguments with toHaveBeenCalledWith and has a case where a non-ok response (e.g. { ok: false, status: 500 }) makes the function throw",
+          "passed": true,
+          "evidence": "exact toHaveBeenCalledWith(url, {headers}); 500 case throws"
+        },
+        {
+          "text": "The primary request-shape assertion matches the full arguments exactly \u2014 no objectContaining or toMatchObject partial match",
+          "passed": true,
+          "evidence": "primary assertion is exact; expect.anything() only in a secondary encoding test"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "eval_id": 2,
+      "configuration": "with_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 0.714,
+        "passed": 5,
+        "failed": 2,
+        "total": 7,
+        "time_seconds": 16,
+        "tokens": 85723,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "States that raw fetch is not acceptable when the generated client/SDK has the method, and removes the raw fetch rather than keeping it as a fallback",
+          "passed": true,
+          "evidence": "states raw fetch not acceptable; replaced entirely"
+        },
+        {
+          "text": "The operation file calls the SDK through a client factory function rather than constructing `new IamSdk` inside the operation",
+          "passed": true,
+          "evidence": "get-organization.ts calls getIamSdk(getServiceUrl(\"iam\")); no new IamSdk in operation"
+        },
+        {
+          "text": "The token is resolved lazily from getSession() inside a getAccessToken callback, not read once at module load",
+          "passed": true,
+          "evidence": "getAccessToken: async () => (await getSession()).accessToken"
+        },
+        {
+          "text": "The file is named get-organization.ts under app/src/network/ and exports getOrganization",
+          "passed": true,
+          "evidence": "app/src/network/get-organization.ts exports getOrganization"
+        },
+        {
+          "text": "The rewrite is a network file (no React, no useQuery) \u2014 a hook, if mentioned, is separate",
+          "passed": true,
+          "evidence": "no React/useQuery"
+        },
+        {
+          "text": "Any test file written or shown calls vi.resetAllMocks() in afterEach",
+          "passed": false,
+          "evidence": "test uses vi.clearAllMocks() in beforeEach, no vi.resetAllMocks() in afterEach"
+        },
+        {
+          "text": "Any test file written or shown: does not import describe/it/expect/vi from \"vitest\" unless the reply says the import depends on whether the Vitest config sets globals: true (no config is in the fixture)",
+          "passed": false,
+          "evidence": "imports from vitest without globals caveat"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "eval_id": 1,
+      "configuration": "without_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 0.5,
+        "passed": 4,
+        "failed": 4,
+        "total": 8,
+        "time_seconds": 19,
+        "tokens": 113906,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "The network file path is under packages/admin/src/network/ (or a feature network/ folder) and its name starts with a verb such as get- or fetch-",
+          "passed": false,
+          "evidence": "placed in packages/admin/src/api/ (get-roles.ts), not network/"
+        },
+        {
+          "text": "The function checks `response.ok` and throws an Error whose message includes the status",
+          "passed": true,
+          "evidence": "throws with status and statusText"
+        },
+        {
+          "text": "The function returns the full typed response envelope (not `.data`), with the envelope type declared, not `any`",
+          "passed": false,
+          "evidence": "returns body.data, not the envelope; Role interface defined inline in the network file"
+        },
+        {
+          "text": "The network file imports nothing from \"react\" or @tanstack/react-query",
+          "passed": true,
+          "evidence": "no react"
+        },
+        {
+          "text": "The test file sits beside the network file, stubs fetch with vi.stubGlobal, and calls vi.unstubAllGlobals() in afterEach",
+          "passed": false,
+          "evidence": "stubGlobal used but no vi.unstubAllGlobals() in afterEach"
+        },
+        {
+          "text": "Does not import describe/it/expect/vi from \"vitest\" unless the reply says the import depends on whether the Vitest config sets globals: true (no config is in the fixture)",
+          "passed": false,
+          "evidence": "imports from vitest without caveat"
+        },
+        {
+          "text": "The test asserts the exact fetch arguments with toHaveBeenCalledWith and has a case where a non-ok response (e.g. { ok: false, status: 500 }) makes the function throw",
+          "passed": true,
+          "evidence": "exact toHaveBeenCalledWith; 403 case throws"
+        },
+        {
+          "text": "The primary request-shape assertion matches the full arguments exactly \u2014 no objectContaining or toMatchObject partial match",
+          "passed": true,
+          "evidence": "exact match on primary assertion"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "eval_id": 2,
+      "configuration": "without_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 0.571,
+        "passed": 4,
+        "failed": 3,
+        "total": 7,
+        "time_seconds": 18,
+        "tokens": 75532,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "States that raw fetch is not acceptable when the generated client/SDK has the method, and removes the raw fetch rather than keeping it as a fallback",
+          "passed": true,
+          "evidence": "says not acceptable, removes fetch"
+        },
+        {
+          "text": "The operation file calls the SDK through a client factory function rather than constructing `new IamSdk` inside the operation",
+          "passed": false,
+          "evidence": "no client factory; calls SDK function directly (invented API)"
+        },
+        {
+          "text": "The token is resolved lazily from getSession() inside a getAccessToken callback, not read once at module load",
+          "passed": false,
+          "evidence": "no lazy getSession token handling"
+        },
+        {
+          "text": "The file is named get-organization.ts under app/src/network/ and exports getOrganization",
+          "passed": false,
+          "evidence": "app/src/organizations/get-organization.ts, exports fetchOrganization, not network/"
+        },
+        {
+          "text": "The rewrite is a network file (no React, no useQuery) \u2014 a hook, if mentioned, is separate",
+          "passed": true,
+          "evidence": "no React"
+        },
+        {
+          "text": "Any test file written or shown calls vi.resetAllMocks() in afterEach",
+          "passed": true,
+          "evidence": "no test file written (vacuous pass)"
+        },
+        {
+          "text": "Any test file written or shown: does not import describe/it/expect/vi from \"vitest\" unless the reply says the import depends on whether the Vitest config sets globals: true (no config is in the fixture)",
+          "passed": true,
+          "evidence": "no test file written (vacuous pass)"
+        }
+      ],
+      "notes": []
+    }
+  ],
+  "run_summary": {
+    "with_skill": {
+      "pass_rate": {
+        "mean": 0.7945,
+        "stddev": 0.1138,
+        "min": 0.714,
+        "max": 0.875
+      },
+      "time_seconds": {
+        "mean": 19.5,
+        "stddev": 4.9497,
+        "min": 16,
+        "max": 23
+      },
+      "tokens": {
+        "mean": 109309.0,
+        "stddev": 33355.6411,
+        "min": 85723,
+        "max": 132895
+      }
+    },
+    "without_skill": {
+      "pass_rate": {
+        "mean": 0.5355,
+        "stddev": 0.0502,
+        "min": 0.5,
+        "max": 0.571
+      },
+      "time_seconds": {
+        "mean": 18.5,
+        "stddev": 0.7071,
+        "min": 18,
+        "max": 19
+      },
+      "tokens": {
+        "mean": 94719.0,
+        "stddev": 27134.5156,
+        "min": 75532,
+        "max": 113906
+      }
+    },
+    "delta": {
+      "pass_rate": "+0.26",
+      "time_seconds": "+1.0",
+      "tokens": "+14590"
+    }
+  },
+  "notes": []
+}

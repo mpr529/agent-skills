@@ -1,0 +1,1350 @@
+{
+  "exit_reason": "max_iterations (5)",
+  "original_description": "Use this skill whenever TypeScript code in a Workiva pnpm repo (app/, packages/*, or a standalone package) needs to call a backend service, or already does. That covers writing a function for a REST endpoint (GET/POST/PATCH, path params, $filter/$expand), wrapping a Workiva SDK or generated client (@workiva/iam-sdk-ts, Orval) in a client factory, and moving raw fetch, bearer tokens, or session reads out of hooks or components into network/. It also covers parsing @nextLink cursors and other response transforms, and writing or reviewing the unit tests for that code. Use it even if the user never says \\\"network layer\\\". Do not use it for useQuery or useMutation hooks, messaging-sdk event subscriptions (ts-standards-subscriptions), select logic, components, load tests, generic fetch, proxy, or CORS questions, or for implementing a whole ticket end to end.",
+  "best_description": "Use this skill whenever TypeScript code in a Workiva pnpm repo (app/, packages/*, or a standalone package) needs to call a backend service, or already does. That covers writing a function for a REST endpoint (GET/POST/PATCH, path params, $filter/$expand), wrapping a Workiva SDK or generated client (@workiva/iam-sdk-ts, Orval) in a client factory, and moving raw fetch, bearer tokens, or session reads out of hooks or components into network/. It also covers parsing @nextLink cursors and other response transforms, and writing or reviewing the unit tests for that code. Use it even if the user never says \\\"network layer\\\". Do not use it for useQuery or useMutation hooks, messaging-sdk event subscriptions (ts-standards-subscriptions), select logic, components, load tests, generic fetch, proxy, or CORS questions, or for implementing a whole ticket end to end.",
+  "best_score": "4/7",
+  "best_train_score": "6/12",
+  "best_test_score": "4/7",
+  "final_description": "Use this skill for any TypeScript work that makes a call to a backend service or fixes code that already does. This includes adding a function for an HTTP endpoint (path params, $filter, $expand, @nextLink paging), writing unit tests that stub fetch and cover failures such as a 500, reviewing code that catches errors and returns null, sharing duplicated headers or status handling across files in network/, and replacing raw fetch or bearer tokens in a hook with an SDK call (@workiva/iam-sdk-ts, Orval). Use it when the request names a network/ file or a service endpoint, even if the user never says \"network layer\". Do not use it for useQuery/useMutation hooks that call an existing function, React components or error-state UI, messaging subscriptions, Go or other backend services, REST API design discussion, or general fetch/CORS questions.",
+  "iterations_run": 5,
+  "holdout": 0.4,
+  "train_size": 12,
+  "test_size": 7,
+  "history": [
+    {
+      "iteration": 1,
+      "description": "Use this skill whenever TypeScript code in a Workiva pnpm repo (app/, packages/*, or a standalone package) needs to call a backend service, or already does. That covers writing a function for a REST endpoint (GET/POST/PATCH, path params, $filter/$expand), wrapping a Workiva SDK or generated client (@workiva/iam-sdk-ts, Orval) in a client factory, and moving raw fetch, bearer tokens, or session reads out of hooks or components into network/. It also covers parsing @nextLink cursors and other response transforms, and writing or reviewing the unit tests for that code. Use it even if the user never says \\\"network layer\\\". Do not use it for useQuery or useMutation hooks, messaging-sdk event subscriptions (ts-standards-subscriptions), select logic, components, load tests, generic fetch, proxy, or CORS questions, or for implementing a whole ticket end to end.",
+      "train_passed": 6,
+      "train_failed": 6,
+      "train_total": 12,
+      "train_results": [
+        {
+          "query": "review packages/admin/src/network/create-role.ts - it catches every error and returns null",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "two files under network/ both call the config-ui service with the same custom headers and the same 409 handling. worth pulling into a helper?",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "write getUserList with an optional $filter by status, and have it return the next offset parsed out of @nextLink",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "unit tests for network/get-organization.ts please. stub fetch, and cover the 500 case",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "add a function for GET /api/v1/boards/{boardId}/assignments with $expand=assignee in packages/boards",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "build the error state for RolesTable when the roles request fails",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        },
+        {
+          "query": "hooks/use-roles-query.ts calls the IAM service with raw fetch and a bearer token. move it out properly - we already have @workiva/iam-sdk-ts in package.json",
+          "should_trigger": true,
+          "trigger_rate": 0.3333333333333333,
+          "triggers": 1,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "write useBoardAssignmentsQuery that wraps the existing getBoardAssignments network function",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        },
+        {
+          "query": "should board assignments be a sub-resource of boards in the REST API, or a top-level resource?",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        },
+        {
+          "query": "why is my fetch to localhost:8080 blocked by CORS when I run the vite dev server?",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        },
+        {
+          "query": "how does fetch handle 302 redirects in node 24? general question",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        },
+        {
+          "query": "add a GET endpoint to the Go boards-service that returns a board's assignments",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        }
+      ],
+      "test_passed": 4,
+      "test_failed": 3,
+      "test_total": 7,
+      "test_results": [
+        {
+          "query": "when a board.archived messaging event comes in we need to invalidate the boards list cache. where does that code go and how should it look?",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "BoardsList.tsx reads getSession().accessToken and calls fetch with a bearer header itself. clean that up the way we're supposed to",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "need to POST /api/v2/files/{fileId}/copy from packages/files. we have an Orval client under network/generated, do I use that or just fetch?",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "implement BRD-215 end to end, the ticket is in jira",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        },
+        {
+          "query": "set up a k6 load test that hammers GET /api/v1/boards with 200 virtual users",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        },
+        {
+          "query": "configure the vite proxy so /api requests go to the local config-ui service",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        },
+        {
+          "query": "in useRolesQuery, select only the active roles before they reach the component",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        }
+      ],
+      "passed": 6,
+      "failed": 6,
+      "total": 12,
+      "results": [
+        {
+          "query": "review packages/admin/src/network/create-role.ts - it catches every error and returns null",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "two files under network/ both call the config-ui service with the same custom headers and the same 409 handling. worth pulling into a helper?",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "write getUserList with an optional $filter by status, and have it return the next offset parsed out of @nextLink",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "unit tests for network/get-organization.ts please. stub fetch, and cover the 500 case",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "add a function for GET /api/v1/boards/{boardId}/assignments with $expand=assignee in packages/boards",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "build the error state for RolesTable when the roles request fails",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        },
+        {
+          "query": "hooks/use-roles-query.ts calls the IAM service with raw fetch and a bearer token. move it out properly - we already have @workiva/iam-sdk-ts in package.json",
+          "should_trigger": true,
+          "trigger_rate": 0.3333333333333333,
+          "triggers": 1,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "write useBoardAssignmentsQuery that wraps the existing getBoardAssignments network function",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        },
+        {
+          "query": "should board assignments be a sub-resource of boards in the REST API, or a top-level resource?",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        },
+        {
+          "query": "why is my fetch to localhost:8080 blocked by CORS when I run the vite dev server?",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        },
+        {
+          "query": "how does fetch handle 302 redirects in node 24? general question",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        },
+        {
+          "query": "add a GET endpoint to the Go boards-service that returns a board's assignments",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        }
+      ]
+    },
+    {
+      "iteration": 2,
+      "description": "Use this skill for any work on a TypeScript network/ directory in a Workiva repo: the functions that call backend services and the unit tests beside them. Triggers include writing a new function for a REST endpoint (path params, $filter, $expand, @nextLink paging), wrapping @workiva/iam-sdk-ts or an Orval client, replacing raw fetch or bearer-token code in a hook with a proper network function, extracting shared helpers between network files, and writing or reviewing network/*.test.ts or a network file's error handling (swallowed errors, null returns, missing response.ok checks). Use it even when the user never says \"network layer\" and only names a file under network/ or an endpoint path. Do not use it for useQuery/useMutation hooks that wrap an existing network function, components or error-state UI, messaging subscriptions, backend (Go) services, API design questions, or generic fetch/CORS/proxy questions.",
+      "train_passed": 6,
+      "train_failed": 6,
+      "train_total": 12,
+      "train_results": [
+        {
+          "query": "review packages/admin/src/network/create-role.ts - it catches every error and returns null",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "write getUserList with an optional $filter by status, and have it return the next offset parsed out of @nextLink",
+          "should_trigger": true,
+          "trigger_rate": 0.3333333333333333,
+          "triggers": 1,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "two files under network/ both call the config-ui service with the same custom headers and the same 409 handling. worth pulling into a helper?",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "unit tests for network/get-organization.ts please. stub fetch, and cover the 500 case",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "add a function for GET /api/v1/boards/{boardId}/assignments with $expand=assignee in packages/boards",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "build the error state for RolesTable when the roles request fails",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        },
+        {
+          "query": "hooks/use-roles-query.ts calls the IAM service with raw fetch and a bearer token. move it out properly - we already have @workiva/iam-sdk-ts in package.json",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "write useBoardAssignmentsQuery that wraps the existing getBoardAssignments network function",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        },
+        {
+          "query": "should board assignments be a sub-resource of boards in the REST API, or a top-level resource?",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        },
+        {
+          "query": "how does fetch handle 302 redirects in node 24? general question",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        },
+        {
+          "query": "why is my fetch to localhost:8080 blocked by CORS when I run the vite dev server?",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        },
+        {
+          "query": "add a GET endpoint to the Go boards-service that returns a board's assignments",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        }
+      ],
+      "test_passed": 4,
+      "test_failed": 3,
+      "test_total": 7,
+      "test_results": [
+        {
+          "query": "when a board.archived messaging event comes in we need to invalidate the boards list cache. where does that code go and how should it look?",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "BoardsList.tsx reads getSession().accessToken and calls fetch with a bearer header itself. clean that up the way we're supposed to",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "need to POST /api/v2/files/{fileId}/copy from packages/files. we have an Orval client under network/generated, do I use that or just fetch?",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "implement BRD-215 end to end, the ticket is in jira",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        },
+        {
+          "query": "configure the vite proxy so /api requests go to the local config-ui service",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        },
+        {
+          "query": "set up a k6 load test that hammers GET /api/v1/boards with 200 virtual users",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        },
+        {
+          "query": "in useRolesQuery, select only the active roles before they reach the component",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        }
+      ],
+      "passed": 6,
+      "failed": 6,
+      "total": 12,
+      "results": [
+        {
+          "query": "review packages/admin/src/network/create-role.ts - it catches every error and returns null",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "write getUserList with an optional $filter by status, and have it return the next offset parsed out of @nextLink",
+          "should_trigger": true,
+          "trigger_rate": 0.3333333333333333,
+          "triggers": 1,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "two files under network/ both call the config-ui service with the same custom headers and the same 409 handling. worth pulling into a helper?",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "unit tests for network/get-organization.ts please. stub fetch, and cover the 500 case",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "add a function for GET /api/v1/boards/{boardId}/assignments with $expand=assignee in packages/boards",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "build the error state for RolesTable when the roles request fails",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        },
+        {
+          "query": "hooks/use-roles-query.ts calls the IAM service with raw fetch and a bearer token. move it out properly - we already have @workiva/iam-sdk-ts in package.json",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "write useBoardAssignmentsQuery that wraps the existing getBoardAssignments network function",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        },
+        {
+          "query": "should board assignments be a sub-resource of boards in the REST API, or a top-level resource?",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        },
+        {
+          "query": "how does fetch handle 302 redirects in node 24? general question",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        },
+        {
+          "query": "why is my fetch to localhost:8080 blocked by CORS when I run the vite dev server?",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        },
+        {
+          "query": "add a GET endpoint to the Go boards-service that returns a board's assignments",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        }
+      ]
+    },
+    {
+      "iteration": 3,
+      "description": "Use this skill when the user wants TypeScript code that talks to a backend service, or wants existing service-calling code reviewed, tested, or cleaned up. Typical requests: add a function for an HTTP endpoint (e.g. \"GET /api/v1/things/{id}\", $filter, $expand, paging via @nextLink), unit tests for a file in network/ (stubbing fetch, covering 500s), review code that swallows errors or returns null on failure, pull duplicated headers or status handling shared by several network files into a helper, or move raw fetch or bearer-token calls out of a hook into a proper function using an available SDK such as @workiva/iam-sdk-ts or an Orval client. Trigger on any file path containing network/, even if the user never says \"network layer\". Do not use it for writing useQuery/useMutation hooks around an existing function, UI components or error-state rendering, messaging subscriptions, Go or other backend code, REST API design discussion, or generic fetch/CORS questions.",
+      "train_passed": 6,
+      "train_failed": 6,
+      "train_total": 12,
+      "train_results": [
+        {
+          "query": "review packages/admin/src/network/create-role.ts - it catches every error and returns null",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "unit tests for network/get-organization.ts please. stub fetch, and cover the 500 case",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "write getUserList with an optional $filter by status, and have it return the next offset parsed out of @nextLink",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "two files under network/ both call the config-ui service with the same custom headers and the same 409 handling. worth pulling into a helper?",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "add a function for GET /api/v1/boards/{boardId}/assignments with $expand=assignee in packages/boards",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "build the error state for RolesTable when the roles request fails",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        },
+        {
+          "query": "hooks/use-roles-query.ts calls the IAM service with raw fetch and a bearer token. move it out properly - we already have @workiva/iam-sdk-ts in package.json",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "write useBoardAssignmentsQuery that wraps the existing getBoardAssignments network function",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        },
+        {
+          "query": "should board assignments be a sub-resource of boards in the REST API, or a top-level resource?",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        },
+        {
+          "query": "how does fetch handle 302 redirects in node 24? general question",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        },
+        {
+          "query": "why is my fetch to localhost:8080 blocked by CORS when I run the vite dev server?",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        },
+        {
+          "query": "add a GET endpoint to the Go boards-service that returns a board's assignments",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        }
+      ],
+      "test_passed": 4,
+      "test_failed": 3,
+      "test_total": 7,
+      "test_results": [
+        {
+          "query": "when a board.archived messaging event comes in we need to invalidate the boards list cache. where does that code go and how should it look?",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "BoardsList.tsx reads getSession().accessToken and calls fetch with a bearer header itself. clean that up the way we're supposed to",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "need to POST /api/v2/files/{fileId}/copy from packages/files. we have an Orval client under network/generated, do I use that or just fetch?",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "implement BRD-215 end to end, the ticket is in jira",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        },
+        {
+          "query": "configure the vite proxy so /api requests go to the local config-ui service",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        },
+        {
+          "query": "set up a k6 load test that hammers GET /api/v1/boards with 200 virtual users",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        },
+        {
+          "query": "in useRolesQuery, select only the active roles before they reach the component",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        }
+      ],
+      "passed": 6,
+      "failed": 6,
+      "total": 12,
+      "results": [
+        {
+          "query": "review packages/admin/src/network/create-role.ts - it catches every error and returns null",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "unit tests for network/get-organization.ts please. stub fetch, and cover the 500 case",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "write getUserList with an optional $filter by status, and have it return the next offset parsed out of @nextLink",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "two files under network/ both call the config-ui service with the same custom headers and the same 409 handling. worth pulling into a helper?",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "add a function for GET /api/v1/boards/{boardId}/assignments with $expand=assignee in packages/boards",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "build the error state for RolesTable when the roles request fails",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        },
+        {
+          "query": "hooks/use-roles-query.ts calls the IAM service with raw fetch and a bearer token. move it out properly - we already have @workiva/iam-sdk-ts in package.json",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "write useBoardAssignmentsQuery that wraps the existing getBoardAssignments network function",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        },
+        {
+          "query": "should board assignments be a sub-resource of boards in the REST API, or a top-level resource?",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        },
+        {
+          "query": "how does fetch handle 302 redirects in node 24? general question",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        },
+        {
+          "query": "why is my fetch to localhost:8080 blocked by CORS when I run the vite dev server?",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        },
+        {
+          "query": "add a GET endpoint to the Go boards-service that returns a board's assignments",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        }
+      ]
+    },
+    {
+      "iteration": 4,
+      "description": "Use this skill when code in a `network/` folder is being written, changed, reviewed, or tested. That folder holds the functions that call backend services and their unit tests. Examples: a new function for a REST endpoint, with path params, OData-style `$filter` or `$expand`, or paging by `@nextLink`. Also: a reviewer asking why failures get swallowed or returned as null, tests for a network function that stub `fetch` and cover 500s, duplicated headers or status handling across network files that should be shared, and raw `fetch` or bearer-token calls in a hook that should move into a proper function that uses an installed SDK (`@workiva/iam-sdk-ts`, Orval). Use it when the user names a `network/` file path or a service endpoint, even if they never say \"network layer\". Skip it for `useQuery`/`useMutation` hooks that call an existing function, React components and error-state UI, messaging subscriptions, Go or other backend services, REST API design discussion, and general fetch or CORS questions.",
+      "train_passed": 6,
+      "train_failed": 6,
+      "train_total": 12,
+      "train_results": [
+        {
+          "query": "unit tests for network/get-organization.ts please. stub fetch, and cover the 500 case",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "review packages/admin/src/network/create-role.ts - it catches every error and returns null",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "two files under network/ both call the config-ui service with the same custom headers and the same 409 handling. worth pulling into a helper?",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "write getUserList with an optional $filter by status, and have it return the next offset parsed out of @nextLink",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "add a function for GET /api/v1/boards/{boardId}/assignments with $expand=assignee in packages/boards",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "build the error state for RolesTable when the roles request fails",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        },
+        {
+          "query": "hooks/use-roles-query.ts calls the IAM service with raw fetch and a bearer token. move it out properly - we already have @workiva/iam-sdk-ts in package.json",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "write useBoardAssignmentsQuery that wraps the existing getBoardAssignments network function",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        },
+        {
+          "query": "should board assignments be a sub-resource of boards in the REST API, or a top-level resource?",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        },
+        {
+          "query": "how does fetch handle 302 redirects in node 24? general question",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        },
+        {
+          "query": "why is my fetch to localhost:8080 blocked by CORS when I run the vite dev server?",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        },
+        {
+          "query": "add a GET endpoint to the Go boards-service that returns a board's assignments",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        }
+      ],
+      "test_passed": 4,
+      "test_failed": 3,
+      "test_total": 7,
+      "test_results": [
+        {
+          "query": "when a board.archived messaging event comes in we need to invalidate the boards list cache. where does that code go and how should it look?",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "BoardsList.tsx reads getSession().accessToken and calls fetch with a bearer header itself. clean that up the way we're supposed to",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "need to POST /api/v2/files/{fileId}/copy from packages/files. we have an Orval client under network/generated, do I use that or just fetch?",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "implement BRD-215 end to end, the ticket is in jira",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        },
+        {
+          "query": "configure the vite proxy so /api requests go to the local config-ui service",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        },
+        {
+          "query": "set up a k6 load test that hammers GET /api/v1/boards with 200 virtual users",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        },
+        {
+          "query": "in useRolesQuery, select only the active roles before they reach the component",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        }
+      ],
+      "passed": 6,
+      "failed": 6,
+      "total": 12,
+      "results": [
+        {
+          "query": "unit tests for network/get-organization.ts please. stub fetch, and cover the 500 case",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "review packages/admin/src/network/create-role.ts - it catches every error and returns null",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "two files under network/ both call the config-ui service with the same custom headers and the same 409 handling. worth pulling into a helper?",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "write getUserList with an optional $filter by status, and have it return the next offset parsed out of @nextLink",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "add a function for GET /api/v1/boards/{boardId}/assignments with $expand=assignee in packages/boards",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "build the error state for RolesTable when the roles request fails",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        },
+        {
+          "query": "hooks/use-roles-query.ts calls the IAM service with raw fetch and a bearer token. move it out properly - we already have @workiva/iam-sdk-ts in package.json",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "write useBoardAssignmentsQuery that wraps the existing getBoardAssignments network function",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        },
+        {
+          "query": "should board assignments be a sub-resource of boards in the REST API, or a top-level resource?",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        },
+        {
+          "query": "how does fetch handle 302 redirects in node 24? general question",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        },
+        {
+          "query": "why is my fetch to localhost:8080 blocked by CORS when I run the vite dev server?",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        },
+        {
+          "query": "add a GET endpoint to the Go boards-service that returns a board's assignments",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        }
+      ]
+    },
+    {
+      "iteration": 5,
+      "description": "Use this skill for any TypeScript work that makes a call to a backend service or fixes code that already does. This includes adding a function for an HTTP endpoint (path params, $filter, $expand, @nextLink paging), writing unit tests that stub fetch and cover failures such as a 500, reviewing code that catches errors and returns null, sharing duplicated headers or status handling across files in network/, and replacing raw fetch or bearer tokens in a hook with an SDK call (@workiva/iam-sdk-ts, Orval). Use it when the request names a network/ file or a service endpoint, even if the user never says \"network layer\". Do not use it for useQuery/useMutation hooks that call an existing function, React components or error-state UI, messaging subscriptions, Go or other backend services, REST API design discussion, or general fetch/CORS questions.",
+      "train_passed": 6,
+      "train_failed": 6,
+      "train_total": 12,
+      "train_results": [
+        {
+          "query": "review packages/admin/src/network/create-role.ts - it catches every error and returns null",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "write getUserList with an optional $filter by status, and have it return the next offset parsed out of @nextLink",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "unit tests for network/get-organization.ts please. stub fetch, and cover the 500 case",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "two files under network/ both call the config-ui service with the same custom headers and the same 409 handling. worth pulling into a helper?",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "add a function for GET /api/v1/boards/{boardId}/assignments with $expand=assignee in packages/boards",
+          "should_trigger": true,
+          "trigger_rate": 0.3333333333333333,
+          "triggers": 1,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "hooks/use-roles-query.ts calls the IAM service with raw fetch and a bearer token. move it out properly - we already have @workiva/iam-sdk-ts in package.json",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "build the error state for RolesTable when the roles request fails",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        },
+        {
+          "query": "write useBoardAssignmentsQuery that wraps the existing getBoardAssignments network function",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        },
+        {
+          "query": "should board assignments be a sub-resource of boards in the REST API, or a top-level resource?",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        },
+        {
+          "query": "why is my fetch to localhost:8080 blocked by CORS when I run the vite dev server?",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        },
+        {
+          "query": "how does fetch handle 302 redirects in node 24? general question",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        },
+        {
+          "query": "add a GET endpoint to the Go boards-service that returns a board's assignments",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        }
+      ],
+      "test_passed": 4,
+      "test_failed": 3,
+      "test_total": 7,
+      "test_results": [
+        {
+          "query": "when a board.archived messaging event comes in we need to invalidate the boards list cache. where does that code go and how should it look?",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "BoardsList.tsx reads getSession().accessToken and calls fetch with a bearer header itself. clean that up the way we're supposed to",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "need to POST /api/v2/files/{fileId}/copy from packages/files. we have an Orval client under network/generated, do I use that or just fetch?",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "implement BRD-215 end to end, the ticket is in jira",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        },
+        {
+          "query": "set up a k6 load test that hammers GET /api/v1/boards with 200 virtual users",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        },
+        {
+          "query": "configure the vite proxy so /api requests go to the local config-ui service",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        },
+        {
+          "query": "in useRolesQuery, select only the active roles before they reach the component",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        }
+      ],
+      "passed": 6,
+      "failed": 6,
+      "total": 12,
+      "results": [
+        {
+          "query": "review packages/admin/src/network/create-role.ts - it catches every error and returns null",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "write getUserList with an optional $filter by status, and have it return the next offset parsed out of @nextLink",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "unit tests for network/get-organization.ts please. stub fetch, and cover the 500 case",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "two files under network/ both call the config-ui service with the same custom headers and the same 409 handling. worth pulling into a helper?",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "add a function for GET /api/v1/boards/{boardId}/assignments with $expand=assignee in packages/boards",
+          "should_trigger": true,
+          "trigger_rate": 0.3333333333333333,
+          "triggers": 1,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "hooks/use-roles-query.ts calls the IAM service with raw fetch and a bearer token. move it out properly - we already have @workiva/iam-sdk-ts in package.json",
+          "should_trigger": true,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": false
+        },
+        {
+          "query": "build the error state for RolesTable when the roles request fails",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        },
+        {
+          "query": "write useBoardAssignmentsQuery that wraps the existing getBoardAssignments network function",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        },
+        {
+          "query": "should board assignments be a sub-resource of boards in the REST API, or a top-level resource?",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        },
+        {
+          "query": "why is my fetch to localhost:8080 blocked by CORS when I run the vite dev server?",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        },
+        {
+          "query": "how does fetch handle 302 redirects in node 24? general question",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        },
+        {
+          "query": "add a GET endpoint to the Go boards-service that returns a board's assignments",
+          "should_trigger": false,
+          "trigger_rate": 0.0,
+          "triggers": 0,
+          "runs": 3,
+          "pass": true
+        }
+      ]
+    }
+  ]
+}

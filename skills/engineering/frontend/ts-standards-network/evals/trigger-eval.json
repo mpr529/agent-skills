@@ -2,7 +2,6 @@
   {"query": "add a function for GET /api/v1/boards/{boardId}/assignments with $expand=assignee in packages/boards", "should_trigger": true},
   {"query": "hooks/use-roles-query.ts calls the IAM service with raw fetch and a bearer token. move it out properly - we already have @workiva/iam-sdk-ts in package.json", "should_trigger": true},
   {"query": "write getUserList with an optional $filter by status, and have it return the next offset parsed out of @nextLink", "should_trigger": true},
-  {"query": "set up a client factory for @workiva/messaging-sdk in packages/notifications so we stop constructing it everywhere", "should_trigger": true},
   {"query": "when a board.archived messaging event comes in we need to invalidate the boards list cache. where does that code go and how should it look?", "should_trigger": true},
   {"query": "review packages/admin/src/network/create-role.ts - it catches every error and returns null", "should_trigger": true},
   {"query": "unit tests for network/get-organization.ts please. stub fetch, and cover the 500 case", "should_trigger": true},
