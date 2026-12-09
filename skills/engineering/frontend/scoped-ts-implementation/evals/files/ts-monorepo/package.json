@@ -1,0 +1,1 @@
+{ "name": "ts-workspace", "private": true, "scripts": { "format": "prettier -w .", "lint:fix": "eslint --fix .", "typecheck": "tsc -b" } }
