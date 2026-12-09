@@ -1,0 +1,22 @@
+[
+  {"query": "can you implement BRD-412? it's in packages/boards of our config-ui-frontend pnpm workspace", "should_trigger": true},
+  {"query": "pick up ADM-88 for me. jira mcp should be connected. base branch is release/2026-12 this time, not master", "should_trigger": true},
+  {"query": "Here's the story, please build it.\n\nSummary: Archive a board from the boards list\nAs a workspace admin I want to archive a board so it stops cluttering the list.\nAcceptance criteria:\n1. Each row in the boards list has an Archive action\n2. Confirming calls PATCH /api/v1/boards/{boardId} with status=archived\n3. The list refreshes and the archived board is gone\n\nPackage is packages/boards in our pnpm monorepo.", "should_trigger": true},
+  {"query": "work the bug in RPT-77 - users say the report filter dropdown resets every time they save. reports-ui repo, it's all TS/react", "should_trigger": true},
+  {"query": "is ADM-301 actually ready to implement or is it missing stuff? if it looks good just go ahead and build it in packages/admin-settings", "should_trigger": true},
+  {"query": "jira isn't hooked up in this session so pasting the ticket. FEA-5521: Show a last-modified column on the files grid. AC: header reads 'Last modified', sorted newest first by default, shows an em dash when the date is null. Implement it end to end, network through UI please", "should_trigger": true},
+  {"query": "grab CFG-1093 and knock it out, its a small ts change in app/src/settings", "should_trigger": true},
+  {"query": "Bug report from support: deleting a role in the roles table doesn't remove the row until you refresh. Repro: open Roles, delete any custom role, row stays. Expected: row disappears right away. Ticket is IAM-2207, code is in packages/iam-admin. Can you fix it?", "should_trigger": true},
+  {"query": "start on DOCS-904 on its own branch and open a draft PR when you're done", "should_trigger": true},
+  {"query": "FEA-123 is just 'show an empty state on the boards list when a workspace has no boards'. the AC are in jira, go ahead and implement it", "should_trigger": true},
+  {"query": "implement FEA-123 - heads up this one is in w_filing, our Dart / over_react repo", "should_trigger": false},
+  {"query": "pick up PLAT-440. it's a Go change in permissions-service, adding an endpoint that lists role grants for a user", "should_trigger": false},
+  {"query": "how big do you think ADM-88 is? just give me a story point estimate, don't start on it", "should_trigger": false},
+  {"query": "triage RPT-77, RPT-80 and RPT-91 for me and tell me which one we should do first this sprint", "should_trigger": false},
+  {"query": "write a useArchiveBoardMutation hook in packages/boards/src/hooks that calls archiveBoard from network/ and invalidates boardsQueryKeys.all on success", "should_trigger": false},
+  {"query": "can you review my PR for BRD-210 before I merge it? https://github.com/Workiva/config-ui-frontend/pull/1882", "should_trigger": false},
+  {"query": "/dart-to-ts-migration roles-campaign - next slice is porting roles_service_impl.dart", "should_trigger": false},
+  {"query": "FEA-777: add a tooltip to the Export button. this is in wdesk-shell, the AngularDart app", "should_trigger": false},
+  {"query": "draft an implementation plan for ADM-88 first, I want to review the plan and the decisions before anyone writes code", "should_trigger": false},
+  {"query": "write up a jira ticket with acceptance criteria for the bug where the boards list doesn't refresh after archiving a board", "should_trigger": false}
+]

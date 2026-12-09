@@ -1,0 +1,22 @@
+[
+  {"query": "build a RolesTable in packages/iam-admin/src/roles/components using useRolesQuery. sortable columns, plus a created date column", "should_trigger": true},
+  {"query": "add a confirm dialog before deleting a board in packages/boards/src/components/BoardRow.tsx", "should_trigger": true},
+  {"query": "the boards page just goes blank when the request fails. make it show something useful", "should_trigger": true},
+  {"query": "translate the hardcoded strings in packages/files/src/components/FileToolbar.tsx", "should_trigger": true},
+  {"query": "UsersList.tsx still uses a raw <table> and an @mui/material Button, swap them out", "should_trigger": true},
+  {"query": "write vitest + RTL tests for EmptyBoards.tsx", "should_trigger": true},
+  {"query": "app/src/settings/components/SettingsForm.tsx looks janky, spacing is all over the place and the buttons don't line up. can you clean it up", "should_trigger": true},
+  {"query": "quick one: show a loading skeleton in FilesGrid while useFilesQuery is pending", "should_trigger": true},
+  {"query": "clicking a row in BoardsList should open the board detail page. BoardsList lives in packages/boards and the app consumes it", "should_trigger": true},
+  {"query": "add a little 'Copy link' icon button to the board header, should be a tiny change", "should_trigger": true},
+  {"query": "add a tooltip to the Export button in marketing-site. it's React 18 with Chakra UI, not on Unify", "should_trigger": false},
+  {"query": "change the CTA copy on the pricing page of our Next.js docs site (tailwind + shadcn, no Unify)", "should_trigger": false},
+  {"query": "the playwright e2e test for the boards page keeps timing out on CI, can you fix it", "should_trigger": false},
+  {"query": "write useBoardsQuery in packages/boards/src/hooks wrapping fetchBoards", "should_trigger": false},
+  {"query": "add a /boards/:boardId route in app/src/routes with a loader", "should_trigger": false},
+  {"query": "update the status badge component in the legacy admin portal, it's Vue 2", "should_trigger": false},
+  {"query": "add a Cancel button to the filing dialog in w_filing. it's an over_react component in Dart", "should_trigger": false},
+  {"query": "after the vite 8 upgrade the build fails with a JSX transform error, help", "should_trigger": false},
+  {"query": "write the network function that fetches boards for the BoardsList", "should_trigger": false},
+  {"query": "add a pull-to-refresh to the boards screen in our React Native mobile app", "should_trigger": false}
+]

@@ -1,0 +1,22 @@
+[
+  {"query": "write useRolesQuery in packages/iam-admin/src/hooks, it should wrap getRoles from network/get-roles.ts", "should_trigger": true},
+  {"query": "add a delete mutation for boards that refreshes the boards list afterwards - useDeleteBoardMutation in packages/boards", "should_trigger": true},
+  {"query": "every query hook in packages/files sets staleTime: 5 * 60 * 1000 and refetchOnWindowFocus: false. should that stay in each hook or move somewhere shared?", "should_trigger": true},
+  {"query": "the user list is offset-paginated and getUserList already returns nextOffset. useQuery or useInfiniteQuery? and what should getNextPageParam look like", "should_trigger": true},
+  {"query": "review packages/files/src/hooks/use-files-query.ts - it returns { files, loading, error } and has a fetch() call right inside the queryFn", "should_trigger": true},
+  {"query": "write tests for hooks/use-update-board-mutation.ts: success, error, and that it invalidates the right keys", "should_trigger": true},
+  {"query": "my query key is ['users'] but the hook passes the search term into getUserList, and people see stale results while typing. what's the fix?", "should_trigger": true},
+  {"query": "hey can u add a hook to get a single org by id, theres already getOrganization in network/", "should_trigger": true},
+  {"query": "useBoardsQuery has a useEffect that calls refetch() when the workspace changes. is that ok?", "should_trigger": true},
+  {"query": "optimistic update for toggling a board favorite - useToggleFavoriteMutation in packages/boards, roll it back if the request fails", "should_trigger": true},
+  {"query": "write the network function for GET /api/v1/roles with $expand=permissions in packages/iam-admin", "should_trigger": false},
+  {"query": "build the RolesTable component that renders the roles from useRolesQuery with loading and empty states", "should_trigger": false},
+  {"query": "I need a useDebounce hook for the search input in components/ - just local state, no server data", "should_trigger": false},
+  {"query": "how do I set up React Query Devtools in app/src/main.tsx so it only shows in dev?", "should_trigger": false},
+  {"query": "add a useSWR hook for the pricing data on our marketing site, we use SWR there not tanstack", "should_trigger": false},
+  {"query": "my useEffect cleanup doesn't run when the modal closes. plain react component, no data fetching involved", "should_trigger": false},
+  {"query": "implement ADM-88 end to end - network, hooks and UI", "should_trigger": false},
+  {"query": "subscribe to the board.updated messaging event and invalidate the boards queries whenever it arrives", "should_trigger": false},
+  {"query": "write a zustand store for whether the sidebar is collapsed", "should_trigger": false},
+  {"query": "add an Apollo useQuery for the GraphQL reports endpoint in our Next.js app", "should_trigger": false}
+]
