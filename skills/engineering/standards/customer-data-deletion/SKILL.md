@@ -1,9 +1,9 @@
 ---
 name: customer-data-deletion
-description: Adds Workiva customer data deletion (workspace deletion) to a service by wiring it into the Platform Lifecycle flow - consume `workiva.lifecycle.v1.lifecycle-domain-event`, delete or dry-run count the workspace's data, and publish a `LifecycleOperationEvent` result - using the Go `Workiva/lifecycle` library or the JVM `platform-lifecycle` library (Java and Kotlin), then open a PR with manual testing steps. Use whenever a repo stores customer data and needs to comply with the Customer Data Deletion policy, or the user mentions workspace deletion, data deletion, tenant offboarding, shred, data retention, lifecycle domain events, LifecycleEventHandler, consumer.Handler, or reviewing an existing deletion implementation - even if they don't name the library.
+description: Adds Workiva customer data deletion (workspace deletion) to a service by wiring it into the Platform Lifecycle flow - consume `workiva.lifecycle.v1.lifecycle-domain-event`, delete or dry-run count the workspace's data, and publish a `LifecycleOperationEvent` result - using the Go `Workiva/lifecycle` library, the JVM `platform-lifecycle` library (Java and Kotlin), the Python `w-platform-lifecycle` library, or the TypeScript `@workiva/platform-lifecycle` library, then open a PR with manual testing steps. Use whenever a repo stores customer data and needs to comply with the Customer Data Deletion policy, or the user mentions workspace deletion, data deletion, tenant offboarding, shred, data retention, lifecycle domain events, LifecycleEventHandler, consumer.Handler, or reviewing an existing deletion implementation - even if they don't name the library.
 metadata:
   owner: macleodbroad-wf
-  version: "1.6.0"
+  version: "1.7.0"
 ---
 
 # Customer Data Deletion
@@ -37,10 +37,12 @@ If some data's tenancy can't be determined from the code, say so in your summary
 |---|---|---|
 | Go | `github.com/Workiva/lifecycle` (`lifecycle/consumer`, `lifecycle/producer`, `lifecycle/events`) | [references/go.md](references/go.md) |
 | Java or Kotlin | `com.workiva.platform:platform-lifecycle` | [references/jvm.md](references/jvm.md) |
+| Python | `w-platform-lifecycle` (`workiva_platform_lifecycle`) | [references/python.md](references/python.md) |
+| TypeScript (Node.js) | `@workiva/platform-lifecycle` | [references/typescript.md](references/typescript.md) |
 
 Read the matching reference now. It has the exact interfaces, wiring, and `workiva.yml` snippets.
 
-Use the library, including from Kotlin and Spring services. Don't hand-roll a `@KafkaListener` or a raw GES consumer. The library runs the identity-services safety check (the workspace must be inactive with no members) before any non-dry-run handler is called. A hand-rolled consumer silently drops that safety check, and its event topics and contexts drift from the standard.
+Use the library, including from Kotlin and Spring services. Don't hand-roll a `@KafkaListener`, a raw GES consumer, or a `kafkajs`/`confluent-kafka` consumer. The library runs the identity-services safety check (the workspace must be inactive with no members) before any non-dry-run handler is called. A hand-rolled consumer silently drops that safety check, and its event topics and contexts drift from the standard.
 
 The library READMEs are out of date in ways that break builds. Trust the library source over them:
 - Use topic names `workiva.lifecycle.v1.*`, not `workiva.alpha.lifecycle.v0.*`.
@@ -105,7 +107,7 @@ Follow how the service already starts its other background workers or GES consum
 
 The service needs:
 - `kafka.global` entries: `workiva.lifecycle.v1.lifecycle-domain-event: Read` and `workiva.lifecycle.v1.lifecycle-operation-event: Write`.
-- A Kafka user with TLS auth and ACLs for Read on the domain-event topic, Write on the operation-event topic, and Read on consumer groups (`group.` prefix) so the stable group can commit offsets.
+- A Kafka user with TLS auth and ACLs for Read on the domain-event topic, Write on the operation-event topic, and Read on the consumer group so the stable group can commit offsets. The JVM GES client prefixes group IDs with `group.`, so a `group.` prefix ACL covers it; the Python and TypeScript libraries use the group ID as given, so grant that exact ID. Follow the language reference.
 - An IAM service token (`serviceToken: enabled: true`), so the library's safety check can call identity-services.
 - `kafka.outbox: <RDS resource>` only if you use the outbox producer.
 
@@ -170,7 +172,7 @@ Close with a short summary that links the PR and repeats the follow-ups.
 - [ ] Deletes run in a recurring job (or a single capped worker) in bounded, paced, separately committed batches; keys come from the replica and rows are deleted by primary key; dry-run counts run on the replica; the consumer starts at the latest offset.
 - [ ] The PR has a `Database safety` section with a "Before enabling" list.
 - [ ] Deletes are idempotent and can't touch Workiva-owned or shared data.
-- [ ] `v1` topics, a stable group ID, Kafka ACLs (including `group.`), and a service token are in `workiva.yml` or helm.
+- [ ] `v1` topics, a stable group ID, Kafka ACLs (including the consumer group, in the form the language reference gives), and a service token are in `workiva.yml` or helm.
 - [ ] The consumer starts at boot behind a flag, and is off in local and tests.
 - [ ] Handler tests assert on the published events.
 - [ ] Build and tests pass.
