@@ -53,7 +53,7 @@ Package `com.workiva.platform.lifecycle`:
   - Subscribes to `Topic.DOMAIN_EVENT`.
   - Runs `DefaultEventValidator`: the type must be supported and the org ID (and workspace ID, for workspace events) set; for non-dry runs, identity-services must report the target inactive with no members. Invalid events are logged and dropped.
   - Dispatches to the four handler methods. Exceptions thrown by the handler are rethrown to the GES consumer and are not turned into a FAILED event for you.
-  - Start it with `consumeLifecycleTopicWithGroupId(groupId)`, which uses a stable group. `consumeLifecycleTopic()` uses the default group.
+  - Start it with `consume(DefaultConsumer.configBuilder().withUser(gesUser).withConsumerGroup(groupId).build())`. Do **not** call `consumeLifecycleTopic()` or `consumeLifecycleTopicWithGroupId(groupId)` (or omit `.withUser(gesUser)` on `configBuilder()`): those connect as GES's default `ges-public-user`, which won't have the service's TLS secrets (`/run/secrets/kafka/ges/<user>/`) or lifecycle topic/group ACLs.
   - From platform SDK 3.4.78, the class is `AutoCloseable`; `close()` it on shutdown. Earlier versions have no `close()`, so the consumer stops with the JVM. If the repo is on an older 3.4.x, bump its platform version to at least 3.4.78 and close the consumer. Only if the bump breaks the build (or the repo is on an older major line such as 3.0.x), keep the current version, drop the close wiring below, and list the upgrade as a follow-up in the PR.
   - `clientId` is the service's IAM OAuth2 client ID, used for the identity-services calls.
 - **`DefaultProducer(gesUser)`** implements `LifecycleOperationEventProducer`:
@@ -214,12 +214,22 @@ class LifecycleConfiguration {
     fun lifecycleEventHandler(store: MyDataStore, producer: LifecycleOperationEventProducer) =
         MyLifecycleEventHandler(store, producer)
 
+    @Bean
+    fun lifecycleEventValidator(@Value("\${iam.client-id}") clientId: String): EventValidator =
+        DefaultEventValidator(clientId)
+
     @Bean(destroyMethod = "close")
     fun lifecycleConsumer(
         handler: LifecycleEventHandler,
-        @Value("\${iam.client-id}") clientId: String,
-    ): DefaultConsumer = DefaultConsumer(handler, clientId).also {
-        it.consumeLifecycleTopicWithGroupId("my-service")
+        validator: EventValidator,
+        @Value("\${ges.kafka-user}") gesUser: String,
+    ): DefaultConsumer = DefaultConsumer(handler, validator).also {
+        it.consume(
+            DefaultConsumer.configBuilder()
+                .withUser(gesUser)
+                .withConsumerGroup("my-service")
+                .build()
+        )
     }
 }
 ```
@@ -238,7 +248,11 @@ LifecycleOperationEventProducer lifecycleProducer(RuntimeOptions opts) {
 
 // at startup, behind the service's enable flag:
 DefaultConsumer consumer = new DefaultConsumer(handler, opts.getIamClientId());
-consumer.consumeLifecycleTopicWithGroupId("my-service");
+consumer.consume(
+    DefaultConsumer.configBuilder()
+        .withUser(opts.getGesKafkaUser())
+        .withConsumerGroup("my-service")
+        .build());
 Runtime.getRuntime().addShutdownHook(new Thread(consumer::close));
 ```
 
