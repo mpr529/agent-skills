@@ -102,7 +102,10 @@ at step 4. *Why:* the file invited the orchestrator to read 17.6KB to use 3.2KB 
 
 **A6. Every file in the skill directory appears in `SKILL.md`'s layer table, and every file
 named in that table exists.** *Why:* the table is how a reader knows a file exists at all; a
-file absent from it is a file that never gets read.
+file absent from it is a file that never gets read. **Supporting markdown lives in `references/`**
+(aspect files in `references/aspects/`); the only markdown elsewhere is `SKILL.md`, the editor files
+(`AGENTS.md`, `CLAUDE.md`) and eval fixtures under `evals/files/`, so a listed file that sits in the wrong
+place fails too (`setup.md` moved back beside `SKILL.md`; review of #259).
 *MUST · Principle: P8 · Method: M2 · Check: auto*
 
 **A7. Every link resolves — the file and the anchor, including a same-file `#fragment`.**
@@ -1303,6 +1306,16 @@ in a hook, or anywhere that gates a merge. `Check: manual` because `test_check.p
 it from outside `check.py`, which cannot assert about its own skip.
 *MUST · Principle: — · Method: M4 · Check: manual*
 
+**G11. The eval harness answers every `gh` command the skill's recipes write, and records every
+write.** *Why:* the evals under `evals/` run the real skill against a fake `gh`
+(`tests/guided-review/evals/gh_stub.py`). A recipe the stub cannot answer fails setup for a reason
+that has nothing to do with the skill, and the benchmark then reads as a skill regression.
+`test_eval_harness.py` extracts every `gh` command from the skill's markdown, requires the stub to
+route each one, and requires every read to be answered on `pr-123`. Its first run found that the
+pinned anchor diff (`compare` with the `.diff` media type) came back as JSON. `Check: manual`
+because it is enforced from outside `check.py`, like G10.
+*MUST · Principle: — · Method: M4 · Check: manual*
+
 ---
 
 ## Not yet covered
@@ -1312,8 +1325,10 @@ Honest gaps, so nobody reads a green run as more than it is:
 - **A3 and A2 are only spot-checked.** Whether a *newly added* rule sits where its executing
   layer reads it cannot be grepped. This is the single highest-value thing a Tier 2 rubric
   eval would add.
-- **Nothing tests behavior.** Every check here reads the skill's text. None of them run it.
-  A rule can be present, well-placed, and still not fire.
+- **Nothing in CI tests behavior.** Every check here reads the skill's text. The evals in
+  `evals/evals.json` do run it, through `tests/guided-review/evals/run.py`, but by hand and at a
+  cost, so a rule can be present, well-placed and green here and still not fire. The last
+  benchmark is in `tests/guided-review/evals/results/`, and it is only as current as its date.
 - **The auto-mode model's naming rule is not fail-closed.** `_aspects_named_by_invoker`
   treats `QA is flaky so ignore it`, `skip QA and SR`, `security review not needed`,
   `QA+1 is already given` and `review PR 1 for CR-9052` as naming the aspect set, so the model
