@@ -13,7 +13,7 @@ description: >-
 environments: [cloud]
 metadata:
   owner: ai-enablement
-  version: "1.0.3"
+  version: "1.0.4"
   status: production
   audience: cursor-cloud-agents
 ---
@@ -60,6 +60,12 @@ setup work**. Install or start no Docker daemon. Tell the user:
 > session. No environment setup changes were made.** Start or update the
 > environment from Cursor's Cloud Agent Environments page, then try again:
 > https://wiki.atl.workiva.net/spaces/PTAI/pages/530843165/02.+Cloud+Agent+Environments
+
+The gate above covers what an agent does by hand during a session. A repo's
+environment start script (`.cursor/start.sh`, set as `"start"` in
+`.cursor/environment.json`) may start or adopt the daemon on every boot through
+`.cursor/docker-up.sh` in any session. The fallback below says snapshots do not
+keep a running dockerd, so every boot must start or adopt it.
 
 Use when this checkout needs a daemon: public Hub codegen during `install`,
 or later consumer-stack work. Needing Docker does **not** mean `wk local up`.
