@@ -1,15 +1,15 @@
 ---
 name: cloud-agent-docker
 description: >-
-  Docker-in-Docker policy for dedicated Workiva Cursor Cloud Agent
-  Environment Setup sessions only. Do not use from a normal Cloud Agent task,
+  Docker-in-Docker policy for dedicated Workiva Cursor Cloud Agent Environment
+  Setup sessions only. Do not use by hand from a normal Cloud Agent task,
   laptop, desktop IDE, or Dev Container. After cloud-agent-setup classifies
   the job, ALWAYS read this when the setup VM needs a Docker daemon:
   installing docker-ce, starting or adopting dockerd, running a public Hub
-  image for codegen during install, or running a repo .cursor/docker-up.sh,
-  including repos that have no .wk-local/ directory. Needing Docker does not
-  mean wk local up; that is cloud-agent-wk-local, and only for a consumer
-  stack.
+  image for codegen during install, or running a repo .cursor/docker-up.sh
+  by hand, including repos that have no .wk-local/ directory. Needing Docker
+  does not mean wk local up; that is cloud-agent-wk-local, and only for a
+  consumer stack.
 environments: [cloud]
 metadata:
   owner: ai-enablement
