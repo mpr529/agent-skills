@@ -3,10 +3,12 @@ name: cloud-agent-docker
 description: >-
   Docker-in-Docker policy for dedicated Workiva Cursor Cloud Agent Environment
   Setup sessions only. Do not use by hand from a normal Cloud Agent task,
-  laptop, desktop IDE, or Dev Container. After cloud-agent-setup classifies
-  the job, ALWAYS read this when the setup VM needs a Docker daemon:
-  installing docker-ce, starting or adopting dockerd, running a public Hub
-  image for codegen during install, or running a repo .cursor/docker-up.sh
+  laptop, desktop IDE, or Dev Container. A repo's .cursor/start.sh starting or
+  adopting dockerd on every boot through .cursor/docker-up.sh is allowed in
+  any session and is not a reason to load this skill. After cloud-agent-setup
+  classifies the job, ALWAYS read this when the setup VM needs a Docker
+  daemon: installing docker-ce, starting or adopting dockerd, running a public
+  Hub image for codegen during install, or running a repo .cursor/docker-up.sh
   by hand, including repos that have no .wk-local/ directory. Needing Docker
   does not mean wk local up; that is cloud-agent-wk-local, and only for a
   consumer stack.
@@ -61,11 +63,7 @@ setup work**. Install or start no Docker daemon. Tell the user:
 > environment from Cursor's Cloud Agent Environments page, then try again:
 > https://wiki.atl.workiva.net/spaces/PTAI/pages/530843165/02.+Cloud+Agent+Environments
 
-The gate above covers what an agent does by hand during a session. A repo's
-environment start script (`.cursor/start.sh`, set as `"start"` in
-`.cursor/environment.json`) may start or adopt the daemon on every boot through
-`.cursor/docker-up.sh` in any session. The fallback below says snapshots do not
-keep a running dockerd, so every boot must start or adopt it.
+Snapshots do not keep a running dockerd, so every boot must start or adopt it.
 
 Use when this checkout needs a daemon: public Hub codegen during `install`,
 or later consumer-stack work. Needing Docker does **not** mean `wk local up`.
