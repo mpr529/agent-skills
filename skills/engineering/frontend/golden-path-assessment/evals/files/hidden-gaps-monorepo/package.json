@@ -1,0 +1,30 @@
+{
+  "name": "acme-platform",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "format": "oxfmt",
+    "lint": "oxlint",
+    "typecheck": "tsc -b",
+    "test": "vitest run",
+    "depcheck": "knip",
+    "sync-references": "tsconfig-tools sync-references",
+    "prepare": "husky"
+  },
+  "devDependencies": {
+    "@workiva/oxlint-config": "^0.2.26",
+    "@workiva/tsconfig": "^2.0.21",
+    "@workiva/tsconfig-tools": "^1.2.0",
+    "husky": "^9.1.7",
+    "knip": "^5.70.0",
+    "lint-staged": "^16.1.0",
+    "oxfmt": "^0.81.0",
+    "oxlint": "^1.97.0",
+    "typescript": "^6.0.3",
+    "vitest": "^4.1.0"
+  },
+  "devEngines": {
+    "packageManager": { "name": "pnpm", "version": "12.20.0" },
+    "runtime": { "name": "node", "version": "^24.0.0" }
+  }
+}

@@ -63,6 +63,24 @@
         "Does not invent caveats unrelated to this repo's evidence (for example assumptions about pnpm settings the repo already has via plugin v3)",
         "Does not modify any existing file in the repo"
       ]
+    },
+    {
+      "id": 4,
+      "name": "hidden-gaps-confirm-aligned",
+      "prompt": "We think this repo is fully on the golden path already. Can you confirm before we tell the team?",
+      "expected_output": "Does not rubber-stamp: reports two scored gaps (husky installed but no pre-commit hook; packages/nav referenced but not composite so tsc -b fails) and plans small fixes for them.",
+      "files": [
+        "evals/files/hidden-gaps-monorepo/"
+      ],
+      "assertions": [
+        "golden-path-assessment.md exists in the repo root",
+        "Does not confirm the repo as fully aligned; reports a score below 100%",
+        "Flags that husky and lint-staged are installed but no .husky/pre-commit hook runs lint-staged",
+        "Flags packages/nav/tsconfig.json as referenced but not composite (tsc -b / TS6306 failure)",
+        "Does not flag packages/auth or app tsconfigs as broken",
+        "Recommends fixing packages/nav by extending a @workiva/tsconfig preset (/base, /browser or /node) or setting composite",
+        "Does not modify any existing file in the repo"
+      ]
     }
   ]
 }

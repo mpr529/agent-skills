@@ -1,5 +1,5 @@
 {
-  "extends": "@workiva/tsconfig/browser.json",
+  "extends": "@workiva/tsconfig/browser",
   "compilerOptions": { "composite": true },
   "include": ["src"]
 }

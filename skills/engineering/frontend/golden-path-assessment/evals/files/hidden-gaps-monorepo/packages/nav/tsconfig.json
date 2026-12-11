@@ -1,0 +1,5 @@
+{
+  // nav predates the shared presets
+  "compilerOptions": { "strict": true, "outDir": "dist" },
+  "include": ["src"]
+}

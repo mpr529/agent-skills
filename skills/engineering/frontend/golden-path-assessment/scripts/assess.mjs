@@ -11,6 +11,20 @@ const spec = JSON.parse(readFileSync(join(fileURLToPath(new URL("..", import.met
 
 const read = (p) => (existsSync(join(root, p)) ? readFileSync(join(root, p), "utf8") : null);
 const readJson = (p) => { try { return JSON.parse(read(p)); } catch { return null; } };
+// tsconfig files are JSONC: strip comments and trailing commas outside strings before parsing.
+const readJsonc = (p) => {
+  const t = read(p); if (t == null) return null;
+  let out = "", str = false;
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i], n = t[i + 1];
+    if (str) { out += c; if (c === "\\") { out += n ?? ""; i++; } else if (c === '"') str = false; continue; }
+    if (c === '"') { str = true; out += c; continue; }
+    if (c === "/" && n === "/") { while (i < t.length && t[i] !== "\n") i++; out += "\n"; continue; }
+    if (c === "/" && n === "*") { i += 2; while (i < t.length && !(t[i] === "*" && t[i + 1] === "/")) i++; i++; continue; }
+    out += c;
+  }
+  try { return JSON.parse(out.replace(/,(\s*[}\]])/g, "$1")); } catch { return null; }
+};
 const has = (p) => existsSync(join(root, p));
 const major = (range) => { const m = String(range ?? "").match(/(\d+)(?:\.\d+)?/); return m ? Number(m[1]) : null; };
 
@@ -99,7 +113,12 @@ const detect = {
   },
   format: () => rootDeps.oxfmt ? R("aligned", "oxfmt") : rootDeps.prettier ? R("behind", "prettier (Avoid)") : R("missing", "no formatter"),
   knip: () => rootDeps.knip ? R("aligned", "knip") : rootDeps.depcheck ? R("behind", "depcheck") : R("missing", "no unused-dependency tool"),
-  "husky-lint-staged": () => rootDeps.husky && rootDeps["lint-staged"] ? (/oxfmt/.test(read(".lintstagedrc.json") ?? "") ? R("aligned", "husky + lint-staged running oxfmt") : R("behind", "lint-staged config does not run oxfmt")) : R(rootDeps.husky || rootDeps["lint-staged"] ? "behind" : "missing", `husky=${!!rootDeps.husky} lint-staged=${!!rootDeps["lint-staged"]}`),
+  "husky-lint-staged": () => {
+    if (!rootDeps.husky || !rootDeps["lint-staged"]) return R(rootDeps.husky || rootDeps["lint-staged"] ? "behind" : "missing", `husky=${!!rootDeps.husky} lint-staged=${!!rootDeps["lint-staged"]}`);
+    if (!/lint-staged/.test(read(".husky/pre-commit") ?? "")) return R("behind", "no .husky/pre-commit hook running lint-staged, so nothing runs on commit");
+    if (!/oxfmt/.test(read(".lintstagedrc.json") ?? "")) return R("behind", "lint-staged config does not run oxfmt");
+    return R("aligned", "husky pre-commit runs lint-staged with oxfmt");
+  },
   "standard-scripts": () => {
     // Reference repos use `test`; wdesk_ts uses `test:unit`. Accept either.
     const want = ["format", "lint", "typecheck", "test"];
@@ -113,9 +132,35 @@ const detect = {
   "typecheck-tsc-b": () => /tsc\s+(-b|--build)/.test(scripts.typecheck ?? "") ? R("aligned", scripts.typecheck) : R(scripts.typecheck ? "behind" : "missing", scripts.typecheck ?? "no typecheck script"),
   "workiva-tsconfig": () => allDeps["@workiva/tsconfig"] ? R("aligned", "@workiva/tsconfig") : R("missing", "not installed"),
   "project-references": () => {
-    const refs = packages.filter((p) => ["tsconfig.json", "tsconfig.base.json"].some((f) => /"references"/.test(read(join(p.dir, f)) ?? "")));
-    const tools = allDeps["@workiva/tsconfig-tools"];
-    return refs.length && tools ? R("aligned", `${refs.length} configs with references + tsconfig-tools`) : refs.length ? R("behind", "references present, no @workiva/tsconfig-tools") : R("missing", "no references");
+    const presets = /^@workiva\/tsconfig\/(base|browser|node)$/;
+    const configs = [];
+    const walk = (dir, depth) => {
+      if (depth > 4) return;
+      for (const name of readdirSync(join(root, dir))) {
+        if (["node_modules", ".git", "dist"].includes(name)) continue;
+        const rel = join(dir, name);
+        if (statSync(join(root, rel)).isDirectory()) walk(rel, depth + 1);
+        else if (/^tsconfig.*\.json$/.test(name)) configs.push(rel);
+      }
+    };
+    walk(".", 0);
+    const withRefs = configs.filter((f) => readJsonc(f)?.references?.length);
+    if (!withRefs.length) return R("missing", "no references");
+    const problems = [];
+    for (const f of withRefs) for (const ref of readJsonc(f).references) {
+      let target = join(f, "..", ref.path);
+      if (has(target) && statSync(join(root, target)).isDirectory()) target = join(target, "tsconfig.json");
+      const cfg = readJsonc(target);
+      if (!cfg) { problems.push(`${target} missing or unparsable (referenced from ${f})`); continue; }
+      const ext = [].concat(cfg.extends ?? []);
+      const badExt = ext.filter((e) => e.startsWith("@workiva/tsconfig") && !presets.test(e));
+      if (badExt.length) problems.push(`${target} extends ${badExt.join(", ")}, which @workiva/tsconfig does not export (use /base, /browser or /node)`);
+      const solution = Array.isArray(cfg.files) && cfg.files.length === 0 && cfg.references?.length;
+      const composite = cfg.compilerOptions?.composite === true || ext.some((e) => presets.test(e)) || ext.some((e) => e.startsWith("."));
+      if (!solution && !composite) problems.push(`${target} is referenced but not composite, so tsc -b fails (TS6306)`);
+    }
+    if (problems.length) return R("behind", [...new Set(problems)].join("; "));
+    return allDeps["@workiva/tsconfig-tools"] ? R("aligned", `${withRefs.length} configs with valid references + tsconfig-tools`) : R("behind", "references valid, no @workiva/tsconfig-tools");
   },
   "vite-version": (p) => p.deps.vite ? versionCheck(major(p.deps.vite === "catalog:" ? catalog.vite : p.deps.vite), T.vite) : R("missing", "vite not a dependency"),
   vitest: (p) => p.deps.vitest ? R("aligned", "vitest") : p.deps.jest ? R("behind", "jest") : R("missing", "no test runner"),
