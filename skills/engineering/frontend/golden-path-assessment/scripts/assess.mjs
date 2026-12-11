@@ -33,7 +33,9 @@ const packages = [".", ...findPackages(root)].map((dir) => {
   const deps = { ...pkg.dependencies, ...pkg.devDependencies };
   const exists = (f) => has(join(dir, f));
   // "library" means published to a registry; unpublished workspace packages are "internal".
-  const kind = dir === "." && (pkg.workspaces || workspaceYaml.includes("packages:")) ? "root"
+  const isWorkspaceRoot = dir === "." && (pkg.workspaces || workspaceYaml.includes("packages:")) && !exists("src") && !exists("vite.config.ts");
+  const kind = isWorkspaceRoot ? "root"
+    : deps["@tanstack/react-start"] ? "tanstack-start"
     : exists("manifest.yaml") || deps["@workiva/microfrontend"] ? "mfe"
     : deps.tsdown || deps.publint || exists("tsdown.config.ts") || (pkg.publishConfig && !pkg.private) ? "library"
     : pkg.exports || pkg.main ? "internal" : "app";
@@ -76,15 +78,13 @@ const detect = {
   renovate: () => {
     const f = ["renovate.json", "renovate.json5", ".github/renovate.json", ".github/renovate.json5", ".renovaterc"].find(has);
     const dependabot = has(".github/dependabot.yml") || has(".github/dependabot.yaml");
-    return f && !dependabot ? R("aligned", f) : f || dependabot ? R("behind", `${f ?? "no renovate config"}; dependabot=${dependabot}`) : R("missing", "no renovate or dependabot config");
+    const shared = f && /Workiva\/gha-renovate/.test(read(f) ?? "");
+    return f && shared && !dependabot ? R("aligned", `${f} extends Workiva/gha-renovate`)
+      : f && !shared ? R("behind", `${f} does not extend github>Workiva/gha-renovate`) : f || dependabot ? R("behind", `${f ?? "no renovate config"}; dependabot=${dependabot}`) : R("missing", "no renovate or dependabot config");
   },
-  "pnpm-workspace-security": () => {
-    const got = { trustPolicy: /trustPolicy:\s*no-downgrade/.test(workspaceYaml), blockExoticSubdeps: /blockExoticSubdeps:\s*true/.test(workspaceYaml), pluginConfig: /@workiva\/pnpm-plugin-config/.test(workspaceYaml) };
-    const pluginMajor = major(workspaceYaml.match(/@workiva\/pnpm-plugin-config["']?:\s*["']?([\d.]+)/)?.[1]);
-    // Assumption to verify against the plugin's README: v3+ supplies the security settings.
-    if (pluginMajor >= 3) return R("aligned", `@workiva/pnpm-plugin-config v${pluginMajor} (settings assumed supplied by plugin; verify)`);
-    const miss = Object.entries(got).filter(([, ok]) => !ok).map(([k]) => k);
-    return miss.length ? R(miss.length === 3 ? "missing" : "behind", `missing: ${miss.join(", ")}`) : R("aligned", "all three present");
+  "pnpm-plugin-config": () => {
+    const v = major(workspaceYaml.match(/@workiva\/pnpm-plugin-config["']?:\s*["']?[\^~]?([\d.]+)/)?.[1]);
+    return v == null ? R("missing", "@workiva/pnpm-plugin-config not in configDependencies") : v >= 3 ? R("aligned", `plugin v${v}`) : R("behind", `plugin v${v}, target v3`);
   },
   lint: () => {
     const ox = rootDeps.oxlint && rootDeps["@workiva/oxlint-config"];
@@ -93,10 +93,11 @@ const detect = {
   },
   format: () => rootDeps.oxfmt ? R("aligned", "oxfmt") : rootDeps.prettier ? R("behind", "prettier (Avoid)") : R("missing", "no formatter"),
   knip: () => rootDeps.knip ? R("aligned", "knip") : rootDeps.depcheck ? R("behind", "depcheck") : R("missing", "no unused-dependency tool"),
-  "husky-lint-staged": () => rootDeps.husky && rootDeps["lint-staged"] ? R("aligned", "husky + lint-staged") : R(rootDeps.husky || rootDeps["lint-staged"] ? "behind" : "missing", `husky=${!!rootDeps.husky} lint-staged=${!!rootDeps["lint-staged"]}`),
+  "husky-lint-staged": () => rootDeps.husky && rootDeps["lint-staged"] ? (/oxfmt/.test(read(".lintstagedrc.json") ?? "") ? R("aligned", "husky + lint-staged running oxfmt") : R("behind", "lint-staged config does not run oxfmt")) : R(rootDeps.husky || rootDeps["lint-staged"] ? "behind" : "missing", `husky=${!!rootDeps.husky} lint-staged=${!!rootDeps["lint-staged"]}`),
   "standard-scripts": () => {
-    const want = ["format", "lint", "typecheck", "test:unit"];
-    const miss = want.filter((s) => !scripts[s]);
+    // Reference repos use `test`; wdesk_ts uses `test:unit`. Accept either.
+    const want = ["format", "lint", "typecheck", "test"];
+    const miss = want.filter((s) => !(scripts[s] || (s === "test" && scripts["test:unit"])));
     return miss.length ? R(miss.length === want.length ? "missing" : "behind", `missing: ${miss.join(", ")}`) : R("aligned", want.join(", "));
   },
   "typescript-version": () => {
@@ -113,6 +114,15 @@ const detect = {
   "vite-version": (p) => p.deps.vite ? versionCheck(major(p.deps.vite === "catalog:" ? catalog.vite : p.deps.vite), T.vite) : R("missing", "vite not a dependency"),
   vitest: (p) => p.deps.vitest ? R("aligned", "vitest") : p.deps.jest ? R("behind", "jest") : R("missing", "no test runner"),
   tsdown: (p) => p.deps.tsdown ? R("aligned", "tsdown") : R(p.deps.tsup || p.deps.rollup || p.deps.webpack ? "behind" : "missing", "no tsdown"),
+  "module-type": () => rootPkg.type === "module" ? R("aligned", '"type": "module"') : R("behind", `type=${rootPkg.type ?? "unset"}`),
+  "gha-ts": () => {
+    const wf = existsSync(join(root, ".github/workflows")) ? readdirSync(join(root, ".github/workflows")) : [];
+    const hit = wf.filter((f) => /Workiva\/gha-ts/.test(read(`.github/workflows/${f}`) ?? ""));
+    return hit.length ? R("aligned", `gha-ts in ${hit.join(", ")}`) : R(wf.length ? "behind" : "missing", wf.length ? "workflows do not use Workiva/gha-ts" : "no workflows");
+  },
+  "security-scanner": () => has(".github/workflows/gha-security-scanner.yaml") || has(".github/workflows/gha-security-scanner.yml") ? R("aligned", "gha-security-scanner workflow") : R("missing", "no gha-security-scanner workflow"),
+  publint: (p) => p.deps.publint ? R("aligned", "publint") : R("missing", "published library without publint"),
+  "tanstack-routetree-ignore": () => /routeTree\.gen\.ts/.test(read("oxlint.config.ts") ?? "") ? R("aligned", "routeTree.gen.ts ignored") : R("behind", "generated routeTree.gen.ts not in oxlint ignorePatterns"),
   "avoid-list": () => {
     const hits = [["prettier", allDeps.prettier], ["biome", allDeps["@biomejs/biome"]], ["madge", allDeps.madge], ["vite-plus", allDeps["vite-plus"]], ["typescript@7", major(allDeps.typescript) >= 7], ["devcontainer", has(".devcontainer")]].filter(([, v]) => v).map(([k]) => k);
     return hits.length ? R("avoid", hits.join(", ")) : R("aligned", "none");
@@ -125,8 +135,9 @@ for (const c of spec.checks) {
   for (const p of scopes) results.push({ id: c.id, title: c.title, ring: c.ring, package: p.dir, kind: p.kind, pr_group: c.pr_group, fix: c.fix, ...detect[c.id](p) });
 }
 
-const weight = { adopt: 3, trial: 1, avoid: 3 };
-const scored = results.filter((r) => r.ring !== "trial");
+const weight = { adopt: 3, trial: 1, avoid: 3, convention: 1 };
+// trial and reference-repo conventions are advisory: reported, never scored.
+const scored = results.filter((r) => r.ring === "adopt" || r.ring === "avoid");
 const earned = scored.filter((r) => r.status === "aligned").reduce((s, r) => s + weight[r.ring], 0);
 const total = scored.reduce((s, r) => s + weight[r.ring], 0);
 const report = { repo: root, assessed: new Date().toISOString().slice(0, 10), targets_as_of: T.as_of, packages: packages.map((p) => ({ dir: p.dir, kind: p.kind })), score: total ? Math.round((100 * earned) / total) : null, results };
