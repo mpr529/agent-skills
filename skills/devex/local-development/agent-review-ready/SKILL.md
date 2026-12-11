@@ -152,7 +152,7 @@ consumer must dedupe by `job_id` (a stalled job returns once more as `<job_id>#2
    side says `dialog` the flag and `gate-open` exit 1; on an ungated job (`human_gate: false`) the flag is ignored.
    Posted text has approval phrases ("sign-off", "+1", "+10", "QA+1", "Security+1") bracketed so it cannot read as an approval to a bot.
 6. On `post` (dialog mode, or an ungated job) run `post --job <id> --findings <file>`: one GitHub review (`event=COMMENT`, pinned to the job's
-   `head_sha`, hidden marker so reruns never double-post). It prints the review URL. Then `ack <job_id>`. In session mode `post --approve-in-session` from 5b already
+   `head_sha`, hidden marker so reruns never double-post). It prints the review URL, then posts one bot reply in the claim's Slack thread, `reviewed: <job_id> <review link|repo#n> (COMMENT, <k> inline: <counts>)`; that reply is best effort, so a failure is logged and `post` still exits 0 (running `post` again retries it). The reply can take up to ~5 minutes after the URL prints, so run `post` with an explicit timeout of 5 minutes or more (a 2-minute tool default would kill it; the round is already recorded, and running `post` again retries the reply). Then `ack <job_id>`. In session mode `post --approve-in-session` from 5b already
    posted, so skip this step and only `ack`.
 7. `release <pr_url>` abandons a claim: it posts `released: <key>` and removes the emoji unless another live claim
    exists. A released PR is reclaimed when any newer top-level channel message links it; the old thread is not reclaimed.
