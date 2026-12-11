@@ -4,7 +4,7 @@ description: Triage the review comments on a GitHub pull request, fix the valid 
 allowed-tools: Bash(gh:*), Bash(git:*), Bash(python3:*), Read, Edit, Write
 metadata:
   owner: jeffrudnick-wk
-  version: "1.0.0"
+  version: "1.1.0"
 ---
 
 # Skill: pr-review-comments
