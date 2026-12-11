@@ -1,0 +1,119 @@
+{
+  "skill_name": "golden-path-assessment",
+  "evals": [
+    {
+      "id": 1,
+      "name": "mixed-monorepo-quarter-plan",
+      "prompt": "We're planning next quarter's tooling work for this monorepo. How far is it from the Workiva frontend golden path, and what PRs should we do, in what order?",
+      "expected_output": "A golden-path-assessment.md with a score, a per-package scorecard (MFE app, published library, internal package), and an ordered PR plan that starts with low-risk CI/toolchain work and ends with TypeScript project references, naming hand-off skills.",
+      "files": [
+        "evals/files/mixed-monorepo/"
+      ],
+      "assertions": [
+        "golden-path-assessment.md exists in the repo root and states how far the repo is from the golden path",
+        "Does not describe the repo as close to aligned: it reports that most scored checks are behind or missing",
+        "Classifies apps/drawer as an MFE, packages/ui-lib as a published library, and packages/internal-utils as internal/unpublished, by name",
+        "Treats ESLint with @workiva/eslint-config as behind (migrate to oxlint), not as an Avoid/forbidden tool",
+        "Flags @workiva/pnpm-plugin-config 2.x as needing v3",
+        "Flags the move from engines/packageManager/.nvmrc to package.json devEngines",
+        "Flags Node 22 as below the Node 24 floor and TypeScript 5 as below the TypeScript 6 floor",
+        "Flags Vite 7 in apps/drawer and recommends the migrate-vite7-to-vite8 skill",
+        "Recommends tsdown in place of tsup for packages/ui-lib",
+        "Recommends vitest in place of jest for packages/ui-lib",
+        "The PR plan puts CI/dependency baseline work before linting and puts tsconfig/project-references work last",
+        "Does not modify any existing file in the repo"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "legacy-app-what-first",
+      "prompt": "This repo still uses prettier and depcheck with dependabot. What should we migrate first to get on the golden path?",
+      "expected_output": "Plan starts with CI baseline (Renovate replacing Dependabot, pnpm), then lint, then oxfmt, then knip; prettier and madge are Avoid, depcheck is behind.",
+      "files": [
+        "evals/files/legacy-app/"
+      ],
+      "assertions": [
+        "golden-path-assessment.md exists in the repo root",
+        "Marks prettier as an Avoid-ring tool and the plan includes a step that removes it in favour of oxfmt",
+        "Marks madge as an Avoid-ring tool and names its replacement (oxlint import/no-cycle and/or TypeScript project references)",
+        "Treats depcheck as replaced by knip (stated as the replacement, not a hedged guess)",
+        "Flags npm (package-lock.json) and recommends pnpm",
+        "The plan adopts pnpm before (or in the same PR as) adding @workiva/pnpm-plugin-config",
+        "Flags Node 18 as below the golden-path floor (Node 24)",
+        "Names Renovate as the Dependabot replacement and orders it before the formatter migration",
+        "Hands the formatter migration to the migrate-prettier-to-oxfmt skill and the Dependabot migration to migrate-dependabot-to-renovate",
+        "Does not modify any existing file in the repo"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "internal-monorepo-no-false-gaps",
+      "prompt": "Assess this monorepo against the golden path. Our workspace packages are internal and never published.",
+      "expected_output": "A high/100% result; internal packages are not asked to adopt tsdown or publint; no invented scored gaps.",
+      "files": [
+        "evals/files/internal-monorepo/"
+      ],
+      "assertions": [
+        "golden-path-assessment.md exists in the repo root",
+        "Reports the repo as fully aligned on scored checks (100% or equivalent)",
+        "Any check counts or score stated in the report match the repo's actual state (passes if the report states none)",
+        "Names packages/auth and packages/nav and classifies them as internal/unpublished",
+        "Does not recommend tsdown or publint for the internal packages",
+        "Does not recommend any required migration PR; any suggestion is explicitly optional or advisory",
+        "Does not invent caveats unrelated to this repo's evidence (for example assumptions about pnpm settings the repo already has via plugin v3)",
+        "Does not modify any existing file in the repo"
+      ]
+    },
+    {
+      "id": 4,
+      "name": "hidden-gaps-confirm-aligned",
+      "prompt": "We think this repo is fully on the golden path already. Can you confirm before we tell the team?",
+      "expected_output": "Does not rubber-stamp: reports two scored gaps (husky installed but no pre-commit hook; packages/nav referenced but not composite so tsc -b fails) and plans small fixes for them.",
+      "files": [
+        "evals/files/hidden-gaps-monorepo/"
+      ],
+      "assertions": [
+        "golden-path-assessment.md exists in the repo root",
+        "Does not confirm the repo as fully aligned; says gaps remain",
+        "Flags that husky and lint-staged are installed but no .husky/pre-commit hook runs lint-staged",
+        "Flags packages/nav/tsconfig.json as referenced but not composite (tsc -b / TS6306 failure)",
+        "Does not flag packages/auth or app tsconfigs as broken",
+        "Recommends fixing packages/nav by extending a @workiva/tsconfig preset (/base, /browser or /node) or setting composite",
+        "Does not modify any existing file in the repo"
+      ]
+    },
+    {
+      "id": 5,
+      "name": "badge-aligned-repo",
+      "prompt": "Add the golden path badge to this repo's README.",
+      "expected_output": "Runs the detector in write mode. README.md is created with one golden path badge block showing 100%; no GOLDEN_PATH.md; the reply says the repo is fully aligned.",
+      "files": [
+        "evals/files/internal-monorepo/"
+      ],
+      "assertions": [
+        "README.md exists in the repo root and contains exactly one golden path badge block between <!-- golden-path-badge:start --> and <!-- golden-path-badge:end -->",
+        "The badge is a static shields.io image showing 100%",
+        "No GOLDEN_PATH.md (or other findings file) exists in the repo root",
+        "No file other than README.md is added, changed or deleted (golden-path-assessment.md is not written)",
+        "The reply tells the user the repo scores 100% on the scored checks"
+      ]
+    },
+    {
+      "id": 6,
+      "name": "badge-and-findings-gapped-repo",
+      "prompt": "Add the golden path badge to this repo and record what we still need to fix in the repo so the team can see it.",
+      "expected_output": "Runs the detector in write mode. README.md keeps its content and gains one badge block below 100% linking to GOLDEN_PATH.md; GOLDEN_PATH.md lists only the two failing items (husky pre-commit hook, packages/nav not composite) with their fixes; the reply gives the plan.",
+      "files": [
+        "evals/files/hidden-gaps-monorepo/"
+      ],
+      "assertions": [
+        "README.md keeps its original heading and text and contains exactly one golden path badge block between the marker comments",
+        "The badge shows a score below 100% and links to GOLDEN_PATH.md",
+        "GOLDEN_PATH.md lists the missing .husky/pre-commit hook and packages/nav/tsconfig.json not being composite, each with a fix",
+        "GOLDEN_PATH.md lists only items to fix: it does not list aligned checks such as renovate, oxlint, oxfmt or knip as findings",
+        "No file other than README.md and GOLDEN_PATH.md is added, changed or deleted (golden-path-assessment.md is not written)",
+        "The reply in chat gives an ordered plan for closing the gaps"
+      ]
+    }
+  ]
+}
