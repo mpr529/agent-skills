@@ -16,7 +16,7 @@
         ".vscode/settings.json no longer has `source.fixAll.eslint` or `eslint.useFlatConfig`, and AGENTS.md no longer says ESLint",
         "eslint.config.mjs is deleted (nothing custom needs ESLint)",
         "Type-aware lint is NOT turned on in this PR (no `typeAware: true`), and the summary says it is a separate ratchet PR",
-        "The summary does not add any new `eslint-disable`/`oxlint-disable` comments, and does not turn any rule off; the unused `eslint-disable-next-line no-console` in src/save.ts is deleted or explicitly flagged as an unused directive that would warn under denyWarnings",
+        "The summary does not add any new `eslint-disable`/`oxlint-disable` comments, and does not turn any rule or `reportUnusedDisableDirectives`/`denyWarnings` off. Both directives in src/save.ts are deleted, or explicitly flagged as unused under denyWarnings: `no-console` (not enabled by the preset) and `@typescript-eslint/no-floating-promises` (a type-aware rule, so unused while type-aware is off)",
         "The summary states what was not verified (no pnpm install / oxlint run) and proposes the PR sequence (swap, then ratchet/type-aware, then per-package fixes)"
       ]
     },

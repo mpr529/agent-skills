@@ -1,8 +1,8 @@
 # Skill Benchmark: migrate-eslint-to-oxlint
 
-**Model**: <model-name>
+**Model**: claude-sonnet-5-5 (executor), claude-sonnet-5-5 (grader)
 **Date**: 2026-12-11T23:08:18Z
-**Evals**: 1, 2, 3 (3 runs each per configuration)
+**Evals**: 1, 2, 3 (runs per eval: 1 with skill, 1 without)
 
 ## Summary
 

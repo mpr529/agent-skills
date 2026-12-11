@@ -1,16 +1,19 @@
 {
   "metadata": {
     "skill_name": "migrate-eslint-to-oxlint",
-    "skill_path": "<path/to/skill>",
-    "executor_model": "<model-name>",
-    "analyzer_model": "<model-name>",
+    "skill_path": "skills/engineering/frontend/migrate-eslint-to-oxlint",
+    "executor_model": "claude-sonnet-5-5",
+    "analyzer_model": "claude-sonnet-5-5",
     "timestamp": "2026-12-11T23:08:18Z",
     "evals_run": [
       1,
       2,
       3
     ],
-    "runs_per_configuration": 3
+    "runs_per_configuration": {
+      "with_skill": 1,
+      "without_skill": 1
+    }
   },
   "runs": [
     {

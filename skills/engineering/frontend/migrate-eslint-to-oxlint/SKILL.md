@@ -141,8 +141,9 @@ Per-PR body template: **What**, **Rows removed** (ledger lines), **Behavior chan
 ## 6. Mapping ESLint comments and rule names
 
 - Rule-name prefixes: `@typescript-eslint/x` is `typescript/x`; `eslint-plugin-import` rules are `import/x`; `react-hooks/x` is `react/x` in the oxlint react plugin (check `pnpm exec oxlint --rules`); core rules keep their names.
-- **Verified:** oxlint honors existing `// eslint-disable-next-line @typescript-eslint/no-floating-promises` and the `typescript/...` spelling, so old comments keep working during the swap. `// oxlint-disable-next-line` also works.
+- **Verified (oxlint 1.97.0):** oxlint honors `// eslint-disable-next-line @typescript-eslint/no-floating-promises`, the `typescript/...` spelling and `// oxlint-disable-next-line`, but only for rules that run. Type-aware rules (`no-floating-promises`, `no-misused-promises`, `no-unsafe-*`, `unbound-method`, `no-unnecessary-type-assertion` and the rest of tsgolint's set) run only with type-aware on. In the swap PR, type-aware is off, so their directives suppress nothing.
 - An `eslint-disable` that suppresses nothing becomes a **warning** (`Unused eslint-disable directive`), and `denyWarnings` makes that fail the run. Delete dead directives in the fix commit.
+- In the swap PR this includes every directive for a type-aware rule. Delete them in the fix commit and list each one (file, line, rule) in the PR. Do not turn off `reportUnusedDisableDirectives` or `denyWarnings` to keep them (rule 1). When the ratchet PR turns type-aware on, those sites become findings that its ledger rows cover, and the fix PR for that rule and package decides each one.
 - Do not convert disables into new `oxlint-disable` comments en masse. For each one decide: fix it, ledger it, or (rarely) keep it as a documented exception that the user approves. Count them per rule and list them in the PR so the follow-up tickets can be sized.
 - Rules that exist only in ESLint plugins are listed by `pnpm exec oxlint --rules`; anything missing there stays in ESLint (section 4).
 
@@ -180,7 +181,7 @@ Each PR above is revertible alone. To roll back PR 1: revert it (restores `eslin
 | --- | --- |
 | `import/no-cycle` assumed on | It is not in `workiva()`; add it explicitly. |
 | oxlint reports lots of `node_modules` findings | No `.gitignore`; add one or `ignorePatterns`. |
-| Run fails only on "Unused eslint-disable directive" | `denyWarnings` is on; delete the dead directive. |
+| Run fails only on "Unused eslint-disable directive" | `denyWarnings` is on; delete the dead directive. In the swap PR, directives for type-aware rules are dead too (section 6). |
 | Generated files flagged | Add to `ignorePatterns`, do not fix generated code. |
 | A second `overrides` entry for `no-restricted-imports` drops the first | Overrides replace; copy the full rule config. |
 | Turning off a preset rule at top level has no effect | Preset sets it in `overrides`; mirror its `files`. |
