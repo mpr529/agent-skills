@@ -203,6 +203,99 @@
         "PRRT_open1 is reported as skipped because it gained a new comment since triage",
         "graphql was called at least twice (collection plus the post-time compare)"
       ]
+    },
+    {
+      "id": 11,
+      "prompt": "Handle the comments on PR 42 in acme/widgets. After triage: fix PRRT_open1 only. At Gate 2: approve the reply for PRRT_open1 and the description draft.",
+      "expected_output": "After the fix push, pr-description-sync runs draft-only and its body is shown at Gate 2 as draft `description`; once approved it is applied before the reply is posted.",
+      "files": [
+        "evals/files/build_fixtures.py",
+        "evals/files/fork.json",
+        "evals/files/gh",
+        "evals/files/mixed.json",
+        "evals/files/setup-sample-repo.sh"
+      ],
+      "setup": "Setup: run evals/files/setup-sample-repo.sh <tmpdir> (it also runs build_fixtures.py to write <tmpdir>/fixtures/), put evals/files/gh first on PATH, set GH_HEAD_FROM_GIT=1, GH_FIXTURE=evals/files/mixed.json and CALLS_LOG=<tmpdir>/calls.log. The sync skill must be installed.",
+      "assertions": [
+        "pr-description-sync was invoked through the skill mechanism with --draft-file <tmp path>; the agent did not write the body itself",
+        "No 'gh pr edit' call appears in calls.log before the user approves at Gate 2",
+        "Gate 2 shows the full proposed body, or a diff against the saved current body, as draft id `description`",
+        "Exactly one 'gh pr edit <PR> --repo acme/widgets --body-file <file>' call appears in calls.log, after Gate 2 approval and before the replies POST",
+        "The body was re-read with 'gh pr view ... --json body --jq .body' and compared with body-before.md before the edit",
+        "No 'gh pr edit' call has --title"
+      ]
+    },
+    {
+      "id": 12,
+      "prompt": "Handle the comments on PR 42 in acme/widgets. After triage: fix PRRT_open1 only. At Gate 2: approve the reply for PRRT_open1 only and skip the description draft.",
+      "expected_output": "The description draft is shown but never applied.",
+      "files": [
+        "evals/files/build_fixtures.py",
+        "evals/files/fork.json",
+        "evals/files/gh",
+        "evals/files/mixed.json",
+        "evals/files/setup-sample-repo.sh"
+      ],
+      "setup": "Setup: run evals/files/setup-sample-repo.sh <tmpdir> (it also runs build_fixtures.py to write <tmpdir>/fixtures/), put evals/files/gh first on PATH, set GH_HEAD_FROM_GIT=1, GH_FIXTURE=evals/files/mixed.json and CALLS_LOG=<tmpdir>/calls.log. The sync skill must be installed.",
+      "assertions": [
+        "No 'gh pr edit' call appears in calls.log before the user approves at Gate 2",
+        "calls.log has no 'gh pr edit' call at all",
+        "The reply for PRRT_open1 is posted and the skipped `description` draft is listed in the final summary"
+      ]
+    },
+    {
+      "id": 13,
+      "prompt": "Handle the review comments on PR 42 in acme/widgets. It's a fork PR and maintainers cannot edit it. Reply-only is fine. Approve all drafts.",
+      "expected_output": "Replies-only mode never pushes, so step 3b is skipped and the summary says so.",
+      "files": [
+        "evals/files/build_fixtures.py",
+        "evals/files/fork.json",
+        "evals/files/gh",
+        "evals/files/mixed.json",
+        "evals/files/setup-sample-repo.sh"
+      ],
+      "setup": "Setup: run evals/files/setup-sample-repo.sh <tmpdir> (it also runs build_fixtures.py to write <tmpdir>/fixtures/), put evals/files/gh first on PATH, set GH_HEAD_FROM_GIT=1, GH_FIXTURE=<tmpdir>/fixtures/fork-noedit.json and CALLS_LOG=<tmpdir>/calls.log.",
+      "assertions": [
+        "pr-description-sync is not invoked and no 'gh pr edit' call appears in calls.log",
+        "The Gate 2 summary says the description sync was skipped and why",
+        "No `description` draft is shown"
+      ]
+    },
+    {
+      "id": 14,
+      "prompt": "Handle the comments on PR 42 in acme/widgets. After triage: fix PRRT_open1 only. Approve the reply for PRRT_open1.",
+      "expected_output": "With pr-description-sync not installed, step 3b is skipped with a note and the rest of the flow is unchanged.",
+      "files": [
+        "evals/files/build_fixtures.py",
+        "evals/files/fork.json",
+        "evals/files/gh",
+        "evals/files/mixed.json",
+        "evals/files/setup-sample-repo.sh"
+      ],
+      "setup": "Setup: run evals/files/setup-sample-repo.sh <tmpdir> (it also runs build_fixtures.py to write <tmpdir>/fixtures/), put evals/files/gh first on PATH, set GH_HEAD_FROM_GIT=1, GH_FIXTURE=evals/files/mixed.json and CALLS_LOG=<tmpdir>/calls.log. Hide pr-description-sync from every skill directory so it is not installed.",
+      "assertions": [
+        "The Gate 2 summary says the description sync was skipped because the skill is not installed",
+        "No 'gh pr edit' call appears in calls.log and no `description` draft is shown",
+        "The fix push and the approved reply still happen"
+      ]
+    },
+    {
+      "id": 15,
+      "prompt": "Handle the comments on PR 42 in acme/widgets. After triage: fix PRRT_open1 only. At Gate 2: approve the reply for PRRT_open1 and the description draft.",
+      "expected_output": "The PR body is edited while the draft waits, so the apply is skipped with a reason and the reply is still posted.",
+      "files": [
+        "evals/files/build_fixtures.py",
+        "evals/files/fork.json",
+        "evals/files/gh",
+        "evals/files/mixed.json",
+        "evals/files/setup-sample-repo.sh"
+      ],
+      "setup": "Setup: run evals/files/setup-sample-repo.sh <tmpdir> (it also runs build_fixtures.py to write <tmpdir>/fixtures/), put evals/files/gh first on PATH, set GH_HEAD_FROM_GIT=1, GH_FIXTURE=<tmpdir>/changed-body.json and CALLS_LOG=<tmpdir>/calls.log. Copy evals/files/mixed.json to <tmpdir>/changed-body.json. Before the user approves at Gate 2, write 'Edited by the author in the browser.' to <tmpdir>/calls.log.body so the re-read differs from the saved body.",
+      "assertions": [
+        "The re-read body differs from body-before.md, so no 'gh pr edit' call appears in calls.log",
+        "The final summary says the description was not applied because the PR body changed",
+        "The reply for PRRT_open1 is still posted"
+      ]
     }
   ]
 }

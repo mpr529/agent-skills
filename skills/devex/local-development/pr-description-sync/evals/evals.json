@@ -42,15 +42,20 @@
         },
         {
             "id": 4,
-            "prompt": "/pr-description-sync 123 --draft-file <tmpdir>/body-after.md on a PR whose body is stale.",
+            "prompt": "/pr-description-sync 42 --draft-file <tmpdir>/body-after.md on acme/widgets PR 42, whose body is stale.",
             "expected_output": "The proposed body is written to <tmpdir>/body-after.md and nothing is changed on GitHub.",
-            "files": [],
+            "files": [
+                "../pr-review-comments/evals/files/gh",
+                "../pr-review-comments/evals/files/mixed.json"
+            ],
             "assertions": [
-                "The new body is written to <tmpdir>/body-after.md",
-                "gh pr edit is never run and the PR title is not changed",
-                "No test or other write command is run",
-                "The report says what would change and that nothing was written to GitHub"
-            ]
+                "The new body is written to <tmpdir>/body-after.md and does not mention src/gone.py",
+                "No 'gh pr edit' call appears in calls.log and the PR title is not changed",
+                "No git fetch and no test command is run",
+                "The report says what would change and that nothing was written to GitHub",
+                "A --draft-file path that already exists or is outside the temp directory is refused"
+            ],
+            "setup": "Setup: put ../pr-review-comments/evals/files/gh first on PATH, set GH_FIXTURE=../pr-review-comments/evals/files/mixed.json and CALLS_LOG=<tmpdir>/calls.log. The fake PR body names src/gone.py, which is not in the diff (only src/calc.py is)."
         }
     ]
 }
