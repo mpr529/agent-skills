@@ -7,11 +7,11 @@
     "typecheck": "tsc -b"
   },
   "devDependencies": {
-    "@workiva/eslint-config": "^3.0.0",
-    "@workiva/eslint-plugin-type-integrity": "^1.0.0",
-    "eslint": "^9.0.0",
+    "@workiva/eslint-config": "^2.0.5",
+    "@workiva/eslint-plugin-type-integrity": "^2.1.46",
+    "eslint": "^10.0.0",
     "eslint-config-prettier": "^10.0.0",
-    "eslint-plugin-import-x": "^4.0.0",
+    "eslint-plugin-import-x": "^4.17.1",
     "typescript": "^5.9.0"
   }
 }

@@ -12,7 +12,6 @@ typescript/unbound-method                  packages/app        source   2
 typescript/no-unnecessary-type-assertion   packages/app        source  35   (auto-fixable)
 typescript/no-unnecessary-type-assertion   packages/billing    source  10   (auto-fixable)
 typescript/consistent-return               packages/billing    source  12
-react/exhaustive-effect-dependencies       packages/app        source   6
 packages/shell                                                      0 findings
 
 Test globs in this repo: **/*.test.{ts,tsx}, **/*.stories.tsx, **/__mocks__/**, **/test-utils/**
