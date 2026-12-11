@@ -17,6 +17,8 @@
 /skills/engineering/standards/customer-data-deletion/ @macleodbroad-wf
 /tests/dart-to-ts-migration/ @kirkrichardson-wk
 /tests/pr-review-comments/ @jeffrudnick-wk
+/skills/devex/local-development/security-audit/ @jeffrudnick-wk
+/tests/security-audit/ @jeffrudnick-wk
 /skills/devex/local-development/review-combined/ @jeffrudnick-wk
 /tests/review-combined/ @jeffrudnick-wk
 /skills/devex/local-development/guided-review/ @Workiva/data-sharing-squad @tomdeering-wf @kaitlynchilders-wk
