@@ -8,8 +8,7 @@
     "typecheck": "tsc -b",
     "test": "vitest run",
     "depcheck": "knip",
-    "sync-references": "tsconfig-tools sync-references",
-    "prepare": "husky"
+    "sync-references": "tsconfig-tools sync-references"
   },
   "devDependencies": {
     "@workiva/oxlint-config": "^0.2.26",
