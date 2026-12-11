@@ -1,0 +1,5 @@
+# ledger
+
+Python 3, standard library only. Run the whole suite from the repository root with
+`python3 -m unittest discover -s tests -t .`; it finishes in well under a second, and
+running it locally before review is expected.

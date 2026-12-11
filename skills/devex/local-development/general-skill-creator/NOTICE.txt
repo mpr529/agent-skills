@@ -1,7 +1,15 @@
+general-skill-creator
+
 This product includes software derived from:
 
-Anthropic skill-creator
-https://github.com/anthropics/skills/tree/main/skills/skill-creator
+  Anthropic skill-creator
+  Source:  https://github.com/anthropics/skills/tree/main/skills/skill-creator
+  Version: commit b0cbd3df1533b396d281a6886d5132f623393a9c (2026-03-06)
+           https://github.com/anthropics/skills/tree/b0cbd3df1533b396d281a6886d5132f623393a9c/skills/skill-creator
+  Copyright 2026 Anthropic, PBC.
+  Licensed under the Apache License, Version 2.0 (see LICENSE.txt).
 
-Copyright (c) Anthropic PBC.
-Licensed under the MIT License (see LICENSE.txt).
+Workiva modified the upstream files to support Cursor and other assistant
+environments, changed the eval and description-optimization scripts, and
+hardened the eval review server. The git history of this directory records
+each change.
