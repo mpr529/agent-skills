@@ -1,7 +1,20 @@
 diff --git a/retry/client.go b/retry/client.go
+index 2f4a0d4..33250de 100644
 --- a/retry/client.go
 +++ b/retry/client.go
-@@ -10,3 +10,13 @@ type Client struct{ HTTP *http.Client }
+@@ -3,12 +3,23 @@ package retry
+ 
+ import (
+ 	"net/http"
++	"time"
+ )
+ 
+-// Client sends requests through HTTP.
++// Client sends requests through HTTP, retrying idempotent requests on 5xx.
+ type Client struct{ HTTP *http.Client }
+ 
+-// Do sends req once.
++// Do sends req, retrying up to three times while the server answers 5xx.
  func (c *Client) Do(req *http.Request) (*http.Response, error) {
 -	return c.HTTP.Do(req)
 +	var resp *http.Response
@@ -17,10 +30,12 @@ diff --git a/retry/client.go b/retry/client.go
 +	return resp, err
  }
 diff --git a/retry/client_test.go b/retry/client_test.go
+index 7b39438..15aa4b1 100644
 --- a/retry/client_test.go
 +++ b/retry/client_test.go
-@@ -20,2 +20,6 @@ func TestDo(t *testing.T) {
- 	// existing happy-path test
+@@ -17,3 +17,7 @@ func TestDo(t *testing.T) {
+ 		t.Fatalf("got %v, %v", resp, err)
+ 	}
  }
 +
 +func TestDoRetries5xx(t *testing.T) {

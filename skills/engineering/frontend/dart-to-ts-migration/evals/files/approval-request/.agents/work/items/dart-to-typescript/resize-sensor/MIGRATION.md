@@ -161,11 +161,9 @@ invalidates it. Unrelated repairs stay outside campaign slices.
 
 ## Approval
 
-A named human approves this plan by running
-`scripts/approve_dart_to_ts_plan.py` with their identity. That command writes
-`plan_status`, `plan_revision`, and the approval identity and date, so the
-approval commit belongs to the person who made the decision. Never edit those
-fields by hand, and never treat a comment as approval.
+A named human approves this plan, in the conversation with the agent or by
+running `scripts/approve_dart_to_ts_plan.py` themselves. Only that command
+writes `plan_status`, `plan_revision`, and the approval identity and date.
 
 The command refuses a plan that is not ready. The working tree must be clean,
 `REVIEW.md` must describe this plan with no open findings, the modernization

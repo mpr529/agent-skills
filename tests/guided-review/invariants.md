@@ -102,7 +102,10 @@ at step 4. *Why:* the file invited the orchestrator to read 17.6KB to use 3.2KB 
 
 **A6. Every file in the skill directory appears in `SKILL.md`'s layer table, and every file
 named in that table exists.** *Why:* the table is how a reader knows a file exists at all; a
-file absent from it is a file that never gets read.
+file absent from it is a file that never gets read. **Supporting markdown lives in `references/`**
+(aspect files in `references/aspects/`); the only markdown elsewhere is `SKILL.md`, the editor files
+(`AGENTS.md`, `CLAUDE.md`) and eval fixtures under `evals/files/`, so a listed file that sits in the wrong
+place fails too (`setup.md` moved back beside `SKILL.md`; review of #259).
 *MUST · Principle: P8 · Method: M2 · Check: auto*
 
 **A7. Every link resolves — the file and the anchor, including a same-file `#fragment`.**
@@ -315,6 +318,10 @@ orchestrator-inferred routing or scope waits for a one-line invoker confirmation
 before dispatch; an explicit invoker route is not re-confirmed unless
 `selected-aspect` vs `scoped` is ambiguous. A CR inclusion enters the brief
 without creating a CR plan gate; QA and SR inclusions enter their editable tables.
+**The stop shows the range between the two commits as shas** (`main · b655217...1dcb686`), taken from the
+summary read `setup.md` prints (`range`). A branch name and a head sha were reported as the range in
+all three eval-1 runs of the first benchmark: the clause sat in a list of seven things to show, with
+no example, and the summary read printed neither sha. `check.py` pins both sentences.
 *MUST · Principle: P23, P4 · Method: M10 · Check: auto*
 
 **B12. Gate 2 keeps an inquiry lane open until the invoker posts or ends the pass.** After the
@@ -839,7 +846,19 @@ index of whatever checkout the shell is in, which is the wrong-tree read
 publicly as "Reviewing now at  —". Setup now writes `state.env` beside `pr.json`; later
 commands source it (appending with `>>`), and the claim-comment recipes and each aspect's pinned reads add `: "${REVIEWED:?}"` -- the commands where an empty value is silent; `assemble` already rejects an empty `--commit-id`. **Every pinned read is written `"${REVIEWED}:path"`**: zsh reads `"$REVIEWED:path"` as a modifier. Each aspect's pinned-read warning says the same and returns a
 `## QUESTION` when `git rev-parse --verify "$REVIEWED^{commit}"` fails. `check.py` fails if a
-claim recipe prints `$REVIEWED` unguarded. *Why:* post-merge audit of #234 (2026-11-13).
+claim recipe prints `$REVIEWED` unguarded. **The pinned-diff recipes follow the same rule**:
+every fenced `gh api .../compare/...` block sources `state.env` and guards each of `$BASE`,
+`$REVIEWED` and `$POST_COMMIT` it reads, and `check.py` fails if one lacks either the sourcing or
+the guarding. **A defaulted read, `${POST_COMMIT:-$REVIEWED}`, counts as guarded** because it falls back to
+`$REVIEWED`, which the same recipe guards; `check.py` skips a `:-` read on purpose, so the exemption is
+not an oversight. A bare `$POST_COMMIT` has no fallback and needs its own `:?`. Auto mode appends `POST_COMMIT` to `state.env` when it sets or moves it, because it
+is the one pinned sha setup does not write. With both
+empty the call asks for `compare/...`, the diff comes back empty, and `check-anchors` then
+rejects every anchor, which reads as a pass of bad anchors rather than as a lost variable.
+*Why:* post-merge audit of #234 (2026-11-13); the compare half is from the eval harness's iteration 1, where an eval-10 run requested
+`compare/...` with both shas empty because no compare recipe sourced `state.env` or guarded. That run's
+outputs were overwritten by a rerun, so the shape is recorded in the benchmark's notes rather than
+reproduced.
 Nothing downstream fails when the variable is empty
 ([M4](editing.md#m4-silent-success-is-the-failure-mode-to-design-against)), so the guard is
 what makes the absence loud.
@@ -1303,6 +1322,16 @@ in a hook, or anywhere that gates a merge. `Check: manual` because `test_check.p
 it from outside `check.py`, which cannot assert about its own skip.
 *MUST · Principle: — · Method: M4 · Check: manual*
 
+**G11. The eval harness answers every `gh` command the skill's recipes write, and records every
+write.** *Why:* the evals under `evals/` run the real skill against a fake `gh`
+(`tests/guided-review/evals/gh_stub.py`). A recipe the stub cannot answer fails setup for a reason
+that has nothing to do with the skill, and the benchmark then reads as a skill regression.
+`test_eval_harness.py` extracts every `gh` command from the skill's markdown, requires the stub to
+route each one, and requires every read to be answered on `pr-123`. Its first run found that the
+pinned anchor diff (`compare` with the `.diff` media type) came back as JSON. `Check: manual`
+because it is enforced from outside `check.py`, like G10.
+*MUST · Principle: — · Method: M4 · Check: manual*
+
 ---
 
 ## Not yet covered
@@ -1312,8 +1341,10 @@ Honest gaps, so nobody reads a green run as more than it is:
 - **A3 and A2 are only spot-checked.** Whether a *newly added* rule sits where its executing
   layer reads it cannot be grepped. This is the single highest-value thing a Tier 2 rubric
   eval would add.
-- **Nothing tests behavior.** Every check here reads the skill's text. None of them run it.
-  A rule can be present, well-placed, and still not fire.
+- **Nothing in CI tests behavior.** Every check here reads the skill's text. The evals in
+  `evals/evals.json` do run it, through `tests/guided-review/evals/run.py`, but by hand and at a
+  cost, so a rule can be present, well-placed and green here and still not fire. The last
+  benchmark is in `tests/guided-review/evals/results/`, and it is only as current as its date.
 - **The auto-mode model's naming rule is not fail-closed.** `_aspects_named_by_invoker`
   treats `QA is flaky so ignore it`, `skip QA and SR`, `security review not needed`,
   `QA+1 is already given` and `review PR 1 for CR-9052` as naming the aspect set, so the model
