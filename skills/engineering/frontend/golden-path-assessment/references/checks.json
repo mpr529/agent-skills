@@ -95,13 +95,13 @@
     },
     {
       "id": "dev-engines",
-      "title": "package.json devEngines pins node and pnpm",
+      "title": "package.json devEngines pins node and an exact pnpm version",
       "ring": "adopt",
       "applies_to": [
         "root"
       ],
       "pr_group": "2-toolchain",
-      "fix": "Add devEngines.runtime and devEngines.packageManager; retire .nvmrc / .tool-versions."
+      "fix": "Add devEngines.runtime (node) and devEngines.packageManager (pnpm, exact version, no range). Sources: radar patterns/package-json-devEngines (Adopt), ADR 24 (devEngines.packageManager recommended, exact pin). ADR 13 still names .nvmrc canonical and predates devEngines, so .nvmrc is not penalised."
     },
     {
       "id": "node-version",

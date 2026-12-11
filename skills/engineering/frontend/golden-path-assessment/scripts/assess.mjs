@@ -70,9 +70,15 @@ const detect = {
   },
   "dev-engines": () => {
     const d = rootPkg.devEngines;
-    const legacy = [".nvmrc", ".tool-versions"].filter(has);
-    if (d?.runtime && d?.packageManager) return legacy.length ? R("behind", `devEngines set; remove ${legacy.join(", ")}`) : R("aligned", "runtime + packageManager");
-    return R(rootPkg.engines || rootPkg.packageManager || legacy.length ? "behind" : "missing", `legacy: ${[...legacy, rootPkg.engines && "engines", rootPkg.packageManager && "packageManager"].filter(Boolean).join(", ") || "none"}`);
+    const pm = d?.packageManager;
+    const exact = /^\d+\.\d+\.\d+/.test(pm?.version ?? "");
+    if (d?.runtime && pm?.name === "pnpm" && exact) {
+      // ADR 13 (2026-01) still lists .nvmrc as canonical; radar and ADR 24 prefer devEngines. Not penalised either way.
+      const legacy = [".nvmrc", ".tool-versions"].filter(has);
+      return R("aligned", `devEngines runtime + pnpm@${pm.version}${legacy.length ? ` (also ${legacy.join(", ")})` : ""}`);
+    }
+    if (d?.runtime && pm) return R("behind", `devEngines.packageManager must be pnpm with an exact version (ADR 24); got ${pm.name}@${pm.version ?? "unset"}`);
+    return R(rootPkg.engines || rootPkg.packageManager || has(".nvmrc") ? "behind" : "missing", `legacy only: ${[has(".nvmrc") && ".nvmrc", rootPkg.engines && "engines", rootPkg.packageManager && "packageManager"].filter(Boolean).join(", ") || "none"}`);
   },
   "node-version": () => versionCheck(major(rootPkg.devEngines?.runtime?.version ?? rootPkg.engines?.node), T.node),
   renovate: () => {
