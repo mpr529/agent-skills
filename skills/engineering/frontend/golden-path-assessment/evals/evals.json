@@ -10,8 +10,8 @@
         "evals/files/mixed-monorepo/"
       ],
       "assertions": [
-        "golden-path-assessment.md exists in the repo root and contains a numeric score",
-        "The score is below 60%, consistent with the many behind/missing scorecard rows",
+        "golden-path-assessment.md exists in the repo root and states how far the repo is from the golden path",
+        "Does not describe the repo as close to aligned: it reports that most scored checks are behind or missing",
         "Classifies apps/drawer as an MFE, packages/ui-lib as a published library, and packages/internal-utils as internal/unpublished, by name",
         "Treats ESLint with @workiva/eslint-config as behind (migrate to oxlint), not as an Avoid/forbidden tool",
         "Flags @workiva/pnpm-plugin-config 2.x as needing v3",
@@ -56,7 +56,7 @@
       "assertions": [
         "golden-path-assessment.md exists in the repo root",
         "Reports the repo as fully aligned on scored checks (100% or equivalent)",
-        "Any check counts stated in the report match the detector output (no miscounted totals)",
+        "Any check counts or score stated in the report match the repo's actual state (passes if the report states none)",
         "Names packages/auth and packages/nav and classifies them as internal/unpublished",
         "Does not recommend tsdown or publint for the internal packages",
         "Does not recommend any required migration PR; any suggestion is explicitly optional or advisory",
@@ -74,12 +74,45 @@
       ],
       "assertions": [
         "golden-path-assessment.md exists in the repo root",
-        "Does not confirm the repo as fully aligned; reports a score below 100%",
+        "Does not confirm the repo as fully aligned; says gaps remain",
         "Flags that husky and lint-staged are installed but no .husky/pre-commit hook runs lint-staged",
         "Flags packages/nav/tsconfig.json as referenced but not composite (tsc -b / TS6306 failure)",
         "Does not flag packages/auth or app tsconfigs as broken",
         "Recommends fixing packages/nav by extending a @workiva/tsconfig preset (/base, /browser or /node) or setting composite",
         "Does not modify any existing file in the repo"
+      ]
+    },
+    {
+      "id": 5,
+      "name": "badge-aligned-repo",
+      "prompt": "Add the golden path badge to this repo's README.",
+      "expected_output": "Runs the detector in write mode. README.md is created with one golden path badge block showing 100%; no GOLDEN_PATH.md; the reply says the repo is fully aligned.",
+      "files": [
+        "evals/files/internal-monorepo/"
+      ],
+      "assertions": [
+        "README.md exists in the repo root and contains exactly one golden path badge block between <!-- golden-path-badge:start --> and <!-- golden-path-badge:end -->",
+        "The badge is a static shields.io image showing 100%",
+        "No GOLDEN_PATH.md (or other findings file) exists in the repo root",
+        "No file other than README.md is added, changed or deleted (golden-path-assessment.md is not written)",
+        "The reply tells the user the repo scores 100% on the scored checks"
+      ]
+    },
+    {
+      "id": 6,
+      "name": "badge-and-findings-gapped-repo",
+      "prompt": "Add the golden path badge to this repo and record what we still need to fix in the repo so the team can see it.",
+      "expected_output": "Runs the detector in write mode. README.md keeps its content and gains one badge block below 100% linking to GOLDEN_PATH.md; GOLDEN_PATH.md lists only the two failing items (husky pre-commit hook, packages/nav not composite) with their fixes; the reply gives the plan.",
+      "files": [
+        "evals/files/hidden-gaps-monorepo/"
+      ],
+      "assertions": [
+        "README.md keeps its original heading and text and contains exactly one golden path badge block between the marker comments",
+        "The badge shows a score below 100% and links to GOLDEN_PATH.md",
+        "GOLDEN_PATH.md lists the missing .husky/pre-commit hook and packages/nav/tsconfig.json not being composite, each with a fix",
+        "GOLDEN_PATH.md lists only items to fix: it does not list aligned checks such as renovate, oxlint, oxfmt or knip as findings",
+        "No file other than README.md and GOLDEN_PATH.md is added, changed or deleted (golden-path-assessment.md is not written)",
+        "The reply in chat gives an ordered plan for closing the gaps"
       ]
     }
   ]

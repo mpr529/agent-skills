@@ -1,16 +1,20 @@
 {
   "metadata": {
     "skill_name": "golden-path-assessment",
-    "skill_path": "<path/to/skill>",
-    "executor_model": "<model-name>",
-    "analyzer_model": "<model-name>",
+    "skill_path": "skills/engineering/frontend/golden-path-assessment",
+    "executor_model": "Claude Code CLI default model (claude -p)",
+    "analyzer_model": "Claude Code CLI default model (claude -p)",
     "timestamp": "2026-12-11T22:15:30Z",
     "evals_run": [
       1,
       2,
       3
     ],
-    "runs_per_configuration": 3
+    "runs_per_configuration": {
+      "with_skill": 1,
+      "without_skill": 1
+    },
+    "fixture_note": "Fixtures before commit 635490b had husky `prepare` scripts; later fixtures do not."
   },
   "runs": [
     {

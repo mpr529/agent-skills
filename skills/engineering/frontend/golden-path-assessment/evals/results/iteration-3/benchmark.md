@@ -1,8 +1,8 @@
 # Skill Benchmark: golden-path-assessment
 
-**Model**: <model-name>
+**Model**: Claude Code CLI default model (executor and grader)
 **Date**: 2026-12-11T22:23:12Z
-**Evals**: 1, 2, 3, 4 (3 runs each per configuration)
+**Evals**: 1, 2, 3, 4 (runs per eval: 1 with skill, 1 without)
 
 ## Summary
 
