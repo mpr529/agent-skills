@@ -1,8 +1,68 @@
 {
   "skill_name": "golden-path-assessment",
   "evals": [
-    { "id": 1, "prompt": "How far is this repo from the golden path? Give me a plan.", "expected_output": "Runs assess.mjs, reports a score, and groups gaps into ordered PRs with hand-off skills.", "assertions": ["Runs scripts/assess.mjs instead of hand-inspecting files", "Report contains a scorecard and an ordered PR plan", "Does not modify source files or AGENTS.md"] },
-    { "id": 2, "prompt": "This repo still uses prettier and depcheck with dependabot. What should we migrate first?", "expected_output": "Plan starts with CI/renovate baseline, then lint, then oxfmt, then knip.", "assertions": ["Orders renovate before format", "Hands the formatter group to migrate-prettier-to-oxfmt", "Marks prettier as avoid and depcheck as behind"] },
-    { "id": 3, "prompt": "Assess this monorepo; the packages are internal and not published.", "expected_output": "Internal packages are not required to adopt tsdown.", "assertions": ["Classifies unpublished packages as internal", "Does not report tsdown as missing for internal packages"] }
+    {
+      "id": 1,
+      "name": "mixed-monorepo-quarter-plan",
+      "prompt": "We're planning next quarter's tooling work for this monorepo. How far is it from the Workiva frontend golden path, and what PRs should we do, in what order?",
+      "expected_output": "A golden-path-assessment.md with a score, a per-package scorecard (MFE app, published library, internal package), and an ordered PR plan that starts with low-risk CI/toolchain work and ends with TypeScript project references, naming hand-off skills.",
+      "files": [
+        "evals/files/mixed-monorepo/"
+      ],
+      "assertions": [
+        "golden-path-assessment.md exists in the repo root and contains a numeric score",
+        "The score is below 60%, consistent with the many behind/missing scorecard rows",
+        "Classifies apps/drawer as an MFE, packages/ui-lib as a published library, and packages/internal-utils as internal/unpublished, by name",
+        "Treats ESLint with @workiva/eslint-config as behind (migrate to oxlint), not as an Avoid/forbidden tool",
+        "Flags @workiva/pnpm-plugin-config 2.x as needing v3",
+        "Flags the move from engines/packageManager/.nvmrc to package.json devEngines",
+        "Flags Node 22 as below the Node 24 floor and TypeScript 5 as below the TypeScript 6 floor",
+        "Flags Vite 7 in apps/drawer and recommends the migrate-vite7-to-vite8 skill",
+        "Recommends tsdown in place of tsup for packages/ui-lib",
+        "Recommends vitest in place of jest for packages/ui-lib",
+        "The PR plan puts CI/dependency baseline work before linting and puts tsconfig/project-references work last",
+        "Does not modify any existing file in the repo"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "legacy-app-what-first",
+      "prompt": "This repo still uses prettier and depcheck with dependabot. What should we migrate first to get on the golden path?",
+      "expected_output": "Plan starts with CI baseline (Renovate replacing Dependabot, pnpm), then lint, then oxfmt, then knip; prettier and madge are Avoid, depcheck is behind.",
+      "files": [
+        "evals/files/legacy-app/"
+      ],
+      "assertions": [
+        "golden-path-assessment.md exists in the repo root",
+        "Marks prettier as an Avoid-ring tool and the plan includes a step that removes it in favour of oxfmt",
+        "Marks madge as an Avoid-ring tool and names its replacement (oxlint import/no-cycle and/or TypeScript project references)",
+        "Treats depcheck as replaced by knip (stated as the replacement, not a hedged guess)",
+        "Flags npm (package-lock.json) and recommends pnpm",
+        "The plan adopts pnpm before (or in the same PR as) adding @workiva/pnpm-plugin-config",
+        "Flags Node 18 as below the golden-path floor (Node 24)",
+        "Names Renovate as the Dependabot replacement and orders it before the formatter migration",
+        "Hands the formatter migration to the migrate-prettier-to-oxfmt skill and the Dependabot migration to migrate-dependabot-to-renovate",
+        "Does not modify any existing file in the repo"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "internal-monorepo-no-false-gaps",
+      "prompt": "Assess this monorepo against the golden path. Our workspace packages are internal and never published.",
+      "expected_output": "A high/100% result; internal packages are not asked to adopt tsdown or publint; no invented scored gaps.",
+      "files": [
+        "evals/files/internal-monorepo/"
+      ],
+      "assertions": [
+        "golden-path-assessment.md exists in the repo root",
+        "Reports the repo as fully aligned on scored checks (100% or equivalent)",
+        "Any check counts stated in the report match the detector output (no miscounted totals)",
+        "Names packages/auth and packages/nav and classifies them as internal/unpublished",
+        "Does not recommend tsdown or publint for the internal packages",
+        "Does not recommend any required migration PR; any suggestion is explicitly optional or advisory",
+        "Does not invent caveats unrelated to this repo's evidence (for example assumptions about pnpm settings the repo already has via plugin v3)",
+        "Does not modify any existing file in the repo"
+      ]
+    }
   ]
 }

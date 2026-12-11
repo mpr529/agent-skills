@@ -146,10 +146,13 @@ const weight = { adopt: 3, trial: 1, avoid: 3, convention: 1 };
 const scored = results.filter((r) => r.ring === "adopt" || r.ring === "avoid");
 const earned = scored.filter((r) => r.status === "aligned").reduce((s, r) => s + weight[r.ring], 0);
 const total = scored.reduce((s, r) => s + weight[r.ring], 0);
-const report = { repo: root, assessed: new Date().toISOString().slice(0, 10), targets_as_of: T.as_of, packages: packages.map((p) => ({ dir: p.dir, kind: p.kind })), score: total ? Math.round((100 * earned) / total) : null, results };
+const advisory = results.filter((r) => !(r.ring === "adopt" || r.ring === "avoid"));
+const counts = { scored_aligned: scored.filter((r) => r.status === "aligned").length, scored_total: scored.length, advisory_open: advisory.filter((r) => r.status !== "aligned").length, advisory_total: advisory.length };
+const report = { repo: root, counts, assessed: new Date().toISOString().slice(0, 10), targets_as_of: T.as_of, packages: packages.map((p) => ({ dir: p.dir, kind: p.kind })), score: total ? Math.round((100 * earned) / total) : null, results };
 
 if (asJson) { console.log(JSON.stringify(report, null, 2)); process.exit(0); }
 console.log(`Golden path score: ${report.score}% (targets as of ${T.as_of})`);
+console.log(`Scored: ${counts.scored_aligned}/${counts.scored_total} aligned. Advisory: ${counts.advisory_open} of ${counts.advisory_total} open.`);
 console.log(`Packages: ${report.packages.map((p) => `${p.dir} [${p.kind}]`).join(", ")}\n`);
 const mark = { aligned: "OK ", behind: "BEH", missing: "MIS", avoid: "AVD" };
 for (const r of results) console.log(`${mark[r.status]} ${r.pr_group.padEnd(18)} ${r.id}${r.package === "." ? "" : ` (${r.package})`} - ${r.evidence}`);

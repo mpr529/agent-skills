@@ -80,8 +80,8 @@
       "applies_to": [
         "root"
       ],
-      "pr_group": "2-toolchain",
-      "fix": "Adopt pnpm; delete package-lock.json / yarn.lock; commit pnpm-lock.yaml."
+      "pr_group": "1-ci-baseline",
+      "fix": "Adopt pnpm first (delete package-lock.json / yarn.lock, commit pnpm-lock.yaml); @workiva/pnpm-plugin-config and the other pnpm checks depend on it."
     },
     {
       "id": "pnpm-version",
@@ -323,7 +323,7 @@
         "root"
       ],
       "pr_group": "2-toolchain",
-      "fix": "Remove: prettier, biome, madge, vite+, typescript 7, dev containers."
+      "fix": "Remove each Avoid-ring tool and use its replacement: prettier -> oxfmt (migrate-prettier-to-oxfmt); biome -> oxlint + oxfmt; madge -> oxlint import/no-cycle (file cycles) and TypeScript project references (package cycles), per radar madge.md; vite+ -> vite; TypeScript 7 -> stay on 6; dev containers -> local pnpm + devEngines."
     }
   ],
   "_comment_rings": "ring \"convention\" = observed in all three Workiva reference repos (reference_mfe_ts, reference_library_ts, reference_app_tanstack_start) but not on the radar. Advisory, never scored."

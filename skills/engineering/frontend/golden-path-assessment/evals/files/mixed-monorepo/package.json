@@ -1,0 +1,22 @@
+{
+  "name": "acme-monorepo",
+  "private": true,
+  "scripts": {
+    "format": "oxfmt",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "prepare": "husky"
+  },
+  "devDependencies": {
+    "@workiva/eslint-config": "^3.2.0",
+    "eslint": "^9.30.0",
+    "husky": "^9.1.7",
+    "lint-staged": "^16.1.0",
+    "oxfmt": "^0.80.0",
+    "typescript": "^5.9.2",
+    "vitest": "^4.0.0"
+  },
+  "engines": { "node": "^22.0.0" },
+  "packageManager": "pnpm@11.2.0"
+}
