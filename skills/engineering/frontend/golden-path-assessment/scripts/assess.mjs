@@ -46,12 +46,13 @@ const packages = [".", ...findPackages(root)].map((dir) => {
   const pkg = readJson(join(dir, "package.json")) ?? {};
   const deps = { ...pkg.dependencies, ...pkg.devDependencies };
   const exists = (f) => has(join(dir, f));
-  // "library" means published to a registry; unpublished workspace packages are "internal".
+  // "library" means published to a registry; private and unpublished workspace packages are "internal".
+  const published = !pkg.private && (pkg.publishConfig || pkg.files);
   const isWorkspaceRoot = dir === "." && (pkg.workspaces || workspaceYaml.includes("packages:")) && !exists("src") && !exists("vite.config.ts");
   const kind = isWorkspaceRoot ? "root"
     : deps["@tanstack/react-start"] ? "tanstack-start"
     : exists("manifest.yaml") || deps["@workiva/microfrontend"] ? "mfe"
-    : deps.tsdown || deps.publint || exists("tsdown.config.ts") || (pkg.publishConfig && !pkg.private) ? "library"
+    : published ? "library"
     : pkg.exports || pkg.main ? "internal" : "app";
   return { dir, pkg, deps, kind };
 });
@@ -94,7 +95,10 @@ const detect = {
     if (d?.runtime && pm) return R("behind", `devEngines.packageManager must be pnpm with an exact version (ADR 24); got ${pm.name}@${pm.version ?? "unset"}`);
     return R(rootPkg.engines || rootPkg.packageManager || has(".nvmrc") ? "behind" : "missing", `legacy only: ${[has(".nvmrc") && ".nvmrc", rootPkg.engines && "engines", rootPkg.packageManager && "packageManager"].filter(Boolean).join(", ") || "none"}`);
   },
-  "node-version": () => versionCheck(major(rootPkg.devEngines?.runtime?.version ?? rootPkg.engines?.node), T.node),
+  "node-version": () => {
+    const legacy = read(".nvmrc")?.trim() || read(".tool-versions")?.match(/^nodejs\s+(\S+)/m)?.[1];
+    return versionCheck(major(rootPkg.devEngines?.runtime?.version ?? rootPkg.engines?.node ?? legacy), T.node);
+  },
   renovate: () => {
     const f = ["renovate.json", "renovate.json5", ".github/renovate.json", ".github/renovate.json5", ".renovaterc"].find(has);
     const dependabot = has(".github/dependabot.yml") || has(".github/dependabot.yaml");
@@ -137,13 +141,29 @@ const detect = {
     const walk = (dir, depth) => {
       if (depth > 4) return;
       for (const name of readdirSync(join(root, dir))) {
-        if (["node_modules", ".git", "dist"].includes(name)) continue;
+        if (["node_modules", ".git", "dist", ".worktrees"].includes(name)) continue;
         const rel = join(dir, name);
         if (statSync(join(root, rel)).isDirectory()) walk(rel, depth + 1);
         else if (/^tsconfig.*\.json$/.test(name)) configs.push(rel);
       }
     };
     walk(".", 0);
+    // Follows relative extends chains; a later extends entry and the config's own compilerOptions win.
+    const compositeOf = (file, seen = new Set()) => {
+      const cfg = readJsonc(file);
+      if (!cfg || seen.has(file)) return undefined;
+      seen.add(file);
+      let value;
+      for (const e of [].concat(cfg.extends ?? [])) {
+        if (presets.test(e)) value = true;
+        else if (e.startsWith(".")) {
+          const base = join(file, "..", e.endsWith(".json") ? e : `${e}.json`);
+          const v = compositeOf(base, seen);
+          if (v !== undefined) value = v;
+        }
+      }
+      return cfg.compilerOptions?.composite ?? value;
+    };
     const withRefs = configs.filter((f) => readJsonc(f)?.references?.length);
     if (!withRefs.length) return R("missing", "no references");
     const problems = [];
@@ -156,7 +176,7 @@ const detect = {
       const badExt = ext.filter((e) => e.startsWith("@workiva/tsconfig") && !presets.test(e));
       if (badExt.length) problems.push(`${target} extends ${badExt.join(", ")}, which @workiva/tsconfig does not export (use /base, /browser or /node)`);
       const solution = Array.isArray(cfg.files) && cfg.files.length === 0 && cfg.references?.length;
-      const composite = cfg.compilerOptions?.composite === true || ext.some((e) => presets.test(e)) || ext.some((e) => e.startsWith("."));
+      const composite = compositeOf(target) === true;
       if (!solution && !composite) problems.push(`${target} is referenced but not composite, so tsc -b fails (TS6306)`);
     }
     if (problems.length) return R("behind", [...new Set(problems)].join("; "));

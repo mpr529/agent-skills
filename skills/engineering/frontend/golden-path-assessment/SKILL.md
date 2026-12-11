@@ -24,7 +24,7 @@ Assess, then plan. Never edit the target repo's source in this skill.
    node <skill-dir>/scripts/assess.mjs . --json > /tmp/golden-path.json
    ```
 
-   It classifies every package (`root`, `mfe`, `library` = published, `internal` = unpublished workspace package, `app`) and returns one result per check with `status` (`aligned`, `behind`, `missing`, `avoid`) and `evidence`. Trust these results; do not re-derive them by hand.
+   It classifies every package (`root`, `mfe`, `library` = published (not `private`, with `publishConfig` or `files`), `internal` = private or unpublished workspace package, `app`) and returns one result per check with `status` (`aligned`, `behind`, `missing`, `avoid`) and `evidence`. Trust these results; do not re-derive them by hand.
 2. **Verify freshness.** Read `references/checks.json` `radar.last_reviewed` and `targets.as_of`. If older than 30 days, refresh before reporting:
    - Rings: `Workiva/frontend-radar`, `source/radar/*.md` (`ring:` in the frontmatter).
    - Versions: the FEDX Ecosystem Adoption Sourcegraph insights dashboard.
