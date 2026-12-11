@@ -37,7 +37,7 @@ Assess, then plan. Never edit the target repo's source in this skill. The only f
 ## Report format
 
 - **Score**: the detector's percent and its `Scored:` / `Advisory:` counts, copied as printed, plus the targets date. Adopt and Avoid checks are scored; Trial and convention checks are advisory and never lower the score. Do not recount rows yourself.
-- **Scorecard**: table of check, package, status, evidence.
+- **Scorecard**: table of check, package, scored or advisory (`ring` adopt or avoid is scored; anything else is advisory), status, evidence. The scored rows must add up to the `Scored:` total.
 - **Plan**: ordered PRs as described in step 4.
 - **Needs a human decision**: repo-specific overrides, ambiguous evidence, and scope calls the detector cannot make (for example whether a webpack-to-Vite move fits this quarter). Only list what this repo's evidence raises; do not carry over caveats from other repos.
 - **Not assessed**: what the detector has no coverage for: CI workflow content beyond the gha-ts and security-scanner checks, intl, Dart interop, Playwright and other end-to-end setup.
