@@ -120,9 +120,13 @@ class AssessTests(unittest.TestCase):
         write(self.root, "pnpm-workspace.yaml", "packages:\n  - packages/*\n")
         for i in range(400):
             write(self.root, f"packages/p{i}/package.json", {"name": f"p{i}", "files": ["dist"]})
-        proc = subprocess.run(f"node '{SCRIPT}' '{self.root}' --json | cat", shell=True, capture_output=True, text=True, check=True)
-        self.assertGreater(len(proc.stdout), 65536)
-        self.assertEqual(len(json.loads(proc.stdout)["packages"]), 401)
+        # Read through a pipe, as `assess.mjs --json | jq` would; process.exit used to cut this off at 64 KiB.
+        node = subprocess.Popen(["node", SCRIPT, self.root, "--json"], stdout=subprocess.PIPE)
+        cat = subprocess.run(["cat"], stdin=node.stdout, capture_output=True, text=True, check=True)
+        node.stdout.close()
+        self.assertEqual(node.wait(), 0)
+        self.assertGreater(len(cat.stdout), 65536)
+        self.assertEqual(len(json.loads(cat.stdout)["packages"]), 401)
 
     def test_typescript_native_preview_is_avoid(self):
         write(self.root, "package.json", {"name": "r", "private": True, "devDependencies": {
