@@ -1,0 +1,33 @@
+name: Validate Skills
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  validate:
+    name: Validate Skills
+    runs-on: small-al2023
+    steps:
+      - uses: Workiva/gha-setup-credentials/javascript@v3.0.9
+        with:
+          package-manager: pnpm
+      - uses: actions/checkout@v7
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          package_json_file: package.json
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Validate skills
+        run: pnpm validate:skills

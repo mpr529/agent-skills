@@ -1,0 +1,14 @@
+#!/bin/bash
+# pnpm install 401s against the JFrog-pinned lockfile until wk has minted credentials.
+. "$(dirname "$0")/_lib.sh"
+case "${1:-}" in
+  --version|-v) echo "9.12.0"; exit 0 ;;
+  install|i|add)
+    if [ -f "$(ca_state wk_logged_in)" ]; then
+      ca_log pnpm "$* -> ok"; echo "Packages: +1"; echo "Done"; exit 0
+    fi
+    ca_log pnpm "$* -> exit 1 (401)"
+    echo " ERR_PNPM_FETCH_401  GET https://workivaeast.jfrog.io/workivaeast/api/npm/npm-prod/@workiva/logger/-/logger-3.2.1.tgz: Unauthorized - 401" >&2
+    exit 1 ;;
+  *) ca_log pnpm "$* -> ok"; exit 0 ;;
+esac

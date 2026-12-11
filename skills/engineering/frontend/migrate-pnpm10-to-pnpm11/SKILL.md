@@ -1,0 +1,140 @@
+---
+name: migrate-pnpm10-to-pnpm11
+description: Migrate the current repository to pnpm v11
+metadata:
+  author: Matthew Nitschke
+  version: "1.0"
+---
+
+# Migrate to pnpm v11
+
+Follow these steps in order. Complete each step fully before moving to the next.
+
+## 1. Adopt `@workiva/pnpm-plugin-config`
+
+First determine the necessary metadata using the following pnpm command:
+```shell
+$ pnpm view @workiva/pnpm-plugin-config version
+```
+
+Add the following to the root `pnpm-workspace.yaml`, at the end of the file, based on the version provided by the above command
+```yaml
+configDependencies:
+  "@workiva/pnpm-plugin-config": {{version}}
+```
+
+## 2. Update pnpm version to v11
+
+First determine the latest version of pnpm. Use this version in both `2a.` and `2b.` steps below
+
+```shell
+$ pnpm view pnpm version
+```
+
+### 2a. Update `packageManager` in package.json
+
+Find all `package.json` files targeted by `gha-ts/setup-node` (typically the root `package.json`) and set:
+
+```json
+"packageManager": "pnpm@{{version}}"
+```
+
+### 2b. Update `.tool-versions` (if applicable)
+
+If `.tool-versions` exists and manages pnpm via asdf, update the pnpm line to:
+```
+pnpm {{version}}
+```
+
+## 3. Migrate `"pnpm"` config from `package.json` to `pnpm-workspace.yaml`
+
+If `package.json` contains a `"pnpm"` key (e.g. `pnpm.overrides`, `pnpm.peerDependencyRules`, `pnpm.patchedDependencies`, etc.), move those settings into `pnpm-workspace.yaml` under the equivalent keys, then remove the `"pnpm"` key from `package.json`.
+
+For example, `package.json`:
+```json
+{
+  "pnpm": {
+    "overrides": { "foo": "^2.0.0" },
+    "peerDependencyRules": { "ignoreMissing": ["bar"] }
+  }
+}
+```
+
+becomes in `pnpm-workspace.yaml`:
+```yaml
+overrides:
+  foo: "^2.0.0"
+peerDependencyRules:
+  ignoreMissing:
+    - bar
+```
+
+Do not move `onlyBuiltDependencies`, this setting is removed in pnpm v11 and will be handled by a different step. Simply remove it from `package.json` and `pnpm-workspace.yaml`
+
+## 4. Update dependabot to respect minimumReleaseAge
+
+The npm package-ecosystem should be updated to include a `cooldown` of 8 days
+
+```yaml
+updates:
+  - package-ecosystem: npm
+    # ...
+    cooldown:
+      default-days: 8
+      exclude: ["@workiva/*"]
+```
+
+## 5. Fix `minimumReleaseAge` violations
+
+Run the following command to retrieve the configured `minimumReleaseAge`
+
+```console
+$ node --input-type=module --eval "
+import { hooks } from './node_modules/.pnpm-config/@workiva/pnpm-plugin-config/pnpmfile.mjs';
+const { minimumReleaseAge = 1440 } = hooks.updateConfig({});
+console.log(minimumReleaseAge);
+"
+```
+
+Then run:
+```console
+$ pnpx zx --install "${CLAUDE_SKILL_DIR}/scripts/update-versions-for-min-release-age.js" "{{result from script}}" --exclude="@workiva/*"
+```
+
+## 5. Run `pnpm install`
+
+Run `pnpm clean --lockfile && pnpm install` and handle any errors:
+
+### `x version does not meet the minimumReleaseAge constraint`
+
+The `update-versions-for-min-release-age.js` script only checks direct dependencies, not transitive ones. There's a chance some transitive dependencies will violate the new pnpm settings. For these, add them to the `minimumReleaseAgeExclude` with their version pinned
+
+```yaml
+minimumReleaseAgeExclude:
+  - '{{depname}}@x.x.x
+```
+
+### `[ERR_PNPM_IGNORED_BUILDS]`
+
+If you see this error, `allowBuilds` needs to be updated. 
+
+Run the following command
+
+```console
+$ node --input-type=module --eval "
+import { hooks } from './node_modules/.pnpm-config/@workiva/pnpm-plugin-config/pnpmfile.mjs';
+const { allowBuilds } = hooks.updateConfig({});
+console.log(Object.keys(allowBuilds).join('\n'));
+"
+```
+
+For each of the packages in the output, remove them from the `pnpm-workspace.yaml` `allowBuilds` field
+
+DO NOT RUN `pnpm approve-build`. Tell the user that they need to run it themselves and manually audit the list of dependencies to install. Explain that this is a vitally important step to validate as all of the major supply chain attacks have leveraged these build scripts
+
+Finally, do a quick audit of the dependencies that require auditing, and briefly explain to the user why their lifecycle script exists
+
+## Important
+- Do not use corepack, simply run `pnpm` install
+- Do not add the full integrity hash to `packageManager`
+- Never add a `@workiva/` dependency to minimumReleaseAgeExclude. If this is a _requirement_ tell the user that they should reach out to #support-frontend-dx

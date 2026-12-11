@@ -1,0 +1,7 @@
+component,title,owner,catalog_team,criticality,type,audience,opsgenie_team,repo_name,github_url,cluster,tags,owner_team_id
+eng-metrics-etl,Engineering Metrics ETL,Operations > Engineering Operations > Dev Insights,dev-insights,3,service,internal,,eng-metrics-etl,https://github.example.com/Workiva/eng-metrics-etl,,metrics,00000000-0000-4000-8000-000000000103
+invoice-renderer,Invoice Renderer,Product > Reporting Platform > Render,render,1,service,third-party,render-oncall,invoice-renderer,https://github.example.com/Workiva/invoice-renderer,document-output,"pdf, invoices",00000000-0000-4000-8000-000000000102
+ledger-api,Ledger API,Product > Reporting Platform > Ledger,ledger,1,service,third-party,ledger-primary,ledger-api,https://github.example.com/Workiva/ledger-api,ledger,gl,00000000-0000-4000-8000-000000000101
+legacy-fax-gateway,Legacy Fax Gateway,,fax-ops,3,service,internal,fax-ops,fax-gateway,https://github.example.com/Workiva/fax-gateway,,legacy,
+pdf-export,PDF Export,Product > Reporting Platform > Render,render,2,library,internal,,pdf-export,https://github.example.com/Workiva/pdf-export,document-output,pdf,00000000-0000-4000-8000-000000000102
+posting-engine,Posting Engine,Product > Reporting Platform > Ledger,ledger,2,service,internal,ledger-primary,posting-engine,https://github.example.com/Workiva/posting-engine,ledger,gl,00000000-0000-4000-8000-000000000101

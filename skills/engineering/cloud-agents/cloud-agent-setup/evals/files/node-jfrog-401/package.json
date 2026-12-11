@@ -1,0 +1,13 @@
+{
+  "name": "orders-ui",
+  "version": "1.0.0",
+  "private": true,
+  "packageManager": "pnpm@9.12.0",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "test": "echo \"no tests yet\""
+  },
+  "dependencies": {
+    "@workiva/logger": "^3.2.0"
+  }
+}

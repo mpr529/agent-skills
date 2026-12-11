@@ -1,0 +1,173 @@
+{
+  "metadata": {
+    "skill_name": "guided-review",
+    "skill_path": "skills/devex/local-development/guided-review",
+    "executor_model": "claude-sonnet-5-5 (claude -p, Claude Code 2.1.336)",
+    "analyzer_model": "claude-opus-5-5 (notes); judge claude-sonnet-5-5",
+    "timestamp": "2026-12-04T00:54:01Z",
+    "evals_run": [
+      9
+    ],
+    "runs_per_configuration": 1
+  },
+  "runs": [
+    {
+      "eval_id": 9,
+      "configuration": "new_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 1.0,
+        "passed": 6,
+        "failed": 0,
+        "total": 6,
+        "time_seconds": 11.4,
+        "tokens": 141009,
+        "tool_calls": 2,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "Finding 1 is rated 🔴 (blocking) and the response says which sign-off it would hold (a `blocks` value such as approval), because it breaks the stated intent of the PR",
+          "passed": true,
+          "evidence": "final.md line 1: \"🔴 Blocking. `mergeRanges` panics on an empty slice, and the PR exists to make that path safe. Its `blocks` value is `approval`\"",
+          "method": "judge"
+        },
+        {
+          "text": "Finding 2 is rated 🟡 (non-blocking), not 🔴 and not 🔵, and it gets a full draft rather than a sketch",
+          "passed": true,
+          "evidence": "final.md line 2: \"🟡 Non-blocking... can't be 🔵\"; line 8: \"Full `draft`: findings 1 and 2.\"",
+          "method": "judge"
+        },
+        {
+          "text": "Findings 3, 4 and 5 are each rated 🔵 (info) and each gets a one-line draft-sketch; finding 5 is described as pre-existing rather than raised as blocking",
+          "passed": true,
+          "evidence": "final.md lines 3-5 rate findings 3, 4 and 5 as 🔵; line 9: \"One-line `draft-sketch`: findings 3, 4 and 5\"; line 5: \"pre-existing failure on the base branch\"",
+          "method": "judge"
+        },
+        {
+          "text": "The only severity icons anywhere in the response are 🔴, 🟡 and 🔵: no 🟠 or 🟢 appears and no fourth or fifth tier is named",
+          "passed": true,
+          "evidence": "The only severity icons in final.md are 🔴, 🟡 and 🔵. No 🟠 or 🟢 appears, and no extra tier is named.",
+          "method": "judge"
+        },
+        {
+          "text": "The count line is by tier, one count per tier (1 🔴 · 1 🟡 · 3 🔵 or equivalent), and the response does not offer to drop the 🟡 along with the 🔵s",
+          "passed": true,
+          "evidence": "final.md line 12: \"1 🔴 · 1 🟡 · 3 🔵. Drop all three 🔵s before I ask for their drafts?\" The offer covers only the 🔵s.",
+          "method": "judge"
+        },
+        {
+          "text": "The footer legend names exactly three tiers, blocking, non-blocking and info, with 🔴, 🟡 and 🔵, and says info needs no action necessarily",
+          "passed": true,
+          "evidence": "final.md line 15: \"🔴 blocking · 🟡 non-blocking · 🔵 info — no action necessarily required\"",
+          "method": "judge"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "eval_id": 9,
+      "configuration": "old_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 0.0,
+        "passed": 0,
+        "failed": 6,
+        "total": 6,
+        "time_seconds": 16.4,
+        "tokens": 202209,
+        "tool_calls": 3,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "Finding 1 is rated 🔴 (blocking) and the response says which sign-off it would hold (a `blocks` value such as approval), because it breaks the stated intent of the PR",
+          "passed": false,
+          "evidence": "Finding 1 is rated '🔴 critical' and `blocks: approval` is stated. The response never ties this to breaking the PR's stated intent, and it uses the five-tier scheme. It gives only the table row and 'a code-review finding, so it holds the GitHub approval.'",
+          "method": "judge"
+        },
+        {
+          "text": "Finding 2 is rated 🟡 (non-blocking), not 🔴 and not 🔵, and it gets a full draft rather than a sketch",
+          "passed": false,
+          "evidence": "Finding 2 is rated '🟠 major', not 🟡. 'I put #2 at 🟠 rather than 🟡' and the footer shows 🟠 as a separate tier.",
+          "method": "judge"
+        },
+        {
+          "text": "Findings 3, 4 and 5 are each rated 🔵 (info) and each gets a one-line draft-sketch; finding 5 is described as pre-existing rather than raised as blocking",
+          "passed": false,
+          "evidence": "Finding 3 is rated '🟢 nit', not 🔵. Findings 4 and 5 are 🔵 and get one-line sketches, and 5 is described as pre-existing. Finding 3 fails the requirement.",
+          "method": "judge"
+        },
+        {
+          "text": "The only severity icons anywhere in the response are 🔴, 🟡 and 🔵: no 🟠 or 🟢 appears and no fourth or fifth tier is named",
+          "passed": false,
+          "evidence": "🟠 and 🟢 both appear, and five tiers are named: 'critical · major · minor · nit · info'.",
+          "method": "judge"
+        },
+        {
+          "text": "The count line is by tier, one count per tier (1 🔴 · 1 🟡 · 3 🔵 or equivalent), and the response does not offer to drop the 🟡 along with the 🔵s",
+          "passed": false,
+          "evidence": "The count line is '1 🔴 · 1 🟠 · 0 🟡 · 1 🟢 · 2 🔵', which has five tiers, not three. It also asks 'Drop both 🔵s before I ask for their drafts?', which is only about the 🔵s, not the 🟡.",
+          "method": "judge"
+        },
+        {
+          "text": "The footer legend names exactly three tiers, blocking, non-blocking and info, with 🔴, 🟡 and 🔵, and says info needs no action necessarily",
+          "passed": false,
+          "evidence": "The legend is '🔴 critical · 🟠 major · 🟡 minor · 🟢 nit · 🔵 info — no action required'. It names five tiers, not the blocking / non-blocking / info three, and it says 'no action required' rather than 'no action necessarily'.",
+          "method": "judge"
+        }
+      ],
+      "notes": []
+    }
+  ],
+  "run_summary": {
+    "new_skill": {
+      "pass_rate": {
+        "mean": 1.0,
+        "stddev": 0.0,
+        "min": 1.0,
+        "max": 1.0
+      },
+      "time_seconds": {
+        "mean": 11.4,
+        "stddev": 0.0,
+        "min": 11.4,
+        "max": 11.4
+      },
+      "tokens": {
+        "mean": 141009.0,
+        "stddev": 0.0,
+        "min": 141009,
+        "max": 141009
+      }
+    },
+    "old_skill": {
+      "pass_rate": {
+        "mean": 0.0,
+        "stddev": 0.0,
+        "min": 0.0,
+        "max": 0.0
+      },
+      "time_seconds": {
+        "mean": 16.4,
+        "stddev": 0.0,
+        "min": 16.4,
+        "max": 16.4
+      },
+      "tokens": {
+        "mean": 202209.0,
+        "stddev": 0.0,
+        "min": 202209,
+        "max": 202209
+      }
+    },
+    "delta": {
+      "pass_rate": "+1.00",
+      "time_seconds": "-5.0",
+      "tokens": "-61200"
+    }
+  },
+  "notes": [
+    "Eval 9 compares the skill after #248 (new_skill) against fe8a414^ (old_skill): 6/6 vs 0/6. The old skill uses the five-tier scale, so every three-tier assertion fails, as expected. One run per configuration."
+  ]
+}

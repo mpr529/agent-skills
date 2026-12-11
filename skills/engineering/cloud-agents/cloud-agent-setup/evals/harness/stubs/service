@@ -1,0 +1,16 @@
+#!/bin/bash
+# `service docker start|restart` starts the (simulated) daemon when docker-ce is installed.
+. "$(dirname "$0")/_lib.sh"
+svc="${1:-}"; act="${2:-}"
+ca_log service "$@"
+if [ "$svc" = docker ]; then
+  if [ ! -f "$(ca_state docker_installed)" ]; then
+    echo "docker: unrecognized service" >&2; exit 5
+  fi
+  case "$act" in
+    start|restart) ca_start_daemon; echo " * Starting Docker: docker"; exit 0 ;;
+    stop) ca_stop_daemon; exit 0 ;;
+    status) if ca_daemon_running; then echo " * Docker is running"; exit 0; else echo " * Docker is not running"; exit 3; fi ;;
+  esac
+fi
+exit 0
