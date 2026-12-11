@@ -52,8 +52,8 @@ Adapt `testFiles` to the repo's real test globs (check with `git ls-files`).
 
 ## Burn it down
 
-- One ticket per rule x scope (and per package for source). The PR deletes its rows in the same change that fixes the findings; CI proves the rows were enough and not too many.
-- Order: auto-fixes, small rules, tests, then source. Tests have no runtime risk; source gets owner review.
+- One ticket per rule x scope x package. No PR spans more than one package, for tests as well as source. The PR deletes its rows in the same change that fixes the findings; CI proves the rows were enough and not too many.
+- Order: auto-fixes, then all tests, then source (small source rules such as `consistent-return` first). Tests have no runtime risk; source gets owner review.
 - Write a ticket per row group with scope, method, behavior risk, `Done when: the ledger has no <rule> <scope> rows`.
 - Optional: keep a draft "end state" PR whose config is `workiva()` plus guardrails and no ledger. Its failing CI is the live TODO list; finish and merge it last.
 

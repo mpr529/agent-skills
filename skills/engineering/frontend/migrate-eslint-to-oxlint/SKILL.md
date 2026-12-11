@@ -121,7 +121,7 @@ Full procedure in `references/ledger.md`. Summary:
 5. Each follow-up ticket deletes its own rows in the same change that fixes the findings.
 6. The last PR deletes the ledger; `oxlint.config.ts` is `workiva()` plus guardrails.
 
-Auto-fixes (`oxlint --fix` type-aware) are a separate stacked PR. `no-unnecessary-type-assertion` has false positives: removing a cast can narrow an inferred type and break `tsc`, a story or a test. Run lint, typecheck and tests; revert any single removal that breaks.
+Auto-fixes (`oxlint --fix` type-aware) are separate PRs stacked on the ratchet PR, one per package (rule 5). `no-unnecessary-type-assertion` has false positives: removing a cast can narrow an inferred type and break `tsc`, a story or a test. Run lint, typecheck and tests; revert any single removal that breaks.
 
 Order and risk of the usual findings:
 
@@ -164,8 +164,8 @@ Search the whole repo; ESLint hides outside `package.json`.
 | --- | --- | --- |
 | 1 | Swap: install, `oxlint.config.ts`, scripts, hooks, CI, editor, docs; swap commit then fix commit. Type-aware off. ESLint reduced or removed. | Low; fix commit may change code, call it out |
 | 2 | Ratchet: `oxlint-tsgolint`, `typeAware: true`, ledger rows. No code fixes. | None at runtime |
-| 3 | Type-aware auto-fixes, stacked on 2 | Low to medium |
-| 4..n | Tests by package, then source by package; each deletes its own rows | tests none; source HIGH |
+| 3 | Type-aware auto-fixes, stacked on 2; one PR per package | Low to medium |
+| 4..n | Tests by package, then source by package (small source rules first); no PR spans two packages; each deletes its own rows | tests none; source HIGH |
 | last | Delete the ledger; update docs | None |
 
 If the repo is small (few findings), PRs 2 and 3 can merge into PR 1 only when the type-aware findings are zero. Tell the user to land PR 1 quickly: it touches CI and hooks that every open PR depends on.
@@ -194,4 +194,11 @@ Each PR above is revertible alone. To roll back PR 1: revert it (restores `eslin
 
 ## What to hand back
 
-Report: detection results, the PRs prepared, which ESLint pieces remain and why, the ledger size per rule, behavior changes called out, and anything you could not run (for example if `pnpm install` could not reach the registry).
+Report:
+
+- Detection results.
+- The PRs prepared, and the full sequence from section 8 (swap, ratchet, auto-fixes, tests then source by package, delete the ledger), even when you make only PR 1.
+- Which ESLint pieces remain and why. For custom rules, offer porting to a local oxlint JS plugin as an option, not a step.
+- Each `eslint-disable` you deleted as dead, or that oxlint would report as unused under `denyWarnings`.
+- The ledger size per rule, and behavior changes called out.
+- Anything you could not run (for example if `pnpm install` could not reach the registry).

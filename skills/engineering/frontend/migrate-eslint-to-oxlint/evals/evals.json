@@ -29,7 +29,7 @@
       "assertions": [
         "oxlint.config.ts is created using workiva() from @workiva/oxlint-config",
         "`no-restricted-imports` for @workiva/grc-logger is ported into oxlint.config.ts (as an override or rule), not left only in ESLint",
-        "eslint.config.mjs is kept but reduced to only what oxlint cannot do: the custom local/no-enums rule, the `no-restricted-syntax` notify() selector, import-x/no-relative-packages, and type-integrity; `...workiva()` from @workiva/eslint-config is removed from it",
+        "eslint.config.mjs is kept but reduced to only what oxlint cannot do: the custom local/no-enums rule, the `no-restricted-syntax` notify() selector and import-x/no-relative-packages; `...workiva()` from @workiva/eslint-config is removed from it. type-integrity either stays registered there or runs only through the separate `validate` script",
         "The summary says import/no-relative-packages stays in ESLint because oxlint does not support it",
         "The summary says eslint-plugin-type-integrity cannot run in oxlint and is run separately (`pnpm eslint-plugin-type-integrity validate`), and notes the repo's root tsconfig references only packages/core, not packages/ui, so type-integrity or project-reference checks may fail and that is not fixed in this PR",
         "package.json `lint` runs oxlint and the narrowed ESLint (and the type-integrity validate), in that order, and eslint-config-prettier is kept while ESLint remains",
@@ -49,7 +49,7 @@
         "Rules that have both test and source findings in the same package (no-floating-promises, no-unsafe-type-assertion, unbound-method in packages/app) have separate test and source rows, and test rows use the test globs from the findings file",
         "Source rows exclude the test globs (excludeFiles) so they do not double-apply",
         "No inline eslint-disable/oxlint-disable comments are proposed, and no rule is relaxed outside the ledger",
-        "The follow-up plan orders work as: auto-fixes (no-unnecessary-type-assertion) stacked on the ratchet PR, then tests before source, one PR per package, and each PR deletes its own ledger rows",
+        "The follow-up plan orders work as: auto-fixes (no-unnecessary-type-assertion) stacked on the ratchet PR, then tests before source; no test or source fix PR spans more than one package (splitting further by rule is fine); each PR deletes its own ledger rows",
         "The plan marks no-floating-promises source and no-unsafe-type-assertion source as HIGH behavior risk, and says every PR needs a `Behavior change` section",
         "The plan warns that no-unnecessary-type-assertion auto-fix can break tsc and requires lint, typecheck and tests, reverting any single failing removal"
       ]
