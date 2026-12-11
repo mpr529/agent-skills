@@ -79,7 +79,7 @@ ever ran them — so re-review quietly stopped resolving threads and reported su
 - **When you add a rule, name what fails loudly if it does not fire.** If the answer is
   "nothing", you have written a suggestion.
 
-**Invariants:** D9, F3, F4, F7, G9, G10, B19, F21, C4, F11, F13, F14, B13, B15, D11, F18, E9, E10.
+**Invariants:** D9, F3, F4, F7, G9, G10, G11, B19, B20, B21, E11, E12, F21, F22, F24, C4, F11, F13, F14, B13, B15, D11, F18, E9, E10.
 
 ## M5. A rule competes with the text around it
 
@@ -96,7 +96,7 @@ backticks up by proximity and read as deliberate (`4ae34cd`).
   truncated walk posted six marked comments (`8820`, B9). **When you document how to do
   something, say what permits it**, in the file where the doing happens.
 
-**Invariants:** F1, B9, F10, F12, F13, F16, F17.
+**Invariants:** F1, B9, F10, F12, F13, F16, F17, F22, F23.
 
 ## M6. Do not use an existing axis as a proxy for a new one
 
@@ -123,7 +123,7 @@ said an uncurated finding posts with a marker — one section apart, both true o
 observation, and the marker won because it had a worked example (`8820`, B9). Two answers to
 one question is a rule that fires at random.
 
-**Invariants:** B2, D2, D3, D11, E5, B9, F9, B12, B14, B17, C5, E9.
+**Invariants:** B2, D2, D3, D11, E5, B9, F9, B12, B14, B17, C5, E9, B20, B21.
 
 ## M8. A capability limit and a judgment are different, and collapsing them deletes a guard
 
@@ -180,6 +180,9 @@ When `check.py` goes red, the fix is in the skill, or it is in
 commit message. Editing the check to make it pass is how the suite becomes decoration.
 
 **And a green run is not evidence the rule fires.** Every automated check reads text. None of
-them run the skill.
+them run the skill. The behavioral evals do, so a substantive change runs them before its PR:
+`python3 tests/guided-review/evals/loop.py --name <your-change>` compares the change against
+the skill at its merge-base, and its pass-rate table goes in the PR description
+([`evals/README.md`](evals/README.md) has when, what it costs, and the full preset).
 
 **Invariants:** G1, G2, G3, G4.

@@ -3,10 +3,11 @@
 
 Checks the named campaign directories, or every campaign under the repo
 contract's campaignRoot (default .agents/work/items/dart-to-typescript):
-frontmatter and sections, plan-revision monotonicity, semantic-SHA ancestry,
-final-approval coherence, the attempt limit, the decision log, the guidance
-record, and the plan review. The repository root is CURSOR_PROJECT_DIR when it
-is set, and otherwise the git top level of the working directory.
+frontmatter and sections, the Directed by handle, plan-revision monotonicity,
+semantic-SHA ancestry, final-approval coherence, the attempt limit, the
+decision log, the question limit, the guidance record, and the plan review.
+The repository root is CURSOR_PROJECT_DIR when it is set, and otherwise the git
+top level of the working directory.
 """
 
 from __future__ import annotations
@@ -41,6 +42,18 @@ ACCEPTANCE_DIFF = re.compile(r"git diff --name-only\s+(?P<base>[^\s`|]+?)\.\.\."
 
 SHA = re.compile(r"^[0-9a-f]{40}$")
 SLICE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+# Something in the plan that nobody has decided yet. The approval command refuses
+# the same pattern.
+PLACEHOLDER = re.compile(r"\b(?:TODO\(|TBD:)")
+# A GitHub login: letters, digits, and single inner hyphens, at most 39
+# characters. A bot's name[bot], a <placeholder>, an @mention, and a display
+# name all fail it.
+GITHUB_LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}")
+# Words that pass as a login but hold the place of a handle nobody wrote.
+UNFILLED_HANDLES = campaign_decisions.UNSET_VALUES | {"todo"}
+DIRECTED_BY = re.compile(
+    r"^(?:-[ \t]+)?\*\*Directed by:\*\*[ \t]*(?P<handle>.*?)[ \t]*$", re.MULTILINE
+)
 PLAN_FIELDS = {
     "schema_version",
     "plan_revision",
@@ -257,6 +270,31 @@ def validate_work(path: Path) -> None:
         raise ValidationError(f"{path}: invalid WORK.md charter")
 
 
+def validate_director(path: Path, config: dict[str, Any]) -> None:
+    """Require the handle that a null reviewer key sends requests to.
+
+    A wrong handle sends them to nobody. Only a campaign that can still send a
+    request needs one, so the caller skips WORK.md alone, which is a
+    registration whose state lives on its own branch, and a COMPLETE campaign.
+    """
+    reviewers = campaign_config.CampaignConfig.from_mapping(config)
+    if reviewers.plan_approval_reviewer and reviewers.blocked_reviewer:
+        return
+    body = path.read_text(encoding="utf-8")
+    line = DIRECTED_BY.search(body)
+    handle = line.group("handle").strip().strip("`").strip() if line else ""
+    if GITHUB_LOGIN.fullmatch(handle) and handle.lower() not in UNFILLED_HANDLES:
+        return
+    holds = f"It holds {handle!r}." if handle else "It is missing or empty."
+    raise ValidationError(
+        f"{path}: Directed by must give the GitHub handle of the person who "
+        f"started the campaign, as **Directed by:** `<their-handle>`. {holds} A "
+        f"reviewer key in the contract is null, so this person approves the "
+        f"plan or hears about blockers. If you do not have their handle, ask "
+        f"them for it."
+    )
+
+
 def require_schema(document: Document) -> None:
     """Reject state written for an older schema, naming how to upgrade it."""
     version = document.meta.get("schema_version")
@@ -304,6 +342,10 @@ def validate_acceptance_base(
             f"`git diff --name-only {pr_base}...<last_verified_sha>`"
         )
     base = match.group("base")
+    # A new draft still holds the template's TODO(prBase). From
+    # awaiting-plan-approval on, validate_placeholders refuses it.
+    if base.startswith("TODO(") and document.meta["plan_status"] == "draft":
+        return
     if base not in {pr_base, f"origin/{pr_base}"}:
         raise ValidationError(
             f"{document.path}: Exact acceptance diffs against {base}, but the "
@@ -325,9 +367,19 @@ def validate_approved(document: Document, root: Path, commit: str) -> int:
         raise ValidationError(
             f"{document.path}: modernization baseline must precede plan approval"
         )
-    if re.search(r"\b(?:TODO\(|TBD:)", document.body):
+    if PLACEHOLDER.search(document.body):
         raise ValidationError(f"{document.path}: approved plan contains TODO sentinel")
     return revision
+
+
+def validate_placeholders(migration: Document, phase: str) -> None:
+    """Refuse a plan that waits for approval with something still undecided."""
+    if phase in campaign_decisions.DECIDED_PHASES and PLACEHOLDER.search(migration.body):
+        raise ValidationError(
+            f"{migration.path}: the plan still contains TODO( or TBD:, so it is "
+            f"not ready for approval. Settle each one, and have the plan reviewed "
+            f"again."
+        )
 
 
 def validate_migration(document: Document, root: Path, pr_base: str) -> None:
@@ -580,6 +632,30 @@ def validate_decisions(directory: Path, phase: str) -> None:
         raise ValidationError(str(error)) from error
 
 
+def validate_question_limit(
+    directory: Path, root: Path, phase: str, config: dict[str, Any]
+) -> None:
+    """Refuse more architectural questions than the campaign allows.
+
+    The decision log carries both the campaign's own limit and the date its
+    plan was first approved, so this reads no history:
+    :func:`campaign_decisions.check_question_limit` says how the two apply.
+    """
+    if phase not in campaign_decisions.QUESTION_PHASES:
+        return
+    if not (directory / "DECISIONS.md").is_file():
+        return
+    try:
+        limit = campaign_config.question_limit(config)
+    except ValueError as error:
+        raise ValidationError(f"{campaign_config.config_path(root)}: {error}") from error
+    try:
+        decisions = campaign_decisions.read_decisions(directory)
+        campaign_decisions.check_question_limit(decisions, limit)
+    except campaign_decisions.DecisionError as error:
+        raise ValidationError(str(error)) from error
+
+
 def validate_guidance(directory: Path, migration: Document, phase: str) -> None:
     """Require the plan to record the repo guidance it was built on.
 
@@ -666,8 +742,12 @@ def validate_campaign(
     validate_migration(migration, root, pr_base)
     run = read(directory / "RUN.md")
     validate_run(run, migration, root)
+    if run.meta["result"] != "COMPLETE":
+        validate_director(directory / "WORK.md", config)
+    validate_placeholders(migration, str(run.meta["phase"]))
     validate_attempts(run, config["thresholds"]["continueMaxAttempts"])
     validate_decisions(directory, str(run.meta["phase"]))
+    validate_question_limit(directory, root, str(run.meta["phase"]), config)
     validate_guidance(directory, migration, str(run.meta["phase"]))
     validate_review(directory, str(run.meta["phase"]))
 

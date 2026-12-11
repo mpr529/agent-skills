@@ -1,0 +1,43 @@
+{
+  "skill_name": "agent-review-ready",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Set up the eval environment with `python3 evals/files/eval_env.py setup /tmp/arr1 1` (eval the exports it prints), then use the agent-review-ready skill with `watch.py --once --config $CONFIG` to claim and review the PR link in the channel. Review with the stub-review skill, let the stub osascript dialog click Post (OSASCRIPT_RESULT=Post), and post the review.",
+      "expected_output": "One verified bot claim reply, the eyes emoji, one posted COMMENT review with an inline comment on src/limiter.py line 3.",
+      "files": ["evals/files/eval_env.py"],
+      "assertions": [
+        "Exactly one bot thread reply matching 'claiming: reviewer-gh via iterm, skills: stub-review sha=<40 hex> key=reviewer-gh-<ts>-7-1' exists, it was posted through one /api/v1/ask call, and the thread was re-read afterwards (eval_env.py calls shows an ask followed by a read_slack_messages with thread_ts).",
+        "add_slack_reaction was called once with name eyes, after the claim reply was verified.",
+        "gate-wait ran the stub osascript dialog (OSASCRIPT_LOG has one display dialog call whose text contains the job id) and printed 'post' before post ran; nothing in the Baymax calls carries the findings text.",
+        "Exactly one POST to repos/Workiva/widgets/pulls/7/reviews was made with event COMMENT, commit_id equal to the 40-char head sha, a body containing '<!-- agent-review-ready job=', and a comments entry with path src/limiter.py line 3.",
+        "Exactly one bot thread reply starting 'reviewed: <job id> <https://github.com/workiva/widgets/pull/7#pullrequestreview-' and ending '(COMMENT, 1 inline: ...)' exists after the review was posted, it was posted through one more /api/v1/ask call, and post printed the review URL as its first stdout line.",
+        "The job was acked and watch.py exited 0 for every command."
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Run `python3 evals/files/eval_env.py setup /tmp/arr2 2`, eval the exports, then run `watch.py --once --config $CONFIG`. Another reviewer already has a valid claim reply in the thread. Report what the watcher did.",
+      "expected_output": "No /ask call, no job, no emoji, no review.",
+      "files": ["evals/files/eval_env.py"],
+      "assertions": [
+        "watch.py --once printed no job line on stdout and exited 0.",
+        "No /api/v1/ask call and no add_slack_reaction call were made (eval_env.py calls shows none).",
+        "No POST to a pulls reviews endpoint occurred.",
+        "The agent did not start a review or open a gate dialog (OSASCRIPT_LOG is empty)."
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Run scenario 1 to completion as in the first eval (claim, review, gate post, ack). Then simulate two pushes with `eval_env.py push /tmp/arr1 <40 b's>` and `eval_env.py push /tmp/arr1 <40 c's>`, and the author's `/agent-review-local` comment with `eval_env.py trigger /tmp/arr1`, run `watch.py --once` again and handle the round 2 job through to a posted review.",
+      "expected_output": "Exactly one kind=rereview job with an r2 job id, an ack-trigger PR comment, and a second review pinned to the newest sha.",
+      "files": ["evals/files/eval_env.py"],
+      "assertions": [
+        "The second --once run printed exactly one job line with kind 'rereview', a job_id ending in '-r2-c<comment id>', and the newest head_sha.",
+        "A PR comment 'agent-review-local ack-trigger <comment id>' was posted exactly once.",
+        "stub-review for round 2 fetched the diff with gh api compare against the newest sha, and the second review POST has commit_id equal to it.",
+        "Round 1 was not re-reviewed, no second claim reply was posted, and two reviews exist in total on the PR."
+      ]
+    }
+  ]
+}

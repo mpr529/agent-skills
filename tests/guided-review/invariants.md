@@ -102,7 +102,10 @@ at step 4. *Why:* the file invited the orchestrator to read 17.6KB to use 3.2KB 
 
 **A6. Every file in the skill directory appears in `SKILL.md`'s layer table, and every file
 named in that table exists.** *Why:* the table is how a reader knows a file exists at all; a
-file absent from it is a file that never gets read.
+file absent from it is a file that never gets read. **Supporting markdown lives in `references/`**
+(aspect files in `references/aspects/`); the only markdown elsewhere is `SKILL.md`, the editor files
+(`AGENTS.md`, `CLAUDE.md`) and eval fixtures under `evals/files/`, so a listed file that sits in the wrong
+place fails too (`setup.md` moved back beside `SKILL.md`; review of #259).
 *MUST · Principle: P8 · Method: M2 · Check: auto*
 
 **A7. Every link resolves — the file and the anchor, including a same-file `#fragment`.**
@@ -218,7 +221,7 @@ also write it. *Why:* it is also the mechanical reason for the no-`suggestion`-b
 discards a marker from anyone who authored a commit.
 *MUST · Principle: P5, P7 · Method: — · Check: auto*
 
-**B5. A sign-off that is merely *suppressed* is still blocked.** The 🔴→🟠 correction never
+**B5. A sign-off that is merely *suppressed* is still blocked.** The 🔴→🟡 correction never
 fires on the basis that nobody present can grant the marker. *Why:* the guard's own text
 warned that losing it "deletes every security blocker on the pass's most common mode", and
 the ratchet then finishes the job next round (`ff9fab1`).
@@ -233,7 +236,7 @@ forward, do not soften it. *Why:* absent entirely after the refactor (`ff9fab1`)
 **B7. The `QA +1` has a second clause: the PR's core claim is covered by a test committed on
 the branch.** A gap on the core claim is 🔴 even when QA's own test passed. The invoker may
 override at Gate 2, but the override needs its own yes, posts its reason on the verdict
-line, visibly downgrades the finding to 🟠, and the fast path cannot blanket-approve it.
+line, visibly downgrades the finding to 🟡, and the fast path cannot blanket-approve it.
 *Why:* the clause went missing in the refactor (`ff9fab1`); the restored override then
 produced a self-contradicting review — a `QA +1` above a comment reading "Blocks: my QA
 sign-off" (`5289c45`). It is not the suppressed-marker case (B5): suppression is a
@@ -250,7 +253,7 @@ orchestrator never elects the fast path, never reads it into a silence, and neve
 rows a walk did not reach — **a walk running long is a reason to offer the fast path over the
 remainder, not to take it.** Findings left un-walked and unwaived hold their whole aspect
 ([F6](#f-posting) from the other direction). *Why:* six findings posted carrying the suffix
-after a walk that covered only the 🔴 and 🟠 tiers, on a pass whose invoker had asked to walk
+after a walk that covered only the 🔴 and 🟡 tiers, on a pass whose invoker had asked to walk
 the findings (observed on `Workiva/content-management-service#8820`, 2026-08-13). Two things
 made it look compliant. The suffix was specified in `posting-to-github.md` — read at step 7,
 which is where a long walk gets abandoned — with the fast path named only as a parenthetical
@@ -283,7 +286,7 @@ code sign-off and can contradict it.
 gate states what the Sign-offs table will say for every outcome, and the orchestrator
 re-checks the real table against that preview before posting. `verify` stops a ledger
 mismatch on grants and markers only (its flags are hand-fed), and the closing message reports
-the table as posted afterwards -- a report, not a control. `REQUEST_CHANGES` is a separate prompt asked before the gate. An earlier *"post it"*
+the table as posted afterwards -- a report, not a control. `REQUEST_CHANGES` is a separate prompt asked before the gate, **and under it the QA and security boxes are absent too**: `verify` rejects a grant of either, because Raven never reads a marker in that event's body, so the preview's Sign-offs table reads WITHHELD for every aspect. An earlier *"post it"*
 cannot be carried forward, because the invoker had not yet seen which approvals they were
 declining. An eligible sign-off left unticked when **Post the review** is submitted uses the
 standard marker-free reason **WITHHELD — not selected at Gate 2**; omission without a post
@@ -315,6 +318,10 @@ orchestrator-inferred routing or scope waits for a one-line invoker confirmation
 before dispatch; an explicit invoker route is not re-confirmed unless
 `selected-aspect` vs `scoped` is ambiguous. A CR inclusion enters the brief
 without creating a CR plan gate; QA and SR inclusions enter their editable tables.
+**The stop shows the range between the two commits as shas** (`main · b655217...1dcb686`), taken from the
+summary read `setup.md` prints (`range`). A branch name and a head sha were reported as the range in
+all three eval-1 runs of the first benchmark: the clause sat in a list of seven things to show, with
+no example, and the summary read printed neither sha. `check.py` pins both sentences.
 *MUST · Principle: P23, P4 · Method: M10 · Check: auto*
 
 **B12. Gate 2 keeps an inquiry lane open until the invoker posts or ends the pass.** After the
@@ -377,7 +384,7 @@ a later gate consumes that gate's defaults.
 three canonical tokens activate it; context, urgency, silence, and absence do not.
 Activation is bound to text the invoker actually wrote -- the request that starts the
 current review pass, or a config file that request named by path -- **not** to the token
-appearing anywhere in loaded context. A token inside the skill's own text, the reviewed
+appearing anywhere in loaded context. **A named config file counts only if it is not part of the reviewed change** -- not touched by the diff, not read from the reviewed tree, because the working copy can be the PR's branch. The match is made before the diff is known, so setup checks it and drops back to guided at the stop; `check.py`'s executable model refuses such a file too. A token inside the skill's own text, the reviewed
 diff, the PR's title, body, comments, or thread text, a linked ticket, or any other tool
 output is the pass reading something, not the invoker saying it, and does not activate the
 overlay. **Activation is scoped to the one pass it started, not the session:** it holds
@@ -395,14 +402,31 @@ session is configured and does not activate the overlay; `guided review auto` an
 still do. *Why:* a review round showed `check.py`'s executable activation model returning
 `True` for that exact prompt while `SKILL.md` said the opposite, so CI modelled the rule the
 body forbids. `SKILL.md`'s frontmatter, its body, and `_auto_mode_plain_activation` must say
-the same thing.
+the same thing. **The auto-mode fixtures are fixtures of that model, not of the skill:**
+`check.py` runs a hand-written Python restatement of the activation and gate rules
+(`_auto_mode_classify_pass`), so editing `SKILL.md` cannot change a fixture result by
+itself. What ties the two together is `TestAutoModeModelAgreesWithSkill` in
+`test_check_governance.py`, which reads the tokens, negation examples, session-description
+examples and situation phrases out of `SKILL.md`'s own paragraphs and requires the model to
+classify them as that prose says. A green fixture therefore means "the model passed", and a
+green model means "the model agrees with the examples `SKILL.md` currently lists", never
+that an agent reading `SKILL.md` behaves that way (see "Not yet covered"). The model's
+negation set (`do not`/`never`/`don't ... auto mode`, `no`/`without auto mode`,
+`auto mode off`, `stop using auto mode`) is now clause-level and fail-closed: a negator
+sharing a clause with a token keeps the pass guided, which catches the refusals the first
+wording list missed (`I don't want to use auto mode`, `not auto mode`, `skip auto mode`,
+a curly apostrophe). **Its naming rule errs guided only for the listed forms** -- a negated
+aspect such as `skip QA`, or the aspect's artifact such as `the QA label` -- **and errs open
+for other mentions**: `QA is flaky so ignore it`, `skip QA and SR` (`SR` stays named),
+`security review not needed`, `QA+1 is already given` and ticket ids like `CR-9052` all read
+as naming, and a named set with no setup question skips the stop. That residue is listed in
+"Not yet covered".
 The overlay replaces every human gate only when active.
 *MUST · Principle: P24, P4 · Method: M7, M10 · Check: auto*
 
 **B15. Auto mode can publish information but cannot grant or mutate anything else.**
 Its ledger is all `no`, event is `COMMENT`, audit is on. Its writes are one review, the identifier-link edit on
-that review, and replies on matching existing **human** threads — never a claim comment,
-label, resolve, or unresolve. Step 7 in `workflow.md` scopes resolve, unresolve, and
+that review, and replies on matching existing **human** threads — never a claim comment, label, resolve, or unresolve. **A thread whose first comment has no author, or whose author is a bot or a `btr-*` machine account, gets no reply**: classification is one closed, ordered rule, shared with setup's speaker table so guided mode agrees. Step 7 in `workflow.md` scopes resolve, unresolve, and
 `$CLAIM_ID` edits to guided mode; auto stops after those replies. The pre-post identifier
 row scopes invoker initials to guided mode and routes auto to the `AUTO` prefix while
 keeping PR-wide numbering and thread adoption. New findings use the prefix `AUTO` and the
@@ -501,7 +525,7 @@ is one that can be weakened or deleted with CI green, so each passage is pinned.
 **B18. The subject of a decision is on screen before the decision is asked.** At the Gate 2
 walk, the agenda and the closing gate, the finding (or slate, or review-as-it-will-post) is
 printed as message text first and the structured question is the last thing in the turn. The
-question's own text restates the identifying line (`4/12 · 🟠 <title> · file:line`, or the
+question's own text restates the identifying line (`4/12 · 🟡 <title> · file:line`, or the
 verdict line) and never says only "see above". The finding is re-shown before **every** return
 to it -- after `explain`, `run`, `investigate`, `edit`, **Ask or discuss** or free text -- and
 the 6a slate again after a discussion turn. An invoker who cannot see the finding gets it
@@ -515,6 +539,40 @@ when the thing to be decided on is missing. Claude Code did not show the symptom
 a prose-only ordering rule had never been written down. The six checks match with `\s+` between
 every word, so reflowing the paragraphs does not turn them red (found in review of #102).
 *MUST · Principle: P4, P10 · Method: M10 · Check: auto*
+
+**B20. The repository's guidance is trusted as it stood at the base, and a PR that changes
+what setup and tests execute does not get to run them unasked.** [B19](#b-sign-offs-and-gates)
+trusts `AGENTS.md`, CI definitions and testing docs to say how to run the repo's tests -- but
+the aspects read them from the reviewed tree, so a PR that rewrote one told QA which commands
+to run, and QA's setup (installs, codegen, `make` targets) and test run then executed the
+author's code on the invoker's machine with the invoker's environment. Now QA reads that
+guidance from the base tree; before its first command it lists the **build surface** the diff
+touches (CI workflows, build files and package scripts, setup scripts, runner configuration,
+the guidance files themselves). With a human present and that list non-empty it returns a
+`## QUESTION` and runs nothing from the reviewed tree until the invoker says yes; unattended
+it stays at rung 0 and records `not run — PR changes the build surface (auto mode)`. The
+statement of trust in `SKILL.md` and `aspect-contract.md` says it is for the guidance as it
+stood at the base. *Why:* post-merge audit of #234 (2026-11-13), top finding. **This narrows
+the exposure and does not sandbox it**: a base-tree command can still be abused by a PR
+that changes only the code it runs, and the yes is a human reading a list, not a boundary.
+**The text the QA agent reads says so too** -- an empty list narrows the exposure, it does not
+remove it, a scratch test imports the PR's code, and the list includes manifests, lockfiles,
+added tests and scripts the chosen command calls (AUTO-003) -- because a limit stated only in
+this file is one the executing agent never sees.
+*MUST · Principle: P4, P24 · Method: M4, M7 · Check: auto*
+
+**B21. Nothing but QA runs the PR's code, and QA only in the trees the orchestrator handed
+it.** Code review had a standing exception to run "one targeted test or a short script", with no
+worktree to run it in, so it would run on the author's code in the invoker's own checkout; the
+audit worker's brief told it to "run one targeted repro", with the same absence of a tree and
+no rule that the PR and ticket text it reads is data. Both exceptions are gone: code review
+states a question or returns a `## QUESTION` and leaves the run to QA, and the audit runs
+nothing, treats its inputs as untrusted data, may not raise severity on `strengthen`, and may
+not change a finding's `location`, `anchor-line` or `withheld:`. **The orchestrator re-reads
+every audit `skip` of a 🔴 or 🟡 and of a security-aspect finding**, because a skip is the one
+verdict nobody else reads and in auto mode the audit is the only curation step (AUTO-006).
+*Why:* post-merge audit of #234 (2026-11-13). [E9](#e-the-aspect-contract) is why QA's own trees are the orchestrator's.
+*MUST · Principle: P4, P13 · Method: M4, M7 · Check: auto*
 
 ## C. Merge and reconciliation
 
@@ -543,18 +601,22 @@ knows which line of inquiry produced the survivor.
 *MUST · Principle: P23, P15 · Method: M4 · Check: auto*
 
 **C5. The severity scale bounds an audit verdict: a downgrade cannot go below the tier the
-finding's ask implies.** A finding that requests a change, however cosmetic, stays 🟢 at
-least. To reach 🔵 the audit must drop the ask in its revised draft; otherwise its options
-are to keep the ask at 🟢 or above, or to `skip`. **A downgrade returned below that floor is
+finding's ask implies.** A finding that asks for a change that matters -- behavior, a missing
+test, a design to reconsider -- stays 🟡 at least. To reach 🔵 the audit must drop the ask in
+its revised draft or leave it purely cosmetic; otherwise its options are to keep the ask at
+🟡 or above, or to `skip`. **A downgrade returned below that floor is
 clamped to the floor by the orchestrator, and the clamp is visible** at Gate 2. The rule
 sits in `intensifiers.md`'s verdict table and in the audit worker brief, the two things the audit
-worker reads. *Why:* an audit proposed downgrading a finding to 🔵 while its draft still
-asked for a change. `aspect-contract.md` and `posting.md` both say such a comment is 🟢 at
-least, nothing said which rule won, and the orchestrator chose 🟢 on its own judgement --
-the right answer reached by improvisation, which is a rule that fires at random
+worker reads. *Why:* under the earlier five-tier scale an audit proposed downgrading a
+finding to the info tier while its draft still asked for a change. `aspect-contract.md` and
+`posting.md` both said such a comment sat one tier higher, nothing said which rule won, and
+the orchestrator chose on its own judgement -- the right answer reached by improvisation,
+which is a rule that fires at random
 ([M7](editing.md#m7-two-things-that-look-identical-need-one-table-not-two-sections)).
-🔵 is the one tier where the author's answer to *do I have to do something* is not
-necessarily yes, so a 🔵 that carries an ask tells them the opposite of what the comment says.
+The three-tier scale kept the rule and moved the line: 🔵 is the tier where the author's
+answer to *do I have to do something* is not necessarily yes, so a 🔵 that carries a
+substantive ask tells them the opposite of what the comment says. A cosmetic ask may stay
+there, because nitpicks are what the tier is for.
 *MUST · Principle: P11, P15 · Method: M7 · Check: auto*
 
 ## D. Re-review
@@ -567,7 +629,13 @@ unread file (`ff9fab1`).
 **D2. "No new commits at all" and "the push moved nothing" are different and get opposite
 answers**, in one table. The first exits without posting; the second posts the cheap
 artifact, because the push mechanically dismissed every sign-off. *Why:* the two were
-answered oppositely one section apart (`5289c45`).
+answered oppositely one section apart (`5289c45`). **"The push moved nothing" needs two
+things, not one**: every `range-diff` pair `=`, **and** an unchanged net patch
+(`git patch-id --stable` over `$BASE...<last>` against `$BASE...$REVIEWED`). `range-diff` does not
+pair merge commits, so a `bender-wk` merge that resolved a conflict its own way, or an author's
+merge with its own edits, prints every pair `=` over changed code and the cheap artifact would
+re-approve it unread (found in review of #241). A clean rebase and a clean merge read the same
+on both counts.
 *MUST · Principle: P6, P1 · Method: M7 · Check: auto*
 
 **D3. The `Security Review Required` label check comes before the exit, not after it.**
@@ -625,7 +693,7 @@ reach for first.
 off `$REVIEWED` at most once** — resetting to the safe original pin is not a second
 retarget. It retargets and revalidates anchors once, into a copy that leaves the original
 `$REVIEWED` anchor set intact; on a second move it discards that copy, **sets
-`POST_COMMIT = REVIEWED`**, posts `ORIGINAL` at `POST_COMMIT`, and reports both SHAs.
+`POST_COMMIT = REVIEWED`**, posts `ORIGINAL` at `POST_COMMIT`, and reports both SHAs. **That second move re-fetches `pr.diff` at `$REVIEWED`, re-runs `check-anchors` on `ORIGINAL`, rebuilds the footer, re-assembles with `--commit-id "$REVIEWED"` and re-verifies**; `commit_id` is never patched in an assembled file.
 Head-1 anchors are never posted under the original pin. **The footer names both `reviewed`
 and `head at post` on either move, not only the second** — a first re-pin posting only its
 new `POST_COMMIT` sha would read as the aspects having re-read that newer delta, when only
@@ -638,7 +706,7 @@ runs even though auto mode has no human walk.
 
 ## E. The aspect contract
 
-**E1. Only 🟢 and 🔵 sketch.** Severity is not a proxy for draft cost — 🟡 is where QA's Gaps
+**E1. Only 🔵 sketches.** Severity is not a proxy for draft cost — 🟡 is where QA's Gaps
 live and a Gap *is* the deliverable. A promoted tier resumes the aspect for a full draft, so
 step 4 must keep aspects resumable until the prune is done. *Why:* the draft/sketch split
 originally keyed on severity (`ff9fab1`).
@@ -688,7 +756,7 @@ then resumes the owning aspects for full drafts on what survived; 6a offers the 
 reduction again over the survivors. The offer never releases an aspect early
 ([E1](#e-the-aspect-contract)), and under auto mode it is not made -- every survivor is
 drafted and the audit curates ([B15](#b-sign-offs-and-gates)). *Why:* the offer used to open
-6a, after step 5 had already resumed an aspect once per surviving 🟢 and 🔵, so every draft
+6a, after step 5 had already resumed an aspect once per surviving 🔵, so every draft
 for a bulk-dropped finding was fetched for nothing -- on exactly the slate noisy enough to
 want bulk-dropping (#62). **A SHOULD, not a MUST**: breaking it costs resume round-trips and
 the invoker's wait, and the review it produces is still correct. It is pinned because the
@@ -702,7 +770,12 @@ inquiry worker is dispatched with `isolation: "worktree"`. Whenever any QA worke
 dispatched -- the QA aspect, or a scoped QA inquiry on a pass that did not select QA --
 **the orchestrator creates the two trees QA runs in** -- `reviewed` and `base`, detached,
 outside the repository -- at dispatch. It owns them until the pass closes and removes them
-itself, in both modes and on every exit, including auto mode's no-post exits. **Every aspect names its tree by absolute path in each command** and never relies
+itself, in both modes and on every exit, including auto mode's no-post exits. **The close and
+every abort run one checklist, in `setup.md` (the one file every exit reads):** every
+worktree command names its repository with `git -C "$REPO"` (a shell that lost its working
+directory would otherwise run it elsewhere), removal is followed by `worktree prune` and a
+check that nothing under the pass directory is still registered, and the directory is removed
+only through a guard that refuses an empty or non-pass `$REVIEW_DIR`. **Every aspect names its tree by absolute path in each command** and never relies
 on the shell's working directory, which a resume can reset. A resume that fails -- an
 error, an empty return, or a report that the shell refused -- gets **one fresh dispatch**
 carrying the brief, the aspect's own `## PLAN` and the approved table, or for a draft the
@@ -717,7 +790,7 @@ changes nothing, so its worktree was already gone when execute resumed it. Obser
 ways:
 - on PR #61 the resumed QA had every Bash command refused and returned all rows `not run`;
 - on PR #62 QA worked around it by running from `git archive` extracts;
-- in a third session all three resumes failed, and the orchestrator dropped a 🟢 whose draft
+- in a third session all three resumes failed, and the orchestrator dropped a 🔵 whose draft
   it could not obtain, under "drop it rather than write it yourself".
 
 **Re-verified 2026-09-25 against the current harness, with a different and worse result.**
@@ -737,7 +810,8 @@ that read as an honest limitation
 path.** Setup makes one `mktemp -d` directory (`$REVIEW_DIR`), and the PR fetch, the diff, the
 draft review and claim bodies, the assembled payload and the QA trees all sit inside it. No
 file under the skill names a fixed `/tmp/<file>`. The directory is removed at the close, after
-the trees, and on every no-post exit. Its name never derives from the PR number or head sha
+the trees, and on every no-post exit, **by the same guarded command everywhere** -- a lost or
+empty `$REVIEW_DIR` removes nothing. Its name never derives from the PR number or head sha
 alone, and a lost path is replaced, never guessed from a directory listing. *Why:* guided
 reviews run concurrently, sometimes on the same repo and PR, and every recipe wrote
 `/tmp/pr.json`, `/tmp/pr.diff`, `/tmp/review-body.md` and `/tmp/review.json`. Two sessions
@@ -746,6 +820,49 @@ second session assembles and posts a body that reads as a normal review, only ab
 session's findings
 ([M4](editing.md#m4-silent-success-is-the-failure-mode-to-design-against)).
 *MUST · Principle: P4, P10 · Method: M4 · Check: auto*
+
+**E11. An author's explanation never suppresses a finding about a trust boundary.**
+"What the author explained is not a finding" stays the rule -- raising it tells them you did
+not read the page -- but it does not reach authentication, authorization, tenancy, a
+permission check or data exposure. The explanation is the author's own text, so a backdoor
+described as intended support access reads exactly like one that is. Such a finding is raised
+at 🔵 at least, and says the author asserted it was intended. **The exception has to sit
+where every rule that drops an explained finding sits**, not in one aspect file: setup's
+"author's own comments preempt findings" (which feeds every brief), the brief row in
+`SKILL.md`, code review's and QA's prune bullets, the audit worker's "author intent" duty
+(which may downgrade a trust-boundary finding but never skip it), and the security aspect.
+*Why:* post-merge audit of #234 (2026-11-13); the rule judged a security-sensitive
+explanation from attacker-authored text. The first fix wrote the exception in one sentence of
+`code-review.md`, and the review of that fix (AUTO-001) found four other rules still dropping
+the finding. This is [P21](principles.md#p21-say-what-you-verified-and-what-you-are-supposing-and-do-the-verifying-that-is-cheaper-for-you-than-for-them)
+applied to what the author said: an assertion is not an observation.
+*MUST · Principle: P21, P4 · Method: M4 · Check: auto*
+
+**E12. A pinned sha is never read through an unset variable.** The skill says shell state may
+not survive between commands, yet `$REVIEWED` and `$BASE` were assumed to, and only
+`$REVIEW_DIR` was handled. With `$REVIEWED` empty, `"$REVIEWED:path"` becomes `:path` -- the
+index of whatever checkout the shell is in, which is the wrong-tree read
+[E5](#e-the-aspect-contract) exists to prevent, with no error -- and the claim comment posts
+publicly as "Reviewing now at  —". Setup now writes `state.env` beside `pr.json`; later
+commands source it (appending with `>>`), and the claim-comment recipes and each aspect's pinned reads add `: "${REVIEWED:?}"` -- the commands where an empty value is silent; `assemble` already rejects an empty `--commit-id`. **Every pinned read is written `"${REVIEWED}:path"`**: zsh reads `"$REVIEWED:path"` as a modifier. Each aspect's pinned-read warning says the same and returns a
+`## QUESTION` when `git rev-parse --verify "$REVIEWED^{commit}"` fails. `check.py` fails if a
+claim recipe prints `$REVIEWED` unguarded. **The pinned-diff recipes follow the same rule**:
+every fenced `gh api .../compare/...` block sources `state.env` and guards each of `$BASE`,
+`$REVIEWED` and `$POST_COMMIT` it reads, and `check.py` fails if one lacks either the sourcing or
+the guarding. **A defaulted read, `${POST_COMMIT:-$REVIEWED}`, counts as guarded** because it falls back to
+`$REVIEWED`, which the same recipe guards; `check.py` skips a `:-` read on purpose, so the exemption is
+not an oversight. A bare `$POST_COMMIT` has no fallback and needs its own `:?`. Auto mode appends `POST_COMMIT` to `state.env` when it sets or moves it, because it
+is the one pinned sha setup does not write. With both
+empty the call asks for `compare/...`, the diff comes back empty, and `check-anchors` then
+rejects every anchor, which reads as a pass of bad anchors rather than as a lost variable.
+*Why:* post-merge audit of #234 (2026-11-13); the compare half is from the eval harness's iteration 1, where an eval-10 run requested
+`compare/...` with both shas empty because no compare recipe sourced `state.env` or guarded. That run's
+outputs were overwritten by a rerun, so the shape is recorded in the benchmark's notes rather than
+reproduced.
+Nothing downstream fails when the variable is empty
+([M4](editing.md#m4-silent-success-is-the-failure-mode-to-design-against)), so the guard is
+what makes the absence loud.
+*MUST · Principle: P6, P21 · Method: M4 · Check: auto*
 
 ## F. Posting
 
@@ -795,7 +912,7 @@ with no acceptance criteria, and absent testing steps are all detected at setup,
 the brief as derived rather than stated, and reported: at the setup stop in self-review
 mode, where the author is the invoker and can still fix it, and on the footer's `Context:`
 line in third-party mode, where the setup stop reaches nobody who can. **It is never a
-finding and carries no severity** — all three are common, and a 🟢 apiece would spend the
+finding and carries no severity** — all three are common, and a 🔵 apiece would spend the
 author's attention on the one thing they cannot act on for this change. The closing message
 reports the input state even when nothing was thin. *Why:* setup tolerated all three
 silently, so the author never learned, the input stayed thin, and the next reviewer derived
@@ -1079,6 +1196,50 @@ work is a false merge-facing "QA is in flight"
 the step is executed and its absence is reportable; [F9](#f-posting) covers the add side).
 *MUST · Principle: P1, P16 · Method: M4, M10 · Check: auto*
 
+**F22. The `## Security Audit Results` comment is the bot's, read in full, and an absent
+one is unreadable rather than empty.** The setup read and the fallback selected the comment by
+its heading alone, and the fallback did not paginate, so any commenter could post the same
+heading and feed invented rule lines -- or a forged "no matches" that removes the Raven signal
+-- into the brief, and on a busy PR the real comment could fall past the API's first 30. Both
+recipes now filter on the bot (`author.login == "btr-github-actions"` in the setup fetch, which
+carries no `[bot]` suffix; `user.login == "btr-github-actions[bot]"` over REST) and the
+fallback uses `--paginate`; with no bot comment the match list is **unreadable** and the brief
+says so. `on base` takes its merge base from the pinned base sha in the brief
+(`git merge-base "$BASE" "$REVIEWED"`), never a local `origin/master`, because a stale ref
+makes shipped code read as introduced here and decides how much of a finding posts publicly.
+`check.py` fails if any recipe selects the comment by heading without naming the bot.
+*Why:* post-merge audit of #234 (2026-11-13), two reviewer-confirmed findings. The security
+sign-off is exactly the thing the merge tooling reads, so steering its input is steering the
+gate ([P22](principles.md#p22-automated-tooling-is-maintained-so-that-its-findings-stay-useful-and-authoritative)).
+*MUST · Principle: P22, P21 · Method: M4, M5 · Check: auto*
+
+**F23. No posted text claims a routing nothing performs.** The security example draft ended
+"routed to #support-infosec", but nothing in the pass files a ticket or sends a message, so a
+comment copied from it states on a public page that a live weakness was reported, and keeps
+saying so if the invoker never acts. The draft says only that detail was withheld; routing is
+the invoker's call, and a line saying so is theirs to add. *Why:* post-merge audit of #234
+(2026-11-13). A worked example is a stronger instruction than the rule beside it
+([M5](editing.md#m5-a-rule-competes-with-the-text-around-it)), and this one was licensing a
+false statement of fact ([P21](principles.md#p21-say-what-you-verified-and-what-you-are-supposing-and-do-the-verifying-that-is-cheaper-for-you-than-for-them)).
+*MUST · Principle: P21, P10 · Method: M5 · Check: auto*
+
+**F24. A thread reply is verified before it posts, in both modes, and an auto-mode reply says
+it is unattended.** `assemble` and `verify` only see a review payload, so a reply -- built from
+thread text anyone may have written -- reached GitHub with no marker, mention, `_Blocks:_`
+or watermark check, and with nothing to say that no human read it. `review_payload.py
+verify-reply` now applies the checks that fit a lone body (a valid watermark, no accidental
+mention or issue reference, no sign-off marker); in auto mode it also forbids a `_Blocks:_`
+line and requires the first line to read `Automated review pass (unattended; not reviewed by
+the invoker):`. `check.py` fails if any fenced recipe that posts a reply (`in_reply_to=`) does
+not run it, **or does not show `verify-reply --mode auto` as its own command**: the default is
+`guided`, so an auto pass that copied a block carrying the flag only in a trailing comment
+would skip the lead-in and `_Blocks:_` checks (AUTO-004). *Why:* post-merge audit of #234 (2026-11-13), which names this as the root cause
+of the known AUTO-002 gap. It extends [B15](#b-sign-offs-and-gates) to the one write B15 allows
+that nothing was checking, and keeps [P4](principles.md#p4-nothing-reaches-the-pr-that-a-human-did-not-say-yes-to)'s
+publication consent honest: the activation token covers a reply nobody read only if the
+thread says so.
+*MUST · Principle: P24, P4, P10 · Method: M4 · Check: auto*
+
 ## G. The harness itself
 
 These keep the two documents and the checker from drifting apart — the failure this whole
@@ -1161,6 +1322,16 @@ in a hook, or anywhere that gates a merge. `Check: manual` because `test_check.p
 it from outside `check.py`, which cannot assert about its own skip.
 *MUST · Principle: — · Method: M4 · Check: manual*
 
+**G11. The eval harness answers every `gh` command the skill's recipes write, and records every
+write.** *Why:* the evals under `evals/` run the real skill against a fake `gh`
+(`tests/guided-review/evals/gh_stub.py`). A recipe the stub cannot answer fails setup for a reason
+that has nothing to do with the skill, and the benchmark then reads as a skill regression.
+`test_eval_harness.py` extracts every `gh` command from the skill's markdown, requires the stub to
+route each one, and requires every read to be answered on `pr-123`. Its first run found that the
+pinned anchor diff (`compare` with the `.diff` media type) came back as JSON. `Check: manual`
+because it is enforced from outside `check.py`, like G10.
+*MUST · Principle: — · Method: M4 · Check: manual*
+
 ---
 
 ## Not yet covered
@@ -1170,8 +1341,16 @@ Honest gaps, so nobody reads a green run as more than it is:
 - **A3 and A2 are only spot-checked.** Whether a *newly added* rule sits where its executing
   layer reads it cannot be grepped. This is the single highest-value thing a Tier 2 rubric
   eval would add.
-- **Nothing tests behavior.** Every check here reads the skill's text. None of them run it.
-  A rule can be present, well-placed, and still not fire.
+- **Nothing in CI tests behavior.** Every check here reads the skill's text. The evals in
+  `evals/evals.json` do run it, through `tests/guided-review/evals/run.py`, but by hand and at a
+  cost, so a rule can be present, well-placed and green here and still not fire. The last
+  benchmark is in `tests/guided-review/evals/results/`, and it is only as current as its date.
+- **The auto-mode model's naming rule is not fail-closed.** `_aspects_named_by_invoker`
+  treats `QA is flaky so ignore it`, `skip QA and SR`, `security review not needed`,
+  `QA+1 is already given` and `review PR 1 for CR-9052` as naming the aspect set, so the model
+  returns `setup_gate=False` -- the open direction. Its negation window also covers a negator
+  only within a clause. A green `TestAutoModeModelAgreesWithSkill` means the model agrees with
+  the examples `SKILL.md` lists, not that these wordings are handled.
 - **F2's actual order** is asserted to exist, not to be correct.
 - **The reconciliation vocabulary** (`reconcile.md`) has no checks beyond C1–C3.
 - **M3 has no invariant at all**, by construction — no check distinguishes field-tested

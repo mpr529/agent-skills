@@ -69,8 +69,9 @@ finishing means. A human owns it.
 **Freeze** — write something into the plan so it cannot change without a new
 approval.
 
-**Named approval** — a specific person approves, by name and date, in writing.
-Not a thumbs-up, and never the agent.
+**Named approval** — a specific person approves the current plan revision, in
+the agent's conversation or with the approval command, which records their name
+and the date. The agent does not approve its own plan.
 
 **Plan revision** — approved plans are numbered. Changing an approved plan
 creates the next revision and needs another approval.
@@ -80,16 +81,23 @@ creates the next revision and needs another approval.
 **Modernization baseline** — the commit where the Dart cleanup work for this
 package was finished. Campaign work does not substitute for that cleanup.
 
-**Decision log** — `DECISIONS.md`. Every question the agent asked you while
-planning, with your answer and the date. It exists so a decision is made once,
-and so the next session can tell a settled question from one nobody asked.
+**Decision log** — `DECISIONS.md`: each question the agent asked you, and each
+decision it made without asking.
 
-**Planning mode** — how the plan gets built. `together` means the agent asks you
-each question and writes the plan with you. `draft` means it researches, writes
-the plan alone, and marks every answer it made for you as an assumption.
+**Planning mode** — `together` (the agent asks first, then shows you the draft)
+or `draft` (it writes the plan alone and asks only what it must).
 
-**Assumption** — an answer the agent gave to its own question, because you asked
-it to draft the plan alone. Approving the plan makes each assumption yours.
+**Basic planning question** — a question about how the campaign runs, not the
+code, asked in the kickoff message.
+
+**Architectural question** — a question about the code and the migration
+design. The question limit caps these, 10 by default.
+
+**Stop-the-line question** — a discovery that changes what the campaign is,
+which the agent always asks you about.
+
+**Assumption** — a decision the agent made without asking you, with its
+reasons. Approving the plan makes it yours.
 
 **Guidance** — your team's own writing about how migrations should be done in
 this repository: the patterns to use, what replaces an event or a store, how an

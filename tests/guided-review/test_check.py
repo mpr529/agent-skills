@@ -26,10 +26,15 @@ class TestGuidedReviewInvariants(unittest.TestCase):
         # The full gate: F14 must run here. The governance tests skip it for speed
         # (invariants.md G10), so this is the one place that cannot.
         env = {k: v for k, v in os.environ.items() if k != "GUIDED_REVIEW_SKIP_F14"}
-        result = subprocess.run(
-            [sys.executable, str(HERE / "check.py"), "-v"],
-            capture_output=True, text=True, cwd=str(HERE), env=env,
-        )
+        try:
+            result = subprocess.run(
+                [sys.executable, str(HERE / "check.py"), "-v"],
+                capture_output=True, text=True, cwd=str(HERE), env=env,
+                timeout=420,
+            )
+        except subprocess.TimeoutExpired as exc:
+            self.fail(f"check.py did not finish within {exc.timeout}s; some check hung. "
+                      "Run `python3 tests/guided-review/check.py -v` to see which." + GUIDANCE)
         self.assertEqual(0, result.returncode, result.stdout + result.stderr + GUIDANCE)
         self.assertRegex(result.stdout, r"ok\s+F14", "F14 did not run in the CI gate")
         self.assertNotIn("F14 SKIPPED", result.stdout)

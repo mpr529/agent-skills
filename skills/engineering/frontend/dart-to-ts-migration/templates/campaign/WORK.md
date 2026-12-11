@@ -2,6 +2,8 @@
 
 **Family:** `dart-to-typescript`
 
+**Directed by:** `<GitHub handle of the person who started this campaign>`
+
 ## Goal
 
 `<durable observable migration goal. Done means one LaunchDarkly flag, default false, selects the full TypeScript implementation of this seam, and false still selects the full Dart implementation. Deleting Dart and the flag checks is later work.>`

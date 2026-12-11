@@ -25,12 +25,13 @@ freezes the bytes established by each approved revision.
 
 ## Guidance
 
-Repo guidance this plan was built on, and the commit each document was read at.
-Write `None configured.` instead of a table when the contract lists no guidance.
+The documents this plan was built on, the commit each one was read at, and its
+role. Write `None configured.` instead of a table when the contract lists no
+documents.
 
-| Guidance file | Read at SHA |
-|---|---|
-| TODO(repo-relative path from docs.guidance) | TODO(short SHA) |
+| Document | Read at SHA | Role |
+|---|---|---|
+| TODO(repo-relative path from docs) | TODO(short SHA) | TODO(architecture or guidance) |
 
 **Reconciled against campaign rules:** TODO(date, and what it found: no
 conflicts, or the decisions that recorded them)
@@ -73,10 +74,9 @@ inputs, tested commit, and artifact or result URL. Do not require a local
 functional-test harness.
 
 If no case exercises the candidate's production routing, or no environment can
-run one, do not leave this table empty without a word. Name the gap here as an
-exception, state what acceptance becomes instead, and carry it to the approver
-as a plan-approval decision: waive the requirement, or add a slice that authors
-the case. This is a decision for a person, not a `BLOCKED` result.
+run one, that is a question for a person, not a `BLOCKED` result: ask it as a
+`browser test` or `source proof` stop-the-line question, and record the answer
+in the plan. Name the gap here, and state what acceptance becomes instead.
 
 ## Target decisions
 
@@ -146,11 +146,9 @@ invalidates it. Unrelated repairs stay outside campaign slices.
 
 ## Approval
 
-A named human approves this plan by running
-`scripts/approve_dart_to_ts_plan.py` with their identity. That command writes
-`plan_status`, `plan_revision`, and the approval identity and date, so the
-approval commit belongs to the person who made the decision. Never edit those
-fields by hand, and never treat a comment as approval.
+A named human approves this plan, in the conversation with the agent or by
+running `scripts/approve_dart_to_ts_plan.py` themselves. Only that command
+writes `plan_status`, `plan_revision`, and the approval identity and date.
 
 The command refuses a plan that is not ready. The working tree must be clean,
 `REVIEW.md` must describe this plan with no open findings, the modernization

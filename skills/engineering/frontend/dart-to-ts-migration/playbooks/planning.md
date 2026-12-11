@@ -7,54 +7,113 @@ owns campaign state and human interaction.
 Read [human-communication.md](human-communication.md) first. Every step here
 talks to a person who may never have run a campaign.
 
-**Planning is the interactive half of a campaign.** It is a conversation, held
-one question at a time, and it ends at named plan approval. Everything after
-that gate is meant to run for hours without a person. Do not trade the first
-half away to reach the second faster. A wrong assumption frozen into an approved
-plan costs more than every question you could have asked.
+**Planning is the interactive half of a campaign.** It ends at named plan
+approval. Everything after that gate is meant to run for hours without a
+person. Do not trade the first half away to reach the second faster. A wrong
+assumption frozen into an approved plan costs more than the question that would
+have caught it.
 
-Order:
+**The person's attention is the scarcest input planning has.** Ask only the
+questions whose answers change the plan the most, and record the rest as
+assumptions that the person can overturn at approval.
 
-0. Take the kickoff.
-1. Review the contract.
-2. Register the campaign.
-3. Load the repo's architecture and guidance documents.
-4. Choose how to build the plan.
-5. Ask, one question at a time.
-6. Checkpoint before you draft.
-7. Write the plan, section by section.
-8. Review the plan.
-9. Ask for approval.
+## Three kinds of question
 
-Steps 5, 6, and 7 are a loop, not a line. Return to asking whenever drafting
-uncovers something nobody decided.
+- **Basic planning questions** are about how the campaign runs, not the code.
+  [Step 0](#0-take-the-kickoff) asks them in the kickoff message.
+- **Architectural questions** are about the code and the migration design.
+  [The question limit](#what-counts-toward-the-limit) caps them until the plan
+  is first approved, and a limit of `0` means you ask none.
+- **Stop-the-line questions** are discoveries that change what the campaign
+  is. Ask each one whatever the limit says. [Stop the line](#stop-the-line)
+  lists them.
+
+The steps below run in order, with two exceptions. The kickoff message in step
+0 carries the work of step 1 and the question of step 4, so the person answers
+them in one reply. Steps 5, 6, and 7 can loop: when drafting uncovers a
+decision nobody made, go back to step 5.
 
 ---
 
 ## 0. Take the kickoff
 
-A kickoff carries a slug and nothing else. Policy comes from the contract or
-from the person, never from prompt text.
+A kickoff carries a slug, and perhaps the person's GitHub handle or a guidance
+document, which you read back for them to confirm. Any other policy comes from
+the contract or from the person, never from prompt text.
 
-**Ask for everything you need in one message, once.** This is the only message
-where you bundle questions. It costs the person one reply, and it prevents four
-separate interruptions in the next ten minutes. Ask for:
+**Ask the basic planning questions in one message.** Do the work of step 1
+first: run the contract check, propose values, and find the documents. Then
+send one message that covers:
 
-- the campaign slug, if the kickoff did not name one;
-- the candidate package, if the slug does not identify it;
-- whether to build the plan together or to draft it for review; and
-- each reviewer handle that the contract does not set: who approves the plan,
-  and who hears about a blocker.
+- what you understood: the campaign slug and the candidate package;
+- the contract, read back as step 1 describes, with its documents;
+- whether to build the plan together or to draft it for review, with your
+  recommendation (step 4);
+- the question limit, and how to change it (see
+  [The question limit](#the-question-limit)); and
+- the GitHub handle you found for the person, or a request for it (see
+  [Who reviews](#who-reviews)).
 
-Run the contract check from step 1 before you write this message, so you know
-which handles are missing. Do not ask about placeholders here. Step 1 proposes
-a value for each one.
+Propose an answer for each one, so that one reply can confirm them all. Keep
+the message to about 350 words, and end it with one question:
+"Does this look right?" When you have no handle, ask for it in that question:
+"Does this look right, and what is your GitHub handle?"
 
-After this message, ask one question at a time. Always.
+When the kickoff names no candidate and the slug does not identify one, ask for
+the candidate first, by itself. Step 1 searches near the candidate, so the rest
+of the message depends on that answer.
 
-**Read back what you understood, then wait.** Do not create a branch, a
-directory, or a file until the person confirms. A campaign registered against
-the wrong candidate is cheap to prevent and tedious to unwind.
+**Then wait.** Do not create a branch, a directory, or a file until the person
+confirms. A campaign registered against the wrong candidate is cheap to prevent
+and tedious to unwind.
+
+### Who reviews
+
+Do not ask who should review the plan. A null `reviewers.planApproval` means
+that the person who started the campaign approves the plan. A null
+`reviewers.blocked` means that they hear about blockers. Find that person's
+GitHub handle in this order:
+
+1. The kickoff names it: a handle in the request, or the GitHub user whose
+   comment or assignment started the run.
+2. `gh api user --jq 'select(.type == "User") | .login'` prints a person's
+   login. It prints nothing for a bot, and in a cloud run it can fail. Use no
+   other command: `gh auth status` can name an app rather than a person.
+3. Ask the person for their own handle, in the kickoff's closing question.
+
+**Never guess a handle.** A git email address, a display name, and a bot
+account are not GitHub handles. A wrong handle sends the approval request to
+the wrong person. Show the handle you found in the kickoff read-back, so the
+person can correct it in the same reply.
+
+When the contract sets a reviewer key, use that handle instead, and say so when
+you read the contract back. Do not write the person's own handle into the
+contract: every campaign in the repo reads it, and the next campaign may be
+someone else's.
+
+### The question limit
+
+Tell the person, in plain words: the limit, and that stop-the-line questions
+come on top of it; that a higher limit can mean fewer code changes after the
+migration; that a guidance document is the best way to get more accurate
+assumptions and fewer questions; how to give one, as a path in the repo or
+pasted; and that they can choose a different limit for this campaign. For
+example:
+
+> I will ask at most 10 questions about the code and the migration design,
+> plus anything that would stop the campaign. For a complex migration, a higher
+> limit can mean fewer code changes after the migration. A guidance document
+> about how your team migrates code is the best way to make my assumptions more
+> accurate, so I ask fewer questions. Give me its path in the repo, or paste it
+> here. If you want a different limit for this campaign, tell me the number.
+
+Use the limit from the contract check. When `docs.guidance` already lists
+documents, or the person has given you one, say that you will use them instead
+of asking for one. A number the person chooses changes this campaign only:
+write it as `question_limit` in the front matter of `DECISIONS.md` in step 2.
+To change it later, commit the change by itself, with a message that names the
+person and their reason. The repo default changes only when a person edits the
+contract.
 
 ---
 
@@ -88,9 +147,6 @@ For `oracle.location`, look for directories of browser tests. If the repo has
 none, propose `null`, and say that planning will ask how to prove the feature
 works without them.
 
-**Never propose a reviewer handle.** Ask for it, in the kickoff message. A
-guessed handle sends the approval request to the wrong person.
-
 **Find the documents.** For each of `docs.architecture` and `docs.guidance`
 that the settings file does not set, search the repo for documents that could
 fill it:
@@ -101,43 +157,27 @@ fill it:
 - decision records; and
 - migration guides and TypeScript guides.
 
-Give each document a proposed role and a one-line reason. The role is
-`architecture` for a document that says how the repo is built, `guidance` for
-one that says how the team wants migrations done, or leave it out. Propose a
-role only for a list that you searched. Skip the search when the settings file
-sets both lists, even to empty lists.
+Give each document a proposed role: `architecture` for a document that says
+how the repo is built, `guidance` for one that says how the team wants
+migrations done, or leave it out. Propose a role only for a list that you
+searched. Skip the search when the settings file sets both lists, even to empty
+lists. A document the person gives you, by path or pasted, is a proposed
+`guidance` entry even when the settings file sets that list. Save pasted text
+as a file in the repo, commit it with the settings file in step 2, and tell the
+person its path.
 
-**Read it back.** Present the contract in plain language, grouped by what each
-value controls. Mark each value "from your settings file", "proposed by me", or
-"built-in default". Do not print raw JSON as the main display; a user cannot
-tell a default from a choice by looking at JSON.
+**Read it back.** Show only the values you propose, the ones whose check
+failed, and any that would surprise the person, such as a pull request base
+that is not the default branch. Mark each one "from your settings file",
+"from your message", "proposed by me", or "built-in default", and say in one
+line that everything else comes from the settings file or the defaults. Do not
+print raw JSON: a person cannot tell a default from a choice by looking at it.
 
-Cover at least: the branch the campaign runs on, the branch the pull request
-targets, who approves the plan, who hears about blockers, the commands that
-prove the Dart code works, the commands that prove the TypeScript code works,
-where the browser tests live, whether this environment can run them, and the
-documents in `docs.architecture` and `docs.guidance`.
-
-Name the documents even though you read them later, in step 3. It costs one
-line, and it is the cheapest moment for someone to say "that file is out of
-date" — before a plan is built on it.
-
-Ask one question: "Does this look right?" Walk individual values only if the
-answer is no.
-
-**Ask about the documents.** If you searched for documents, ask about them
-next, as their own question: "Do these documents look right, and should the
-campaign rely on them in these roles?" Explain in plain words:
-
-- the plan's boundaries and ownership are checked against architecture
-  documents, and a missing one draws only a note;
-- guidance can answer planning questions, and the decision log records those
-  answers as `guided`;
-- a guidance file that the campaign cannot read stops the campaign;
-- the lists go into the shared settings file, so later campaigns read them too;
-  and
-- a guidance document that is kept outside the repo can be handed over
-  (step 3).
+Name the documents in at most two sentences: each one with its role, and that
+the lists go into the shared settings file, so later campaigns read them too.
+You read them later, in step 3, but this is the cheapest moment for someone to
+say "that file is out of date". Walk individual values only if the answer to
+"Does this look right?" is no.
 
 **Write only what the person confirmed.** Write each list you searched for:
 the documents the person confirmed for it, or an empty list when there are
@@ -150,8 +190,10 @@ and apply the two stops below to its result.
 
 - A value still holds a `<placeholder>`. A campaign that starts with one fails
   later with a confusing shell error.
-- A reviewer handle is missing. Without one, nobody is asked to approve the
-  plan and nobody is told when the campaign is stuck.
+- Nobody can be asked to review: a reviewer key is null, and you have no
+  GitHub handle for the person who started the campaign. Without one, nobody
+  gets that key's request: to approve the plan, or to hear that the campaign
+  is stuck.
 
 Do not register the campaign while either one remains. Ask for those values in
 plain words. Say what each one does and what goes wrong without it. Do not ask
@@ -181,9 +223,11 @@ commit made there would not be on the campaign branch.
 contract, so keeping it separate lets PR splitting land it by itself.
 
 Create `<campaignRoot>/<slug>/` and copy `WORK.md`, `MIGRATION.md`, `RUN.md`,
-and `DECISIONS.md` from
-[`templates/campaign/`](../templates/campaign/). Add `REVIEW.md` when the
-review runs.
+and `DECISIONS.md` from [`templates/campaign/`](../templates/campaign/). Delete
+the example decisions from `DECISIONS.md`. Add `REVIEW.md` when the review
+runs. Write the handle from [Who reviews](#who-reviews) into `WORK.md` as
+`Directed by`. When the contract sets both reviewer keys and you do not have
+the handle, delete that line instead.
 
 **Commit `WORK.md` alone as the registration.** That commit is the portfolio
 view of this campaign. Keeping it separate lets PR splitting land it before any
@@ -208,8 +252,8 @@ normal. Skip what it would cover, and say nothing about it.
 
 This step runs here, after registration, because what you find goes into
 `DECISIONS.md` and `MIGRATION.md`, and both exist only once the campaign is
-registered. It runs before you choose how to build the plan, because a repo
-that has written its conventions down changes that recommendation.
+registered. It runs before you research or ask anything, because guidance
+settles questions that you would otherwise ask.
 
 **Read every entry in both lists.** A directory entry means the `*.md` files
 directly inside it. Read all of them; the contract checker keeps the guidance
@@ -251,8 +295,9 @@ for anything that pulls the other way.
 
 **You do not decide which one wins.** Not even by following the rule and noting
 that you did, which is still deciding. Record the conflict as an `open`
-decision: what the guidance asks for, what the campaign rule requires, what
-each one costs, and what you recommend. Then raise it and wait.
+decision marked `- **Stop the line:** guidance conflict`: what the guidance
+asks for, what the campaign rule requires, what each one costs, and what you
+recommend. Ask it as [Stop the line](#stop-the-line) says.
 
 This is worth doing carefully. A conflict here is usually invisible to the
 person who wrote the guidance and to everyone who has read the rules, because
@@ -277,8 +322,8 @@ A team may have written their guidance and never committed it. Take it.
 
 Write it to `.agents/work/campaigns/dart-to-typescript/guidance/`, **verbatim**.
 Do not copy-edit it, reorganize it, fix its typos, or tidy its lists. It is
-theirs. Where it is unclear or self-contradictory, that is a question for them,
-recorded as an `open` decision, not a repair for you to make.
+theirs. Where it is unclear or contradicts itself, do not repair it. Settle
+what it means as step 5 says: record your reading as an assumption, or ask.
 
 Add its path to `docs.guidance` in the contract, in the same commit as the
 document. A guidance file the contract does not point at is invisible to the
@@ -296,34 +341,23 @@ been compared against the campaign rules.
 
 ## 4. Choose how to build the plan
 
-Do this before you research or draft anything. `DECISIONS.md` ships with
-`planning_mode: unset`, and the validator refuses to let an unset campaign ask
-for approval, so this choice is not optional.
-
-Ask the person one question: do they want to build the plan with you, or have
-you draft it and then review it? Wait for the answer. Follow the one-question
-format in [human-communication.md](human-communication.md).
+`DECISIONS.md` ships with `planning_mode: unset`, and the validator refuses to
+let an unset campaign ask for approval, so this choice is not optional. Record
+the answer as
+`planning_mode: together` or `planning_mode: draft` in `DECISIONS.md`.
 
 Offer two options in plain words:
 
-- **Together.** You ask one question at a time, and you write each section with
-  them. Recommend this when the scope, the definition of done, or the
-  modernization baseline is unsettled, because a wrong assumption there is
-  expensive to undo.
+- **Together.** You ask your questions before you write the plan, and you show
+  the person the draft before it is reviewed.
 - **On your own.** You research the code and the evidence, draft the whole plan,
-  and make every assumption explicit. The person settles every assumption at the
-  approval gate. Recommend this when the scope is clear and they want to stay
-  hands-off.
+  and ask only what you cannot responsibly assume. The person settles every
+  assumption at the approval gate.
 
-Say which option you recommend, and why, from what you already know.
-
-Substantial guidance from step 3 tilts this toward drafting. Much of what you
-would otherwise ask is already written down, so what remains is a shorter, more
-pointed set of questions, and a draft gives the person something concrete to
-react to. No guidance tilts the other way.
-
-Record the answer as `planning_mode: together` or `planning_mode: draft` in
-`DECISIONS.md`.
+Recommend together when the scope, the definition of done, or the
+modernization baseline is unsettled, because a wrong assumption there is
+expensive to undo. Otherwise, recommend drafting on your own. Say why, from
+what you already know. The question limit is the same in both modes.
 
 Ask this even on an autonomous run. Skip it only when the kickoff already
 decided: the person named a style, answered the planning questions, or told you
@@ -332,33 +366,117 @@ keep moving.
 
 ---
 
-## 5. Ask, one question at a time
+## 5. Research, then choose your questions
 
 ### The decision log
 
-Every question that changes the plan goes in `DECISIONS.md`. Write the entry
-**before** you ask, and complete it when the answer arrives:
+Every decision that changes the plan goes in `DECISIONS.md`: each question you
+ask, and each decision you make without asking. The validator reads only the
+log, so a question you asked but never recorded counts as never asked.
 
-1. Add the decision with status `open`, its question, why it matters, the
-   options, and your recommendation.
-2. Commit it, then ask the person the question and nothing else.
-3. Wait.
-4. Record their answer, set the status to `answered`, and name them with the
-   date.
-5. Only then move to the next question.
+### Research first
 
-A conversation does not survive compaction, a new session, or a handover. The
-log does. It is also what the validator reads, so a question you asked but never
-recorded counts as never asked.
+Some answers are in the repository, and asking a person for them wastes their
+time. Read the source, the tests, the evidence, and the guidance before you
+choose a single question. Delegate the searching to a subagent to protect your
+own context, then bring the findings back.
 
-Use `## Still to ask` for questions you know you owe but have not reached. Empty
-it before you seek approval.
+Run `commands.analyze` on the candidate, and note each deprecation it reports,
+before you decide the modernization question. A deprecated API that the
+candidate still uses can mean its Dart cleanup is unfinished.
+
+Research answers questions of fact. It never answers a question of intent. If a
+finding would change scope, the definition of done, or what counts as proof,
+that is a decision. Ask it, or record it as an assumption that the person will
+see.
+
+### What every plan settles
+
+The campaign outcome is fixed, so it is not a question. One LaunchDarkly flag,
+default false, selects the full TypeScript or the full Dart implementation of
+the seam. Removing Dart and the flag checks is later work.
+
+Every plan settles the decisions below. Each one is a candidate question, not a
+question you must ask:
+
+1. Which LaunchDarkly flag key selects this seam.
+2. What exact boundary that flag covers.
+3. What is in scope, and what is deliberately not.
+4. Which commit proves that the Dart cleanup for this package is finished.
+5. Which existing tests prove what this code does today.
+6. Which browser tests exercise this feature the way a user would.
+7. Whether the TypeScript version owns this feature by itself, or something
+   else needs to share it.
+8. What cleans up each thing the feature creates.
+9. In what order that cleanup runs.
+10. Which first step you could watch working on its own.
+11. Which exact commands decide pass or fail.
+
+Settle each one from the evidence when you can. The code may also raise
+decisions that this list does not name. Treat those the same way.
+
+When the evidence for 4, 5, or 6 comes up empty, or 7 needs a shared API, the
+decision becomes a stop-the-line question.
+
+### Choose what to ask
+
+Rank every decision that the evidence does not settle. Rank first by the cost
+of a wrong assumption: how much of the plan, the code, or the acceptance must
+change if you guess wrong and somebody finds out after approval. Break a tie by
+how uncertain you are.
+
+Ask from the top of the list, and ask no more than the limit allows. Ask fewer
+when fewer are worth asking. In `draft` mode, ask only what you cannot
+responsibly assume.
+
+Record every other decision as `assumed`. Write the entry as fully as a
+question: the question, why it matters, and the options. In `Recommendation`,
+say what you chose, the evidence for it, and why you did not ask: a wrong guess
+is cheap, or the limit went to questions that cost more. The approver reads
+these entries to decide what to overturn, and an
+assumption with no reasons cannot be reviewed.
+
+**The limit is a ceiling, not a target.** Questions left in the limit are not a
+reason to ask more.
+
+### What counts toward the limit
+
+The limit is `question_limit` in the front matter of `DECISIONS.md`, or the
+contract's `thresholds.maxArchitecturalQuestions` when the log sets none. Until
+the plan is first approved, each `open` or `answered` decision in the log is
+one question, however you phrased it:
+
+- Two decisions in one sentence are two questions. Ask for one choice in each.
+- One short follow-up that clarifies a decision is not a new question. Keep it
+  in the same entry, and ask no more than one.
+- A basic planning question does not count, and it does not go in the log.
+- A stop-the-line question does not count. Mark it
+  `- **Stop the line:** <name>`, with a name from the list in step 6.
+- A decision that the person made without being asked does not count, for
+  example a correction to one of your assumptions. Record it as `answered`,
+  add `- **Raised by:** <their name>`, and name the same person in
+  `Answered by`.
+- A decision that the approver sent back does not count. Only the approval
+  command writes its `- **Reopened:** <name>, <date> - <reason>` line.
+- Nothing counts once the plan is first approved, so an amendment asks what
+  the change needs. The approval command records that approval as
+  `first_approved` in the log. Never write it yourself, except as the
+  [0.6.0 upgrade note](../reference/overview.md#from-060) says.
+
+The validator checks the form of those fields and refuses a log over the limit,
+and the plan reviewer checks which commit wrote them. Run the validator before
+you commit the log or send the questions.
+
+**Never mark a question you asked as `assumed`.** Never change an answer that
+the person gave, and never mark a decision `Raised by` to make room in the
+limit. The plan reviewer reads the log's history for each of these. Only the
+person can raise the limit.
 
 ### When the guidance already answered it
 
 Do not ask a person to re-decide something their own team wrote down. Record it
 as `guided`, cite the file, the section if it has one, and the commit you read
-it at, and move to the next question.
+it at, and move to the next decision.
 
 Write the entry as fully as any other: the question, what it changes, the
 options, and why this answer fits. A `guided` decision that only says "the
@@ -369,39 +487,93 @@ that clearly applies from one you stretched to fit.
 if the person asks: approving the plan does not make these theirs, because they
 already are.
 
-Two limits. Guidance never settles anything on the stop-the-line list below.
-And `guided` is for what the guidance actually says, not for what you infer
+Two limits. Guidance never settles anything on the stop-the-line list in step
+6. And `guided` is for what the guidance actually says, not for what you infer
 from its general direction — that is an assumption, and it is recorded as one.
 
-**Never write your own name into `Answered by`.** In `draft` mode, record your
-answer with status `assumed` and leave `Answered by: pending`. The approval
-command converts assumptions into answers in the approver's name, in their
-commit. That is the whole point of the gate.
+**Never write your own name into `Answered by`.** Record a decision you make
+without asking with status `assumed`, in either mode, and leave
+`Answered by: pending`. The approval command converts assumptions into answers
+in the approver's name, in their commit. That is the whole point of the gate.
+
+### A plan already exists
+
+Interrogate it before defending it. Check it for:
+
+- placeholders that block approval;
+- anywhere the plan contradicts `WORK.md`;
+- whether one campaign is carrying several subsystems;
+- rows whose proof is a description rather than a command;
+- any campaign rule the plan waives without saying so.
+
+Several subsystems and a waived rule are stop-the-line questions. Rank the rest
+with the other decisions, under the same limit. Record each decision, then
+review the plan. Do not skip review because the plan came from a person.
+
+---
+
+## 6. Ask, and record the answers
+
+### Ask in as few messages as you can
+
+1. Write each question into `DECISIONS.md` as an `open` decision: the question,
+   why it matters, the options, and your recommendation.
+2. Run the validator on the log, and commit it only when it passes, with
+   `RUN.md` §Next action naming whose answers you are waiting for.
+3. Send the questions in one message, numbered, the highest value first, with
+   each stop-the-line question you have found. Follow
+   the format in [human-communication.md](human-communication.md#asking-a-question).
+   Tell the person that "use your recommendation" is an answer.
+4. Wait.
+5. Record each answer, set its status to `answered`, and name the person with
+   the date. "Use your recommendation" answers the question with your
+   recommendation, in their name.
+
+Hold back a question whose options depend on an earlier answer. Ask it in a
+later message, when you have that answer. It counts the same as the others.
+
+When the person skips a question, ask it again in your next message. It does
+not count twice. Silence is not an answer.
 
 ### Stop the line
 
-Some discoveries are not assumptions to record and move past. Stop drafting, ask
-immediately, and wait:
+Some discoveries are not assumptions to record and move past. Record each one
+as an `open` decision with a `Stop the line` field that gives the name in front
+of it:
 
-- **No browser test covers the candidate's production routing**, or this
-  environment cannot run one. This changes what acceptance can mean for the rest
-  of the campaign.
-- **The Dart modernization is unfinished**, or nobody can name the commit where
-  it finished. Campaign work does not substitute for that cleanup.
-- **No existing test proves what the code does today.** The migration has no
-  judge until someone decides what one is.
-- **The candidate spans more than one subsystem**, so one campaign would carry
-  several unrelated seams.
-- **The feature needs a shared API**, which needs a second production consumer
-  and its own plan.
-- **The charter and the code disagree** about what is in scope.
-- **The plan would waive a campaign rule** to fit the candidate.
-- **The repo's guidance contradicts a campaign rule.** Say what each one
-  requires, recommend a resolution, and wait. You do not pick a side.
+- `browser test`: **No browser test covers the candidate's production
+  routing**, or the plan needs a browser check that neither CI nor this
+  environment can run. This changes what acceptance can mean for the rest of
+  the campaign. Say why parity coverage matters, recommend closing the gap,
+  and offer exactly two choices: waive the requirement, or add a slice that
+  authors the case.
+- `modernization`: **The Dart modernization is unfinished**, or nobody can name
+  the commit where it finished. Campaign work does not substitute for that
+  cleanup.
+- `source proof`: **No existing test proves what the code does today.** The
+  migration has no judge until someone decides what one is.
+- `subsystems`: **The candidate spans more than one subsystem**, so one
+  campaign would carry several unrelated seams.
+- `shared API`: **The feature needs a shared API**, which needs a second
+  production consumer and its own plan.
+- `scope`: **The charter and the code disagree** about what is in scope.
+- `rule waiver`: **The plan would waive a campaign rule** to fit the candidate.
+- `guidance conflict`: **The repo's guidance contradicts a campaign rule.** Say
+  what each one requires, recommend one and say why, and do not apply it until
+  the person answers.
+- `review blocked`: **The plan review returned `blocked`, or its last round
+  left a finding open** (step 8). The finding needs a person's decision.
 
-Each of these changes what the campaign is, not how it is written. Raising one
-at the approval gate asks a person to redesign the campaign while approving it.
-Raise it when you find it.
+The validator refuses one that is `assumed` or `guided`.
+
+**When to ask.** One that you find before you send your questions goes in
+that message, unless its answer changes what you research next, as a `scope`
+or `subsystems` answer can: then ask it by itself, at once, and wait. A missing
+browser test does not change what you research, so it goes in that message.
+One that you find later, while drafting or after
+approval, you ask at once, and you wait for the answer. Never save one for the
+approval request. Each of these changes what the campaign is, so raising one
+there asks a person to redesign the campaign while approving it.
 
 **Guidance never settles one of these.** Whatever a guidance document says
 about browser coverage, the modernization baseline, subsystem boundaries, or
@@ -410,112 +582,26 @@ for these modules" wrote a preference. They did not waive the gate that
 protects them, and they are not in the room to be asked whether they meant to.
 
 This is true in `draft` mode too. Drafting alone changes who answers the
-ordinary questions. It does not make these seven your decision.
-
-### Together: interview one question at a time
-
-Interview the person directing the campaign. **Ask one question at a time.**
-Wait for the answer before asking the next. A list of ten questions gets three
-answers.
-
-For each question, say why you are asking and what the answer changes. Offer
-options when you have them. Say which one you would pick and why.
-
-The campaign outcome is not one of these questions. It is fixed. One
-LaunchDarkly flag, default false, selects the full TypeScript implementation
-of the seam. False keeps the full Dart implementation. Removing Dart, and
-deleting the flag checks, is later work and out of scope. Ask for the flag
-key, and for the seam boundary when the code does not already show it.
-
-1. Which LaunchDarkly flag key selects this seam, and what is the exact
-   boundary that flag covers?
-2. What is in scope, and what is deliberately not? Name anything nearby that you
-   expect to be left alone.
-3. Which commit proves the Dart cleanup for this package is finished? Campaign
-   work does not substitute for that cleanup.
-4. Which existing tests prove what this code does today? The migration is judged
-   against them.
-5. Which browser tests exercise this feature the way a user would? If none, say
-   so, and stop the line.
-6. Should the TypeScript version own this feature by itself, or does something
-   else need to share it? Sharing needs a second consumer and its own plan.
-7. For each thing the feature creates, what cleans it up, and in what order?
-8. What is the first step you could watch working on its own?
-9. What exact commands decide pass or fail?
-10. What breaks if we guess wrong here?
-
-These ten are the floor, not the ceiling. Ask what the code makes you ask.
-
-### Research between questions
-
-Some answers are in the repository, and asking a person for them wastes their
-time. Some are not, and guessing them wastes the campaign.
-
-Before a research pass, say in one message what you plan to look at and what you
-expect it to settle. Invite the person to add topics, point you at files, or
-tell you what they already know. Delegate the searching to a subagent to protect
-your own context, then bring the findings back.
-
-Research answers questions of fact. It never answers a question of intent. If a
-finding would change scope, the definition of done, or what counts as proof,
-that is a decision, and it goes to the person.
-
-### On your own: draft, then expose your assumptions
-
-Research the source, the tests, and the evidence. Answer the ordinary questions
-from what you find, not from the person. Record each one in `DECISIONS.md` with
-status `assumed`, so the approver can see exactly what you decided for them.
-
-The stop-the-line list still applies. Ask those, and wait.
-
-Drafting alone changes who supplies most of the answers. It does not skip the
-decision log, the plan review, or the human approval gate.
-
-### A plan already exists
-
-Interrogate it before defending it. Ask the author about:
-
-- placeholders that block approval;
-- anywhere the plan contradicts `WORK.md`;
-- whether one campaign is carrying several subsystems;
-- rows whose proof is a description rather than a command;
-- any campaign rule the plan waives without saying so.
-
-Record each answer as a decision, then review the plan. Do not skip review
-because the plan came from a person.
+ordinary questions. It does not make any of these your decision.
 
 ---
 
-## 6. Checkpoint before you draft
+## 7. Write the plan
 
-When the questions run out, stop and say so. Do not slide from interviewing into
-drafting on your own initiative.
+Write `MIGRATION.md` from the template. Every plan section traces back to an
+answered decision, a recorded assumption, guidance, or evidence in the
+repository. When a section needs something that none of them gives you, you
+have found a new decision. Go back to step 5: record it as an assumption, or
+ask it if it outranks the decisions you assumed and the limit has room.
 
-Summarize in plain words: what is settled, what you learned from the code, and
-what is still open. Then ask the person which they want:
-
-- **Draft the plan now** from what is settled.
-- **Keep asking**, because something in the summary is wrong or thin.
-- **Research first**, naming what to look at.
-
-Wait for the answer. A campaign that reaches plan review with an unasked
-question spends its review rounds discovering it.
-
----
-
-## 7. Write the plan, section by section
-
-Write `MIGRATION.md` from the template, one section at a time, and confirm each
-section as you finish it. A person can correct one section. Nobody corrects a
-finished document.
-
-In `draft` mode, write the whole plan and then walk the person through the
-assumptions you recorded, section by section, rather than handing over 300 lines
-at once.
-
-Every plan section traces back to a settled decision or to evidence in the
-repository. When a section needs something neither one gives you, you have found
-a new question. Go back to step 5.
+**Show the draft once.** In `together` mode, send the person one message that
+summarizes the plan, a few lines for each section, with the assumptions that
+would cost the most if wrong first. Do not paste the plan itself. End with
+"Does this look right?" and wait. That check is a basic planning question, so
+it does not count. Record each correction as a decision the person raised:
+`answered`, with their name in both `Raised by` and `Answered by`. In `draft`
+mode, do not wait for the person here: the approval request lists every
+assumption.
 
 ---
 
@@ -532,7 +618,7 @@ spots. The package is:
 - the plan digest under review;
 - the paths of `SKILL.md` and the playbooks;
 - the contract values it needs: `prBase`, `defaultBranch`, `oracle`,
-  `capabilities`;
+  `capabilities`, and `thresholds.maxArchitecturalQuestions`;
 - the architecture paths from `docs.architecture`, if any;
 - the guidance paths from `docs.guidance`, if any;
 - the focus, `full` or `reread`; and
@@ -561,16 +647,18 @@ findings. Repeat up to `thresholds.planReviewRounds`.
 
 **Stop early on `blocked`.** That outcome means a human decision, not a repair.
 Spending rounds on it wastes context and delays the person who can settle it.
-Record it as a new decision in `DECISIONS.md` and ask.
+Record it as a new decision in `DECISIONS.md`, with
+`- **Stop the line:** review blocked`, and ask.
 
 **After the last round**, escalate anything still open. Do not try again.
 
 Escalate like this. Leave `phase: planning` and set `result: NEEDS_HUMAN`. An
 unsettled plan is not ready to approve, so it does not move to
 `awaiting-plan-approval`, and the validator rejects that phase while a finding
-is open. Keep each open finding in `REVIEW.md`. Put the decision to the person
-in plain words, and say what you recommend. They either direct a repair or
-accept the finding with `--override` when they approve.
+is open. Keep each open finding in `REVIEW.md`. Record the decision it needs as
+an `open` decision marked `- **Stop the line:** review blocked`, put it to the
+person in plain words, and say what you recommend. They either direct a repair
+or accept the finding with `--override` when they approve.
 
 **Record.** Write `REVIEW.md` from the template. Findings are numbered, each
 with severity, location, evidence, repair, and status. The digest binds the
@@ -588,32 +676,11 @@ Check the state the validator checks, before the person does: `planning_mode` is
 set, no decision is `open`, and `## Still to ask` is empty. If any of those
 fails, you are not at this step. Go back to step 5.
 
-Post the approval request on the campaign pull request, following the required
-structure in [human-communication.md](human-communication.md), and request
-review from `reviewers.planApproval`.
-
-The approval request confirms decisions the person already made. It is not where
-they meet them. List every settled decision with its answer, list every
-`assumed` decision as something they are about to own by approving, and list
-every `guided` decision in its own section as something their team already
-owns.
-
-Those three lists say different things about who decided, so do not merge them.
-Filing a written team convention next to an agent's guess either inflates what
-the approver has to review or quietly downgrades their own guidance to
-guesswork.
-
-The request must end with the exact command:
-
-```bash
-python3 <skill-dir>/scripts/approve_dart_to_ts_plan.py <campaign-dir> \
-  --identity "Their Name"
-```
-
-Never edit the approval fields yourself, and never treat a comment as approval.
-A named human approving the plan is the safety property this whole methodology
-rests on. If a reviewer wants to accept a finding rather than fix it, they pass
-`--override F1="reason"` so the override is theirs, in their commit.
+Post the approval request on the campaign pull request, in the sections that
+[human-communication.md](human-communication.md#the-approval-request) gives,
+and ask for review as [Delivery](delivery.md#when-a-cycle-ends) says.
+[Plan approval](../SKILL.md#plan-approval) says who approves, what counts as
+approval, and who runs the approval command.
 
 Then stop. Waiting for an answer is not being stuck, and it is not `BLOCKED`.
 Once the approval lands, the campaign stops asking and starts running.

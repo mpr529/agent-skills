@@ -1,0 +1,23 @@
+app_url: http://localhost:4300
+environment: Local web app against the mock API proxy, seeded with "Demo workspace"
+install:
+  - pnpm install --frozen-lockfile
+dev_servers:
+  - name: web
+    command: pnpm dev --port 4300
+    cwd: .
+    ready_url: http://localhost:4300/healthz
+  - name: mock-api
+    command: pnpm mock-api --port 4310
+    cwd: tools/mock-api
+    ready_url: http://localhost:4310/api/v1/health
+sign_in:
+  hint: On the login page click "Continue as Demo Admin" (mock auth, no password), then open "Demo workspace" from the sidebar.
+  signed_in_check: The avatar menu in the top-right corner shows "Demo Admin".
+  login_url_pattern: /login
+checks:
+  a11y: true
+  viewports:
+    - { name: desktop, width: 1280, height: 800 }
+    - { name: mobile, width: 390, height: 844 }
+  color_schemes: [light, dark]

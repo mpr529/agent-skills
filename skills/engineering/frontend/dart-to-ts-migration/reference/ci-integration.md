@@ -10,15 +10,15 @@ It also enforces the two gates that protect a plan on its way to a human. From
 `awaiting-plan-approval` onward, a
 campaign must carry a `REVIEW.md` that describes the plan as it currently
 stands, with no unsettled findings. That is what stops a plan reaching a human
-unreviewed. It must also carry a `DECISIONS.md` in which every planning question
-is answered and `planning_mode` is set. That is what stops an agent answering
-its own question and freezing the guess into an approved plan.
+unreviewed. It must also carry a `DECISIONS.md` in which no question is left
+open and `planning_mode` is set. That is what stops an agent drafting past a
+question nobody answered and freezing the guess into an approved plan.
 
-Two other commands are worth running in CI, though neither is required:
-
-- `scripts/check_campaign_contract.py` fails when the repo's settings file is
-  unusable, which catches a broken setup before a campaign burns a cycle on it.
-- `scripts/approve_dart_to_ts_plan.py` is run by a person, not by CI.
+One other command is worth running in CI, though it is not required:
+`scripts/check_campaign_contract.py` fails when the repo's settings file is
+unusable, which catches a broken setup before a campaign burns a cycle on it.
+CI does not run `scripts/approve_dart_to_ts_plan.py`, which records a person's
+plan approval.
 
 During a campaign, the agent runs this validator at the end of every cycle. In
 CI, run it as a required check so that invalid state **fails closed**. It
@@ -47,11 +47,16 @@ cp <skill-dir>/reference/campaign.config.example.json \
 ```
 
 The validator does not need the file. It reads only `campaignRoot`,
-`branches.prBase`, and `thresholds.continueMaxAttempts`, and each one has a
-built-in default. Keys you do set are deep-merged over the defaults; a
-malformed file is ignored with a warning and the defaults apply. The
-`campaignRoot` key tells the validator which directory to scan (default
-`.agents/work/items/dart-to-typescript`).
+`branches.prBase`, the two `reviewers` keys, `thresholds.continueMaxAttempts`,
+and `thresholds.maxArchitecturalQuestions`, and each one has a built-in default.
+While a reviewer key is null, a campaign with a `RUN.md` that is not `COMPLETE`
+must give a person's GitHub handle in `Directed by`.
+Keys you do set are deep-merged over the defaults; a malformed file is ignored
+with a warning and the defaults apply. The `campaignRoot` key tells the
+validator which directory to scan (default
+`.agents/work/items/dart-to-typescript`). Until a plan is first approved, the
+validator also fails a log that asks more architectural questions than the
+limit.
 
 Replace `<skill-dir>` with the path to this skill's directory. See
 [Get the validator into CI](#3-get-the-validator-into-ci) for how that path is
