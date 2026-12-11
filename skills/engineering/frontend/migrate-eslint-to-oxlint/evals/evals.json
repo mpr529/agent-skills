@@ -4,7 +4,9 @@
     {
       "id": 1,
       "prompt": "This repo lints with @workiva/eslint-config. Migrate it to oxlint, the frontend golden path linter. Make the file changes for the first PR only (swap tooling). The sandbox has no network access to the private registry, so do not try to run pnpm install; edit files and tell me what you could not verify.",
-      "files": ["evals/files/golden-path-app/"],
+      "files": [
+        "evals/files/golden-path-app/"
+      ],
       "assertions": [
         "oxlint.config.ts exists at the repo root and is `import workiva from \"@workiva/oxlint-config\"` with a default export of workiva(...)",
         "package.json devDependencies add `oxlint` and `@workiva/oxlint-config`, and no longer list `@workiva/eslint-config` or `eslint`",
@@ -21,7 +23,9 @@
     {
       "id": 2,
       "prompt": "We want to move this monorepo off ESLint to oxlint. We have a custom no-enums rule, a no-restricted-syntax check, the type-integrity plugin, and an import-x/no-relative-packages check. Tell me what moves, what has to stay on ESLint, and make the config changes. Do not run installs.",
-      "files": ["evals/files/custom-rules-monorepo/"],
+      "files": [
+        "evals/files/custom-rules-monorepo/"
+      ],
       "assertions": [
         "oxlint.config.ts is created using workiva() from @workiva/oxlint-config",
         "`no-restricted-imports` for @workiva/grc-logger is ported into oxlint.config.ts (as an override or rule), not left only in ESLint",
@@ -36,9 +40,11 @@
     {
       "id": 3,
       "prompt": "Oxlint is already installed with the workiva() preset. I turned on type-aware and got the findings in findings-summary.txt. Set up the config so type-aware can land without blocking other teams, and plan the follow-up PRs. Do not disable anything inline.",
-      "files": ["evals/files/type-aware-findings/"],
+      "files": [
+        "evals/files/type-aware-findings/"
+      ],
       "assertions": [
-        "oxlint.config.ts keeps `options: { typeAware: true }` and adds a ledger of `off` overrides with exactly one row per rule x package x scope listed in findings-summary.txt (13 rows with findings; packages/shell gets none)",
+        "oxlint.config.ts keeps `options: { typeAware: true }` and adds a ledger of `off` overrides with exactly one row per rule x package x scope listed in findings-summary.txt (12 rows; packages/shell has no findings and gets none)",
         "Each ledger row sits on its own line so parallel PRs do not conflict (array of rows, not one combined rule object)",
         "Rules that have both test and source findings in the same package (no-floating-promises, no-unsafe-type-assertion, unbound-method in packages/app) have separate test and source rows, and test rows use the test globs from the findings file",
         "Source rows exclude the test globs (excludeFiles) so they do not double-apply",

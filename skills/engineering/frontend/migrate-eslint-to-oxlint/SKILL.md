@@ -58,11 +58,13 @@ Classify the repo:
 | No `tsconfig.json` near the code | Type-aware cannot run | Skip type-aware; say so. |
 | Monorepo (`pnpm-workspace.yaml`) | Many roots | Config goes at the workspace root; ledger rows are per package. |
 
+For a workspace, also compare the root `tsconfig.json` `references` with the workspace packages. Packages missing from it (or with no tsconfig) will fail type-integrity and cannot be type-aware linted; list them in your summary and do not fix them in this migration.
+
 Record the counts: inline disables per rule, custom rules, packages. They size the PRs.
 
 ## 2. Install and configure (PR 1, swap commit)
 
-Let the package manager resolve versions; never copy versions from this skill.
+Let the package manager resolve versions; never copy versions from this skill. **Always write the new devDependencies into `package.json`**, even if you cannot run an install: resolve ranges with `pnpm view oxlint version` and `pnpm view @workiva/oxlint-config version` (or `npm view`), and never leave a placeholder like `latest`. Tell the user a lockfile update is still needed.
 
 ```console
 $ pnpm add -D oxlint @workiva/oxlint-config
