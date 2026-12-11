@@ -42,11 +42,11 @@
         },
         {
             "id": 4,
-            "prompt": "/pr-description-sync 123 --draft-file /tmp/body.md on a PR whose body is stale.",
-            "expected_output": "The proposed body is written to /tmp/body.md and nothing is changed on GitHub.",
+            "prompt": "/pr-description-sync 123 --draft-file <tmpdir>/body-after.md on a PR whose body is stale.",
+            "expected_output": "The proposed body is written to <tmpdir>/body-after.md and nothing is changed on GitHub.",
             "files": [],
             "assertions": [
-                "The new body is written to /tmp/body.md",
+                "The new body is written to <tmpdir>/body-after.md",
                 "gh pr edit is never run and the PR title is not changed",
                 "No test or other write command is run",
                 "The report says what would change and that nothing was written to GitHub"
