@@ -10,6 +10,10 @@ Determines which skill directories changed in a PR (via git diff against a
 base SHA), runs scan_skill.py on each, and produces a markdown report suitable
 for posting as a PR comment.
 
+When the PR changes the scanner itself (this directory or the workflow), every
+skill is scanned so the new rules are exercised. Findings in skills the PR does
+not change are reported as informational and never block.
+
 Usage:
     python3 run_skill_scan.py --base <base-sha>
     python3 run_skill_scan.py --dirs skills/devex/local-development/draft-pr ...
@@ -41,16 +45,28 @@ BLOCKING_SEVERITIES = {"critical", "high"}
 SEVERITY_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3}
 # Repo convention: skills/<domain>/<area>/<skill-name>/
 CONVENTIONAL_SKILL_DEPTH = 4
+# Keep in sync with on.pull_request.paths in .github/workflows/skill-scan.yml.
+SCANNER_PATHS = (".github/scripts/skill-scanner/", ".github/workflows/skill-scan.yml")
 
 
-def changed_files(base_sha: str) -> list[str]:
+def changed_files(base_sha: str, paths: tuple[str, ...] = (f"{SKILLS_ROOT}/",)) -> list[str]:
     result = subprocess.run(
-        ["git", "diff", "--name-only", f"{base_sha}...HEAD", "--", f"{SKILLS_ROOT}/"],
+        ["git", "diff", "--name-only", f"{base_sha}...HEAD", "--", *paths],
         capture_output=True,
         text=True,
         check=True,
     )
     return [line for line in result.stdout.splitlines() if line.strip()]
+
+
+def all_skill_dirs(repo_root: Path) -> list[Path]:
+    """Every top-level skill directory under skills/ (nested SKILL.md files are skipped)."""
+    dirs: set[Path] = set()
+    for path in (repo_root / SKILLS_ROOT).rglob("*"):
+        if path.name.lower() != "skill.md" or "node_modules" in path.parts:
+            continue
+        dirs.add(path.parent.relative_to(repo_root))
+    return sorted(d for d in dirs if not any(parent in dirs for parent in d.parents))
 
 
 def dir_has_skill_md(directory: Path) -> bool:
@@ -102,9 +118,13 @@ def md_cell(text: str) -> str:
     return html.escape(str(text)).replace("|", "\\|").replace("\n", " ")
 
 
-def format_skill_section(skill_dir: Path, result: dict[str, Any]) -> tuple[str, list[dict[str, Any]]]:
+def format_skill_section(
+    skill_dir: Path, result: dict[str, Any], informational: bool = False
+) -> tuple[str, list[dict[str, Any]]]:
     """Render one skill's scan result. Returns (markdown, findings)."""
     lines: list[str] = [f"### `{skill_dir}`", ""]
+    if informational:
+        lines.extend(["_Not changed in this PR; findings are informational and do not block._", ""])
 
     if "error" in result:
         finding = {
@@ -159,24 +179,42 @@ def format_skill_section(skill_dir: Path, result: dict[str, Any]) -> tuple[str, 
     return "\n".join(lines), findings
 
 
-def build_report(scanned: list[tuple[Path, dict[str, Any]]]) -> tuple[str, bool, bool]:
-    """Build the full markdown report. Returns (markdown, has_findings, blocking)."""
+def build_report(
+    scanned: list[tuple[Path, dict[str, Any]]],
+    informational_dirs: set[Path] | None = None,
+) -> tuple[str, bool, bool]:
+    """Build the full markdown report. Returns (markdown, has_findings, blocking).
+
+    Findings in `informational_dirs` are reported but never count as blocking.
+    """
+    informational_dirs = informational_dirs or set()
     all_findings: list[dict[str, Any]] = []
+    blocking_count = 0
     sections: list[str] = []
     for skill_dir, result in scanned:
-        section, findings = format_skill_section(skill_dir, result)
+        informational = skill_dir in informational_dirs
+        section, findings = format_skill_section(skill_dir, result, informational)
         sections.append(section)
         all_findings.extend(findings)
+        if not informational:
+            blocking_count += sum(1 for f in findings if f.get("severity") in BLOCKING_SEVERITIES)
 
     has_findings = bool(all_findings)
-    blocking_count = sum(1 for f in all_findings if f.get("severity") in BLOCKING_SEVERITIES)
     blocking = blocking_count > 0
+    changed_count = len(scanned) - len(informational_dirs)
 
+    if informational_dirs:
+        scope = (
+            f"The scanner changed, so scanned all **{len(scanned)}** skill(s) "
+            f"(**{changed_count}** changed in this PR)"
+        )
+    else:
+        scope = f"Scanned **{len(scanned)}** changed skill(s)"
     lines = [
         COMMENT_MARKER,
         "## Skill Security Scan",
         "",
-        f"Scanned **{len(scanned)}** changed skill(s) with the "
+        f"{scope} with the "
         "[skill-scanner](https://github.com/getsentry/skills/tree/main/skills/skill-scanner) "
         "static analyzer.",
         "",
@@ -195,7 +233,8 @@ def build_report(scanned: list[tuple[Path, dict[str, Any]]]) -> tuple[str, bool,
     else:
         lines.append(
             f"**Result: {len(all_findings)} finding(s), none blocking.** "
-            "Review the findings below; only critical/high severity fails this check."
+            "Review the findings below; only critical/high severity in changed skills "
+            "fails this check."
         )
     lines.append("")
     lines.extend(sections)
@@ -237,11 +276,16 @@ def main() -> int:
 
     repo_root = Path.cwd()
 
+    informational_dirs: set[Path] = set()
     if args.dirs:
         skill_dirs = sorted(Path(d) for d in args.dirs)
     else:
         files = changed_files(args.base)
         skill_dirs = resolve_skill_dirs(files, repo_root)
+        if changed_files(args.base, SCANNER_PATHS):
+            changed = set(skill_dirs)
+            skill_dirs = sorted(changed | set(all_skill_dirs(repo_root)))
+            informational_dirs = set(skill_dirs) - changed
 
     print(f"Skill directories to scan: {[str(d) for d in skill_dirs] or 'none'}", file=sys.stderr)
 
@@ -250,7 +294,7 @@ def main() -> int:
         result = scan_skill(repo_root / skill_dir)
         scanned.append((skill_dir, result))
 
-    report, has_findings, blocking = build_report(scanned)
+    report, has_findings, blocking = build_report(scanned, informational_dirs)
 
     Path(args.output).write_text(report, encoding="utf-8")
     print(report)
