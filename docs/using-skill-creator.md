@@ -3,6 +3,8 @@
 This walkthrough covers how to use `@skills/devex/local-development/general-skill-creator/SKILL.md` to test and improve a skill before submitting it to this repository.
 This Workiva-maintained skill is derived from Anthropic's `skill-creator` and adapted for Workiva's local development workflows.
 
+The skill is also published in the Workiva AI Marketplace as the **Skill Authoring** plugin (`eng-skill-authoring`). Install that plugin to use `general-skill-creator` in any repository without referencing this checkout.
+
 `CONTRIBUTING.md` requires that skills be "developed and validated outside this repository" with "repeatable value in real workflows." `skill-creator` is the recommended way to do that validation rigorously.
 
 ---
