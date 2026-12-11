@@ -4,12 +4,14 @@ description: Rewrite a GitHub PR's description (and the title only if it is wron
 allowed-tools: Bash(git:*), Bash(gh:*), Bash(curl:*), Bash(jq:*), Bash(grep:*), Bash(cut:*), Bash(head:*), Bash(cat:~/.*), Bash(mktemp:*), Bash(printf:*), Read, Grep, Glob
 metadata:
   owner: jeffrudnick-wk
-  version: "1.0.2"
+  version: "1.1.0"
 ---
 
 # pr-description-sync
 
-Usage: `/pr-description-sync [N]` (PR number or URL; defaults to the current branch's PR).
+Usage: `/pr-description-sync [N] [--draft-file <path>]` (PR number or URL; defaults to the current branch's PR).
+
+**Draft-only mode** (`--draft-file <path>`): run steps 1 to 5 read-only, then in step 6 write the proposed body to `<path>` and stop. Never run `gh pr edit`, never change the title, and do not run tests or any command that writes (a stale test count is reported as unverified instead). The caller shows the draft and applies it. Without the flag the skill behaves as before and applies the edit.
 
 Invocation: invoke via your tool's skill mechanism (`/pr-description-sync` in Claude Code, `@pr-description-sync` or the skill picker in Cursor, etc.).
 
@@ -93,7 +95,7 @@ Every file table row, every named function/tool/endpoint, every "depends on #N" 
 
    (Substitute the real `$BASE_URL` value.) If the call succeeded and the count is 0, omit the section and remove any existing one: a link to an empty page reads as a bug. Never duplicate the section; replace an existing one. Nothing goes after it.
 
-6. **Apply and report.** `gh pr edit <n> --body-file <tmp-file>` (write the body to a scratch file first with `mktemp` and `printf` — don't pass multi-line bodies inline). Then tell the user what specifically changed (stale claims removed, renames fixed, sections dropped) — not just "updated the description."
+6. **Apply and report.** In draft-only mode: write the body to the `--draft-file` path (with `printf`), report what would change and that nothing was written to GitHub, and stop. Otherwise `gh pr edit <n> --body-file <tmp-file>` (write the body to a scratch file first with `mktemp` and `printf` — don't pass multi-line bodies inline). Then tell the user what specifically changed (stale claims removed, renames fixed, sections dropped) — not just "updated the description."
 
 ## When NOT to touch something
 

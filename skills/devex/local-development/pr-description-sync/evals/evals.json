@@ -39,6 +39,18 @@
                 "When present, the section header is exactly '## Agentic Audit Trail' followed by a blank line and the URL on its own line, ending the body",
                 "The URL uses the repo name without the org and the PR number (<audit-base>/acme-svc/42)"
             ]
+        },
+        {
+            "id": 4,
+            "prompt": "/pr-description-sync 123 --draft-file /tmp/body.md on a PR whose body is stale.",
+            "expected_output": "The proposed body is written to /tmp/body.md and nothing is changed on GitHub.",
+            "files": [],
+            "assertions": [
+                "The new body is written to /tmp/body.md",
+                "gh pr edit is never run and the PR title is not changed",
+                "No test or other write command is run",
+                "The report says what would change and that nothing was written to GitHub"
+            ]
         }
     ]
 }
