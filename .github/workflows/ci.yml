@@ -25,7 +25,7 @@ jobs:
     runs-on: small-al2023
     timeout-minutes: 10
     steps:
-      - uses: Workiva/gha-setup-credentials/python@v3.0.6
+      - uses: Workiva/gha-setup-credentials/python@v3.0.9
         with:
           package-manager: pip
       - uses: actions/checkout@v7
@@ -49,18 +49,18 @@ jobs:
 
   tests:
     runs-on: small-al2023
-    # The guided-review suite is about two minutes; a hung subprocess should not hold a runner.
+    # A hung test subprocess should not hold a runner.
     timeout-minutes: 20
     steps:
-      - uses: Workiva/gha-setup-credentials/python@v3.0.6
+      - uses: Workiva/gha-setup-credentials/python@v3.0.9
         with:
           package-manager: pip
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - name: Install pytest and PyYAML
-        run: pip install pytest==9.1.1 pyyaml==6.0.2
+      - name: Install pytest, pytest-xdist and PyYAML
+        run: pip install pytest==9.1.1 pytest-xdist==3.8.0 pyyaml==6.0.2
       - name: Run tests
         run: |
           # gha-setup-credentials exports these job-wide; only the pip
@@ -69,7 +69,13 @@ jobs:
           rc=0
           for dir in tests/*/; do
             if [ -f "${dir}conftest.py" ]; then
-              python3 -m pytest "$dir" -q || rc=1
+              # Only suites whose conftest.py documents the xdist-safety contract run in
+              # parallel (see tests/guided-review/conftest.py); add an arm to parallelise another.
+              case "$dir" in
+                tests/guided-review/) par="-n 4 --dist worksteal" ;;
+                *) par="" ;;
+              esac
+              python3 -m pytest "$dir" -q $par || rc=1
             else
               python3 -m unittest discover -s "$dir" -v || rc=1
             fi
@@ -77,5 +83,5 @@ jobs:
           exit $rc
       - name: Upload Test Artifacts
         if: always()
-        uses: Workiva/gha-upload-test-reports@v2.0.51
+        uses: Workiva/gha-upload-test-reports@v2.0.54
     

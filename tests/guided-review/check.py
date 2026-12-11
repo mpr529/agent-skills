@@ -33,18 +33,65 @@ EDITOR_INSTRUCTION_FILES = frozenset({"AGENTS.md", "CLAUDE.md"})
 FENCE = re.compile(r"^\s*(```|~~~)")
 
 
+REFS = SKILL / "references"
+EVAL_FIXTURES = SKILL / "evals" / "files"  # inputs the skill never reads, so A6 leaves them alone
+
+
+def phys(rel, root=None):
+    """The real path of a skill file named by its logical name.
+
+    Every markdown file except SKILL.md lives in references/, but the checks, the
+    layer table and the invariants name them without that prefix (`workflow.md`,
+    `aspects/qa-review.md`), because that is how the skill's own prose names
+    them. Anything that is not markdown (scripts/) is addressed from the root.
+    `root` defaults to the skill under test; a test passes its throwaway copy.
+    """
+    if isinstance(rel, Path):
+        return rel
+    root = SKILL if root is None else Path(root)
+    if rel == "SKILL.md" or not rel.endswith(".md"):
+        return root / rel
+    return root / "references" / rel
+
+
+def logical(path, root=None):
+    """Inverse of `phys`: the logical name of a path inside the skill, else None."""
+    root = SKILL if root is None else Path(root)
+    path = Path(path).resolve()
+    if path == (root / "SKILL.md").resolve():
+        return "SKILL.md"
+    try:
+        return path.relative_to((root / "references").resolve()).as_posix()
+    except ValueError:
+        return None
+
+
 def read(rel):
-    path = rel if isinstance(rel, Path) else SKILL / rel
-    return path.read_text(encoding="utf-8")
+    return phys(rel).read_text(encoding="utf-8")
 
 
 def md_files():
-    """Every markdown file in the skill, as paths relative to the skill root."""
+    """Every markdown file in the skill, by logical name (see `phys`)."""
     # AGENTS.md and CLAUDE.md are instructions for people editing the skill, not
     # skill content the model reads at run time, so they are outside the layer
     # table, the budgets and the link sweep.
+    names = [p.relative_to(REFS).as_posix() for p in REFS.rglob("*.md")]
+    if (SKILL / "SKILL.md").is_file():
+        names.append("SKILL.md")
+    return sorted(names)
+
+
+def stray_md_files():
+    """Markdown anywhere in the skill outside references/, other than SKILL.md, the
+    editor files and eval fixtures under evals/files/, as paths relative to the skill root.
+
+    References live in references/; a file left anywhere else (beside SKILL.md, or
+    in a leftover aspects/) is invisible to md_files(), so A6 reports it rather
+    than letting it dodge the layer table.
+    """
     return sorted(p.relative_to(SKILL).as_posix() for p in SKILL.rglob("*.md")
-                  if p.name not in EDITOR_INSTRUCTION_FILES)
+                  if REFS not in p.parents and EVAL_FIXTURES not in p.parents
+                  and p != SKILL / "SKILL.md" and p.name not in EDITOR_INSTRUCTION_FILES)
 
 
 def outside_fences(text):
@@ -87,21 +134,18 @@ SAME_FILE_LINK = re.compile(r"\]\((#[^)\s]+)\)")
 def links(rel):
     """Yield (lineno, abs_path, display, anchor_or_None) for one file.
 
-    `display` is the path relative to the skill root where the target is inside
-    it, and the literal link text where it is not -- links out of the skill (to
+    `display` is the logical name where the target is a skill file, and the
+    literal link text where it is not -- links out of the skill (to
     the design doc, say) are legal and are checked on disk instead.
     """
-    base = (SKILL / rel).parent
+    base = phys(rel).parent
     for n, line in outside_fences(read(rel)):
         for m in LINK.finditer(line):
             target = (base / m.group(1)).resolve()
-            try:
-                display = target.relative_to(SKILL).as_posix()
-            except ValueError:
-                display = m.group(1)
+            display = logical(target) or m.group(1)
             yield n, target, display, (m.group(2)[1:] if m.group(2) else None)
         for m in SAME_FILE_LINK.finditer(line):
-            yield n, (SKILL / rel).resolve(), rel, m.group(1)[1:]
+            yield n, phys(rel).resolve(), rel, m.group(1)[1:]
 
 
 # ---------------------------------------------------------------- reporting
@@ -176,6 +220,9 @@ def check_manifest(r):
     basenames = {Path(p).name for p in actual}
     clean = True
 
+    for stray in stray_md_files():
+        r.fail("A6", f"{stray} is outside references/ -- supporting markdown belongs there")
+        clean = False
     for rel in sorted(actual):
         if rel.startswith("aspects/"):
             if "aspects/*.md" not in listed:
@@ -280,7 +327,7 @@ def head_sizes():
     sizes = {}
     for rel in md_files():
         try:
-            res = subprocess.run(["git", "cat-file", "-s", f"HEAD:{prefix}/{rel}"],
+            res = subprocess.run(["git", "cat-file", "-s", f"HEAD:{prefix}/{phys(rel).relative_to(SKILL).as_posix()}"],
                                  capture_output=True, text=True, cwd=str(root), timeout=30)
             if res.returncode == 0:
                 sizes[rel] = int(res.stdout.strip())
@@ -307,7 +354,8 @@ def budget_rows():
     rows = []
     for label, files in BUDGETS:
         files = files if files else md_files()
-        size = sum((SKILL / f).stat().st_size for f in files)
+        # A listed file that is missing (or misplaced) is A6's to report, not a crash here.
+        size = sum(phys(f).stat().st_size for f in files if phys(f).is_file())
         was = (sum(at_head[f] for f in files)
                if at_head and all(f in at_head for f in files) else None)
         rows.append((label, size, was))
@@ -348,7 +396,7 @@ def check_workflow_split(r):
                       "workflow.md, which that pass reads at the setup stop")
         clean = False
 
-    if not (SKILL / "workflow.md").is_file():
+    if not phys("workflow.md").is_file():
         r.fail("A11", "workflow.md is missing")
         return
 
@@ -422,7 +470,7 @@ def check_gates_split(r):
     that replaces a gate silently still loads the gate.
     """
     clean = True
-    if not (SKILL / "gates.md").is_file():
+    if not phys("gates.md").is_file():
         r.fail("A12", "gates.md is missing")
         return
 
@@ -675,7 +723,7 @@ def check_review_payload_tool(r):
         clean = False
 
     posting_rel = "posting-to-github.md"
-    if not (SKILL / posting_rel).is_file():
+    if not phys(posting_rel).is_file():
         r.fail("F13", f"{posting_rel} is missing")
         return
     text = read(posting_rel)
@@ -772,7 +820,7 @@ def check_anchor_verification(r):
         clean = False
 
     for rel, expected in ANCHOR_CALL_SITES:
-        if not (SKILL / rel).is_file():
+        if not phys(rel).is_file():
             r.fail("F18", f"{rel} is missing")
             clean = False
             continue
@@ -1100,7 +1148,7 @@ def check_watermark(r):
         clean = False
 
     posting_rel = "posting-to-github.md"
-    if not (SKILL / posting_rel).is_file():
+    if not phys(posting_rel).is_file():
         r.fail("F17", f"{posting_rel} is missing")
         clean = False
     else:
@@ -1131,7 +1179,7 @@ def check_watermark(r):
             clean = False
 
     skill_rel = "SKILL.md"
-    if not (SKILL / skill_rel).is_file():
+    if not phys(skill_rel).is_file():
         r.fail("F17", f"{skill_rel} is missing")
         clean = False
     else:
@@ -1164,7 +1212,7 @@ def check_watermark(r):
             r.fail("F3", f"{rel}: a coverage-map recipe is back -- Gate 1 posts nothing")
             clean = False
     # F4: a pass has one posting moment. The early-post machinery stays deleted.
-    if (SKILL / "early-post.md").is_file():
+    if phys("early-post.md").is_file():
         r.fail("F4", "early-post.md is back -- a pass has one posting moment")
         clean = False
     # Unanchored on purpose: the sections this replaced were headed with a backticked
@@ -1182,7 +1230,7 @@ def check_watermark(r):
             r.fail("F4", f"{rel}: early-post machinery is back -- a pass has one posting moment")
             clean = False
     gates_rel = "gates.md"
-    if not (SKILL / gates_rel).is_file():
+    if not phys(gates_rel).is_file():
         r.fail("F17", f"{gates_rel} is missing")
         clean = False
     else:
@@ -1205,7 +1253,7 @@ def check_watermark(r):
             clean = False
 
     workflow_rel = "workflow.md"
-    if not (SKILL / workflow_rel).is_file():
+    if not phys(workflow_rel).is_file():
         r.fail("F17", f"{workflow_rel} is missing")
         clean = False
     else:
@@ -1218,7 +1266,7 @@ def check_watermark(r):
             clean = False
 
     setup_rel = "setup.md"
-    if not (SKILL / setup_rel).is_file():
+    if not phys(setup_rel).is_file():
         r.fail("F17", f"{setup_rel} is missing")
         clean = False
     else:
@@ -1240,7 +1288,7 @@ def check_watermark(r):
             clean = False
 
     rereview_rel = "re-review.md"
-    if not (SKILL / rereview_rel).is_file():
+    if not phys(rereview_rel).is_file():
         r.fail("F17", f"{rereview_rel} is missing")
         clean = False
     else:
@@ -1388,7 +1436,7 @@ PHRASES = [
     # Step 5's bulk offer is a question in a file auto mode reads unchanged; an
     # orchestrator answering it itself would curate before the audit does.
     ("B15", "workflow.md",
-     r"Under \[explicit auto-mode activation\]\(SKILL\.md#explicit-auto-mode-activation\) the offer is\s+not made",
+     r"Under \[explicit auto-mode activation\]\(\.\./SKILL\.md#explicit-auto-mode-activation\) the offer is\s+not made",
      "auto mode does not make step 5's bulk offer, so the audit sees the full post-prune slate"),
     ("B15", "scripts/review_payload.py", r"AUTO_WITHHELD_STATUS\s*=",
      "auto withheld status is a named constant"),
@@ -1473,8 +1521,8 @@ PHRASES = [
     ("D10", "workflow.md", r"A conversation note is a reply and nothing else",
      "the note does not resolve the thread it is asking about"),
 
-    ("E1", "aspect-contract.md", r"#+ Sketch only the bottom two tiers",
-     "only the bottom two tiers sketch"),
+    ("E1", "aspect-contract.md", r"#+ Sketch only the bottom tier",
+     "only the bottom tier sketches"),
     ("E1", "aspect-contract.md", r"it resumes you for a full draft before the walk",
      "a promoted tier resumes the aspect"),
     # The earlier bulk offer must not let an aspect be released before its drafts are in.
@@ -2207,12 +2255,12 @@ PHRASES = [
      r"\| `downgrade` \|[^\n]*never below the tier the finding's ask implies",
      "the audit verdict table bounds downgrade by the ask"),
     ("C5", "intensifiers.md",
-     r"severity scale bounds the audit, not the other way round[\s\S]{0,400}drops the ask",
-     "a downgrade to info requires dropping the ask"),
+     r"severity scale bounds the audit, not the other way round[\s\S]{0,500}drops the ask\*\* or leaves it purely cosmetic",
+     "a downgrade to info requires dropping the ask or leaving it cosmetic"),
     ("C5", "intensifiers.md", r"below that\s+floor is clamped to the floor",
      "an out-of-bounds downgrade is clamped, not adjudicated"),
     ("C5", "intensifiers.md",
-     r"severity_floor: a finding that asks for a change stays 🟢 or above",
+     r"severity_floor: a finding that asks for a change that matters stays 🟡 or above",
      "the audit worker brief carries the floor"),
 
     # E10: one session-owned directory for every working file.
@@ -2336,8 +2384,8 @@ PHRASES = [
      "the audit worker may downgrade but never skip a trust-boundary finding on author intent"),
     ("E11", "aspects/security-review.md", r"What the author explained does not retire a security finding",
      "the security aspect says an explanation does not retire its findings"),
-    ("B21", "intensifiers.md", r"Re-read every `skip` of a 🔴 or 🟠, and every `skip` of a\s+security-aspect finding",
-     "the orchestrator re-reads the audit's skips of 🔴, 🟠 and security findings"),
+    ("B21", "intensifiers.md", r"Re-read every `skip` of a 🔴 or 🟡, and every `skip` of a\s+security-aspect finding",
+     "the orchestrator re-reads the audit's skips of 🔴, 🟡 and security findings"),
     ("B20", "aspects/qa-running-tests.md", r"an empty list narrows the exposure, it does\s+not remove it",
      "QA is told a clean build-surface list does not make a run safe"),
     ("B20", "aspects/qa-running-tests.md", r"dependency manifests and lockfiles, test\s+files the diff adds, and any script the command you chose calls",
@@ -2377,7 +2425,17 @@ PHRASES = [
     ("F24", "auto-mode.md",
      r"opens with `Automated review pass \(unattended; not reviewed by the invoker\):`",
      "and opens each reply with the unattended line"),
+    # B11: the setup stop shows the commit range as two shas (evals 1[0], iteration 1).
+    ("B11", "SKILL.md", r"the range between the two commits",
+     "the setup stop is told to show the range between the two commits as shas"),
+    ("B11", "setup.md", r'range: "\\\(\(\.baseRefOid // "\?"\)\[:7\]\)\.\.\.\\\(\(\.headRefOid // "\?"\)\[:7\]\)"',
+     "setup's summary read prints the base...head range, with ? for a sha the fetch lacks"),
+    ("B11", "SKILL.md", r"`main · [0-9a-f]{7}\.\.\.[0-9a-f]{7}`",
+     "the setup stop's range example shows two seven-character shas"),
     # E12: the pinned sha is never read through an unset variable.
+    ("E12", "re-review.md",
+     r'\. "\$REVIEW_DIR/state\.env"[^\n]*\n: "\$\{BASE:\?[^\n]*"\$\{REVIEWED:\?[^\n]*\ngit fetch origin "pull/<n>/head"',
+     "the re-review range-diff recipe sources state.env and guards BASE and REVIEWED before it reads them"),
     ("E12", "setup.md", r"> \"\$REVIEW_DIR/state\.env\"",
      "setup writes REVIEWED and BASE to state.env, because shell state does not survive"),
     ("E12", "setup.md", r"The claim-comment recipes and an\s+aspect's pinned reads add",
@@ -2548,6 +2606,37 @@ def check_claim_guard(r):
         r.ok("E12", f"every claim recipe guards REVIEWED ({seen} found)")
 
 
+COMPARE_VAR = re.compile(r"\$\{?(BASE|REVIEWED|POST_COMMIT)\b(?!:-)")
+
+
+def check_compare_guard(r):
+    """E12: every recipe that pins a diff through `compare/` guards the shas it reads."""
+    seen = 0
+    bad = False
+    for rel in md_files():
+        for block in FENCED_BLOCK.finditer(read(rel)):
+            text = block.group(1)
+            for match in re.finditer(r"gh api\b(?:[^\n]|\\\n)*?compare/(\S*)", text):
+                seen += 1
+                before = text[:match.start()]
+                if '. "$REVIEW_DIR/state.env"' not in before:
+                    bad = True
+                    r.fail("E12", f"{rel}: a compare recipe does not source state.env first, so a "
+                                  "shell that lost its variables has nothing to recover them from",
+                           key=f"{rel} compare recipe without state.env source")
+                for var in sorted(set(COMPARE_VAR.findall(match.group(1)))):
+                    if "${" + var + ":?" not in before:
+                        bad = True
+                        r.fail("E12", f"{rel}: a compare recipe reads ${var} without guarding it, "
+                                      "so an unset variable requests compare/... and the empty "
+                                      "diff fails every anchor",
+                               key=f"{rel} compare recipe without {var} guard")
+    if seen == 0:
+        r.fail("E12", "no compare recipe found to check", key="no compare recipe found")
+    elif not bad:
+        r.ok("E12", f"every compare recipe guards the shas it reads ({seen} found)")
+
+
 def check_audit_comment_author(r):
     """F22: no recipe reads the Security Audit Results comment without naming its author."""
     seen = 0
@@ -2680,7 +2769,7 @@ def check_no_shared_tmp(r):
 
 def check_phrases(r):
     for cid, rel, pattern, meaning in PHRASES:
-        if (SKILL / rel).exists() and re.search(pattern, read(rel), re.S):
+        if phys(rel).exists() and re.search(pattern, read(rel), re.S):
             r.ok(cid, f"{rel}: {meaning}")
         else:
             r.fail(cid, f"{rel}: {meaning} -- /{pattern}/ no longer matches")
@@ -3816,6 +3905,28 @@ def check_inquiry_scenarios(r):
 
 # ---------------------------------------------------------------- main
 
+def run_check(r, fn):
+    """Run one check; report a missing or misplaced skill markdown file as A6.
+
+    Only a skill `.md` file is A6's business. Any other missing file (a script,
+    a test fixture) is a bug in the check and still raises, so it is not
+    mislabelled as a placement problem.
+    """
+    try:
+        fn(r)
+    except FileNotFoundError as e:
+        try:
+            path = Path(e.filename).resolve()
+            where = path.relative_to(SKILL.resolve()).as_posix()
+        except (TypeError, ValueError):
+            raise e
+        if path.suffix != ".md":
+            raise
+        r.fail("A6", f"{fn.__name__} cannot read {where} (missing or misplaced; supporting "
+               f"markdown belongs in references/) -- the rest of that check did not run",
+               key=f"{fn.__name__} cannot read {where}")
+
+
 def main():
     argv = sys.argv[1:]
     verbose = "-v" in argv or "--verbose" in argv
@@ -3843,7 +3954,7 @@ def main():
                check_duplication, check_marker_tokens, check_review_payload_tool,
                check_anchor_verification, check_signoff_scan,
                check_payload_test_suite, check_watermark, check_reply_examples, check_reply_verified,
-               check_audit_comment_author, check_claim_guard, check_edit_verbs,
+               check_audit_comment_author, check_claim_guard, check_compare_guard, check_edit_verbs,
                check_footer_legend,
                check_allow_unlinked_scope, check_f16_no_gyre_recipe,
                check_phrases, check_no_worktree_isolation, check_no_shared_tmp, check_gate1_discussion_shape, check_order, check_d3,
@@ -3851,7 +3962,7 @@ def main():
                check_crossrefs, check_coverage, check_canonical,
                check_governance_anchors, check_failure_mode_coverage,
                check_principle_refs):
-        fn(r)
+        run_check(r, fn)
 
     for line in r.notes:
         print(line)

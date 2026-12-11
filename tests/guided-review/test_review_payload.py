@@ -3183,7 +3183,7 @@ class TestLinkFromComments(unittest.TestCase):
             {"html_url": self.R1, "pull_request_review_id": review_id,
              "body": "🔴 **TD-001 · Finding(CR):** empty input panics"},
             {"html_url": self.R2, "pull_request_review_id": review_id,
-             "body": "🟠 **TD-002 · Finding(QA):** retry gap"},
+             "body": "🟡 **TD-002 · Finding(QA):** retry gap"},
         ]
 
     def test_map_is_derived_from_the_listing(self):
