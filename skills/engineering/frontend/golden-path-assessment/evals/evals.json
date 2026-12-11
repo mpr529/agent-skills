@@ -1,0 +1,8 @@
+{
+  "skill_name": "golden-path-assessment",
+  "evals": [
+    { "id": 1, "prompt": "How far is this repo from the golden path? Give me a plan.", "expected_output": "Runs assess.mjs, reports a score, and groups gaps into ordered PRs with hand-off skills.", "assertions": ["Runs scripts/assess.mjs instead of hand-inspecting files", "Report contains a scorecard and an ordered PR plan", "Does not modify source files or AGENTS.md"] },
+    { "id": 2, "prompt": "This repo still uses prettier and depcheck with dependabot. What should we migrate first?", "expected_output": "Plan starts with CI/renovate baseline, then lint, then oxfmt, then knip.", "assertions": ["Orders renovate before format", "Hands the formatter group to migrate-prettier-to-oxfmt", "Marks prettier as avoid and depcheck as behind"] },
+    { "id": 3, "prompt": "Assess this monorepo; the packages are internal and not published.", "expected_output": "Internal packages are not required to adopt tsdown.", "assertions": ["Classifies unpublished packages as internal", "Does not report tsdown as missing for internal packages"] }
+  ]
+}

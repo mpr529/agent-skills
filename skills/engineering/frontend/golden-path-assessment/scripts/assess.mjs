@@ -1,0 +1,138 @@
+#!/usr/bin/env node
+// Usage: node assess.mjs <repo-path> [--json]
+// Deterministic golden-path detection. Emits a scorecard; the agent turns it into a PR plan.
+import { readFileSync, existsSync, readdirSync, statSync } from "node:fs";
+import { join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = process.argv[2] ?? ".";
+const asJson = process.argv.includes("--json");
+const spec = JSON.parse(readFileSync(join(fileURLToPath(new URL("..", import.meta.url)), "references/checks.json"), "utf8"));
+
+const read = (p) => (existsSync(join(root, p)) ? readFileSync(join(root, p), "utf8") : null);
+const readJson = (p) => { try { return JSON.parse(read(p)); } catch { return null; } };
+const has = (p) => existsSync(join(root, p));
+const major = (range) => { const m = String(range ?? "").match(/(\d+)(?:\.\d+)?/); return m ? Number(m[1]) : null; };
+
+function findPackages(dir, depth = 0, out = []) {
+  if (depth > 4) return out;
+  for (const name of readdirSync(dir)) {
+    if (["node_modules", ".git", "dist", ".worktrees"].includes(name)) continue;
+    const p = join(dir, name);
+    if (!statSync(p).isDirectory()) continue;
+    if (existsSync(join(p, "package.json"))) out.push(relative(root, p));
+    findPackages(p, depth + 1, out);
+  }
+  return out;
+}
+
+const rootPkg = readJson("package.json") ?? {};
+const workspaceYaml = read("pnpm-workspace.yaml") ?? "";
+const packages = [".", ...findPackages(root)].map((dir) => {
+  const pkg = readJson(join(dir, "package.json")) ?? {};
+  const deps = { ...pkg.dependencies, ...pkg.devDependencies };
+  const exists = (f) => has(join(dir, f));
+  // "library" means published to a registry; unpublished workspace packages are "internal".
+  const kind = dir === "." && (pkg.workspaces || workspaceYaml.includes("packages:")) ? "root"
+    : exists("manifest.yaml") || deps["@workiva/microfrontend"] ? "mfe"
+    : deps.tsdown || deps.publint || exists("tsdown.config.ts") || (pkg.publishConfig && !pkg.private) ? "library"
+    : pkg.exports || pkg.main ? "internal" : "app";
+  return { dir, pkg, deps, kind };
+});
+
+const catalog = {};
+let inCatalog = false;
+for (const line of workspaceYaml.split("\n")) {
+  if (/^catalog:/.test(line)) { inCatalog = true; continue; }
+  if (/^\S/.test(line)) inCatalog = false;
+  const m = inCatalog && line.match(/^\s+["']?([^"':]+)["']?:\s*(?:&\S+\s+)?["']?([^"'\s#]+)/);
+  if (m) catalog[m[1]] = m[2];
+}
+const allDeps = {};
+for (const p of packages) for (const [k, v] of Object.entries(p.deps)) allDeps[k] ??= v === "catalog:" ? catalog[k] ?? v : v;
+const rootDeps = { ...rootPkg.dependencies, ...rootPkg.devDependencies };
+const scripts = rootPkg.scripts ?? {};
+const T = spec.targets;
+const R = (status, evidence) => ({ status, evidence });
+const versionCheck = (v, t) => v == null ? R("missing", "not found") : v >= t.target ? R("aligned", `v${v}`) : v >= t.floor ? R("behind", `v${v}, target v${t.target}`) : R("behind", `v${v}, below floor v${t.floor}`);
+
+const detect = {
+  "package-manager-pnpm": () => {
+    const pm = rootPkg.devEngines?.packageManager?.name ?? String(rootPkg.packageManager ?? "").split("@")[0];
+    const foreign = ["package-lock.json", "yarn.lock", "bun.lockb"].filter(has);
+    return pm === "pnpm" && has("pnpm-lock.yaml") && !foreign.length ? R("aligned", "pnpm + pnpm-lock.yaml") : R(pm ? "behind" : "missing", `manager=${pm || "none"} foreign=${foreign.join(",") || "none"}`);
+  },
+  "pnpm-version": () => {
+    const v = rootPkg.devEngines?.packageManager?.version ?? String(rootPkg.packageManager ?? "").split("@")[1];
+    return versionCheck(major(v), T.pnpm);
+  },
+  "dev-engines": () => {
+    const d = rootPkg.devEngines;
+    const legacy = [".nvmrc", ".tool-versions"].filter(has);
+    if (d?.runtime && d?.packageManager) return legacy.length ? R("behind", `devEngines set; remove ${legacy.join(", ")}`) : R("aligned", "runtime + packageManager");
+    return R(rootPkg.engines || rootPkg.packageManager || legacy.length ? "behind" : "missing", `legacy: ${[...legacy, rootPkg.engines && "engines", rootPkg.packageManager && "packageManager"].filter(Boolean).join(", ") || "none"}`);
+  },
+  "node-version": () => versionCheck(major(rootPkg.devEngines?.runtime?.version ?? rootPkg.engines?.node), T.node),
+  renovate: () => {
+    const f = ["renovate.json", "renovate.json5", ".github/renovate.json", ".github/renovate.json5", ".renovaterc"].find(has);
+    const dependabot = has(".github/dependabot.yml") || has(".github/dependabot.yaml");
+    return f && !dependabot ? R("aligned", f) : f || dependabot ? R("behind", `${f ?? "no renovate config"}; dependabot=${dependabot}`) : R("missing", "no renovate or dependabot config");
+  },
+  "pnpm-workspace-security": () => {
+    const got = { trustPolicy: /trustPolicy:\s*no-downgrade/.test(workspaceYaml), blockExoticSubdeps: /blockExoticSubdeps:\s*true/.test(workspaceYaml), pluginConfig: /@workiva\/pnpm-plugin-config/.test(workspaceYaml) };
+    const pluginMajor = major(workspaceYaml.match(/@workiva\/pnpm-plugin-config["']?:\s*["']?([\d.]+)/)?.[1]);
+    // Assumption to verify against the plugin's README: v3+ supplies the security settings.
+    if (pluginMajor >= 3) return R("aligned", `@workiva/pnpm-plugin-config v${pluginMajor} (settings assumed supplied by plugin; verify)`);
+    const miss = Object.entries(got).filter(([, ok]) => !ok).map(([k]) => k);
+    return miss.length ? R(miss.length === 3 ? "missing" : "behind", `missing: ${miss.join(", ")}`) : R("aligned", "all three present");
+  },
+  lint: () => {
+    const ox = rootDeps.oxlint && rootDeps["@workiva/oxlint-config"];
+    const es = rootDeps.eslint;
+    return ox ? R("aligned", "oxlint + @workiva/oxlint-config") : es ? R("behind", rootDeps["@workiva/eslint-config"] ? "eslint + @workiva/eslint-config (supported)" : "eslint without @workiva/eslint-config") : R("missing", "no linter");
+  },
+  format: () => rootDeps.oxfmt ? R("aligned", "oxfmt") : rootDeps.prettier ? R("behind", "prettier (Avoid)") : R("missing", "no formatter"),
+  knip: () => rootDeps.knip ? R("aligned", "knip") : rootDeps.depcheck ? R("behind", "depcheck") : R("missing", "no unused-dependency tool"),
+  "husky-lint-staged": () => rootDeps.husky && rootDeps["lint-staged"] ? R("aligned", "husky + lint-staged") : R(rootDeps.husky || rootDeps["lint-staged"] ? "behind" : "missing", `husky=${!!rootDeps.husky} lint-staged=${!!rootDeps["lint-staged"]}`),
+  "standard-scripts": () => {
+    const want = ["format", "lint", "typecheck", "test:unit"];
+    const miss = want.filter((s) => !scripts[s]);
+    return miss.length ? R(miss.length === want.length ? "missing" : "behind", `missing: ${miss.join(", ")}`) : R("aligned", want.join(", "));
+  },
+  "typescript-version": () => {
+    const v = major(allDeps.typescript);
+    return v >= 7 ? R("avoid", `v${v} is Avoid`) : versionCheck(v, T.typescript);
+  },
+  "typecheck-tsc-b": () => /tsc\s+(-b|--build)/.test(scripts.typecheck ?? "") ? R("aligned", scripts.typecheck) : R(scripts.typecheck ? "behind" : "missing", scripts.typecheck ?? "no typecheck script"),
+  "workiva-tsconfig": () => allDeps["@workiva/tsconfig"] ? R("aligned", "@workiva/tsconfig") : R("missing", "not installed"),
+  "project-references": () => {
+    const refs = packages.filter((p) => ["tsconfig.json", "tsconfig.base.json"].some((f) => /"references"/.test(read(join(p.dir, f)) ?? "")));
+    const tools = allDeps["@workiva/tsconfig-tools"];
+    return refs.length && tools ? R("aligned", `${refs.length} configs with references + tsconfig-tools`) : refs.length ? R("behind", "references present, no @workiva/tsconfig-tools") : R("missing", "no references");
+  },
+  "vite-version": (p) => p.deps.vite ? versionCheck(major(p.deps.vite === "catalog:" ? catalog.vite : p.deps.vite), T.vite) : R("missing", "vite not a dependency"),
+  vitest: (p) => p.deps.vitest ? R("aligned", "vitest") : p.deps.jest ? R("behind", "jest") : R("missing", "no test runner"),
+  tsdown: (p) => p.deps.tsdown ? R("aligned", "tsdown") : R(p.deps.tsup || p.deps.rollup || p.deps.webpack ? "behind" : "missing", "no tsdown"),
+  "avoid-list": () => {
+    const hits = [["prettier", allDeps.prettier], ["biome", allDeps["@biomejs/biome"]], ["madge", allDeps.madge], ["vite-plus", allDeps["vite-plus"]], ["typescript@7", major(allDeps.typescript) >= 7], ["devcontainer", has(".devcontainer")]].filter(([, v]) => v).map(([k]) => k);
+    return hits.length ? R("avoid", hits.join(", ")) : R("aligned", "none");
+  },
+};
+
+const results = [];
+for (const c of spec.checks) {
+  const scopes = c.applies_to.includes("root") ? [packages[0]] : packages.filter((p) => c.applies_to.includes(p.kind));
+  for (const p of scopes) results.push({ id: c.id, title: c.title, ring: c.ring, package: p.dir, kind: p.kind, pr_group: c.pr_group, fix: c.fix, ...detect[c.id](p) });
+}
+
+const weight = { adopt: 3, trial: 1, avoid: 3 };
+const scored = results.filter((r) => r.ring !== "trial");
+const earned = scored.filter((r) => r.status === "aligned").reduce((s, r) => s + weight[r.ring], 0);
+const total = scored.reduce((s, r) => s + weight[r.ring], 0);
+const report = { repo: root, assessed: new Date().toISOString().slice(0, 10), targets_as_of: T.as_of, packages: packages.map((p) => ({ dir: p.dir, kind: p.kind })), score: total ? Math.round((100 * earned) / total) : null, results };
+
+if (asJson) { console.log(JSON.stringify(report, null, 2)); process.exit(0); }
+console.log(`Golden path score: ${report.score}% (targets as of ${T.as_of})`);
+console.log(`Packages: ${report.packages.map((p) => `${p.dir} [${p.kind}]`).join(", ")}\n`);
+const mark = { aligned: "OK ", behind: "BEH", missing: "MIS", avoid: "AVD" };
+for (const r of results) console.log(`${mark[r.status]} ${r.pr_group.padEnd(18)} ${r.id}${r.package === "." ? "" : ` (${r.package})`} - ${r.evidence}`);

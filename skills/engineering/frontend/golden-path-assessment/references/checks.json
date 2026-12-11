@@ -1,0 +1,45 @@
+{
+  "_comment": "Golden path checks. `ring` mirrors radar.frontend.workiva.dev unless `ring_override` is set. Detection logic lives in scripts/assess.mjs keyed by `id`. Edit this file to move a tool between rings or bump a version target.",
+  "radar": {
+    "source": "https://github.com/Workiva/frontend-radar/tree/master/source/radar",
+    "last_reviewed": "2026-12-11"
+  },
+  "targets": {
+    "_comment": "Version targets from the FEDX Ecosystem Adoption Sourcegraph insights dashboard. `target` is where new work should land; `floor` is the oldest major still acceptable. Refresh from the dashboard.",
+    "as_of": "2026-12-11",
+    "node": { "target": 24, "floor": 24 },
+    "pnpm": { "target": 12, "floor": 11 },
+    "typescript": { "target": 6, "floor": 6, "note": "v7 is Avoid on the radar" },
+    "vite": { "target": 8, "floor": 8 },
+    "vitest": { "target": null, "floor": null, "note": "Track with Vite; no insight yet" }
+  },
+  "pr_groups": {
+    "1-ci-baseline": { "title": "CI and dependency baseline", "risk": "low", "skills": ["migrate-dependabot-to-renovate", "migrate-gha-setup-credentials"] },
+    "2-toolchain": { "title": "Toolchain pins and versions", "risk": "low", "skills": ["migrate-pnpm10-to-pnpm11", "migrate-vite7-to-vite8"] },
+    "3-lint": { "title": "Linting", "risk": "medium", "skills": [] },
+    "4-format": { "title": "Formatting", "risk": "low", "skills": ["migrate-prettier-to-oxfmt"] },
+    "5-deadcode-hooks": { "title": "Dead code and git hooks", "risk": "low", "skills": [] },
+    "6-typescript": { "title": "TypeScript config and project references", "risk": "high", "skills": ["typescript-development"] }
+  },
+  "checks": [
+    { "id": "package-manager-pnpm", "title": "pnpm is the package manager", "ring": "adopt", "applies_to": ["root"], "pr_group": "2-toolchain", "fix": "Adopt pnpm; delete package-lock.json / yarn.lock; commit pnpm-lock.yaml." },
+    { "id": "pnpm-version", "title": "pnpm version at or above floor", "ring": "adopt", "applies_to": ["root"], "pr_group": "2-toolchain", "fix": "Run migrate-pnpm10-to-pnpm11; v12 is a version bump from v11." },
+    { "id": "dev-engines", "title": "package.json devEngines pins node and pnpm", "ring": "adopt", "applies_to": ["root"], "pr_group": "2-toolchain", "fix": "Add devEngines.runtime and devEngines.packageManager; retire .nvmrc / .tool-versions." },
+    { "id": "node-version", "title": "Node version at or above floor", "ring": "adopt", "applies_to": ["root"], "pr_group": "2-toolchain", "fix": "Pin devEngines.runtime to the target Node major." },
+    { "id": "renovate", "title": "Renovate replaces Dependabot", "ring": "adopt", "applies_to": ["root"], "pr_group": "1-ci-baseline", "fix": "Run migrate-dependabot-to-renovate." },
+    { "id": "pnpm-workspace-security", "title": "pnpm security settings and @workiva/pnpm-plugin-config", "ring": "adopt", "applies_to": ["root"], "pr_group": "1-ci-baseline", "fix": "Set trustPolicy: no-downgrade, blockExoticSubdeps: true, and add the @workiva/pnpm-plugin-config configDependency." },
+    { "id": "lint", "title": "Linting uses oxlint with @workiva/oxlint-config", "ring": "adopt", "ring_override": "radar says trial; Adopt per FEDX", "applies_to": ["root"], "pr_group": "3-lint", "fix": "Install oxlint and @workiva/oxlint-config; add oxlint.config.ts. @workiva/eslint-config is still supported, so ESLint reports as behind, not avoid." },
+    { "id": "format", "title": "Formatting uses oxfmt", "ring": "adopt", "applies_to": ["root"], "pr_group": "4-format", "fix": "Run migrate-prettier-to-oxfmt." },
+    { "id": "knip", "title": "knip replaces depcheck", "ring": "adopt", "applies_to": ["root"], "pr_group": "5-deadcode-hooks", "fix": "Add knip and a `depcheck` script that runs it." },
+    { "id": "husky-lint-staged", "title": "husky + lint-staged pre-commit", "ring": "adopt", "applies_to": ["root"], "pr_group": "5-deadcode-hooks", "fix": "Add husky and lint-staged; run oxfmt on staged files." },
+    { "id": "standard-scripts", "title": "Standard script names (format, lint, typecheck, test:unit)", "ring": "adopt", "applies_to": ["root"], "pr_group": "5-deadcode-hooks", "fix": "Rename scripts per ADR 8." },
+    { "id": "typescript-version", "title": "TypeScript version at or above floor, below v7", "ring": "adopt", "applies_to": ["root"], "pr_group": "6-typescript", "fix": "Bump typescript to the target major." },
+    { "id": "typecheck-tsc-b", "title": "typecheck runs `tsc -b`", "ring": "adopt", "applies_to": ["root"], "pr_group": "6-typescript", "fix": "Set the typecheck script to `tsc -b`." },
+    { "id": "workiva-tsconfig", "title": "@workiva/tsconfig presets", "ring": "adopt", "applies_to": ["root"], "pr_group": "6-typescript", "fix": "Extend @workiva/tsconfig presets (ADR 7)." },
+    { "id": "project-references", "title": "TypeScript project references", "ring": "adopt", "applies_to": ["root"], "pr_group": "6-typescript", "fix": "Adopt @workiva/tsconfig-tools sync-references (ADR 16). Enable eslint typeIntegrity only after this." },
+    { "id": "vite-version", "title": "Vite at or above floor", "ring": "adopt", "applies_to": ["mfe", "app"], "pr_group": "2-toolchain", "fix": "Run migrate-vite7-to-vite8." },
+    { "id": "vitest", "title": "Vitest is the test runner", "ring": "adopt", "applies_to": ["mfe", "app", "library", "internal"], "pr_group": "2-toolchain", "fix": "Replace jest with vitest." },
+    { "id": "tsdown", "title": "tsdown builds libraries", "ring": "adopt", "applies_to": ["library"], "pr_group": "2-toolchain", "fix": "Replace the library bundler with tsdown (ADR 15)." },
+    { "id": "avoid-list", "title": "No Avoid-ring tools in use", "ring": "avoid", "applies_to": ["root"], "pr_group": "2-toolchain", "fix": "Remove: prettier, biome, madge, vite+, typescript 7, dev containers." }
+  ]
+}
