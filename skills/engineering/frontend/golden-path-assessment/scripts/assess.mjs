@@ -73,9 +73,9 @@ const detect = {
     const pm = d?.packageManager;
     const exact = /^\d+\.\d+\.\d+/.test(pm?.version ?? "");
     if (d?.runtime && pm?.name === "pnpm" && exact) {
-      // ADR 13 (2026-01) still lists .nvmrc as canonical; radar and ADR 24 prefer devEngines. Not penalised either way.
+      // The radar wins over ADR 13 (predates devEngines): legacy version files should be retired.
       const legacy = [".nvmrc", ".tool-versions"].filter(has);
-      return R("aligned", `devEngines runtime + pnpm@${pm.version}${legacy.length ? ` (also ${legacy.join(", ")})` : ""}`);
+      return legacy.length ? R("behind", `devEngines set; retire ${legacy.join(", ")} (radar)`) : R("aligned", `devEngines runtime + pnpm@${pm.version}`);
     }
     if (d?.runtime && pm) return R("behind", `devEngines.packageManager must be pnpm with an exact version (ADR 24); got ${pm.name}@${pm.version ?? "unset"}`);
     return R(rootPkg.engines || rootPkg.packageManager || has(".nvmrc") ? "behind" : "missing", `legacy only: ${[has(".nvmrc") && ".nvmrc", rootPkg.engines && "engines", rootPkg.packageManager && "packageManager"].filter(Boolean).join(", ") || "none"}`);

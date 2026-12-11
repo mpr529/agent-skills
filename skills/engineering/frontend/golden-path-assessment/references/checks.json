@@ -101,7 +101,7 @@
         "root"
       ],
       "pr_group": "2-toolchain",
-      "fix": "Add devEngines.runtime (node) and devEngines.packageManager (pnpm, exact version, no range). Sources: radar patterns/package-json-devEngines (Adopt), ADR 24 (devEngines.packageManager recommended, exact pin). ADR 13 still names .nvmrc canonical and predates devEngines, so .nvmrc is not penalised."
+      "fix": "Add devEngines.runtime (node) and devEngines.packageManager (pnpm, exact version, no range) and retire .nvmrc / .tool-versions. Radar patterns/package-json-devEngines (Adopt) wins where ADR 13 (.nvmrc canonical, predates devEngines) disagrees; ADR 24 recommends devEngines.packageManager with an exact pin."
     },
     {
       "id": "node-version",
