@@ -21,7 +21,7 @@ from scripts.improve_description import (
     DEFAULT_IMPROVER_COMMAND,
     improve_description,
 )
-from scripts.run_eval import find_project_root, resolve_backend_config, run_eval
+from scripts.run_eval import TRUST_WORKSPACE_HELP, find_project_root, resolve_backend_config, run_eval
 from scripts.utils import parse_skill_md
 
 
@@ -65,6 +65,7 @@ def run_loop(
     improver_command: str,
     assistant_label: str,
     unset_env_vars: list[str],
+    trust_workspace: bool = False,
     live_report_path: Path | None = None,
     log_dir: Path | None = None,
 ) -> dict:
@@ -218,6 +219,7 @@ def run_loop(
             assistant_label=assistant_label,
             project_root=project_root,
             unset_env_vars=unset_env_vars,
+            trust_workspace=trust_workspace,
         )
         improve_elapsed = time.time() - t0
 
@@ -287,11 +289,12 @@ def main():
         "--eval-command",
         default=None,
         help=(
-            "Shell command template used to execute eval queries. Supported placeholders: "
-            "{query}, {query_quoted}, {model}, {model_quoted}, {model_arg}, "
-            "{skill_name}, {skill_file_path}, {skill_file_name}"
+            "Command template used to execute eval queries. It is split into arguments and "
+            "run without a shell. Supported placeholders: {query}, {model}, {model_arg}, "
+            "{trust_arg}, {skill_name}, {skill_file_path}, {skill_file_name}, {project_root}"
         ),
     )
+    parser.add_argument("--trust-workspace", action="store_true", help=TRUST_WORKSPACE_HELP)
     parser.add_argument(
         "--trigger-detection",
         choices=["claude-stream", "cursor-stream", "substring"],
@@ -315,8 +318,9 @@ def main():
         "--improver-command",
         default=None,
         help=(
-            "Shell command template used to improve the description. Supported placeholders: "
-            "{model}, {model_quoted}, {model_arg}, {project_root}, {project_root_quoted}"
+            "Command template used to improve the description. It is split into arguments "
+            "and run without a shell. Supported placeholders: {model}, {model_arg}, "
+            "{trust_arg}, {project_root}"
         ),
     )
     parser.add_argument(
@@ -346,6 +350,7 @@ def main():
             trigger_detection=args.trigger_detection,
             trigger_substring=args.trigger_substring,
             unset_env_vars=args.unset_env_var,
+            trust_workspace=args.trust_workspace,
         )
     except ValueError as exc:
         print(f"Error: {exc}", file=sys.stderr)
@@ -414,6 +419,7 @@ def main():
         improver_command=improver_command,
         assistant_label=assistant_label,
         unset_env_vars=args.unset_env_var,
+        trust_workspace=args.trust_workspace,
         live_report_path=live_report_path,
         log_dir=log_dir,
     )

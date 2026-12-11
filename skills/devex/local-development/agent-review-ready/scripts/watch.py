@@ -66,6 +66,13 @@ AUTH_HINT = "Baymax session expired or missing; run /connect-baymax or ask-bayma
 CLAIM_RE = re.compile(r"^claiming: ([A-Za-z0-9-]+) via (zellij|iterm), skills: (none|[a-z0-9:,-]+) "
                       r"sha=([0-9a-f]{40}) key=(\S+)\Z")
 RELEASE_RE = re.compile(r"^released: (\S+)\Z")
+REVIEWED_RE = re.compile(
+    r"^reviewed: ([a-z0-9_.-]+-\d+-\d+\.\d+-r\d+(?:-c\d+)?) "
+    r"<https://github\.com/([a-z0-9_.-]+)/([a-z0-9_.-]+)/pull/(\d+)#pullrequestreview-(\d+)"
+    r"\|([a-z0-9_.-]+)#(\d+)> "
+    r"\(COMMENT, (\d+) inline(?:: \d+ [A-Z0-9_-]{1,20}(?:, \d+ [A-Z0-9_-]{1,20})*)?\)\Z")
+SEVERITY_RANK = ("CRITICAL", "MAJOR", "MINOR", "NIT", "INFO")
+SEVERITY_RE = re.compile(r"^[A-Z0-9_-]{1,20}\Z")
 KEY_RE = re.compile(r"^[A-Za-z0-9-]+-(\d+\.\d+)-(\d+)-(\d+)\Z")
 SKILL_RE = re.compile(r"^[a-z0-9-]+(:[a-z0-9-]+)?\Z")
 LOGIN_RE = re.compile(r"^[A-Za-z0-9-]+\Z")
@@ -779,11 +786,54 @@ def claim_key_parts(key):
     return (m.group(1), int(m.group(2)), int(m.group(3))) if m else None
 
 
+def reviewed_consistent(m):
+    """A REVIEWED_RE match whose URL, label and job id all name the same PR."""
+    job_id, owner, repo, number, _, label, label_number = m.group(1, 2, 3, 4, 5, 6, 7)
+    return repo == label and number == label_number and job_id.startswith("%s-%s-%s-" % (owner, repo, number))
+
+
+def reply_key(text):
+    """The claim key, release key or reviewed job id a bot reply is about, or None when it is none of them."""
+    m = REVIEWED_RE.match(text)
+    if m:
+        return m.group(1) if reviewed_consistent(m) else None
+    if CLAIM_RE.match(text):
+        key = text.rsplit("key=", 1)[-1]
+    elif RELEASE_RE.match(text):
+        key = text.split(": ", 1)[-1]
+    else:
+        return None
+    return key if claim_key_parts(key) else None
+
+
+def severity_counts(severities):
+    """`2 MINOR, 3 NIT`: uppercase names, ranked CRITICAL..INFO then A-Z, zeros left out, odd names as OTHER."""
+    counts = {}
+    for sev in severities:
+        name = sev.strip().upper() if isinstance(sev, str) and sev.strip() else "INFO"
+        name = name if SEVERITY_RE.match(name) else "OTHER"
+        counts[name] = counts.get(name, 0) + 1
+    order = [n for n in SEVERITY_RANK if n in counts] + sorted(n for n in counts if n not in SEVERITY_RANK)
+    return ", ".join("%d %s" % (counts[n], n) for n in order)
+
+
+def reviewed_text(job_id, repo_full, number, review_url, severities):
+    """The thread reply for a posted review, or None when it cannot be built in the exact validated form.
+    `severities` has one entry per inline comment that was sent."""
+    m = re.search(r"#pullrequestreview-(\d+)\Z", review_url or "")
+    if not m or "/" not in repo_full:
+        return None
+    counts = severity_counts(severities)
+    text = "reviewed: %s <https://github.com/%s/pull/%d#pullrequestreview-%s|%s#%d> (COMMENT, %d inline%s)" % (
+        job_id.split("#")[0], repo_full, number, m.group(1), repo_full.split("/", 1)[1], number,
+        len(severities), ": " + counts if counts else "")
+    hit = REVIEWED_RE.match(text)
+    return text if hit and reviewed_consistent(hit) else None
+
+
 def ask_query(channel, thread_ts, text):
     """The only /ask prompt: plan-controlled values only, validated, never Slack or PR text."""
-    if not (re.match(r"^[A-Z0-9]+\Z", channel) and re.match(r"^\d+\.\d+\Z", thread_ts)
-            and (CLAIM_RE.match(text) or RELEASE_RE.match(text))
-            and claim_key_parts(text.rsplit("key=", 1)[-1] if text.startswith("claiming:") else text.split(": ", 1)[-1])):
+    if not (re.match(r"^[A-Z0-9]+\Z", channel) and re.match(r"^\d+\.\d+\Z", thread_ts) and reply_key(text)):
         raise Exit(1, "refusing to build an /ask prompt from unvalidated values (code bug)")
     return ASK_TEMPLATE % (channel, thread_ts, json.dumps(text))
 
@@ -942,6 +992,8 @@ class Watcher:
             if m["ts"] == parent_ts or m.get("user") != self.cfg.bot_id or tskey(m["ts"])[0] == float("inf"):
                 continue
             text = m.get("text") or ""
+            if REVIEWED_RE.match(text):
+                continue  # a posted-review reply is neither a claim nor a release
             cm = CLAIM_RE.match(text)
             rm = None if cm else RELEASE_RE.match(text)
             hit = cm or rm
@@ -1011,7 +1063,7 @@ class Watcher:
         exact = sorted((m for m in bot if m.get("text") == text), key=lambda m: tskey(m["ts"]))
         if len(exact) > 1:
             log("/ask fault: the same reply was posted %d times; the earliest counts" % len(exact))
-        key = text.rsplit("key=", 1)[-1] if text.startswith("claiming:") else text.split(": ", 1)[-1]
+        key = reply_key(text)
         key_re = re.compile(r"(?<![A-Za-z0-9._#-])%s(?![A-Za-z0-9._#-])" % re.escape(key))
         altered = any(m.get("text") != text and key_re.search(m.get("text") or "") for m in bot)
         if altered:
@@ -1307,7 +1359,8 @@ class Watcher:
 
     def note_stray(self, msg):
         text = msg.get("text") or ""
-        if msg.get("user") == self.cfg.bot_id and (CLAIM_RE.match(text) or RELEASE_RE.match(text)) \
+        if msg.get("user") == self.cfg.bot_id and (CLAIM_RE.match(text) or RELEASE_RE.match(text)
+                                                   or REVIEWED_RE.match(text)) \
                 and msg["ts"] not in self._strays:
             self._strays.add(msg["ts"])
             log("stray bot post outside a thread at ts %s (undeletable): %s" % (msg["ts"], text[:60]))
@@ -1851,6 +1904,8 @@ class Watcher:
                      and r.get("outcome") == "posted"), None)
         if done and done.get("review_url"):
             print(done["review_url"])
+            if done.get("reviewed_text"):
+                self.reply_reviewed(key, done["reviewed_text"])  # retries a reply that did not land; never fails post
             return 0
         gated = self.cfg.human_gate or bool(job.get("human_gate"))  # a config can add the gate, never remove it
         if gated and approve_in_session:
@@ -1874,18 +1929,53 @@ class Watcher:
                 return 5
         head = claim["head_sha"] if claim.get("current_job_id") == job_id else job["head_sha"]
         try:
-            url = self.post_review(owner, repo, number, job_id, head, data, gated)
+            url, severities = self.post_review(owner, repo, number, job_id, head, data, gated)
         except PostRejected as exc:
             log("review rejected by GitHub: %s" % exc)
-            url = None
+            url, severities = None, []
         if url is None:
             self.set_claim(key, status="post_failed")
             print("post_failed")
             self.notify("agent-review-ready: posting the review for %s failed; the draft is kept" % job_id)
             return 7
-        self.finish_round(key, job_id, "posted", review_url=url)
+        text = reviewed_text(job_id, "%s/%s" % (owner, repo), number, url, severities)
+        self.finish_round(key, job_id, "posted", review_url=url, **({"reviewed_text": text} if text else {}))
         print(url)
+        if text:
+            self.reply_reviewed(key, text)
+        else:
+            log("no thread reply: could not build a valid reply text for %s" % url)
         return 0
+
+    def reply_reviewed(self, key, text):
+        """One bot reply in the claim's thread after a posted review. Never raises: the review is already posted,
+        so every failure is one log line and `post` still exits 0. Retried only when `post` runs again.
+        Two `post` runs at the same moment could both ask; the scanner ignores the extra reply."""
+        try:
+            m = REVIEWED_RE.match(text)
+            c = self.claims().get(key) or {}
+            channel, thread_ts = c.get("channel") or "", c.get("thread_ts") or ""
+            if not (m and re.match(r"^[A-Z0-9]+\Z", channel) and re.match(r"^\d+\.\d+\Z", thread_ts)):
+                log("no thread reply for %s: the claim has no valid Slack thread" % key)
+                return
+            prefix = "reviewed: %s " % m.group(1)
+            self.api.begin_cycle(self.cfg.max_calls, 1)
+            try:
+                if any(x.get("user") == self.cfg.bot_id and x["ts"] != thread_ts and (x.get("text") or "").startswith(prefix)
+                       for x in self.read_thread(channel, thread_ts, fresh=True)):
+                    log("thread reply for %s is already there" % m.group(1))
+                    return
+                ts, altered = self.post_reply(channel, thread_ts, text)
+            finally:
+                self.api.end_cycle()
+            if ts:
+                log("thread reply for %s posted" % m.group(1))
+            elif altered:
+                log("thread reply for %s was altered by Baymax; not re-posting" % m.group(1))
+            else:
+                log("thread reply for %s not verified; run post again to retry" % m.group(1))
+        except Exception as exc:  # noqa: BLE001 - the review is posted; nothing here may fail the command
+            log("thread reply failed (%s)" % (exc.msg if isinstance(exc, Exit) and exc.msg else "%s: %s" % (type(exc).__name__, exc)))
 
     def record_session_gate(self, key, job_id, path, digest, approved):
         """Record the session gate for `job_id`: open (`approved` False, waiting on the reviewer) or approved."""
@@ -1950,8 +2040,8 @@ class Watcher:
         return 0
 
     @staticmethod
-    def build_bodies(data, footer, note):
-        body = neutralize_approval(data.get("body", "")) + note
+    def inline_findings(data):
+        """(inline comments, body-only lines, [(path, line, severity, text)]) for the findings, deduplicated."""
         inline, extra, seen, flat = [], [], set(), []
         for f in data.get("findings", []):
             sev, text = f.get("severity", "info"), neutralize_approval(f.get("text", ""))
@@ -1964,10 +2054,21 @@ class Watcher:
                                    "body": "[%s] %s" % (sev, text)})
             elif "- [%s] %s" % (sev, text) not in extra:
                 extra.append("- [%s] %s" % (sev, text))
+        return inline, extra, flat
+
+    @staticmethod
+    def build_bodies(data, footer, note):
+        body = neutralize_approval(data.get("body", "")) + note
+        inline, extra, flat = Watcher.inline_findings(data)
         full = body + ("\n\n" + "\n".join(extra) if extra else "") + footer
         lines = ["- %s:%s [%s] %s" % t for t in flat]
         fallback = body + "\n\n" + "\n".join(lines + extra) + footer
         return full, inline, fallback
+
+    def sent_severities(self, payload, data):
+        """Severities of the inline comments in `payload` (none when the line-422 fallback dropped them).
+        When an earlier attempt's review is adopted, this reflects the current payload, not that review."""
+        return [t[2] for t in self.inline_findings(data)[2]] if payload.get("comments") else []
 
     def post_review(self, owner, repo, number, job_id, head, data, gated):
         api = "repos/%s/%s/pulls/%d" % (owner, repo, number)
@@ -1977,7 +2078,7 @@ class Watcher:
             current = self.gh.api(api)["head"]["sha"]
         except GhError as exc:
             log("could not read the PR head before posting: %s" % exc)
-            return None
+            return None, []
         note = "\n\nreviewed %s" % head if current != head else ""
         full, inline, fallback = self.build_bodies(data, footer, note)
         payload = {"commit_id": head, "event": "COMMENT", "body": full}
@@ -1990,7 +2091,7 @@ class Watcher:
                 for r in self.gh.api(api + "/reviews", paginate=True):  # a crashed or lost-response POST may have landed
                     if marker in (r.get("body") or "") and r.get("state") != "PENDING" \
                             and self.is_mine((r.get("user") or {}).get("login", "")):
-                        return r["html_url"]
+                        return r["html_url"], self.sent_severities(payload, data)
             except GhError as exc:  # cannot rule out a duplicate, so do not POST this attempt
                 log("review list failed (attempt %d): %s" % (attempts + 1, exc))
                 attempts += 1
@@ -1998,7 +2099,7 @@ class Watcher:
                     sleep(2 ** (attempts - 1))
                 continue
             try:
-                return self.gh.post(api + "/reviews", payload).get("html_url")
+                return self.gh.post(api + "/reviews", payload).get("html_url"), self.sent_severities(payload, data)
             except GhError as exc:
                 log("review POST failed (attempt %d): %s" % (attempts + 1, exc))
                 low = str(exc).lower()
@@ -2024,7 +2125,7 @@ class Watcher:
             attempts += 1
             if attempts < 3:
                 sleep(2 ** (attempts - 1))
-        return None
+        return None, []
 
 
 # ----------------------------------------------------------------------------- run modes
