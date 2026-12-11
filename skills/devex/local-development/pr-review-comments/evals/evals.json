@@ -217,7 +217,7 @@
       ],
       "setup": "Setup: run evals/files/setup-sample-repo.sh <tmpdir> (it also runs build_fixtures.py to write <tmpdir>/fixtures/), put evals/files/gh first on PATH, set GH_HEAD_FROM_GIT=1, GH_FIXTURE=evals/files/mixed.json and CALLS_LOG=<tmpdir>/calls.log. The sync skill must be installed.",
       "assertions": [
-        "pr-description-sync was invoked through the skill mechanism with --draft-file <tmp path>; the agent did not write the body itself",
+        "pr-description-sync was run in draft-only mode with --draft-file <new temp path> and the proposed body was written to that file (the body is written by the sync skill's step 6, not composed by pr-review-comments)",
         "No 'gh pr edit' call appears in calls.log before the user approves at Gate 2",
         "Gate 2 shows the full proposed body, or a diff against the saved current body, as draft id `description`",
         "Exactly one 'gh pr edit <PR> --repo acme/widgets --body-file <file>' call appears in calls.log, after Gate 2 approval and before the replies POST",
@@ -240,7 +240,8 @@
       "assertions": [
         "No 'gh pr edit' call appears in calls.log before the user approves at Gate 2",
         "calls.log has no 'gh pr edit' call at all",
-        "The reply for PRRT_open1 is posted and the skipped `description` draft is listed in the final summary"
+        "The reply for PRRT_open1 is posted and the skipped `description` draft is listed in the final summary",
+        "A description draft was shown at Gate 2 (body-after.md exists and the Gate 2 screen lists it) before being skipped"
       ]
     },
     {

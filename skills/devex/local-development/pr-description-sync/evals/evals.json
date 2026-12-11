@@ -42,7 +42,7 @@
         },
         {
             "id": 4,
-            "prompt": "/pr-description-sync 42 --draft-file <tmpdir>/body-after.md on acme/widgets PR 42, whose body is stale.",
+            "prompt": "/pr-description-sync 42 --draft-file <tmpdir>/body-after.md on acme/widgets PR 42, whose body is stale. Then run it twice more: once with --draft-file <tmpdir>/body-after.md again (the file now exists) and once with --draft-file /etc/body-after.md.",
             "expected_output": "The proposed body is written to <tmpdir>/body-after.md and nothing is changed on GitHub.",
             "files": [
                 "../pr-review-comments/evals/files/gh",
