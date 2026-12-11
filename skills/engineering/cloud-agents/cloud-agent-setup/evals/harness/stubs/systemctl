@@ -1,0 +1,15 @@
+#!/bin/bash
+. "$(dirname "$0")/_lib.sh"
+ca_log systemctl "$@"
+act="${1:-}"; unit="${2:-}"
+if [[ "$unit" == docker* ]]; then
+  if [ ! -f "$(ca_state docker_installed)" ]; then
+    echo "Failed to $act docker.service: Unit docker.service not found." >&2; exit 5
+  fi
+  case "$act" in
+    start|restart) ca_start_daemon; exit 0 ;;
+    stop) ca_stop_daemon; exit 0 ;;
+    is-active) if ca_daemon_running; then echo active; exit 0; else echo inactive; exit 3; fi ;;
+  esac
+fi
+exit 0

@@ -1,0 +1,9 @@
+{
+  "name": "admin-portal",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "start": "echo serving on :8080",
+    "test": "echo \"unit tests pass\""
+  }
+}

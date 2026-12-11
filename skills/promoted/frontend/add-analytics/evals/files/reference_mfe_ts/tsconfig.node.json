@@ -1,7 +1,0 @@
-{
-  "extends": "@workiva/tsconfig/node",
-  "compilerOptions": {
-    "types": ["node"]
-  },
-  "include": ["vitest.config.ts"]
-}

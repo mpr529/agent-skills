@@ -1,0 +1,18 @@
+{
+  "key": "QAF-9003",
+  "fields": {
+    "summary": "Billing export hardening",
+    "description": "Billing exports failed the whole run when a single row was malformed. This epic rejects bad rows early and quarantines them so the rest of the export completes.",
+    "status": {
+      "name": "In Progress",
+      "statusCategory": {
+        "key": "indeterminate"
+      }
+    },
+    "issuetype": {
+      "name": "Epic"
+    },
+    "resolutiondate": null,
+    "issuelinks": []
+  }
+}

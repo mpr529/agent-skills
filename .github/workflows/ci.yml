@@ -1,16 +1,12 @@
 name: CI
 
 on:
-  push:
-    branches: 
-      - "master"
-      - "experiments/**/*"
-      - "_integration/**/*"
-    tags:
-      - "*"
   pull_request:
-    branches: 
-      - "*"
+  push:
+    branches:
+      - master
+    tags:
+      - "**"
 
 permissions:
   contents: read
@@ -18,38 +14,74 @@ permissions:
 
 jobs:
   validate:
+    name: Validate Agent Skills
+    uses: ./.github/workflows/validate.yaml
+  package:
+    name: Package Agent Skills
+    uses: ./.github/workflows/package.yaml
+  
+  plugin-versions:
+    name: Check plugin versions
     runs-on: small-al2023
     timeout-minutes: 10
     steps:
-      - uses: Workiva/gha-setup-credentials@v2.1.16
+      - uses: Workiva/gha-setup-credentials/python@v3.0.9
+        with:
+          package-manager: pip
       - uses: actions/checkout@v7
-
-      - name: Set up Node
-        uses: actions/setup-node@v4
         with:
-          node-version: 24
-
-      - name: Set up pnpm
-        uses: pnpm/action-setup@v6
+          fetch-depth: 0
+      - uses: actions/setup-python@v7
         with:
-          package_json_file: package.json
+          python-version: "3.12"
+      - name: Install PyYAML
+        run: pip install pyyaml==6.0.2
+      # A push to master (or a tag) is checked against its first parent, so a PR that
+      # went green against an older base cannot ship a version another PR already used.
+      - name: Validate versions against the previous commit
+        if: github.event_name != 'pull_request'
+        run: make check-plugin-versions BASE=HEAD^
+      - name: Validate versions against the base branch
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: make check-plugin-versions BASE="origin/$BASE_REF"
 
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Validate skills
-        run: pnpm validate:skills
-
-  build-and-test:
-    needs: validate
+  tests:
     runs-on: small-al2023
-    timeout-minutes: 10
+    # A hung test subprocess should not hold a runner.
+    timeout-minutes: 20
     steps:
-      - uses: Workiva/gha-setup-credentials@v2.1.16
+      - uses: Workiva/gha-setup-credentials/python@v3.0.9
+        with:
+          package-manager: pip
       - uses: actions/checkout@v7
-
-      - name: Store Build Artifacts
-        uses: Workiva/gha-store-artifacts@v2.0.57
-
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install pytest, pytest-xdist and PyYAML
+        run: pip install pytest==9.1.1 pytest-xdist==3.8.0 pyyaml==6.0.2
+      - name: Run tests
+        run: |
+          # gha-setup-credentials exports these job-wide; only the pip
+          # install needs them, so test code does not inherit them.
+          unset ARTIFACTORY_PRO_USER ARTIFACTORY_PRO_PASS PIP_INDEX_URL PIP_EXTRA_INDEX_URL
+          rc=0
+          for dir in tests/*/; do
+            if [ -f "${dir}conftest.py" ]; then
+              # Only suites whose conftest.py documents the xdist-safety contract run in
+              # parallel (see tests/guided-review/conftest.py); add an arm to parallelise another.
+              case "$dir" in
+                tests/guided-review/) par="-n 4 --dist worksteal" ;;
+                *) par="" ;;
+              esac
+              python3 -m pytest "$dir" -q $par || rc=1
+            else
+              python3 -m unittest discover -s "$dir" -v || rc=1
+            fi
+          done
+          exit $rc
       - name: Upload Test Artifacts
-        uses: Workiva/gha-upload-test-reports@v2.0.47
+        if: always()
+        uses: Workiva/gha-upload-test-reports@v2.0.54
+    

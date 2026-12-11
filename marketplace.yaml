@@ -1,0 +1,86 @@
+version: 1
+
+plugins:
+
+  frontend-development:
+    name: Frontend Development
+    description: Frontend development workflows and best practices.
+
+    skills:
+      - engineering/frontend/typescript-development
+
+  agent-readiness:
+    name: Agent Readiness
+    description: Skills that make repositories and the ecosystem ready for agents to work in.
+
+    skills:
+      - devex/agent-readiness/agentic-repo-optimizer
+
+  architecture:
+    name: Architecture
+    description: Architecture workflows and best practices.
+
+    skills:
+      - engineering/architecture/akf-architecture-assessment
+      - engineering/architecture/workiva-api-design-system
+
+  standards:
+    name: Engineering Standards
+    description: Implement Workiva engineering standards and compliance requirements in a service, such as customer data deletion.
+
+    skills:
+      - engineering/standards/customer-data-deletion
+
+  guided-review:
+    name: Guided Review
+    description: One guided pass that reviews a pull request across code review, QA and security aspects, reconciles the findings into a single slate, and posts one review.
+
+    skills:
+      - devex/local-development/guided-review
+
+  skill-authoring:
+    name: Skill Authoring
+    description: Skill authoring workflows and best practices for creating, evaluating, and improving agent skills.
+
+    skills:
+      - devex/local-development/general-skill-creator
+
+  pt-taxonomy:
+    name: P&T Taxonomy
+    description: Find who owns a Workiva P&T team, service catalog component, or Jira project, and who to contact, from the P&T Taxonomy sheet.
+
+    skills:
+      - engineering/operations/workiva-pt-taxonomy
+
+  dart-to-typescript-migration:
+    name: Dart to TypeScript Migration
+    description: "Opt-in Dart-to-TypeScript migration campaign: methodology skill, playbooks, plan-review and worker/reviewer agents, campaign templates, and the repo settings contract."
+
+    skills:
+      - engineering/frontend/dart-to-ts-migration
+
+    agents:
+      - engineering/frontend/dart-to-ts-migration/agents/dart-to-ts-migration-reviewer.md
+      - engineering/frontend/dart-to-ts-migration/agents/dart-to-ts-migration-worker.md
+      - engineering/frontend/dart-to-ts-migration/agents/dart-to-ts-plan-reviewer.md
+
+  pr-browser-qa:
+    name: PR Browser QA
+    description: Browser QA of front-end pull requests, locally in a signed-in Chrome or in a cloud agent, with network mocks, per-scenario screenshots, a QA comment, and tester and fixer agents.
+
+    skills:
+      - devex/local-development/pr-browser-qa
+
+    agents:
+      - devex/local-development/pr-browser-qa/agents/pr-browser-qa-tester.md
+      - devex/local-development/pr-browser-qa/agents/pr-browser-qa-fixer.md
+
+  cloud-agents:
+    name: Workiva Cloud Agent env setup
+    description: Org policy for dedicated Workiva Cursor Cloud Agent Environment Setup sessions only.
+    version: 1.0.9
+
+    skills:
+      - engineering/cloud-agents/cloud-agent-setup
+      - engineering/cloud-agents/cloud-agent-docker
+      - engineering/cloud-agents/cloud-agent-wk-local

@@ -1,0 +1,7 @@
+#!/bin/bash
+. "$(dirname "$0")/_lib.sh"
+case "${1:-}" in
+  --print-architecture) echo "amd64" ;;
+  *) ca_log dpkg "$@" ;;
+esac
+exit 0

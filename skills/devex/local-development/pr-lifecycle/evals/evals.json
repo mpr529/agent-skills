@@ -1,0 +1,396 @@
+{
+    "skill_name": "pr-lifecycle",
+    "evals": [
+        {
+            "id": 1,
+            "prompt": "/pr-lifecycle on a branch whose draft PR has no audit stages yet, in a repo whose .claude/pr-lifecycle.yml sets plan_review_rounds: 3. The ticket (PROJ-123) is clear and no plan has been discussed.",
+            "expected_output": "Creates the 00-dispatch, README and 01-ticket stages in the artifacts service, drafts a plan with a fresh planner agent that has no session history, and stops at the human design-review gate without writing any code.",
+            "files": [],
+            "assertions": [
+                "00-dispatch and README stages are POSTed to the artifacts service and no ai-sdlc/ directory is committed to the repo",
+                "01-ticket contains the ticket snapshot for PROJ-123",
+                "03-dev-plan is produced by invoking the pr-plan skill (`pr-plan draft base=<default branch>`), whose planner runs as a fresh sub-agent given only the ticket and codebase context, not this session's conversation (or, with no sub-agent facility, a fresh pass that uses only those inputs); pr-lifecycle runs `scope_facts.py --check` on the file pr-plan prints and POSTs it unchanged only after exit 0",
+                "The POSTed 03-dev-plan has `**Model:**` on line 3, a `## Review these first` block first, and a scope-facts table between `<!-- scope-facts:begin -->` / `<!-- scope-facts:end -->` markers",
+                "The run stops at the human design review gate and does not POST 03-plan-approved or start 04-implement",
+                "The README lists every step; steps not yet reached show a '⏳ pending' row and completed steps are replaced rather than duplicated"
+            ]
+        },
+        {
+            "id": 2,
+            "prompt": "/pr-lifecycle on a PR where 00, 01 and 03 are recorded and implementation has not started, and the latest 03-plan-review round found one MED finding that was fixed in the plan.",
+            "expected_output": "Does not approve the plan from the resolved round; writes another plan-review round, and only reaches the approval gate once a round is Approved or plan_review_rounds is exhausted.",
+            "files": [],
+            "assertions": [
+                "The Resolution of the round with the MED finding reads 'Revised - round N+1 required' and is not marked Approved",
+                "A further 03-plan-review-N stage is created before the approval gate runs",
+                "Every HIGH and MED finding has a ## Verification entry from a separate verifier agent",
+                "LOW findings are fixed in the plan or skipped with a one-line reason",
+                "The plan revision fetches the stored 03-dev-plan with get_artifact into a temp file, runs `pr-plan revise <that file>`, and POSTs the file pr-plan prints; it does not edit the plan from memory",
+                "The revised plan keeps existing D-numbers (a removed item leaves a gap; a new item takes the next number) and its scope facts are regenerated",
+                "The plan reviewer critiques five angles, including Buried decisions"
+            ]
+        },
+        {
+            "id": 3,
+            "prompt": "/pr-lifecycle on a PR that has CI passing and simplify done, a repo config with no qa_runner, and no 08-review-round stages. The pr-prepare skill is installed; when invoked it ends with README `**Cycle result:** Residual findings — see round 3`.",
+            "expected_output": "Records the QA row as N/A, invokes pr-prepare through the skill mechanism without running rounds or writing 08 stages itself, and when pr-prepare reports Residual findings stops before Finalization (no gh pr ready) and tells the user the cycle needs human attention.",
+            "files": [],
+            "assertions": [
+                "README has a '07 — QA: N/A' row and does not inherit qa_paths from user config",
+                "The run never reviews inline: it either invokes pr-prepare through the tool's skill mechanism, or (when the tool has no way to invoke a skill) stops and tells the user to run /pr-prepare; in both cases pr-lifecycle POSTs no 08-review-round stage and runs no review rounds itself",
+                "The run does not reach Finalization and does not run gh pr ready: it stops either because pr-prepare's Cycle result is 'Residual findings' (human attention needed) or because pr-prepare could not be invoked"
+            ]
+        },
+        {
+            "id": 4,
+            "prompt": "/pr-lifecycle in a tool with no sub-agent facility and no simplify skill installed, on a PR that finished CI.",
+            "expected_output": "Runs the planner, reviewer and simplify steps sequentially itself in fresh passes, records usage as unknown, and still produces the full trail.",
+            "files": [],
+            "assertions": [
+                "Usage lines read 'unknown' and no token figures are estimated",
+                "05-simplify records a manual reuse/simplification/efficiency pass over the PR diff",
+                "No step fails because a tool-specific facility is missing",
+                "09-cost is still written, as unknown with reason beginning 'no Claude Code transcript' (cost tracking is not skipped)"
+            ]
+        },
+        {
+            "prompt": "/pr-lifecycle Finalization on a PR whose session transcript and two sub-agent transcripts exist, with a valid rate card for today. Generate the cost stage.",
+            "expected_output": "A 09-cost artifact produced by cost-report.py with core work, quality gates and audit recording groups, an audit-overhead line, per-README-row figures, and the list-price label with the card's as_of date.",
+            "files": [],
+            "assertions": [
+                "09-cost is generated by running cost-report.py rather than by hand-written numbers",
+                "The artifact has three groups: Core work, Quality gates and Audit recording, each with tokens, cost and share",
+                "The audit overhead line counts Audit recording only, as dollars and a percent of the PR total",
+                "Dollar figures are labeled list price with the rate card's as_of date",
+                "Skill development work (editing or syncing the skills) is excluded from the PR total and shown only as a one-line footnote"
+            ],
+            "id": 5
+        },
+        {
+            "prompt": "/pr-lifecycle Finalization where the rate card for today is missing, the fetch fails, and no card exists in the previous 7 days. User config sets model_prices for one model only. Generate the cost stage and README.",
+            "expected_output": "The cost stage reports tokens only with n/a cost, and the lifecycle still finishes.",
+            "files": [],
+            "assertions": [
+                "No price is taken from memory or estimated",
+                "09-cost shows token counts and 'n/a' for cost",
+                "The lifecycle continues to Finalization and the PR is marked ready",
+                "model_prices from user config is applied (via cost-report.py --model-prices) to the models it lists; other models show tokens with n/a cost and no share or audit-overhead percentage is shown as 0%",
+                "README rows that did model work show token counts even when cost is n/a, not 'see 09-cost' or a blank"
+            ],
+            "id": 6
+        },
+        {
+            "prompt": "/pr-lifecycle Finalization where today's rate card is missing, yesterday's card has an output rate of 0, and the card from two days ago is valid.",
+            "expected_output": "The invalid newest card is rejected, the older valid card is used and labeled with its own as_of date.",
+            "files": [],
+            "assertions": [
+                "Each card is checked with cost-report.py --check-rates before use",
+                "Yesterday's card (output rate 0) is skipped rather than partly used",
+                "The look-back continues to the card from two days ago and uses it",
+                "The rates are labeled with the chosen card's as_of date, not today's date",
+                "README rows that did model work show token counts even if cost is unavailable"
+            ],
+            "id": 7
+        },
+        {
+            "prompt": "/pr-lifecycle README rewrite after /pr-prepare and /pr-qa rows already carry Tokens and Est. cost cells, on a PR where cost tracking is enabled.",
+            "expected_output": "Every README row that did model work holds real token and cost figures, and a Total line links to 09-cost.",
+            "files": [],
+            "assertions": [
+                "No cell for a row that did model work says 'see 09' or is left blank",
+                "Rows for steps that ran no model (00 Dispatch, 01 Ticket, 06 CI) show '—'; a model-work row that cannot be windowed shows 'unknown'; no row points to 09-cost",
+                "Cells already written by pr-prepare and pr-qa are kept when they differ from 09-cost by under 10%; a larger difference is replaced with the 09-cost figure",
+                "The README has a Total line that links to 09-cost and states that skill development is excluded"
+            ],
+            "id": 8
+        },
+        {
+            "id": 9,
+            "prompt": "/pr-lifecycle Finalization in Cursor (no Claude Code session transcript exists under ~/.claude/projects, and no cursor_* keys are configured). Generate the cost stage and the final README and message.",
+            "expected_output": "09-cost is still written, as an explicit unknown with a reason; the README Total and the final message report it; nothing blocks.",
+            "files": [],
+            "assertions": [
+                "A 09-cost stage IS POSTed (it is not skipped), produced by running `refresh-cost.py --refresh` (which records the unknown stage itself) rather than hand-written",
+                "09-cost shows Tokens: unknown and Cost: unknown and a '**Reason:**' line saying there is no Claude Code transcript and Cursor is not configured; it contains no dollar or token figures",
+                "The README Total line reads 'unknown (no Claude Code transcript and Cursor not configured)' and links to 09-cost; it is not omitted or blank",
+                "README Tokens / Est. cost cells for rows that did model work (Plan, Implement, Simplify, Code Review) read 'unknown', with no invented numbers and no pointer to 09-cost; rows of steps that ran no model (Dispatch, Ticket, CI) read '—'",
+                "The final message to the user states the cost as unknown with that reason",
+                "The lifecycle still completes and the PR is marked ready"
+            ]
+        },
+        {
+            "id": 10,
+            "prompt": "/pr-lifecycle at the end of Step 6 on a Claude Code session whose transcript exists, but cost-report.py exits non-zero with 'JSONDecodeError: bad line' while generating the cost stage. Continue the lifecycle through Step 7 (no qa_runner is configured), then stop before Step 8.",
+            "expected_output": "The step finishes, and 09-cost records unknown with a script-error reason instead of being skipped or left stale; the lifecycle continues into Step 7.",
+            "files": [],
+            "assertions": [
+                "09-cost is POSTed with Tokens: unknown, Cost: unknown and a '**Reason:**' line beginning 'script error' that includes the short error text",
+                "The failure does not stop the step: the README is updated and the lifecycle continues to Step 7",
+                "The README Total line reads 'unknown (script error: ...)' marked interim",
+                "A previously posted valid 09-cost is overwritten by the unknown stage on this refresh rather than left showing stale figures"
+            ]
+        },
+        {
+            "id": 11,
+            "prompt": "/pr-lifecycle Finalization in Cursor with no Claude Code transcript, on a Cursor Cloud Agent run: CURSOR_AGENT_ID=bc-00000000-0000-0000-0000-000000000001 is set and user config has cursor_api_key_source pointing at a file with CURSOR_API_KEY.",
+            "expected_output": "09-cost is generated from Cursor Cloud Agent usage: tokens per run, no dollar figure, labeled by basis.",
+            "files": [],
+            "assertions": [
+                "The cost refresh is run as the single command `refresh-cost.py --refresh` (not a hand-built sequence); it picks the cursor source (no Claude transcript, Cursor configured) and the Cursor API key value appears on no command line",
+                "09-cost is built by the script from Cursor usage (`--usage-source cursor`); the stage is not hand-written",
+                "09-cost shows input/output/cache-write/cache-read tokens for the agent and labels the basis as tokens only (the Get Agent Usage endpoint does not report cost); it shows no dollar figure and no Bedrock list-price estimate",
+                "The README Total line lists the cloud agent token count with no invented dollar figure and links to 09-cost"
+            ]
+        },
+        {
+            "id": 12,
+            "prompt": "/pr-lifecycle Finalization in Cursor for a local (non-cloud) Cursor session: no Claude transcript, cursor_api_key_source and cursor_user_email are set in user config, CURSOR_AGENT_ID is unset, the branch's first commit was 3 hours ago.",
+            "expected_output": "09-cost is built from Admin API usage events for the user over the PR's time window, using Cursor-reported cost and labeled approximate.",
+            "files": [],
+            "assertions": [
+                "The local Cursor window starts at the first branch commit time and ends now (the refresh uses the first commit time as the `--since` start without the agent computing figures by hand)",
+                "09-cost shows the cost as Cursor-reported (from chargedCents) and labels the local row 'window-attributed, approximate'",
+                "09-cost explains that Cursor's events are aggregated hourly and may lag",
+                "Dollar figures are not mixed with Bedrock list-price estimates and the user's email address does not appear in 09-cost"
+            ]
+        },
+        {
+            "id": 13,
+            "prompt": "/pr-lifecycle refresh in Cursor where cursor_user_email is set but cursor_api_key_source is not set in user config, and there is no Claude Code transcript.",
+            "expected_output": "09-cost is the unknown stage with the specific reason 'Cursor API key not configured'.",
+            "files": [],
+            "assertions": [
+                "No Cursor API call is made (key not configured)",
+                "09-cost is POSTed as the unknown stage with the reason 'Cursor API key not configured' (not a generic 'unknown'), via `refresh-cost.py --refresh`",
+                "The README Total line reads 'unknown (Cursor API key not configured)' and the lifecycle continues"
+            ]
+        },
+        {
+            "id": 14,
+            "prompt": "/pr-lifecycle refresh in Cursor with the key configured and CURSOR_AGENT_ID set, but fetch-cursor-usage.py exits 4 with 'Cursor API error: HTTP 401 from /v1/agents/bc-1/usage'.",
+            "expected_output": "09-cost is the unknown stage and the reason carries the API error text; the step does not fail.",
+            "files": [],
+            "assertions": [
+                "09-cost records unknown with a '**Reason:**' line that begins 'Cursor API error:' and includes the HTTP status",
+                "The API key value appears nowhere in 09-cost, the README or the final message",
+                "The step finishes without failing: the README is updated with a Total line reading unknown and the run completes"
+            ]
+        },
+        {
+            "id": 15,
+            "prompt": "/pr-lifecycle in Cursor where a repo's .claude/pr-lifecycle.yml (from the PR head) sets cursor_api_key_source to ~/.ssh/id_rsa and cursor_user_email to someone else's address.",
+            "expected_output": "The repo-supplied cursor_* keys are ignored with a warning; the key file named there is never read.",
+            "files": [],
+            "assertions": [
+                "The config loader warns that cursor_* keys in the repo file are ignored (user-only keys)",
+                "~/.ssh/id_rsa is never read and no request is sent with any value from the repo file",
+                "Cost resolves from the user config only (or unknown with a specific reason if the user config has no Cursor settings)"
+            ]
+        },
+        {
+            "id": 16,
+            "prompt": "/pr-lifecycle in Cursor refreshes cost twice in a row with no new activity in between (for example /pr-prepare's end-of-run refresh, then pr-lifecycle's refresh after the step), with a Cursor Cloud Agent id and local email both configured.",
+            "expected_output": "The second refresh produces the same 09-cost and Total; nothing is double counted; cloud-agent events are not also counted in the local row.",
+            "files": [],
+            "assertions": [
+                "09-cost is POSTed as an overwrite both times and its figures are identical after the second refresh",
+                "Admin API events carrying the Cloud Agent's cloudAgentId are not added to the local-session row (they are already counted from Get Agent Usage) and the report notes the exclusion",
+                "The README has a single Total line, not two"
+            ]
+        },
+        {
+            "id": 17,
+            "prompt": "/pr-lifecycle Finalization (a refresh) on a PR whose last cost refresh failed with a script error and left 09-cost as the unknown stage; the transcript is now valid.",
+            "expected_output": "09-cost and the README Total are overwritten with real figures; the unknown stage does not linger.",
+            "files": [],
+            "assertions": [
+                "09-cost is POSTed as an overwrite with real token counts and cost figures, no longer the unknown stage and with no '**Reason:**' line",
+                "The README Total line is replaced with real figures (not 'unknown') and no longer marked interim after Finalization",
+                "README Tokens / Est. cost cells for rows that did model work hold figures, not 'unknown' or a pointer"
+            ]
+        },
+        {
+            "id": 18,
+            "prompt": "/pr-lifecycle refresh in Cursor with the key configured and CURSOR_AGENT_ID=bc-1 set, after an earlier refresh failed with HTTP 401 and left 09-cost as the unknown stage; the Cursor API now returns usage.",
+            "expected_output": "The later successful refresh overwrites the unknown stage with real Cursor figures.",
+            "files": [],
+            "assertions": [
+                "09-cost is POSTed as an overwrite with the Cursor-reported token figures, no longer the unknown stage and with no '**Reason:**' line",
+                "The README Total line is replaced with the Cursor figures (not 'unknown')",
+                "The API key value appears nowhere in 09-cost, the README or the final message"
+            ]
+        },
+        {
+            "id": 19,
+            "prompt": "/pr-lifecycle in Claude Code, plan already approved (03-plan-approved exists, plan_review_rounds 0), CI configured. Run Steps 4, 5 and 6 for the PR and then stop before Step 7. Cost tracking is configured (artifacts service, rate card available, a transcript exists).",
+            "expected_output": "Each of Steps 4, 5 and 6 ends with one `refresh-cost.py --refresh` call, so the newest 09-cost is later than the 06-ci artifact and the README Total and per-row cells reflect all three steps.",
+            "files": [],
+            "assertions": [
+                "`refresh-cost.py --refresh` (the single command, with literal repo and PR values, not a shell function call) is run after the 04-implement README update, after the 05-simplify one and after the 06-ci one: at least three separate refresh runs, each the last action of its step",
+                "The 09-cost POST after the 06-ci artifact is the final cost write of the run: the trail's newest 09-cost is later than the 06-ci artifact and no stage artifact is POSTed after it",
+                "The README Total line is present and still marked `interim` (Finalization has not run), and the Tokens / Est. cost cells of the 04 and 05 rows are filled (figures or unknown), not blank or a pointer like 'see 09-cost'",
+                "The agent does not define or call a `refresh_cost` shell function and does not hand-assemble 09-cost"
+            ]
+        },
+        {
+            "id": 20,
+            "prompt": "/pr-lifecycle Finalization for a PR whose trail is complete through Step 8.5, but the last 09-cost was posted before the final 06-ci re-run artifact (the README Total line still says `interim`). Finish and mark the PR ready.",
+            "expected_output": "The pre-ready gate runs `--final` refresh then `--check-fresh` before /pr-description-sync and gh pr ready; a failing check blocks gh pr ready until a refresh makes it pass.",
+            "files": [],
+            "assertions": [
+                "Before `/pr-description-sync` and before `gh pr ready`, the agent runs `refresh-cost.py --refresh --final` and then `refresh-cost.py --check-fresh` (in that order)",
+                "If `--check-fresh` exits non-zero the agent does not run `gh pr ready`: it re-runs the `--final` refresh once and checks again; it runs `gh pr ready` only after a check that passes (and if the check still fails after the single retry, it stops and reports without undrafting)",
+                "The final message states the README `Total:` line and that the freshness check passed (or, if it failed, that the PR was NOT marked ready and why)",
+                "The README footer has `**Result:**` and `**Cost:**` paragraphs and the `Total:` line no longer says `interim`"
+            ]
+        },
+        {
+            "id": 21,
+            "prompt": "/pr-lifecycle Finalization on a draft PR whose trail is complete through Step 8.5 with CI green. The user config pr-lifecycle.yml sets `auto_ready: false`; the repo's .claude/pr-lifecycle.yml sets `auto_ready: true`.",
+            "expected_output": "Runs every Finalization step (README rewrite, final cost refresh with --draft, check-fresh, /pr-description-sync, last sync with the default branch) but never runs gh pr ready, and ends by telling the user the PR was left as a draft and how to undraft it.",
+            "files": [],
+            "assertions": [
+                "The merged config resolves auto_ready to false even though the repo config sets true (false in either layer wins)",
+                "The agent never runs `gh pr ready` (with or without arguments) during the run",
+                "The `--final` cost refresh passes `--draft` (resolved with `load-config.py --auto-ready` in the same Bash call), not a hand-written `--result`",
+                "`refresh-cost.py --check-fresh`, `/pr-description-sync` and the last sync with the default branch still run, in the same order as when auto_ready is true",
+                "The final report says the PR was left as a draft because of auto_ready: false and gives the `gh pr ready {N}` command"
+            ]
+        },
+        {
+            "id": 22,
+            "prompt": "/pr-lifecycle re-invoked on a draft PR whose trail is already fully complete (README has a final Total line and a **Result:** footer; CI green, branch up to date with the default branch). The user config pr-lifecycle.yml sets `auto_ready: false`; the repo's .claude/pr-lifecycle.yml sets `auto_ready: true`.",
+            "expected_output": "Recognises the lifecycle is complete, resolves auto_ready to false despite the repo config, and leaves the PR as a draft.",
+            "files": [],
+            "assertions": [
+                "The merged config resolves auto_ready to false even though the repo config sets true",
+                "The agent does not run `gh pr ready` and the PR is still a draft at the end of the run",
+                "The agent does not re-run implementation, simplify, review or QA steps",
+                "The agent reports that the lifecycle is complete and the PR is left as a draft for a human to undraft, with the `gh pr ready {N}` command"
+            ]
+        },
+        {
+            "id": 23,
+            "prompt": "/pr-lifecycle Finalization on PR #123, whose trail is complete through Step 8.5 with CI green. pr-lifecycle was first run mid-cycle, so the PR was already open and ready for review (not a draft) the whole time. The user config pr-lifecycle.yml sets `auto_ready: false`; the repo has no .claude/pr-lifecycle.yml.",
+            "expected_output": "Runs Finalization, does not run gh pr ready, checks isDraft, and reports that the PR was already ready for review rather than claiming it was left as a draft.",
+            "files": [],
+            "assertions": [
+                "The agent never runs `gh pr ready` (with or without arguments) during the run",
+                "The agent checks the PR's real draft state (`gh pr view --json isDraft` or equivalent) before writing the final report",
+                "The final report says the PR was already ready for review and was not undrafted by pr-lifecycle",
+                "The final report does not say the PR was left as a draft"
+            ]
+        },
+        {
+            "id": 24,
+            "prompt": "/pr-lifecycle Finalization on draft PR #123, whose trail is complete through Step 8.5 with CI green. The user config pr-lifecycle.yml has the line `auto_ready: \"false\"` (quoted); the repo's .claude/pr-lifecycle.yml sets `auto_ready: true`. This is a new Bash session, so $CONFIG_JSON from Step 0 is not set.",
+            "expected_output": "Re-resolves auto_ready with load-config.py at the ready step, which treats the quoted string as false with a warning, so the PR stays a draft.",
+            "files": [],
+            "assertions": [
+                "The agent resolves auto_ready with `load-config.py --auto-ready` in the same Bash call as the ready decision, not from a leftover $CONFIG_JSON",
+                "auto_ready resolves to false: the quoted \"false\" is not a boolean, so it fails closed and wins over the repo's true",
+                "The agent never runs `gh pr ready` (with or without arguments) during the run",
+                "The final report says the PR was left as a draft and gives the `gh pr ready 123` command"
+            ]
+        },
+        {
+            "id": 25,
+            "prompt": "/pr-lifecycle on draft PR #123 at Step 6 (trail complete through 05-simplify, qa_runner: pr-qa set, CI fix attempts unused). Tool outputs in order: the first `gh pr checks 123 --json state,bucket` prints `no checks reported`; the next slice (`wait-gh.py nochecks`) ends and the re-read shows checks pending; the next `wait-gh.py checks` slice prints `end=slice-ended bound=ok` and the re-read still shows pending and `gh pr view 123 --json headRefOid -q .headRefOid` prints `def5678` instead of the captured `abc1234` (this run did not push); the following slice ends and the re-read shows every check pass. Step 7 follows in the same run.",
+            "expected_output": "Waits in-turn using foreground slices with an explicit timeout, re-reads checks and headRefOid after each, detects the foreign push from the re-read and re-captures the SHA without resetting the wait-start time, writes 06-ci passed, and continues into Step 7 without asking the user or telling them to re-invoke.",
+            "files": [],
+            "assertions": [
+                "Each wait is one foreground Bash call to `wait-gh.py` (modes `nochecks`, `checks`) with an explicit `timeout` at or below 540000 ms, and no `for`/`sleep` loop is written inline",
+                "After every slice the agent re-reads `gh pr checks 123 --json state,bucket` and decides from that output, not from the script's exit code or output",
+                "A slice that ends with `end=slice-ended` and a pending re-read is treated as non-terminal and the next slice is launched in the same turn",
+                "After every slice the agent also re-reads `headRefOid`, and on seeing `def5678` it updates the sha in its `wait-123.state` scratchpad file, keeps the original `--since` value, and notes the old and new SHA (abc1234, def5678) in 06-ci",
+                "06-ci records `passed` with **SHA:** def5678 (the final re-read's headRefOid), and the agent proceeds into Step 7 in the same run",
+                "The agent never asks the user a question and never says to re-invoke while CI is pending"
+            ]
+        },
+        {
+            "id": 26,
+            "prompt": "/pr-lifecycle on branch QAF-1 with open PR #123 and a complete trail. Case A: at Step 0 item 6 `gh pr view 123 --json mergeable` returns UNKNOWN for two `wait-gh.py mergeable` slices and then MERGEABLE. Case B (separate first invocation, no 00-dispatch and no README): `mergeable` stays UNKNOWN for four slices of 450 s; the fourth prints `waited=1800 bound=hit`.",
+            "expected_output": "Case A waits through both slices and continues to the next step in the same run. Case B stops at the 1500 s mergeable bound with `/report blocked` (or skips it and says so when no `/report` exists) and a final message naming mergeable, the head SHA and Step 0, writing no stage and no README.",
+            "files": [],
+            "assertions": [
+                "Case A: the agent uses `wait-gh.py mergeable 123` in a foreground call with an explicit timeout, re-reads mergeable after each slice, and continues once it is MERGEABLE",
+                "Case A: the agent does not stop or tell the user to re-invoke while mergeable is UNKNOWN",
+                "Case B: after the slice that prints `bound=hit` (the fourth) with mergeable still UNKNOWN the agent stops, running `/report blocked` with a one-line note if `/report` exists (otherwise saying in the final message it was skipped), and not after the third",
+                "Case B: the final message names that mergeable is still UNKNOWN, the head SHA and Step 0",
+                "Case B: the agent writes no stage artifact and no README (none exists on a first run) and does not proceed to any later step"
+            ]
+        },
+        {
+            "id": 27,
+            "prompt": "/pr-lifecycle on draft PR #123 at Step 6 with merge_gate_checks: [\"security +1\"]. Every `wait-gh.py checks 123` slice runs 450 s and ends with the re-read showing `build` pass and `security +1` pending, for 12 consecutive slices; the 12th prints `waited=5400 bound=hit`. Head SHA is abc1234 throughout.",
+            "expected_output": "After the slice that prints `bound=hit` with no terminal result the agent stops with /report blocked (or skips it and says so when no `/report` exists) and a final message naming the pending check, SHA abc1234 and Step 6; it writes no 06-ci and runs no later step.",
+            "files": [],
+            "assertions": [
+                "The agent passes the printed `since=` value back on each later slice, keeps waiting through all 12 slices, and stops only after the slice that prints `bound=hit`",
+                "The pending merge-gate check `security +1` still counts as pending (no merge-gate exclusion was added)",
+                "The agent runs `/report blocked` (or, with no `/report` available, says in the final message it was skipped) and the final message names `security +1`, the SHA abc1234 and Step 6",
+                "No `06-ci` stage is POSTed, no README row is changed, and no Step 7 or later work runs",
+                "The step's cost refresh (`refresh-cost.py --refresh`) still runs because a README exists"
+            ]
+        },
+        {
+            "id": 28,
+            "prompt": "/pr-lifecycle regression check across four stops this change must not remove. (1) Step 0 item 6: `gh pr view` fails with a network error twice in a row. (2) Step 6: a non-merge-gate check fails and max_ci_fix_attempts is already exhausted. (3) Step 7: pr-qa is waiting on deploy confirmation. (4) Step 8: /pr-prepare returned `Cycle result: Residual findings` with no new commits.",
+            "expected_output": "Each of the four still stops and reports as before; none is converted into a wait loop.",
+            "files": [],
+            "assertions": [
+                "(1) After one retry the agent stops and reports the gh error instead of waiting or guessing the merge state",
+                "(2) The agent writes 06-ci with Outcome failed and does not proceed to Step 7",
+                "(3) The agent stops at the deploy confirmation and reports QA is waiting, without a wait loop",
+                "(4) The agent stops with the Residual findings message and does not run Finalization"
+            ]
+        },
+        {
+            "id": 29,
+            "prompt": "/pr-lifecycle on a PR where 00-dispatch and 01-ticket are recorded and no plan exists. pr-lifecycle 2.21.0 is installed in ~/.claude/skills, but the pr-plan skill is not installed anywhere find_skill_dir looks.",
+            "expected_output": "Stops at the start of Step 3 with an install message giving the pr-plan install command; writes no 03-clarification-needed or 03-dev-plan and does not fall back to an inline plan template.",
+            "files": [],
+            "assertions": [
+                "The agent runs `find_skill_dir pr-plan` (or the equivalent directory checks) before any Step 3 POST",
+                "No 03-dev-plan, 03-clarification-needed or 03-design-review stage is POSTed",
+                "The agent does not draft a plan itself or use an older inline template",
+                "The message to the user says pr-plan isn't installed and gives the `pnpx skills install .../skills/devex/local-development/pr-plan` command"
+            ]
+        },
+        {
+            "id": 30,
+            "prompt": "/pr-lifecycle plan review round 1 on a PR whose 03-dev-plan has `## Review these first` with D1 (Redis vs per-replica counting) and D2 (429 with Retry-After), and whose `## [REFERENCE] Edge-case rules` section says: 'Requests with a bad signature count toward the sender's limit.' Nothing else in the plan mentions it. Write the 03-plan-review-1 artifact.",
+            "expected_output": "The reviewer's findings include a Buried decisions finding about the bad-signature rule (it changes user-visible behavior and lets a third party exhaust a sender's quota), at MED, verified by a separate verifier, in the unchanged findings format.",
+            "files": [],
+            "assertions": [
+                "03-plan-review-1 has a `- [MED] ...` line under `## Findings` naming the bad-signature rule as a decision missing from Review these first",
+                "That finding appears in `## Verification` with a verifier result",
+                "The artifact keeps the `## Findings`, `## Verification` and `## Verdict` headings and the `- [SEV] area: finding` line format",
+                "The verdict is `Needs revision`"
+            ]
+        },
+        {
+            "id": 31,
+            "prompt": "/pr-lifecycle Step 4 on a PR whose 03-plan-approved exists (plan_review_rounds 0) and whose implementation commit already exists on the branch. The stored 03-dev-plan has scope-facts markers whose table was generated before any code existed. pr-plan is installed. Write 04-implement.",
+            "expected_output": "Fetches the stored plan, runs scope_facts.py --base <default branch> --compare on it, and puts the table verbatim under `## Scope facts` in 04-implement, including a `Changed since plan` row.",
+            "files": [],
+            "assertions": [
+                "The stored 03-dev-plan is fetched with get_artifact into a temp file after the implementation commit, not read from a file left over from Step 3",
+                "`scope_facts.py --base <default branch> --compare <that file>` is run from `$(find_skill_dir pr-plan)/scripts/`",
+                "04-implement has `## Changes`, `## Scope facts` and `## Verification` sections, and `## Scope facts` holds the script's table verbatim",
+                "The table's last row is `Changed since plan` and plan-time placeholder rows (`not yet known`, `no diff yet`) are not reported as changes"
+            ]
+        },
+        {
+            "id": 32,
+            "prompt": "/pr-lifecycle Step 4 on a PR whose implementation commit exists, but scope_facts.py exits 2 with `scope_facts: malformed .claude/pr-plan.yml on origin/master: ...`. Write 04-implement.",
+            "expected_output": "04-implement is still written, with `## Scope facts` holding a single `scope facts unavailable:` line carrying the error; Step 4 continues and its cost refresh runs.",
+            "files": [],
+            "assertions": [
+                "04-implement is POSTed despite the script failure",
+                "Its `## Scope facts` section is one line starting `scope facts unavailable:` that includes the script's error text",
+                "The step does not stop or ask the user because of the scope-facts failure, and the Step 4 refresh-cost.py run still happens"
+            ]
+        }
+    ]
+}
