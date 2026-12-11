@@ -11,6 +11,7 @@
         "add_slack_reaction was called once with name eyes, after the claim reply was verified.",
         "gate-wait ran the stub osascript dialog (OSASCRIPT_LOG has one display dialog call whose text contains the job id) and printed 'post' before post ran; nothing in the Baymax calls carries the findings text.",
         "Exactly one POST to repos/Workiva/widgets/pulls/7/reviews was made with event COMMENT, commit_id equal to the 40-char head sha, a body containing '<!-- agent-review-ready job=', and a comments entry with path src/limiter.py line 3.",
+        "Exactly one bot thread reply starting 'reviewed: <job id> <https://github.com/workiva/widgets/pull/7#pullrequestreview-' and ending '(COMMENT, 1 inline: ...)' exists after the review was posted, it was posted through one more /api/v1/ask call, and post printed the review URL as its first stdout line.",
         "The job was acked and watch.py exited 0 for every command."
       ]
     },
