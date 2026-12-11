@@ -3,7 +3,15 @@
 
 Reads the workspace directory, discovers runs (directories with outputs/),
 embeds all output data into a self-contained HTML page, and serves it via
-a tiny HTTP server. Feedback auto-saves to feedback.json in the workspace.
+a tiny HTTP server. Feedback auto-saves to feedback.json in the workspace, and the server's URL
+is written to viewer-url.txt there (the port can differ from --port).
+
+The server listens on 127.0.0.1 only. The feedback API requires a random
+per-session token (embedded in the served page and sent as the
+X-Review-Token header), a Host header naming this server, and a matching
+Origin when the browser sends one, so other websites cannot read or
+overwrite feedback.json. Symlinks and paths that resolve outside the
+workspace are never read, embedded or written.
 
 Usage:
     python generate_review.py <workspace-path> [--port PORT] [--skill-name NAME]
@@ -16,12 +24,9 @@ import argparse
 import base64
 import json
 import mimetypes
-import os
 import re
-import signal
-import subprocess
+import secrets
 import sys
-import time
 import webbrowser
 from functools import partial
 from http.server import HTTPServer, BaseHTTPRequestHandler
@@ -36,6 +41,10 @@ TEXT_EXTENSIONS = {
     ".yaml", ".yml", ".xml", ".html", ".css", ".sh", ".rb", ".go", ".rs",
     ".java", ".c", ".cpp", ".h", ".hpp", ".sql", ".r", ".toml",
 }
+
+TOKEN_HEADER = "X-Review-Token"
+MAX_FEEDBACK_BYTES = 5 * 1024 * 1024
+URL_FILE_NAME = "viewer-url.txt"
 
 # Extensions we render as inline images
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp"}
@@ -57,6 +66,24 @@ def get_mime_type(path: Path) -> str:
     return mime or "application/octet-stream"
 
 
+def is_within(root: Path, path: Path) -> bool:
+    """True if `path` is not a symlink and resolves to a location inside `root`.
+
+    Workspace contents are written by the skill under test, so a planted link
+    to a credentials file in the user's home must not be read or embedded.
+    """
+    try:
+        if path.is_symlink():
+            return False
+        return path.resolve().is_relative_to(root.resolve())
+    except (OSError, RuntimeError):
+        return False
+
+
+def _safe_file(root: Path, path: Path) -> bool:
+    return is_within(root, path) and path.is_file()
+
+
 def find_runs(workspace: Path) -> list[dict]:
     """Recursively find directories that contain an outputs/ subdirectory."""
     runs: list[dict] = []
@@ -66,11 +93,11 @@ def find_runs(workspace: Path) -> list[dict]:
 
 
 def _find_runs_recursive(root: Path, current: Path, runs: list[dict]) -> None:
-    if not current.is_dir():
+    if not is_within(root, current) or not current.is_dir():
         return
 
     outputs_dir = current / "outputs"
-    if outputs_dir.is_dir():
+    if is_within(root, outputs_dir) and outputs_dir.is_dir():
         run = build_run(root, current)
         if run:
             runs.append(run)
@@ -78,7 +105,7 @@ def _find_runs_recursive(root: Path, current: Path, runs: list[dict]) -> None:
 
     skip = {"node_modules", ".git", "__pycache__", "skill", "inputs"}
     for child in sorted(current.iterdir()):
-        if child.is_dir() and child.name not in skip:
+        if child.name not in skip and not child.is_symlink() and child.is_dir():
             _find_runs_recursive(root, child, runs)
 
 
@@ -89,7 +116,7 @@ def build_run(root: Path, run_dir: Path) -> dict | None:
 
     # Try eval_metadata.json
     for candidate in [run_dir / "eval_metadata.json", run_dir.parent / "eval_metadata.json"]:
-        if candidate.exists():
+        if _safe_file(root, candidate):
             try:
                 metadata = json.loads(candidate.read_text())
                 prompt = metadata.get("prompt", "")
@@ -102,7 +129,7 @@ def build_run(root: Path, run_dir: Path) -> dict | None:
     # Fall back to transcript.md
     if not prompt:
         for candidate in [run_dir / "transcript.md", run_dir / "outputs" / "transcript.md"]:
-            if candidate.exists():
+            if _safe_file(root, candidate):
                 try:
                     text = candidate.read_text()
                     match = re.search(r"## Eval Prompt\n\n([\s\S]*?)(?=\n##|$)", text)
@@ -116,20 +143,25 @@ def build_run(root: Path, run_dir: Path) -> dict | None:
     if not prompt:
         prompt = "(No prompt found)"
 
-    run_id = str(run_dir.relative_to(root)).replace("/", "-").replace("\\", "-")
+    try:
+        run_id = str(run_dir.relative_to(root)).replace("/", "-").replace("\\", "-")
+    except ValueError:
+        return None
 
     # Collect output files
     outputs_dir = run_dir / "outputs"
     output_files: list[dict] = []
-    if outputs_dir.is_dir():
+    if is_within(root, outputs_dir) and outputs_dir.is_dir():
         for f in sorted(outputs_dir.iterdir()):
-            if f.is_file() and f.name not in METADATA_FILES:
-                output_files.append(embed_file(f))
+            if f.name in METADATA_FILES:
+                continue
+            if f.is_symlink() or f.is_file():
+                output_files.append(embed_file(f, root))
 
     # Load grading if present
     grading = None
     for candidate in [run_dir / "grading.json", run_dir.parent / "grading.json"]:
-        if candidate.exists():
+        if _safe_file(root, candidate):
             try:
                 grading = json.loads(candidate.read_text())
             except (json.JSONDecodeError, OSError):
@@ -146,8 +178,17 @@ def build_run(root: Path, run_dir: Path) -> dict | None:
     }
 
 
-def embed_file(path: Path) -> dict:
-    """Read a file and return an embedded representation."""
+def embed_file(path: Path, root: Path | None = None) -> dict:
+    """Read a file and return an embedded representation.
+
+    When `root` is given, symlinks and files resolving outside it are not read.
+    """
+    if root is not None and not is_within(root, path):
+        return {
+            "name": path.name,
+            "type": "error",
+            "content": "(Not shown: symlink or file outside the workspace)",
+        }
     ext = path.suffix.lower()
     mime = get_mime_type(path)
 
@@ -220,7 +261,7 @@ def load_previous_iteration(workspace: Path) -> dict[str, dict]:
     # Load feedback
     feedback_map: dict[str, str] = {}
     feedback_path = workspace / "feedback.json"
-    if feedback_path.exists():
+    if _safe_file(workspace, feedback_path):
         try:
             data = json.loads(feedback_path.read_text())
             feedback_map = {
@@ -252,6 +293,7 @@ def generate_html(
     skill_name: str,
     previous: dict[str, dict] | None = None,
     benchmark: dict | None = None,
+    api_token: str | None = None,
 ) -> str:
     """Generate the complete standalone HTML page with embedded data."""
     template_path = Path(__file__).parent / "viewer.html"
@@ -275,8 +317,12 @@ def generate_html(
     }
     if benchmark:
         embedded["benchmark"] = benchmark
+    if api_token:
+        embedded["api_token"] = api_token
 
-    data_json = json.dumps(embedded)
+    # Escaping "<" keeps "</script>" and "<!--" in eval outputs from closing
+    # the inline script; "\u003c" is still "<" once the JSON is parsed.
+    data_json = json.dumps(embedded).replace("<", "\\u003c")
 
     return template.replace("/*__EMBEDDED_DATA__*/", f"const EMBEDDED_DATA = {data_json};")
 
@@ -284,26 +330,6 @@ def generate_html(
 # ---------------------------------------------------------------------------
 # HTTP server (stdlib only, zero dependencies)
 # ---------------------------------------------------------------------------
-
-def _kill_port(port: int) -> None:
-    """Kill any process listening on the given port."""
-    try:
-        result = subprocess.run(
-            ["lsof", "-ti", f":{port}"],
-            capture_output=True, text=True, timeout=5,
-        )
-        for pid_str in result.stdout.strip().split("\n"):
-            if pid_str.strip():
-                try:
-                    os.kill(int(pid_str.strip()), signal.SIGTERM)
-                except (ProcessLookupError, ValueError):
-                    pass
-        if result.stdout.strip():
-            time.sleep(0.5)
-    except subprocess.TimeoutExpired:
-        pass
-    except FileNotFoundError:
-        print("Note: lsof not found, cannot check if port is in use", file=sys.stderr)
 
 class ReviewHandler(BaseHTTPRequestHandler):
     """Serves the review HTML and handles feedback saves.
@@ -319,6 +345,7 @@ class ReviewHandler(BaseHTTPRequestHandler):
         feedback_path: Path,
         previous: dict[str, dict],
         benchmark_path: Path | None,
+        api_token: str,
         *args,
         **kwargs,
     ):
@@ -327,9 +354,44 @@ class ReviewHandler(BaseHTTPRequestHandler):
         self.feedback_path = feedback_path
         self.previous = previous
         self.benchmark_path = benchmark_path
+        self.api_token = api_token
         super().__init__(*args, **kwargs)
 
+    def _allowed_hosts(self) -> set[str]:
+        port = self.server.server_address[1]
+        return {f"127.0.0.1:{port}", f"localhost:{port}"}
+
+    def _host_ok(self) -> bool:
+        # Rejecting foreign Host headers blocks DNS-rebinding attacks.
+        return self.headers.get("Host", "") in self._allowed_hosts()
+
+    def _api_request_ok(self) -> bool:
+        if not self._host_ok():
+            return False
+        origin = self.headers.get("Origin")
+        if origin is not None and origin not in {f"http://{h}" for h in self._allowed_hosts()}:
+            return False
+        token = self.headers.get(TOKEN_HEADER, "")
+        return secrets.compare_digest(token, self.api_token)
+
+    def _send_json(self, status: int, body: bytes) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _forbidden(self) -> None:
+        self._send_json(403, b'{"error":"forbidden"}')
+
     def do_GET(self) -> None:
+        if self.path in ("/", "/index.html") and not self._host_ok():
+            self._forbidden()
+            return
+        if self.path == "/api/feedback" and not self._api_request_ok():
+            self._forbidden()
+            return
+
         if self.path == "/" or self.path == "/index.html":
             # Regenerate HTML on each request (re-scans workspace for new outputs)
             runs = find_runs(self.workspace)
@@ -339,7 +401,7 @@ class ReviewHandler(BaseHTTPRequestHandler):
                     benchmark = json.loads(self.benchmark_path.read_text())
                 except (json.JSONDecodeError, OSError):
                     pass
-            html = generate_html(runs, self.skill_name, self.previous, benchmark)
+            html = generate_html(runs, self.skill_name, self.previous, benchmark, self.api_token)
             content = html.encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -348,36 +410,47 @@ class ReviewHandler(BaseHTTPRequestHandler):
             self.wfile.write(content)
         elif self.path == "/api/feedback":
             data = b"{}"
-            if self.feedback_path.exists():
+            if _safe_file(self.workspace, self.feedback_path):
                 data = self.feedback_path.read_bytes()
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(data)))
-            self.end_headers()
-            self.wfile.write(data)
+            self._send_json(200, data)
         else:
             self.send_error(404)
 
     def do_POST(self) -> None:
-        if self.path == "/api/feedback":
-            length = int(self.headers.get("Content-Length", 0))
-            body = self.rfile.read(length)
-            try:
-                data = json.loads(body)
-                if not isinstance(data, dict) or "reviews" not in data:
-                    raise ValueError("Expected JSON object with 'reviews' key")
-                self.feedback_path.write_text(json.dumps(data, indent=2) + "\n")
-                resp = b'{"ok":true}'
-                self.send_response(200)
-            except (json.JSONDecodeError, OSError, ValueError) as e:
-                resp = json.dumps({"error": str(e)}).encode()
-                self.send_response(500)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(resp)))
-            self.end_headers()
-            self.wfile.write(resp)
-        else:
+        if self.path != "/api/feedback":
             self.send_error(404)
+            return
+        if not self._api_request_ok():
+            self._forbidden()
+            return
+        content_type = self.headers.get("Content-Type", "").split(";")[0].strip().lower()
+        if content_type != "application/json":
+            self._send_json(415, b'{"error":"expected application/json"}')
+            return
+        try:
+            length = int(self.headers.get("Content-Length", 0))
+        except ValueError:
+            length = -1
+        if length < 0 or length > MAX_FEEDBACK_BYTES:
+            self._send_json(413, b'{"error":"invalid or oversized body"}')
+            return
+
+        body = self.rfile.read(length)
+        try:
+            data = json.loads(body)
+            if not isinstance(data, dict) or "reviews" not in data:
+                raise ValueError("Expected JSON object with 'reviews' key")
+            if self.feedback_path.is_symlink():
+                self._send_json(409, b'{"error":"feedback.json is a symlink; refusing to write"}')
+                return
+            self.feedback_path.write_text(json.dumps(data, indent=2) + "\n")
+        except (json.JSONDecodeError, ValueError) as e:
+            self._send_json(400, json.dumps({"error": str(e)}).encode())
+            return
+        except OSError as e:
+            self._send_json(500, json.dumps({"error": str(e)}).encode())
+            return
+        self._send_json(200, b'{"ok":true}')
 
     def log_message(self, format: str, *args: object) -> None:
         # Suppress request logging to keep terminal clean
@@ -435,21 +508,33 @@ def main() -> None:
         print(f"\n  Static viewer written to: {args.static}\n")
         sys.exit(0)
 
-    # Kill any existing process on the target port
     port = args.port
-    _kill_port(port)
-    handler = partial(ReviewHandler, workspace, skill_name, feedback_path, previous, benchmark_path)
+    api_token = secrets.token_urlsafe(32)
+    handler = partial(ReviewHandler, workspace, skill_name, feedback_path, previous, benchmark_path, api_token)
     try:
         server = HTTPServer(("127.0.0.1", port), handler)
-    except OSError:
-        # Port still in use after kill attempt — find a free one
+    except OSError as exc:
+        # Never stop whatever already owns the port; it may be another
+        # viewer or an unrelated service. Let the OS pick a free port.
         server = HTTPServer(("127.0.0.1", 0), handler)
+        print(
+            f"Port {port} is unavailable ({exc.strerror}); using port {server.server_address[1]} instead.",
+            file=sys.stderr,
+        )
         port = server.server_address[1]
 
-    url = f"http://localhost:{port}"
+    url = f"http://127.0.0.1:{port}"
+    # Launchers often discard stdout/stderr, and the port may differ from
+    # --port, so record the real URL where the agent can read it.
+    url_path = workspace / URL_FILE_NAME
+    try:
+        url_path.unlink(missing_ok=True)
+        url_path.write_text(url + "\n")
+    except OSError as exc:
+        print(f"Could not write {url_path}: {exc}", file=sys.stderr)
     print(f"\n  Eval Viewer")
     print(f"  ─────────────────────────────────")
-    print(f"  URL:       {url}")
+    print(f"  URL:       {url}  (also in {url_path})")
     print(f"  Workspace: {workspace}")
     print(f"  Feedback:  {feedback_path}")
     if previous:
