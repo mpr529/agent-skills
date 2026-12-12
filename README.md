@@ -72,11 +72,11 @@ Browse the [`skills/`](./skills) tree to pick a folder or a specific skill path.
 
 ---
 
-If a skill is in this repo, it is:
-- ✅ Vetted
-- ✅ Validated with evals
-- ✅ Maintained
-- ✅ Safe to recommend broadly
+Skills in this repo are expected to be:
+- Proven in real workflows outside this repository
+- Maintained by a clear owner
+- Validated with evals for any new or changed skill (some older skills do not have evals yet and should add them when changed)
+- Broadly useful across teams
 
 This is **not** a general-purpose or experimental repository.
 
@@ -116,7 +116,7 @@ Do NOT add:
 
 ## How to contribute
 
-All contributions go through pull requests and must include evals. Contributors may merge their own PR once CI is clean; human review is optional. See [`CONTRIBUTING.md`](./CONTRIBUTING.md) for the full process, required CI checks, and security gates.
+All contributions go through pull requests. Any change to a skill must include evals (docs-only and CI-only changes are exempt). Contributors may merge their own PR once CI is clean, except for sensitive paths which require `@Workiva/ai-enablement` approval; human review is otherwise optional. See [`CONTRIBUTING.md`](./CONTRIBUTING.md) for the full process, recommended CI checks, sensitive paths, and security gates.
 
 ---
 
@@ -131,12 +131,12 @@ Run `pnpm test:pack` to build the tarball and check it. The check fails if the t
 ## Governance
 
 This repository uses **lightweight but intentional governance**:
-- Domain-based ownership (advisory `CODEOWNERS`, optional human review)
-- Evals required for every change and clean CI before self-merge
+- Domain-based ownership (advisory `CODEOWNERS` on skills, optional human review; `@Workiva/ai-enablement` approval required on sensitive paths)
+- Evals required for every skill change and clean CI before self-merge
 - Clear promotion criteria
 - Ongoing maintenance expectations
 
-See [`CONTRIBUTING.md`](./CONTRIBUTING.md) for contribution requirements, eval expectations, CI checks, security gates, ownership expectations, and removal guidance.
+See [`CONTRIBUTING.md`](./CONTRIBUTING.md) for contribution requirements, eval expectations, recommended CI checks, sensitive paths, security gates, ownership expectations, and removal guidance.
 
 ---
 

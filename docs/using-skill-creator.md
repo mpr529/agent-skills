@@ -31,7 +31,7 @@ Use `skill-creator` any time you are:
 - Improving an existing skill that has received bug reports or feedback
 - Unsure whether a skill is actually helping compared to a model answering on its own
 
-You do not need it for trivial one-line skills, but anything with domain-specific patterns, multi-step workflows, or required outputs benefits from at least one eval iteration.
+Every new or changed skill in this repository requires committed evals in `evals/evals.json`, and `skill-creator` is the recommended way to build and iterate on them.
 
 ---
 
@@ -197,4 +197,4 @@ This generates 20 trigger/no-trigger eval queries, lets you review and edit them
 
 ## Where to go from here
 
-Once your skill passes evals consistently and the description is optimized, follow the contribution flow in `CONTRIBUTING.md` to open a PR. Include your `evals/evals.json` in the skill directory — reviewers will want to see that you've validated it.
+Once your skill passes evals consistently and the description is optimized, follow [How to Add or Change a Skill](../CONTRIBUTING.md#how-to-add-or-change-a-skill) in `CONTRIBUTING.md` to open a PR. Commit `evals/evals.json` in the skill directory and include your eval results in the PR description.
