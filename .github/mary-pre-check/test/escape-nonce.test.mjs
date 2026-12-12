@@ -135,11 +135,18 @@ function fakeChild(stdout) {
 }
 
 describe("ask invocation", () => {
-  it("resolves node and the package.json bin entry and never a bin shim path", () => {
-    const root = path.resolve(import.meta.dirname, "..");
-    const source = fs.readFileSync(path.join(root, "ask-mary.mjs"), "utf8");
+  it("resolves node and the package.json bin entry and never a bin shim path", async () => {
+    const sourceRoot = path.resolve(import.meta.dirname, "..");
+    const source = fs.readFileSync(path.join(sourceRoot, "ask-mary.mjs"), "utf8");
     assert.equal(source.includes(".bin"), false);
+    const root = tempDir();
+    const sdk = path.join(root, "node_modules", "@grok", "agent-sdk");
+    const binFile = path.join(sdk, "dist", "bin", "agent-serve.js");
+    fs.mkdirSync(path.dirname(binFile), { recursive: true });
+    fs.writeFileSync(binFile, "export {};\n");
+    fs.writeFileSync(path.join(sdk, "package.json"), `${JSON.stringify({ bin: { "agent-sdk": "./dist/bin/agent-serve.js" } })}\n`);
     const entry = resolveAgentSdkEntry(root);
+    assert.equal(entry, binFile);
     assert.equal(entry.endsWith(`${path.sep}dist${path.sep}bin${path.sep}agent-serve.js`), true);
     assert.equal(entry.includes(`${path.sep}.bin${path.sep}`), false);
     const args = createArgs(entry, "message.json");
@@ -149,6 +156,40 @@ describe("ask invocation", () => {
     assert.deepEqual(eventsArgs(entry, "ses_1").slice(0, 4), [entry, "session", "get", "ses_1"]);
     assert.ok(eventsArgs(entry, "ses_1").includes("--view"));
     assert.equal(eventsArgs(entry, "ses_1").includes("--json"), false);
+    let seenExe;
+    let seenArgs;
+    const result = await askMary({
+      apiKey: "test-key",
+      root,
+      nonceFile: path.join(root, "nonce"),
+      messageFile: path.join(root, "message.json"),
+      replyFile: path.join(root, "reply.txt"),
+      pr: null,
+      baseSha: "a".repeat(40),
+      headSha: "b".repeat(40),
+      turnTimeoutMs: 0,
+      clock: { now: () => 0 },
+      sleep: async () => {},
+      spawnImpl(exe, argv) {
+        seenExe = exe;
+        seenArgs = argv;
+        if (argv[2] === "create") {
+          return fakeChild(JSON.stringify({
+            deliveryId: "del_1",
+            workflowId: "wf_1",
+            sessionMode: "event",
+            sessionId: "ses_1",
+          }));
+        }
+        return fakeChild(JSON.stringify({
+          sessionId: "ses_1",
+          events: [{ type: "turn.completed", data: { result: "fixture reply" } }],
+        }));
+      },
+    });
+    assert.equal(result.ok, true);
+    assert.equal(seenExe, process.execPath);
+    assert.equal(seenArgs[0], entry);
   });
 
   it("fails before calling when the key is missing", async () => {
