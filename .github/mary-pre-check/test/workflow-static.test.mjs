@@ -105,6 +105,8 @@ describe("static workflow checks", () => {
     assert.match(tests, /^permissions:\s*\{\}\s*$/m);
     assert.equal(tests.includes("id-token:"), false);
     assert.equal(tests.includes("secrets."), false);
+    assert.match(tests, /run: node --test '\.github\/mary-pre-check\/test\/\*\*\/\*\.mjs'/);
+    assert.equal(tests.includes("node --test .github/mary-pre-check/"), false);
     const uses = [...trusted.matchAll(/uses:\s*(\S+)/g)].map((match) => match[1]);
     assert.ok(uses.length > 0);
     for (const use of uses) {
