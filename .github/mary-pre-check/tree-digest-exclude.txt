@@ -1,0 +1,5 @@
+# Non-executed pnpm metadata. Each line is a path relative to this directory.
+# The digest script rejects an exclusion that can run or steer code loading.
+node_modules/.modules.yaml	pnpm module metadata embeds the store path and is not loaded by Node
+node_modules/.pnpm/lock.yaml	pnpm copy of the lockfile inside the virtual store, not executed
+node_modules/.pnpm-workspace-state-v1.json	pnpm workspace state embeds the install path and is not loaded by Node
