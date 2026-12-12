@@ -8,7 +8,7 @@ metadata:
 
 # Skill: pr-browser-qa
 
-Test a pull request's behaviour in the real running app, cover every branch it adds, and finish with a QA comment plus a screenshot per scenario. Locally, the user can pick an annotated walkthrough video as the evidence instead (step 5).
+Test a pull request's behaviour in the real running app, cover every branch it adds, and finish with a QA comment plus a screenshot per scenario. Locally, the user can pick an annotated walkthrough video as the evidence instead (step 5). In a Cursor Cloud Agent, the video is the default.
 
 **Portability.** Built for Claude Code. It relies on subagents, a structured question tool (AskUserQuestion), background tasks (`run_in_background`, `TaskStop`), and the Playwright MCP attached to a browser over CDP; the Chrome DevTools MCP is optional. In other tools: Cursor, Copilot, Codex and Gemini CLI all support MCP and subagents, so it works there with these substitutions. Ask questions as plain chat messages and wait for the answer. Have the user start dev servers in their own terminal (the "I'll start them" option in step 6). If the tool has no subagents, do the tester's and fixer's work yourself, in a fresh pass, following their agent files.
 
@@ -32,10 +32,10 @@ SKILL_DIR="${CLAUDE_SKILL_DIR:-$(find_skill_dir pr-browser-qa)}"
 - `references/optional-checks.md`: the accessibility pass and the viewport and colour-scheme matrix.
 - `references/triage.md`: fixes, re-runs, resuming an interrupted run, and reviews of someone else's PR.
 - `references/cloud-mode.md`: everything that differs when no human is present.
-- `references/video-walkthrough.md`: video mode (local only). How the tester records the walkthrough, and the comment that goes with it.
+- `references/video-walkthrough.md`: video mode. How the tester records the walkthrough, and the comment that goes with it. Cloud mode's differences are in its last section.
 - `scripts/launch-debug-chrome.sh`: launches Chrome with a CDP port and an isolated profile (local mode).
-- `scripts/setup-recorder.sh`: installs the video recorder (a pinned Playwright, in `~/.cache/pr-browser-qa-recorder`, or `PR_BROWSER_QA_RECORDER_DIR`) and copies in `scripts/recorder/`.
-- `scripts/recorder/`: `capture-session.mjs` (copies the signed-in session out of the debug browser), `recorder.mjs` (the recording helpers and the caption strip), and `overlay.js` (the cursor and evidence boxes drawn on the app).
+- `scripts/setup-recorder.sh`: installs the video recorder (a pinned Playwright, in `~/.cache/pr-browser-qa-recorder`, or `PR_BROWSER_QA_RECORDER_DIR`) and copies in `scripts/recorder/`. In cloud mode, `--into "$QA_TMP"` installs nothing and reuses the Playwright the tests use.
+- `scripts/recorder/`: `capture-session.mjs` (local only: copies the signed-in session out of the debug browser), `recorder.mjs` (the recording helpers and the caption strip), and `overlay.js` (the cursor and evidence boxes drawn on the app).
 - `agents/pr-browser-qa-tester.md` and `agents/pr-browser-qa-fixer.md`: the two subagents.
 
 **Spawning an agent.** Use the most capable model available. For each role (`tester`, `fixer`):
@@ -60,7 +60,7 @@ Check these up front, and stop with a clear message if one is missing:
 - `git`, and an authenticated `gh` (`gh auth status`).
 - **Local:** a Playwright MCP server with its tools available (`browser_tabs`, `browser_navigate`, `browser_run_code_unsafe`, `browser_take_screenshot`, …). For the MCPs to share the user's signed-in browser, they must attach to the CDP port instead of launching their own: the Playwright MCP needs `--cdp-endpoint=http://127.0.0.1:<port>`, and the optional Chrome DevTools MCP needs `--browser-url=http://127.0.0.1:<port>`. The port is `PR_BROWSER_QA_CDP_PORT`, default 9222. Step 7 verifies the attachment.
 - **Cloud:** Node, and Playwright available to the repo or installable (see `references/cloud-mode.md`).
-- **Video mode (local only):** `node` and npm registry access (for the recorder), an installed Chrome, and `ffmpeg`, which is required: it stacks the caption strip under the app. Step 7 checks these, only once the user has picked video.
+- **Video mode:** `ffmpeg`, which is required: it stacks the caption strip under the app. Locally, also `node` and npm registry access (for the recorder) and an installed Chrome. Step 7 checks these, only once video is chosen. In cloud mode the recorder reuses the Playwright and browser the tests use.
 
 The PR must change something you can see or exercise in a browser. If it only touches a backend, a library, tests or CI, say so, name what it changes instead, and stop. Write nothing and set nothing up.
 
@@ -116,7 +116,7 @@ Show the user a compact version (scenario titles, real or mocked, the possible U
 - **Screenshots (Recommended):** one screenshot per scenario, each dragged onto its own placeholder in the comment.
 - **Annotated video:** one video of every scenario, dragged in once. What the comment would say about each scenario (real or mocked, what was observed, exact copy, pass or fail) is shown on screen instead, and the comment keeps a short chapter table. The tester still tests everything the same way first; the video is a replay, recorded afterwards from a copy of the signed-in session.
 
-Write the answer into the plan's `Evidence` line (`planning.md`). In video mode the screenshot slug column can stay empty, and each scenario that sends a real write (a request that creates, deletes or changes server state) is marked in its setup column, so the tester knows not to send it again in the replay. Cloud mode always uses screenshots and doesn't ask.
+Write the answer into the plan's `Evidence` line (`planning.md`). In video mode the screenshot slug column can stay empty, and each scenario that sends a real write (a request that creates, deletes or changes server state) is marked in its setup column, so the tester knows not to send it again in the replay. Cloud mode doesn't ask: it records video in a Cursor Cloud Agent, where the video can be linked as an artifact, and uses screenshots elsewhere (`references/cloud-mode.md`).
 
 ## 6. Dev servers
 
@@ -139,7 +139,7 @@ Then check that the Playwright MCP is attached to *that* browser. List the CDP b
 - If `browser_tabs` shows a different set of tabs (typically a single fresh `about:blank` while the CDP list has others), the MCP launched its own separate browser: the user's MCP config lacks the CDP endpoint. Show them the arg from **Requirements**, and tell them to restart their session after adding it.
 - If `browser_tabs` fails because no browser is reachable, the browser isn't running on the expected port, or it was closed. Re-run the script.
 
-**Video mode only:** run `"$SKILL_DIR/scripts/setup-recorder.sh"` now, before the user signs in, so a setup problem shows up early. Its last line is the recorder directory, which goes to the tester. If it fails (no `node`, no `ffmpeg`, no npm registry access, or no Chrome that launches headless), tell the user and offer to switch to screenshots.
+**Video mode only:** run `"$SKILL_DIR/scripts/setup-recorder.sh"` now, before the user signs in, so a setup problem shows up early. Its last line is the recorder directory, which goes to the tester. If it fails (no `node`, no `ffmpeg`, no npm registry access, or no Chrome that launches headless), tell the user and offer to switch to screenshots. (Cloud mode sets the recorder up after it installs Playwright, and falls back to screenshots without asking; see `references/cloud-mode.md`.)
 
 ## 8. Pause for sign-in
 
@@ -162,7 +162,7 @@ Create `run-<K>/screenshots/` (`run-<K>/video/` in video mode), then spawn the t
 - the mode, the run directory, and `qa-plan.md` and `screenshots/` (or `video/`) inside it;
 - the worktree path, the PR number, the base branch, the head SHA, and the app URL with the tab to use;
 - the absolute paths of `network-mocking.md`, `qa-comment-format.md`, `results-format.md`, and `optional-checks.md` when the plan enables an optional check;
-- in video mode: the absolute path of `video-walkthrough.md`, the recorder directory from step 7, the CDP endpoint (`http://127.0.0.1:<PR_BROWSER_QA_CDP_PORT or 9222>`), and the app URL prefix that identifies the signed-in tab;
+- in local video mode: the absolute path of `video-walkthrough.md`, the recorder directory from step 7, the CDP endpoint (`http://127.0.0.1:<PR_BROWSER_QA_CDP_PORT or 9222>`), and the app URL prefix that identifies the signed-in tab. In cloud video mode: the path of `video-walkthrough.md` and `$QA_TMP` as the recorder directory (the storage-state path is already in the brief);
 - the PR number to use in screenshot names, and the environment name for the comment's first line. Don't give the tester its own naming pattern; the reference's keeps the folder sorted in comment order.
 - for K > 1: the previous run's `results.md` path, and which findings were fixed so it checks them closely. **Every scenario is still tested again.**
 - when resuming an interrupted run: the ids of the `not-run` scenarios to test (step 10);
@@ -220,4 +220,4 @@ Leave the browser and its profile alone; the user may reuse the sign-in.
 - Local mode: nothing is posted, pushed or committed without the user's explicit yes for that specific action. The fixer's local commits need the yes from triage. Cloud mode posts the QA comment itself and never pushes or commits (`references/cloud-mode.md`).
 - The tester never edits code, and the fixer never pushes.
 - Keep captured response bodies, credentials and user data out of the outputs.
-- In video mode, the captured session file stays inside `.pr-browser-qa/`, is never printed or copied elsewhere, and is deleted right after recording. The replay never sends a real write a second time.
+- In video mode, the captured session file stays inside `.pr-browser-qa/` (in cloud mode, `auth.json` stays in `$QA_TMP`), is never printed or copied elsewhere, and is deleted right after recording. The replay never sends a real write a second time.

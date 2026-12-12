@@ -1,6 +1,6 @@
 # Video walkthrough
 
-Follow this when the plan says `Evidence: video`. Video mode is local only; cloud mode always uses screenshots. Instead of one screenshot per scenario, the QA run produces **one annotated video** that walks through every scenario (or a few, for a long or wide PR; see [Splitting into several videos](#splitting-into-several-videos)). The user drags the file into the PR comment. The details a screenshot comment would carry in text go into on-screen annotations:
+Follow this when the plan says `Evidence: video`. Locally the user picks it; in a Cursor Cloud Agent it's the default (see [In cloud mode](#in-cloud-mode)). Instead of one screenshot per scenario, the QA run produces **one annotated video** that walks through every scenario (or a few, for a long or wide PR; see [Splitting into several videos](#splitting-into-several-videos)). The user drags the file into the PR comment (in cloud mode, the comment links it). The details a screenshot comment would carry in text go into on-screen annotations:
 
 | In a screenshot comment | In the video |
 |---|---|
@@ -192,3 +192,14 @@ All in the run directory:
 - `results.md`, in the format of `results-format.md`, with the video-mode changes listed there: stills instead of screenshot names, and each scenario's chapter time
 - no `session/` directory: it's deleted after recording
 - no `screenshots/` directory is needed
+
+## In cloud mode
+
+Everything above applies, with these differences (`cloud-mode.md` has the rest of the cloud flow). Nobody is watching, and there's no signed-in tab to copy.
+
+- **Setup:** `setup-recorder.sh --into "$QA_TMP"` has already copied the recorder next to the Playwright the tests use. Your prompt gives you `$QA_TMP` as the recorder directory. Import `$QA_TMP/recorder.mjs`, and run the script from `$QA_TMP`. Install nothing else.
+- **Session:** skip `capture-session.mjs`. Pass the login script's `$QA_TMP/auth.json` as `session`. It's a bare Playwright `storageState`, which the recorder accepts. Log in once, unrecorded, so the video never shows the login page. If the replay opens on a sign-in page, re-run the login command once and record again.
+- **No session to delete or tab to check.** `auth.json` stays in `$QA_TMP` and is deleted at the end of the run (`cloud-mode.md`, section 10).
+- **Write the script** in `$QA_TMP/record.mjs`, and keep a copy at `<run dir>/video/record.mjs`. Everything else (replay notes, assertions before `result()`, real writes replayed from captured responses, splitting) is the same.
+- **Delivery:** in a Cursor Cloud Agent, copy each MP4 to `/opt/cursor/artifacts/` and link it as `[<file>.mp4](https://cursor.com/agents/<agent-id>/artifacts?path=%2Fopt%2Fcursor%2Fartifacts%2F<file>.mp4)`. The comment's `[upload …]` lines become those links, and the chapter table stays. The 10 MB upload limit doesn't apply, but keep each video reasonably small.
+- **Failure:** if the recorder setup or the recording fails after a real attempt, take the scenario screenshots with `page.screenshot` instead, change the plan's `Evidence` line to `screenshots`, and say in the comment that the video couldn't be recorded and why.

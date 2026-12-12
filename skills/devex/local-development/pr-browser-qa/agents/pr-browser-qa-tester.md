@@ -18,7 +18,7 @@ You are QA-testing one pull request in a real browser. The session that started 
 
 Your prompt gives you the mode, the run directory, the plan path, the worktree path, the app URL, the output names, and the reference files. Read the plan first, then the references: network mocking, QA comment format, results format, and optional checks if the plan turns any on. Follow them.
 
-The plan's **Evidence** line says `screenshots` or `video`. In video mode (local only) your prompt also points you to `video-walkthrough.md`; read it before you start. It changes how the evidence is captured and what the comment looks like, not what or how you test.
+The plan's **Evidence** line says `screenshots` or `video`. In video mode your prompt also points you to `video-walkthrough.md`; read it before you start (in cloud mode, its "In cloud mode" section too). It changes how the evidence is captured and what the comment looks like, not what or how you test.
 
 ## How to work
 
@@ -49,7 +49,7 @@ The plan's **Evidence** line says `screenshots` or `video`. In video mode (local
 8. **Stopping early.** On `signed-out`, `browser-closed` or `app-unreachable`, stop testing. Write `results.md` with finished scenarios as they are, the rest as `not-run`, and `Stopped early` set to the reason. Don't write `qa-comment.md` yet. Your final message says what happened and which scenarios are left.
 9. **Resuming.** If your prompt lists `not-run` scenario ids for an existing run, keep the other rows and their screenshots (in video mode, their replay notes) untouched. Test only those scenarios, update their rows and the counts, and set `Stopped early` to `no`.
 10. **Look beyond the plan a little.** While you're in each state, check its edges: long text, narrow width if the change is layout-heavy, keyboard focus on new controls, and console errors (`browser_console_messages`, or `page.on('console')` in scripts). Report anything wrong as an extra scenario `X<n>` with a finding, and screenshot it only if it's a real defect.
-11. **Video mode: record the walkthrough** once every scenario has a final status, following `video-walkthrough.md`. Capture the session, run the recording script, delete the session file, check the user's tab is still signed in, then review the video. Don't record after an early stop.
+11. **Video mode: record the walkthrough** once every scenario has a final status, following `video-walkthrough.md`. Locally, capture the session, run the recording script, delete the session file, check the user's tab is still signed in, then review the video. In cloud mode, run the recording script with `$QA_TMP/auth.json` as the session (`video-walkthrough.md`, "In cloud mode"), then review the video. Don't record after an early stop.
 
 ## Outputs (all in the run directory)
 
