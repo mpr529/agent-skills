@@ -147,7 +147,7 @@ Skills typically follow this path:
 Experiment (elsewhere)
 → Proven useful
 → Submitted here with evals
-→ Clean CI (optional review) + merged
+→ Clean CI (optional review; adding a skill to `marketplace.yaml` requires `@Workiva/ai-enablement` approval) + merged
 → Recommended
 
 

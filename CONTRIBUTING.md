@@ -36,7 +36,7 @@ The standard is simple: if we would not confidently recommend the skill to most 
 
 ## Evals Are Required for Skill Changes
 
-Every change to a skill (a new skill, or a change to `SKILL.md`, `references/`, `scripts/`, or `evals/`) must include evals. Docs-only and CI-only changes are exempt.
+Every change to a skill (a new skill, or a change to `SKILL.md`, `references/`, `scripts/`, `agents/`, `assets/`, `templates/`, top-level skill scripts, or `evals/`) must include evals. Docs-only and CI-only changes are exempt.
 
 For a new or changed skill, commit `evals/evals.json` (plus any required fixtures under `evals/files/`) following the repository convention:
 
@@ -67,22 +67,22 @@ In addition to `semgrep`, make sure each of the following recommended checks is 
 - `scan` — runs the skill security scan only when its path filter matches (`skills/**`, `.github/scripts/skill-scanner/**`, or `.github/workflows/skill-scan.yml`). When it does not run, the check is absent rather than green. See [Security Gates](#security-gates).
 - `Package Agent Skills / Package and Publish NPM` — verifies the `@workiva/agent-skills` npm tarball contents
 
-**Note on `Semgrep OSS`:** `Semgrep OSS` currently reports **neutral** (`1 configuration not found`) on every PR with no PR-level analysis, because `master`'s baseline comes only from the weekly Semgrep cron. Because it runs no PR analysis, it cannot list findings on the PR; open the PR's code scanning alerts (**View all branch alerts**) for the files you changed to check for existing or relevant alerts.
+**Note on `Semgrep OSS`:** `Semgrep OSS` reports **neutral** (`1 configuration not found`) on every PR because the weekly Semgrep cron's configuration exists only on `master`, so GitHub can't work out which alerts this PR introduces. Neutral is not a pass. Open **View all branch alerts** from the check and review alerts on the files you changed.
 
 ## Sensitive Paths
 
-Changes to the sensitive paths block in [`.github/CODEOWNERS`](.github/CODEOWNERS) require an approval from `@Workiva/ai-enablement` before merge:
+Changes to paths in the sensitive block in [`.github/CODEOWNERS`](.github/CODEOWNERS) require an approval from a `@Workiva/ai-enablement` member who is not an author or co-author of the change:
 
 - `/.github/` (workflows, scripts, the skill scanner, and `CODEOWNERS` itself)
 - `marketplace.yaml`
 - `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `patches/`, `.npmrc`
-- `aviary.yaml`, `Makefile`, `AGENTS.md`
+- `aviary.yaml`, `Makefile`, and root `/AGENTS.md` (not `skills/**/AGENTS.md`)
 
-This applies regardless of who authored the change, including AI agents. As of Dec 12, 2026, no GitHub ruleset enforces this requirement yet (GitHub will not block the merge), so obtaining `@Workiva/ai-enablement` approval on these paths is a contributor obligation.
+This applies regardless of who authored the change, including AI agents. As of Dec 12, 2026, no GitHub ruleset appears to enforce this yet (inferred, not confirmed by a repository admin), so obtaining `@Workiva/ai-enablement` approval on these paths is a contributor obligation.
 
 ## Merging Your Own PR
 
-This repository is out of audit scope (`in-audit-scope=false`, exemption reason `"Internal Dev Tooling"`), and Rosie's merge requirements are disabled for this repository.
+This repository is out of audit scope (`in-audit-scope=false`, exemption reason `"Internal Dev Tooling"`), and Rosie's merge requirements are disabled for this repository (inferred, not confirmed by a repository admin).
 
 For changes outside the [Sensitive Paths](#sensitive-paths) block, contributors (both humans and AI agents) may merge their own PR once:
 
