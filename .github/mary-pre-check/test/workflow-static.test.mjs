@@ -89,7 +89,7 @@ describe("static workflow checks", () => {
   });
 
   it("pins actions, skips caches, and keeps the secret on the Ask step", () => {
-    assert.equal(trusted.includes("cache:"), false);
+    assert.equal(trusted.replaceAll("package-manager-cache: false", "").includes("cache:"), false);
     assert.equal(trusted.includes("run-id:"), false);
     assert.equal(trusted.includes("github-token:"), false);
     assert.equal(trusted.includes("npx"), false);
@@ -144,6 +144,9 @@ describe("static workflow checks", () => {
     }
     assert.ok(ask.indexOf("bind-tree.mjs") < ask.indexOf("- name: Ask Mary"));
     assert.ok(ask.indexOf("--extract \"$ARCHIVE\"") < ask.indexOf("bind-tree.mjs"));
+    assert.equal(ask.includes("github.workspace"), false);
+    assert.match(ask, /MARY_PACKAGE_ROOT: \$\{\{ runner\.temp \}\}\/mary-tree/);
+    assert.equal(trusted.split("package-manager-cache: false").length - 1, 2);
   });
 
   it("puts GITHUB_TOKEN only on Decide, Validate the verdict, and Post the check", () => {

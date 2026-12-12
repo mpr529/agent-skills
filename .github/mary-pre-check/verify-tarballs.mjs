@@ -146,7 +146,7 @@ async function main() {
     const trusted = process.env.TRUSTED_MANIFEST_DEST;
     const trustedLock = fs.readFileSync(path.join(trusted, "pnpm-lock.yaml"), "utf8");
     extractTar(fs.readFileSync(archive), dest);
-    const result = checkTarballDir(dest, trustedLock);
+    const result = checkTarballDir(path.join(dest, "node_modules"), trustedLock);
     process.stdout.write(`verified ${result.count} tarballs\n`);
     return;
   }

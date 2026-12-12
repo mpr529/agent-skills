@@ -140,7 +140,9 @@ function tarballFiles(gzipBuf) {
     if (relative.split("/").includes(".bin")) continue;
     if (entry.typeflag === "5") continue;
     if (entry.typeflag === "2") files.set(relative, { type: "link", target: entry.linkname });
-    else if (entry.typeflag === "0" || entry.typeflag === "\0") files.set(relative, { type: "file", data: entry.data });
+    else if (entry.typeflag === "0" || entry.typeflag === "\0") {
+      files.set(relative, { type: "file", data: entry.data, executable: (Number(entry.mode) & 0o111) !== 0 });
+    }
     else fail(`unsupported tarball entry ${relative}`);
   }
   return files;
@@ -158,7 +160,8 @@ function treeFiles(dir) {
       } else if (ent.isDirectory()) {
         walk(childAbs, childRel);
       } else if (ent.isFile()) {
-        files.set(childRel, { type: "file", data: fs.readFileSync(childAbs) });
+        const mode = fs.statSync(childAbs).mode;
+        files.set(childRel, { type: "file", data: fs.readFileSync(childAbs), executable: (mode & 0o111) !== 0 });
       } else {
         fail(`unsupported file in package ${childRel}`);
       }
@@ -171,14 +174,19 @@ function treeFiles(dir) {
 function sameFile(actual, expected) {
   if (!actual || actual.type !== expected.type) return false;
   if (expected.type === "link") return path.posix.normalize(actual.target) === path.posix.normalize(expected.target);
-  return actual.data.equals(expected.data);
+  if (!actual.data.equals(expected.data)) return false;
+  return Boolean(actual.executable) === Boolean(expected.executable);
 }
 
 function comparePackage(dir, expectedFiles) {
   const actual = treeFiles(dir);
   for (const [name, file] of expectedFiles) {
     if (!actual.has(name)) fail(`missing file ${name}`);
-    if (!sameFile(actual.get(name), file)) fail(`modified file ${name}`);
+    const found = actual.get(name);
+    if (found?.type === "file" && file.type === "file" && found.data.equals(file.data) && Boolean(found.executable) !== Boolean(file.executable)) {
+      fail(`executable bit ${name}`);
+    }
+    if (!sameFile(found, file)) fail(`modified file ${name}`);
   }
   for (const name of actual.keys()) {
     if (!expectedFiles.has(name)) fail(`extra file ${name}`);
@@ -209,10 +217,60 @@ export function stripUntrustedMetadata(treeRoot) {
         fs.rmSync(abs, { recursive: true, force: true });
         continue;
       }
-      if (ent.isDirectory() && !ent.isSymbolicLink()) dropBins(abs);
+      if (ent.isSymbolicLink()) continue;
+      if (ent.isDirectory()) dropBins(abs);
     }
   };
   dropBins(treeRoot);
+  dropGraphSymlinks(treeRoot);
+}
+
+function isPackageContentPath(rel) {
+  const parts = rel.split("/");
+  if (parts[0] !== ".pnpm" || parts[2] !== "node_modules") return false;
+  const inside = parts.slice(3);
+  if (inside[0]?.startsWith("@")) return inside.length > 2;
+  return inside.length > 1;
+}
+
+function dropGraphSymlinks(treeRoot) {
+  const walk = (abs, rel) => {
+    for (const ent of fs.readdirSync(abs, { withFileTypes: true })) {
+      const childRel = rel ? `${rel}/${ent.name}` : ent.name;
+      const childAbs = path.join(abs, ent.name);
+      if (ent.isSymbolicLink()) {
+        if (!isPackageContentPath(childRel)) fs.unlinkSync(childAbs);
+        continue;
+      }
+      if (ent.isDirectory()) walk(childAbs, childRel);
+    }
+  };
+  walk(treeRoot, "");
+}
+
+function ensureSymlink(treeRoot, linkRel, target) {
+  const parts = linkRel.split("/");
+  let cursor = treeRoot;
+  for (let i = 0; i < parts.length - 1; i += 1) {
+    cursor = path.join(cursor, parts[i]);
+    let stat;
+    try {
+      stat = fs.lstatSync(cursor);
+    } catch {
+      fs.mkdirSync(cursor);
+      continue;
+    }
+    if (stat.isSymbolicLink()) fail(`symlink parent ${linkRel}`);
+    if (!stat.isDirectory()) fail(`extra file ${linkRel}`);
+  }
+  const abs = path.join(treeRoot, ...parts);
+  try {
+    const stat = fs.lstatSync(abs);
+    if (!stat.isSymbolicLink()) fail(`extra file ${linkRel}`);
+    return;
+  } catch {
+    fs.symlinkSync(target, abs);
+  }
 }
 
 export function bindInstalledTree(treeRoot, lockText, tarballByIntegrity) {
@@ -270,6 +328,7 @@ export function bindInstalledTree(treeRoot, lockText, tarballByIntegrity) {
       const destRel = `.pnpm/${depStore}/node_modules/${dep.name}`;
       expectedLinks.set(linkRel, relativeLink(linkRel, destRel));
     }
+    for (const [linkRel, target] of expectedLinks) ensureSymlink(treeRoot, linkRel, target);
     assertLinks(path.join(treeRoot, ".pnpm", store, "node_modules"), `.pnpm/${store}/node_modules`, expectedLinks, contentRel);
     for (const linkRel of expectedLinks.keys()) {
       const abs = path.join(treeRoot, ...linkRel.split("/"));
@@ -357,6 +416,7 @@ function assertImporterLinks(treeRoot, lockText, expectedStores) {
     const destRel = `.pnpm/${store}/node_modules/${dep.name}`;
     expected.set(linkRel, relativeLink(linkRel, destRel));
   }
+  for (const [linkRel, target] of expected) ensureSymlink(treeRoot, linkRel, target);
   for (const ent of fs.readdirSync(treeRoot, { withFileTypes: true })) {
     if (ent.name === ".pnpm") continue;
     if (ent.name === ".bin") fail("bin shim is not part of the verified tree");

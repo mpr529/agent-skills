@@ -5,7 +5,7 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import zlib from "node:zlib";
 
-import { bindInstalledTree } from "../lib/bind-tree.mjs";
+import { bindInstalledTree, stripUntrustedMetadata } from "../lib/bind-tree.mjs";
 import { packFiles } from "../lib/tar.mjs";
 import { tempDir } from "./helpers.mjs";
 
@@ -87,6 +87,17 @@ describe("installed tree bound to verified tarballs", () => {
     assert.doesNotThrow(() => bindInstalledTree(root, text, index));
   });
 
+  it("recreates a dependency link the archive cannot carry because its target contains ..", () => {
+    const { root, text, index } = fixture();
+    stripUntrustedMetadata(root);
+    assert.equal(fs.existsSync(path.join(root, ".pnpm", "left@1.0.0", "node_modules", "right")), false);
+    assert.doesNotThrow(() => bindInstalledTree(root, text, index));
+    assert.equal(
+      fs.readlinkSync(path.join(root, ".pnpm", "left@1.0.0", "node_modules", "right")),
+      "../../right@1.0.0/node_modules/right",
+    );
+  });
+
   it("fails closed when a package file is modified", () => {
     const { root, text, index } = fixture((dir) => {
       fs.writeFileSync(path.join(dir, ".pnpm", "left@1.0.0", "node_modules", "left", "index.js"), "changed\n");
@@ -115,6 +126,13 @@ describe("installed tree bound to verified tarballs", () => {
       fs.rmSync(path.join(dir, ".pnpm", "right@1.0.0", "node_modules", "right", "index.js"));
     });
     assert.throws(() => bindInstalledTree(root, text, index), /missing file/);
+  });
+
+  it("fails closed when the executable bit does not match the tarball", () => {
+    const { root, text, index } = fixture((dir) => {
+      fs.chmodSync(path.join(dir, ".pnpm", "left@1.0.0", "node_modules", "left", "index.js"), 0o755);
+    });
+    assert.throws(() => bindInstalledTree(root, text, index), /executable bit/);
   });
 
   it("fails closed when a bin shim is planted", () => {

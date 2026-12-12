@@ -70,26 +70,26 @@ describe("check posting", () => {
     assert.match(fs.readFileSync(summary, "utf8"), /Draft: not reviewed/);
   });
 
-  it("a later ready review ignores this workflow's own draft check", async () => {
+  it("a same-name check from an earlier run of this workflow is a spoof", async () => {
     const own = { id: 3, name: CHECK_NAME, external_id: "42", app: { slug: "github-actions" } };
     const { calls, github } = harness([own], { 42: { path: WORKFLOW_PATH } });
     const result = await buildReport(input(), {
       github, sleep: async () => {}, writeStdout() {}, relistMs: 0,
     });
     assert.equal(result.posted, true);
-    assert.equal(result.reason, "pass");
-    assert.equal(calls.includes("update"), false);
-    assert.equal(calls.includes("run:42"), true);
+    assert.equal(result.reason, "spoofed_check");
+    assert.equal(calls.includes("update"), true);
+    assert.equal(calls.includes("run:42"), false);
   });
 
-  it("a re-run ignores an earlier check from this workflow", async () => {
+  it("a re-run treats an earlier same-name check as a spoof", async () => {
     const earlier = { id: 7, name: CHECK_NAME, external_id: "15", app: { slug: "github-actions" } };
     const { calls, github } = harness([earlier], { 15: { path: WORKFLOW_PATH } });
     const result = await buildReport(input({ runId: "16" }), {
       github, sleep: async () => {}, writeStdout() {}, relistMs: 0,
     });
-    assert.equal(result.reason, "pass");
-    assert.equal(calls.includes("update"), false);
+    assert.equal(result.reason, "spoofed_check");
+    assert.equal(calls.includes("update"), true);
   });
 
   it("a foreign same-name check is still a spoof", async () => {

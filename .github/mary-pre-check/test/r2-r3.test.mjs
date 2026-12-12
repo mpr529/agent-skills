@@ -160,7 +160,7 @@ describe("R3", () => {
     assert.notEqual(integrityManifest(lock), integrityManifest(changed));
   });
 
-  it("extracts a symlink that uses .. when the target stays inside the archive", () => {
+  it("rejects a symlink target that contains ..", () => {
     const src = tempDir();
     const linkDir = path.join(src, "node_modules", ".pnpm", "left@1.0.0", "node_modules");
     fs.mkdirSync(linkDir, { recursive: true });
@@ -170,8 +170,7 @@ describe("R3", () => {
     const archive = path.join(src, "tree.tar");
     execFileSync("tar", ["--format=posix", "-cf", archive, "-C", src, "node_modules"]);
     const out = tempDir();
-    extractTar(fs.readFileSync(archive), out);
-    assert.equal(fs.readlinkSync(path.join(out, "node_modules", ".pnpm", "left@1.0.0", "node_modules", "right")), target);
+    assert.throws(() => extractTar(fs.readFileSync(archive), out), /symlink/);
   });
 
   it("extraction rejects an absolute path, a parent path, an escaping symlink, a hard link, and a device", () => {

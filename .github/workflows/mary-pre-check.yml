@@ -87,6 +87,7 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
+          package-manager-cache: false
 
       - name: Set up pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -116,7 +117,10 @@ jobs:
           TREE_ARCHIVE: ${{ runner.temp }}/mary-tree.tar
         run: |
           unset ARTIFACTORY_PRO_USER ARTIFACTORY_PRO_PASS NPM_CONFIG_USERCONFIG PNPM_CONFIG_USERCONFIG
-          tar --hard-dereference --format=posix -cf "$TARBALL_ARCHIVE" -C "$TARBALL_DIR" .
+          rm -rf "${RUNNER_TEMP}/mary-tarball-stage"
+          mkdir -p "${RUNNER_TEMP}/mary-tarball-stage"
+          cp -a "$TARBALL_DIR" "${RUNNER_TEMP}/mary-tarball-stage/node_modules"
+          tar --hard-dereference --format=posix -cf "$TARBALL_ARCHIVE" -C "${RUNNER_TEMP}/mary-tarball-stage" node_modules
           node .github/mary-pre-check/verify-tarballs.mjs --scan-tar "$TARBALL_ARCHIVE"
           MARY_TREE_ROOT="$TREE_ROOT" node .github/mary-pre-check/bind-tree.mjs --strip
           tar --hard-dereference --format=posix -cf "$TREE_ARCHIVE" -C .github/mary-pre-check node_modules
@@ -157,6 +161,7 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
+          package-manager-cache: false
 
       - name: Read trusted lockfile integrity
         working-directory: .github/mary-pre-check
@@ -188,20 +193,21 @@ jobs:
         working-directory: .github/mary-pre-check
         env:
           ARCHIVE: ${{ runner.temp }}/mary-tree-artifact/mary-tree.tar
-          TREE_DIR: ${{ github.workspace }}/.github/mary-pre-check
+          TREE_DIR: ${{ runner.temp }}/mary-tree
         run: node verify-tarballs.mjs --extract-only "$ARCHIVE" --out "$TREE_DIR"
 
       - name: Bind the installed tree to the verified tarballs
         working-directory: .github/mary-pre-check
         env:
-          MARY_TREE_ROOT: ${{ github.workspace }}/.github/mary-pre-check/node_modules
+          MARY_TREE_ROOT: ${{ runner.temp }}/mary-tree/node_modules
           MARY_LOCKFILE: ${{ runner.temp }}/mary-trusted/pnpm-lock.yaml
-          MARY_TARBALL_DIR: ${{ runner.temp }}/mary-tarballs
+          MARY_TARBALL_DIR: ${{ runner.temp }}/mary-tarballs/node_modules
         run: node bind-tree.mjs
 
       - name: Ask Mary
         working-directory: .github/mary-pre-check
         env:
+          MARY_PACKAGE_ROOT: ${{ runner.temp }}/mary-tree
           CURSOR_API_KEY: ${{ secrets.MARY_PRE_CHECK_CURSOR_API_KEY }}
           MARY_NONCE_FILE: ${{ runner.temp }}/mary-nonce
           MARY_REPLY_FILE: ${{ runner.temp }}/mary-reply.txt

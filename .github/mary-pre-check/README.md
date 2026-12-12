@@ -22,7 +22,7 @@ runs. It reads this workflow's own `push` run and that run's `verdict.json`.
 | --- | --- | --- |
 | `collect` | `small-al2023` | Reads the event as data, applies the fail-closed checks, and decides whether to call Mary. No secrets. |
 | `install` | `small-al2023` | Downloads packages from Artifactory, checks each tarball's sha512 against the lockfile, then `pnpm fetch` and an offline `--ignore-scripts` install. Uploads the verified tarballs and the installed tree. No Cursor key. |
-| `ask` | `ubuntu-24.04` | Re-checks the tarballs against the lockfile from this job's checkout, binds the installed tree to those tarballs, then calls Mary. No pnpm. The Cursor key is on the Ask step only. |
+| `ask` | `ubuntu-24.04` | Re-checks the tarballs against the lockfile from this job's checkout, extracts the tree under the runner temp directory, binds it with the trusted script, then calls Mary. No pnpm. The Cursor key is on the Ask step only. |
 | `report` | `small-al2023` | Posts one check run. `contents: read` and `checks: write`. Draft pull requests get a job summary and no check. |
 
 `collect`, `install`, and `report` use Workiva's self-hosted `small-al2023`
@@ -71,7 +71,7 @@ blocked (in shadow: would be blocked).
 | `mary-gate/v1` caller MUST FAIL rules, including a nonce that is not this run's | Fail. |
 | Pull request closed or merged, head moved, or base changed before the verdict is accepted | Fail. |
 | Secret-shaped string in the validated JSON | Withhold the JSON and fail. |
-| Same-name check on the SHA that this workflow did not create | Flag it. Fail in enforce. A check from `github-actions` is ignored only when its run id belongs to this workflow file. Draft pull requests post no check. |
+| Same-name check on the SHA that this run did not create | Flag it. Fail in enforce. An earlier run of this workflow is not exempt. Draft pull requests post no check. |
 | Cancelled run, or a skipped `install`/`ask` when a call was expected | Fail. |
 
 High and Critical fail when every contract rule holds. `none`, `info`, `low`,
@@ -92,16 +92,17 @@ Newlines are stripped. `status_reason` is capped at 200 characters, titles at
 
 `install` downloads every platform-matching tarball from Artifactory and
 checks its sha512 against `pnpm-lock.yaml`, then runs `pnpm fetch` and an offline
-`pnpm install --ignore-scripts`. It strips pnpm metadata and `.bin` shims,
-packs the installed `node_modules` tree with symlinks preserved and hard
-links expanded, and runs the same credential scan on that archive as on the
-tarball archive. `ask` has no pnpm. It reads the lockfile before downloading
-artifacts, hashes the extracted tarballs again, extracts the tree, and
-compares every file in every package directory byte for byte with the
-verified tarball. A package directory, file, or symlink the lockfile graph
-does not account for fails before the key step, as does a symlink that does
-not point at the expected sibling package. The CLI is `node` on the package
-`bin` entry, so a `.bin` shim is rejected rather than executed.
+`pnpm install --ignore-scripts`. It strips pnpm metadata, `.bin` shims, and
+the dependency symlinks, packs `node_modules` with hard links expanded, and
+runs the same credential scan on that archive as on the tarball archive.
+Both archives contain only `node_modules/` entries. `ask` has no pnpm. It
+extracts each archive into an empty directory under the runner temp
+directory, never into the trusted checkout. The extractor rejects a path
+outside `node_modules/`, a `..` or absolute symlink target, a write through
+a symlink, and an overwrite. The trusted `bind-tree.mjs` then compares every
+package file, including its executable bit, with the verified tarball and
+creates the lockfile's dependency links. The CLI is `node` on the package
+`bin` entry from `MARY_PACKAGE_ROOT`. A `.bin` shim is rejected.
 
 ## Nonce
 

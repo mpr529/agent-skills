@@ -44,6 +44,7 @@ function parseHeader(buf) {
     name: readString(buf, 0, 100),
     prefix: readString(buf, 345, 155),
     typeflag,
+    mode: parseOctal(buf.subarray(100, 108)),
     size: parseOctal(buf.subarray(124, 136)),
     linkname: readString(buf, 157, 100),
   };
@@ -117,7 +118,14 @@ export function listEntries(buf) {
     }
     const name = pax.path || longName || (header.prefix ? `${header.prefix}/${header.name}` : header.name);
     const linkname = pax.linkpath || longLink || header.linkname;
-    entries.push({ name, typeflag: header.typeflag, size, linkname, data: Buffer.from(data) });
+    entries.push({
+      name,
+      typeflag: header.typeflag,
+      mode: header.mode,
+      size,
+      linkname,
+      data: Buffer.from(data),
+    });
     pax = {};
     longName = "";
     longLink = "";
@@ -125,73 +133,119 @@ export function listEntries(buf) {
   return entries;
 }
 
+function tarFail(message) {
+  const failure = new Error(message);
+  failure.code = "bad_tar";
+  throw failure;
+}
+
+export function archivedFileMode(mode) {
+  const bits = Number(mode) & 0o777;
+  return (bits & 0o111) !== 0 ? 0o755 : 0o644;
+}
+
 export function assertSafeEntry(entry) {
   const name = safeRelative(entry.name);
   const type = entry.typeflag;
-  if (type === "1") {
-    const failure = new Error(`tar entry is a hard link: ${name}`);
-    failure.code = "bad_tar";
-    throw failure;
-  }
-  if (type === "3" || type === "4" || type === "6") {
-    const failure = new Error(`tar entry is a device or fifo: ${name}`);
-    failure.code = "bad_tar";
-    throw failure;
-  }
+  if (type === "1") tarFail(`tar entry is a hard link: ${name}`);
+  if (type === "3" || type === "4" || type === "6") tarFail(`tar entry is a device or fifo: ${name}`);
   if (type === "2") {
     const link = String(entry.linkname ?? "");
-    if (link.startsWith("/") || link.includes("\0")) {
-      const failure = new Error(`tar symlink escapes the archive: ${name}`);
-      failure.code = "bad_tar";
-      throw failure;
+    if (link.startsWith("/") || link.includes("\0") || link.split("/").includes("..")) {
+      tarFail(`tar symlink escapes the archive: ${name}`);
     }
+  }
+  if (name !== "node_modules" && !name.startsWith("node_modules/")) {
+    tarFail(`tar entry is outside node_modules: ${name}`);
   }
   return name;
 }
 
+function assertRealParents(dest, name) {
+  const parts = name.split("/");
+  let cursor = path.resolve(dest);
+  for (let i = 0; i < parts.length - 1; i += 1) {
+    cursor = path.join(cursor, parts[i]);
+    let stat;
+    try {
+      stat = fs.lstatSync(cursor);
+    } catch {
+      continue;
+    }
+    if (stat.isSymbolicLink()) tarFail(`tar entry parent is a symlink: ${name}`);
+  }
+}
+
+function assertFreshPath(target, name) {
+  try {
+    fs.lstatSync(target);
+  } catch {
+    return;
+  }
+  tarFail(`tar entry overwrites an existing path: ${name}`);
+}
+
+function writeEntry(dest, entry, symlinkNames) {
+  const name = entry.name;
+  const parts = name.split("/");
+  let ancestor = "";
+  for (let i = 0; i < parts.length - 1; i += 1) {
+    ancestor = ancestor ? `${ancestor}/${parts[i]}` : parts[i];
+    if (symlinkNames.has(ancestor)) tarFail(`tar entry parent is a symlink: ${name}`);
+  }
+  const target = path.resolve(dest, name);
+  if (!staysInside(dest, target)) tarFail(`tar entry resolves outside the destination: ${name}`);
+  assertRealParents(dest, name);
+  if (entry.typeflag === "5") {
+    try {
+      const stat = fs.lstatSync(target);
+      if (stat.isSymbolicLink() || !stat.isDirectory()) tarFail(`tar entry overwrites an existing path: ${name}`);
+      return;
+    } catch {
+      fs.mkdirSync(target, { recursive: true });
+      return;
+    }
+  }
+  assertFreshPath(target, name);
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  if (entry.typeflag === "2") {
+    const resolved = path.resolve(path.dirname(target), entry.linkname);
+    if (!staysInside(dest, resolved)) tarFail(`tar symlink escapes the archive: ${name}`);
+    fs.symlinkSync(entry.linkname, target);
+    return;
+  }
+  if (entry.typeflag !== "0" && entry.typeflag !== "\0") {
+    tarFail(`unsupported tar entry type ${entry.typeflag}: ${name}`);
+  }
+  fs.writeFileSync(target, entry.data);
+  fs.chmodSync(target, archivedFileMode(entry.mode));
+}
+
 export function extractTar(buf, dest) {
+  if (fs.existsSync(dest) && fs.readdirSync(dest).length > 0) {
+    tarFail("tar destination is not empty");
+  }
   fs.mkdirSync(dest, { recursive: true });
   const entries = listEntries(buf);
+  const regular = [];
+  const links = [];
   for (const entry of entries) {
     const name = assertSafeEntry(entry);
-    const target = path.resolve(dest, name);
-    if (!staysInside(dest, target)) {
-      const failure = new Error(`tar entry resolves outside the destination: ${name}`);
-      failure.code = "bad_tar";
-      throw failure;
-    }
-    if (entry.typeflag === "5") {
-      fs.mkdirSync(target, { recursive: true });
-      continue;
-    }
-    if (entry.typeflag === "2") {
-      const link = entry.linkname;
-      const resolved = path.resolve(path.dirname(target), link);
-      if (!staysInside(dest, resolved)) {
-        const failure = new Error(`tar symlink escapes the archive: ${name}`);
-        failure.code = "bad_tar";
-        throw failure;
-      }
-      fs.mkdirSync(path.dirname(target), { recursive: true });
-      fs.symlinkSync(link, target);
-      continue;
-    }
-    if (entry.typeflag !== "0" && entry.typeflag !== "\0") {
-      const failure = new Error(`unsupported tar entry type ${entry.typeflag}: ${name}`);
-      failure.code = "bad_tar";
-      throw failure;
-    }
-    fs.mkdirSync(path.dirname(target), { recursive: true });
-    fs.writeFileSync(target, entry.data);
+    const stored = { ...entry, name };
+    if (entry.typeflag === "2") links.push(stored);
+    else regular.push(stored);
   }
+  const symlinkNames = new Set(links.map((entry) => entry.name));
+  for (const entry of regular) writeEntry(dest, entry, symlinkNames);
+  for (const entry of links) writeEntry(dest, entry, symlinkNames);
   return entries.map((entry) => entry.name);
 }
 
-function headerFor({ name, typeflag, size, linkname }) {
+function headerFor({ name, typeflag, size, linkname, mode = 0o644 }) {
   const buf = Buffer.alloc(BLOCK, 0);
   const [prefix, base] = name.length <= 100 ? ["", name] : [name.slice(0, name.length - 100), name.slice(-100)];
   buf.write(base, 0, 100);
-  buf.write(octal(0o644, 8), 100, 8);
+  buf.write(octal(mode & 0o7777, 8), 100, 8);
   buf.write(octal(0, 8), 108, 8);
   buf.write(octal(0, 8), 116, 8);
   buf.write(octal(size, 12), 124, 12);
@@ -216,6 +270,7 @@ export function packFiles(files) {
       typeflag: file.typeflag ?? "0",
       size: file.typeflag === "2" || file.typeflag === "1" || file.typeflag === "5" ? 0 : data.length,
       linkname: file.linkname ?? "",
+      mode: file.mode ?? 0o644,
     }));
     if (data.length > 0 && (file.typeflag ?? "0") === "0") {
       parts.push(data);

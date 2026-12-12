@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { CHECK_NAME, SPOOF_RELIST_MS, WORKFLOW_PATH } from "./lib/config.mjs";
+import { CHECK_NAME, SPOOF_RELIST_MS } from "./lib/config.mjs";
 import { logBlock, planReport, releaseAnnotation, sameNameSpoofs, summaryText } from "./lib/report-plan.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -59,12 +59,7 @@ export async function buildReport(input, deps) {
   }
   const before = await deps.github.listCheckRuns(headSha);
   if (!before.complete) return { exitCode: 1, reason: "api_error" };
-  let preExisting;
-  try {
-    preExisting = await foreignSameNameChecks(before.check_runs, { ourId: "", github: deps.github });
-  } catch {
-    return { exitCode: 1, reason: "api_error" };
-  }
+  const preExisting = sameNameSpoofs(before.check_runs, { ourId: "" });
   const plan = planReport({
     mode,
     reason,
@@ -88,15 +83,10 @@ export async function buildReport(input, deps) {
   await deps.sleep(deps.relistMs ?? SPOOF_RELIST_MS);
   const later = await deps.github.listCheckRuns(headSha);
   if (!immediate.complete || !later.complete) return { exitCode: 1, reason: "api_error" };
-  let spoofs;
-  try {
-    spoofs = [
-      ...await foreignSameNameChecks(immediate.check_runs, { ourId: created.id, github: deps.github }),
-      ...await foreignSameNameChecks(later.check_runs, { ourId: created.id, github: deps.github }),
-    ];
-  } catch {
-    return { exitCode: 1, reason: "api_error" };
-  }
+  const spoofs = [
+    ...sameNameSpoofs(immediate.check_runs, { ourId: created.id }),
+    ...sameNameSpoofs(later.check_runs, { ourId: created.id }),
+  ];
   const spoof = preExisting.length > 0 || spoofs.length > 0;
   const finalPlan = spoof
     ? planReport({ mode, reason: "spoofed_check", outcome: "fail", draft: false, spoof: true, gateFilesChanged })
@@ -128,20 +118,6 @@ export async function buildReport(input, deps) {
     deps.writeStdout(`${logBlock(summaryText({ plan: finalPlan, findings, statusReason, spoof }))}\n`);
   }
   return { exitCode: finalPlan.exitCode, reason: finalPlan.reason, checkId: created.id, posted: true };
-}
-
-export async function foreignSameNameChecks(runs, { ourId, github }) {
-  const spoofs = [];
-  for (const run of sameNameSpoofs(runs, { ourId })) {
-    const slug = run.app?.slug ?? "";
-    const external = String(run.external_id ?? "");
-    if (slug === "github-actions" && /^\d+$/.test(external)) {
-      const info = await github.getWorkflowRun(external);
-      if (info?.path === WORKFLOW_PATH) continue;
-    }
-    spoofs.push(run);
-  }
-  return spoofs;
 }
 
 async function main() {
