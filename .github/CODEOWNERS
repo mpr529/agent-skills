@@ -29,6 +29,8 @@
 # agent-review-ready backup owner: Conrad Miller (@conradmiller-wk)
 /skills/devex/local-development/agent-review-ready/ @jeffrudnick-wk @conradmiller-wk
 /tests/agent-review-ready/ @jeffrudnick-wk @conradmiller-wk
+/skills/devex/local-development/agent-router/ @ryanburgett-wk @Workiva/ai-enablement
+/tests/agent-router/ @ryanburgett-wk @Workiva/ai-enablement
 
 # Sensitive paths: AI-Enablement approval required (PTAI-1822). Keep this block last (last match wins).
 /.github/              @Workiva/ai-enablement
