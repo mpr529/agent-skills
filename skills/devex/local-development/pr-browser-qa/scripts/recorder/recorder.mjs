@@ -105,10 +105,12 @@ async function requireFfmpeg() {
  *
  * @param {object} opts
  * @param {string} opts.name   File name without extension, e.g. "pr1234-qa-walkthrough".
- * @param {string} opts.outDir Directory for the video, chapters.json, and stills/.
+ * @param {string} opts.outDir Directory for the video, <name>.chapters.json, and stills/.
  * @param {string|object} opts.session Path to session.json from capture-session.mjs (or its contents).
  * @param {string} opts.header Caption footer line, on every frame, e.g. "PR #1234 · abc1234 · local dev server".
- * @param {number} opts.total  Number of scenarios, for "Scenario 3 of 9".
+ * @param {number} opts.total  Number of scenarios in the whole plan, for "Scenario 3 of 9". When the
+ *   walkthrough is split across videos, give every video the same total and keep numbering scenarios
+ *   across them, so stills never collide.
  * @param {{width:number,height:number}} [opts.viewport] The app's viewport. The video is this wide
  *   and 150 px taller, for the caption strip.
  * @param {number} [opts.pace]  Multiplier for every built-in pause. 1 = default, 0.7 = snappier.
@@ -259,7 +261,7 @@ export async function startRecording({
 
     /**
      * Starts a scenario: sets the caption's "Scenario N of M", title, and real/mocked badge, and
-     * opens a chapter in chapters.json. `mocked` is false for real data, true, or a short note of
+     * opens a chapter in <name>.chapters.json. `mocked` is false for real data, true, or a short note of
      * what was mocked ("403 from the sandboxes API").
      */
     async scenario(n, title, { mocked = false, hold = 1600 } = {}) {
@@ -478,7 +480,7 @@ export async function startRecording({
 
     /**
      * Closes the browser, stacks the app and caption videos into one MP4, and writes
-     * chapters.json. Prints each chapter's start time. Returns { video, chapters, stillsDir }.
+     * <name>.chapters.json. Prints each chapter's start time. Returns { video, chapters, stillsDir }.
      */
     async finish({ hold = 1200, crf = 28 } = {}) {
       closeChapter();
@@ -514,7 +516,7 @@ export async function startRecording({
         endMs: c.endMs,
         results: c.results,
       }));
-      await fs.writeFile(path.join(outDir, 'chapters.json'), JSON.stringify(out, null, 2));
+      await fs.writeFile(path.join(outDir, `${name}.chapters.json`), JSON.stringify(out, null, 2));
       const { size } = await fs.stat(dest);
       console.log(`video ${dest} (${(size / 1024 / 1024).toFixed(1)} MB)`);
       for (const c of out) console.log(`${c.start}  ${c.n}. ${c.title}  [${c.status ?? 'no result'}]`);

@@ -55,5 +55,5 @@ The tester writes `results.md` in the run directory. The main session parses it 
 
 When the plan says `Evidence: video` (`video-walkthrough.md`), the headings, fields and columns stay the same, with these changes:
 - The `screenshots` column, and each finding's **Screenshots** field, name stills from `video/stills/` (e.g. `video/stills/02-fail-conflict-toast.png`) instead of screenshots.
-- Each scenario's `note` starts with its chapter start time from `video/chapters.json` (e.g. `0:24`), then any other note.
+- Each scenario's `note` starts with its chapter start time from that video's `video/<name>.chapters.json` (e.g. `0:24`), then any other note.
 - A run that stopped early has no video yet, so `not-run` rows and the rows tested so far have no stills. Their replay notes are in `video/replay-notes.md`.

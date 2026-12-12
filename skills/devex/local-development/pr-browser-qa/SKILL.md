@@ -78,11 +78,11 @@ gh api user --jq .login
 - **Repo root**: the main working tree, even when this session runs inside a worktree. Use the first entry of `git worktree list --porcelain`.
 - **Run directories**: `<root>/.pr-browser-qa/pr-<N>/run-<K>/`, starting at K = 1, holding `qa-plan.md`, `screenshots/` (or `video/` in video mode), `qa-comment.md` and `results.md`. Each QA pass gets a new one, so a failed run's evidence is kept. (A run interrupted by a sign-out is resumed in place; see step 10.)
 - **Final outputs**: `<root>/pr-<N>-qa-comment.md` and `<root>/pr-<N>-qa-screenshots/`.
-- **Final outputs, video mode**: `<root>/pr-<N>-qa-comment.md` and `<root>/pr-<N>-qa-walkthrough.mp4`.
+- **Final outputs, video mode**: `<root>/pr-<N>-qa-comment.md` and `<root>/pr-<N>-qa-walkthrough.mp4` (one `pr-<N>-qa-walkthrough-<area>.mp4` per video if the tester split it).
 - Keep all of these out of git without touching tracked files, by appending any missing patterns to the repo's exclude file. Run this as is; the quotes stop the shell from expanding the globs:
   ```bash
   ex="$(git rev-parse --git-common-dir)/info/exclude"
-  for p in '/pr-*-qa-comment.md' '/pr-*-qa-screenshots/' '/pr-*-qa-walkthrough.*' '/.pr-browser-qa/'; do grep -qxF "$p" "$ex" 2>/dev/null || printf '%s\n' "$p" >> "$ex"; done
+  for p in '/pr-*-qa-comment.md' '/pr-*-qa-screenshots/' '/pr-*-qa-walkthrough*' '/.pr-browser-qa/'; do grep -qxF "$p" "$ex" 2>/dev/null || printf '%s\n' "$p" >> "$ex"; done
   ```
 
 ## 3. Repo config
@@ -177,7 +177,7 @@ Parse `run-<K>/results.md` (format: `references/results-format.md`). Check that 
 In video mode, for a run that didn't stop early:
 - look at the stills in `run-<K>/video/stills/` instead of screenshots (every fail, and a sample of the passes);
 - check that `run-<K>/session/` is gone, since it held live session tokens. Delete it if the tester didn't;
-- check that the video exists, is under 10 MB, and that the comment's chapter times match `video/chapters.json`;
+- check that the video exists, is under 10 MB, and that the comment's chapter times match that video's `video/<name>.chapters.json`;
 - if the tester reported the user's tab was signed out after recording, ask the user to sign in again before any re-run.
 
 - **Stopped early** (`signed-out`, `browser-closed` or `app-unreachable`): an interruption, not a PR defect. Follow "Resuming an interrupted run" in `references/triage.md`.
@@ -197,8 +197,8 @@ Use the last run's results:
 4. Stop the dev servers you started in step 6 (`TaskStop` with their task ids), without asking, and confirm their ports no longer listen. Leave alone servers the user started or that were already running.
 
 In video mode, do these instead of items 1 and 3:
-- Copy `run-<K>/video/pr<N>-qa-walkthrough.mp4` to `<root>/pr-<N>-qa-walkthrough.mp4`, replacing any older one.
-- Check that the comment's single placeholder names that file.
+- Copy each `run-<K>/video/pr<N>-qa-walkthrough*.mp4` to `<root>/pr-<N>-qa-walkthrough*.mp4`, replacing any older ones.
+- Check that the comment has one placeholder per video and that each names its file.
 - Check that no `run-*/session/` directory is left under `<root>/.pr-browser-qa/pr-<N>/`.
 
 Report to the user:

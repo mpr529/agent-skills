@@ -1,6 +1,6 @@
 # Video walkthrough
 
-Follow this when the plan says `Evidence: video`. Video mode is local only; cloud mode always uses screenshots. Instead of one screenshot per scenario, the QA run produces **one annotated video** that walks through every scenario. The user drags that single file into the PR comment. The details a screenshot comment would carry in text go into on-screen annotations:
+Follow this when the plan says `Evidence: video`. Video mode is local only; cloud mode always uses screenshots. Instead of one screenshot per scenario, the QA run produces **one annotated video** that walks through every scenario (or a few, for a long or wide PR; see [Splitting into several videos](#splitting-into-several-videos)). The user drags the file into the PR comment. The details a screenshot comment would carry in text go into on-screen annotations:
 
 | In a screenshot comment | In the video |
 |---|---|
@@ -105,7 +105,7 @@ try {
 | `skipped(n, title, reason)` | A short chapter for a scenario that can't be shown. |
 | `resetMocks()` | `page.unrouteAll()`, between scenarios. |
 | `summary({ notes })` | Closing card: pass/fail counts, one line per scenario, then your notes. A list too long for one screen is split across slides ("Summary (1 of 2)"), each held long enough to read, with the notes kept together. Don't drop notes to make it fit. |
-| `finish()` | Stacks the app and caption videos into `<name>.mp4`, writes `chapters.json`, and prints each chapter's start time. |
+| `finish()` | Stacks the app and caption videos into `<name>.mp4`, writes `<name>.chapters.json`, and prints each chapter's start time. |
 | `discard()` | Closes without saving, when the script throws. |
 | `qa.page`, `qa.context` | The Playwright page and context, for anything else (routes, `waitForResponse`, `clock`). |
 
@@ -118,8 +118,17 @@ Options for `startRecording`: `viewport` (the app's size, default 1440×900; the
 - **Failing scenarios are recorded too**, with `result('fail', <what actually happened>)` and a box around the wrong state. Assert that the wrong state appears, so the video shows the defect reliably.
 - **Port the mocks exactly** as you used them through the MCP (same routes, methods, and bodies with real ids), and check each one's hit count before `result()`. `references/network-mocking.md` still applies: install routes before the request, match narrowly, and fulfil CORS preflights for cross-origin APIs.
 - **Start each scenario from a direct URL** where you can, instead of clicking through navigation already shown in an earlier chapter. One clear setup per scenario is enough.
-- **Keep it short.** Aim for under 5 minutes in total. Use `pace: 0.8` for long runs. Don't add pauses beyond the built-in ones unless the viewer needs time to read something.
+- **Keep it short.** Aim for under 3 minutes a video; split a longer run (see below). Use `pace: 0.8` for long runs. Don't add pauses beyond the built-in ones unless the viewer needs time to read something.
 - **Wait on conditions, not fixed sleeps.** Wait for the state you need (`await locator.waitFor()`, `page.waitForResponse(...)`, `page.waitForURL(...)`) instead of `qa.pause()` or `page.waitForTimeout()`. When something genuinely takes a while, such as a save or an import, call `qa.step('Waiting for the export to finish')` first, so the viewer knows why nothing is moving.
+
+### Splitting into several videos
+
+One video is the default and usually right. Split only when a single one would run past about 3 minutes, or when the scenarios cover unrelated parts of the app (say a settings page and a separate export flow).
+
+- Record one video per area or time slice, each with its own `startRecording({ name: 'pr<PR>-qa-walkthrough-<area>' })`, intro card, summary and `finish()`. Use a short lowercase `<area>`, e.g. `settings`, `export`. Run them one after another from the same `record.mjs`, each from a fresh `startRecording`.
+- Scenario numbers continue across the videos (1–5 in the first, 6–9 in the second), and every video gets the same `total`, so "Scenario 6 of 9" is right and stills never collide.
+- Each `finish()` writes its own `<name>.chapters.json`, and chapter times are relative to that video.
+- Keep each file under 10 MB. Splitting also means less re-encoding.
 
 ### Real writes must not be sent twice
 
@@ -132,12 +141,12 @@ The replay repeats every request your testing sent. A read is harmless. A write 
 ## Review the video
 
 ```bash
-ffprobe -v error -show_entries format=duration -of csv=p=0 "<run dir>/video/pr<PR>-qa-walkthrough.mp4"
+ffprobe -v error -show_entries format=duration -of csv=p=0 "<run dir>/video/pr<PR>-qa-walkthrough.mp4"   # once per video
 ls -l "<run dir>/video/"
 ```
 
 - Look at every still in `video/stills/`: each one should show the evidence boxed and the result line readable.
-- Extract a frame a second after each chapter starts (times in `chapters.json`), plus the first and last frames, and look at them:
+- Extract a frame a second after each chapter starts (times in that video's `<name>.chapters.json`), plus the first and last frames, and look at them:
   ```bash
   ffmpeg -v error -y -ss <seconds> -i <video> -frames:v 1 "<run dir>/video/frames/<n>.png"
   ```
@@ -170,14 +179,15 @@ Tested #<PR> head `<short sha>` on <environment>. Mocked states used Playwright 
 <Optional short closing lines: what's covered by automated tests, anything skipped and why, environment notes a reviewer needs.>
 ```
 
-- `Time` is the chapter start from `chapters.json`, as `m:ss`.
+- `Time` is the chapter start from the video's `<name>.chapters.json`, as `m:ss`.
 - Results: ✅ pass, ❌ fail, ⚠️ env, ⏭️ skipped. Add "(mocked)" to the scenario's title cell when it used a mock.
 - The placeholder is exactly `[upload pr<PR>-qa-walkthrough.mp4]`, on its own line, and it names the file in `video/`.
+- **Several videos:** one placeholder per video, each named `[upload pr<PR>-qa-walkthrough-<area>.mp4]` and followed by its own `Time | Scenario | Result` table, so times are relative to that video. Scenario numbers continue across the tables. Put a short line above each placeholder saying what that video covers, e.g. "Settings page (scenarios 1–5):". Closing lines and failure sentences go after the last table.
 
 ## Outputs in video mode
 
 All in the run directory:
-- `video/pr<PR>-qa-walkthrough.mp4`, `video/chapters.json`, `video/stills/`, `video/replay-notes.md`, and `video/record.mjs` (so a later run can re-record it)
+- `video/pr<PR>-qa-walkthrough.mp4` and `video/pr<PR>-qa-walkthrough.chapters.json` (one pair per video, named `-<area>` when split), `video/stills/`, `video/replay-notes.md`, and `video/record.mjs` (so a later run can re-record it)
 - `qa-comment.md` in the shape above
 - `results.md`, in the format of `results-format.md`, with the video-mode changes listed there: stills instead of screenshot names, and each scenario's chapter time
 - no `session/` directory: it's deleted after recording
