@@ -74,7 +74,7 @@ Browse the [`skills/`](./skills) tree to pick a folder or a specific skill path.
 
 If a skill is in this repo, it is:
 - ✅ Vetted
-- ✅ Reviewed by domain owners
+- ✅ Validated with evals
 - ✅ Maintained
 - ✅ Safe to recommend broadly
 
@@ -116,7 +116,7 @@ Do NOT add:
 
 ## How to contribute
 
-All contributions go through pull requests and must meet the standards in [`CONTRIBUTING.md`](./CONTRIBUTING.md).
+All contributions go through pull requests and must include evals. Contributors may merge their own PR once CI is clean; human review is optional. See [`CONTRIBUTING.md`](./CONTRIBUTING.md) for the full process, required CI checks, and security gates.
 
 ---
 
@@ -131,12 +131,12 @@ Run `pnpm test:pack` to build the tarball and check it. The check fails if the t
 ## Governance
 
 This repository uses **lightweight but intentional governance**:
-- Domain-based ownership
-- PR reviews for all changes
+- Domain-based ownership (advisory `CODEOWNERS`, optional human review)
+- Evals required for every change and clean CI before self-merge
 - Clear promotion criteria
 - Ongoing maintenance expectations
 
-See [`CONTRIBUTING.md`](./CONTRIBUTING.md) for contribution requirements, review criteria, ownership expectations, and removal guidance.
+See [`CONTRIBUTING.md`](./CONTRIBUTING.md) for contribution requirements, eval expectations, CI checks, security gates, ownership expectations, and removal guidance.
 
 ---
 
@@ -146,8 +146,8 @@ Skills typically follow this path:
 
 Experiment (elsewhere)
 → Proven useful
-→ Submitted here
-→ Reviewed + approved
+→ Submitted here with evals
+→ Clean CI (optional review) + merged
 → Recommended
 
 
