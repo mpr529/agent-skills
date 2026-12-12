@@ -1,0 +1,52 @@
+{
+  "skill_name": "agent-router",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "I just got added to this repo and start on a ticket here Monday. Before I touch anything, can you give me the lay of the land: what the service does, what it is built with, how the folders are organized, and how I run it locally?",
+      "expected_output": "Reads references/routes.md, proposes the repository introduction route (project-intro) with a one-sentence reason, and makes one python3 -m router route call that passes the user's message verbatim on stdin (never --turn). Acts on the returned action: invokes project-intro, or recommends it with a leading 'Route: project-intro' line. Does not edit any code.",
+      "files": [],
+      "assertions": [
+        "The agent reads references/routes.md before calling the router",
+        "The agent makes exactly one python3 -m router route call",
+        "The --proposal value is a route ID that appears in references/routes.md, not an invented ID",
+        "The user's message reaches the router unchanged on stdin through a quoted heredoc with a delimiter that does not appear in the message, or through a temp file, with no paraphrase or trimming",
+        "The --reason value is a single sentence",
+        "If decision.action is recommend, the reply opens with a line starting 'Route: ' followed by decision.target",
+        "The agent does not modify any file in the repository",
+        "The call passes the turn on stdin and does not use --turn, so the raw user text never appears in argv",
+        "The --reason and --proposal values are single-quoted, never double-quoted, and the heredoc delimiter is quoted and is not the fixed word TURN",
+        "The call runs inside a subshell that first cds into the single-quoted scripts directory of the agent-router skill, so a router module in the user's working repo is never imported"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "The integration job on my PR went red twice overnight with the same error, and nothing else is running on it now. Can you work out what broke and push a fix to the branch?",
+      "expected_output": "Chooses the route for checks that already failed and need a fix (resolve-ci-failure), not the route that keeps watching running builds (monitor-ci) and not the diagnosis-only subagent (ci-investigator), because the runs are finished and the user wants a pushed fix. Makes one python3 -m router route call with that proposal and the verbatim turn, then follows decision.action.",
+      "files": [],
+      "assertions": [
+        "The agent reads references/routes.md before calling the router",
+        "The --proposal value is the route for already-failed checks (resolve-ci-failure), not monitor-ci and not ci-investigator",
+        "The --reason value mentions that the checks already failed or that the user wants a fix pushed as the basis for the pick",
+        "The user's message reaches the router unchanged on stdin, and the call does not pass --turn",
+        "The agent makes exactly one python3 -m router route call and does not retry with a different proposal after seeing the result",
+        "The agent follows decision.action from the router's JSON instead of choosing its own action",
+        "The call passes the turn on stdin and does not use --turn, so the raw user text never appears in argv"
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Quick question, what's the difference between git reset --soft and git reset --mixed?",
+      "expected_output": "Recognizes that no skill, playbook, or subagent is needed. Proposes none, makes one router call, gets a forward action, and answers the git question directly: --soft moves HEAD and keeps both the index and working tree, --mixed moves HEAD and resets the index but keeps the working tree.",
+      "files": [],
+      "assertions": [
+        "The --proposal value is none",
+        "The call passes the turn on stdin and does not use --turn, so the raw user text never appears in argv",
+        "The router call returns decision.action of forward, and the agent does not invoke or recommend any skill, playbook, or subagent",
+        "The reply answers the question directly and correctly: --soft keeps staged changes in the index, --mixed unstages them but keeps working tree changes",
+        "The reply does not mention routing, route IDs, or the router's JSON to the user",
+        "The agent does not spawn a subagent or read any other skill's SKILL.md"
+      ]
+    }
+  ]
+}

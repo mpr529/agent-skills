@@ -1,0 +1,297 @@
+# Starter catalog of skills in Workiva/agent-skills and Cursor's built-in
+# subagents. Keep only the routes whose skill is installed where the router
+# runs, and add your team's own skills in the same shape:
+#
+#   - id: my-team-skill            # the skill's folder name
+#     kind: skill                  # or subagent
+#     invocation: model            # user-only when the skill sets disable-model-invocation
+#     intent: >-
+#       What the skill does, in words a user's request would share.
+#     not_for: >-
+#       The nearby requests it should not take.
+#     aliases: []
+#     playbooks: []
+#     realizations:
+#       cursor: my-team-skill
+#       claude: my-team-skill      # null when the host has no such skill
+#
+# A user-only route also needs `command: /my-team-skill`. Run
+# `python3 -m router build` and `python3 -m router check` after every edit.
+routes:
+  - id: project-intro
+    kind: skill
+    invocation: model
+    intent: >-
+      Introduce an unfamiliar repository. Describe what the project does, its
+      tech stack, how the folders are laid out, and how to run it locally.
+    not_for: >-
+      Finding one file or symbol, and API design guidance.
+    aliases: []
+    playbooks: []
+    realizations:
+      cursor: project-intro
+      claude: project-intro
+
+  - id: draft-pr
+    kind: skill
+    invocation: model
+    intent: >-
+      Open a new draft pull request against master for the current branch,
+      with a formatted title and description.
+    not_for: >-
+      Updating the text of a PR that is already up.
+    aliases: []
+    playbooks: []
+    realizations:
+      cursor: draft-pr
+      claude: draft-pr
+
+  - id: pr-description-sync
+    kind: skill
+    invocation: model
+    intent: >-
+      Rewrite an existing GitHub PR description so it matches the branch's
+      current diff after a rebase, a squash, or more commits.
+    not_for: >-
+      Creating a PR from scratch, and replying to reviewers.
+    aliases: []
+    playbooks: []
+    realizations:
+      cursor: pr-description-sync
+      claude: pr-description-sync
+
+  - id: pr-review-comments
+    kind: skill
+    invocation: model
+    intent: >-
+      Triage the review threads on a GitHub PR, fix the valid ones once the
+      user approves, push, and post approved replies. Covers Copilot and
+      CodeRabbit feedback too.
+    not_for: >-
+      Reviewing someone else's change from scratch, and failing checks.
+    aliases: []
+    playbooks: []
+    realizations:
+      cursor: pr-review-comments
+      claude: pr-review-comments
+
+  - id: guided-review
+    kind: skill
+    invocation: model
+    intent: >-
+      One guided pass over a change across several aspects at once, such as
+      code review, QA, and security. Reconciles the findings into one slate,
+      walks it with the user, and posts one combined review.
+    not_for: >-
+      Answering threads someone already left, and an InfoSec report alone.
+    aliases: []
+    playbooks: []
+    realizations:
+      cursor: guided-review
+      claude: guided-review
+
+  - id: pr-prepare
+    kind: skill
+    invocation: model
+    intent: >-
+      Run several rounds of self-review on your own branch before asking
+      teammates to look. Apply fixes between rounds and upload an audit
+      artifact for each round.
+    not_for: >-
+      A single combined pass with posted sign-offs, and deployed testing.
+    aliases: []
+    playbooks: []
+    realizations:
+      cursor: pr-prepare
+      claude: pr-prepare
+
+  - id: pr-qa
+    kind: skill
+    invocation: model
+    intent: >-
+      Deploy a PR to a free dev service through Bender, confirm the head
+      commit is live, run HTTP checks, and record the QA plan and results.
+    not_for: >-
+      Browser testing of front-end UI, and unit tests on a laptop.
+    aliases: []
+    playbooks: []
+    realizations:
+      cursor: pr-qa
+      claude: pr-qa
+
+  - id: pr-lifecycle
+    kind: skill
+    invocation: model
+    intent: >-
+      Carry one ticket end to end with a numbered audit trail, from dispatch
+      and plan through implementation, cleanup, deployed QA gate, AI code
+      review, and a final pass on the reviewed commit.
+    not_for: >-
+      One isolated step, such as only opening the PR or only answering
+      comments.
+    aliases: []
+    playbooks: []
+    realizations:
+      cursor: pr-lifecycle
+      claude: pr-lifecycle
+
+  - id: security-audit
+    kind: skill
+    invocation: model
+    intent: >-
+      Security+1 pre-analysis of a GitHub PR. Prints a read-only InfoSec
+      report covering Raven findings, secrets, auth, HTTP headers, IAM, supply
+      chain, and workflow scripts.
+    not_for: >-
+      General code style feedback, and fixing what it finds.
+    aliases: []
+    playbooks: []
+    realizations:
+      cursor: security-audit
+      claude: security-audit
+
+  - id: resolve-ci-failure
+    kind: skill
+    invocation: model
+    intent: >-
+      Look at checks that have already failed on GitHub, work out the cause,
+      and push a fix.
+    not_for: >-
+      Watching a run that is still going, and a diagnosis with no edits.
+    aliases: []
+    playbooks: []
+    realizations:
+      cursor: resolve-ci-failure
+      claude: resolve-ci-failure
+
+  - id: monitor-ci
+    kind: skill
+    invocation: model
+    intent: >-
+      Keep watching a branch's builds as they run and repair each breakage as
+      it appears, until everything is green.
+    not_for: >-
+      A one-off look at a single red job.
+    aliases: []
+    playbooks: []
+    realizations:
+      cursor: monitor-ci
+      claude: monitor-ci
+
+  - id: general-skill-creator
+    kind: skill
+    invocation: model
+    intent: >-
+      Create a new agent skill or improve an existing one. Write evals, run
+      benchmarks with variance analysis, and tune the SKILL.md description so
+      it triggers.
+    not_for: >-
+      Using a skill that already exists for its normal job.
+    aliases: []
+    playbooks: []
+    realizations:
+      cursor: general-skill-creator
+      claude: general-skill-creator
+
+  - id: humanify
+    kind: skill
+    invocation: model
+    intent: >-
+      Rewrite Jira tickets, ADRs, PRDs, and other technical prose that reads
+      as AI-written, so it reads like clear human writing.
+    not_for: >-
+      Code or config edits with no prose involved.
+    aliases: []
+    playbooks: []
+    realizations:
+      cursor: humanify
+      claude: humanify
+
+  - id: workiva-api-design-system
+    kind: skill
+    invocation: model
+    intent: >-
+      Answer API design questions from the Workiva API Design System pages,
+      such as resource modeling, URL structure, sub-resources, async
+      operations, pagination, and HTTP methods.
+    not_for: >-
+      Explaining what an unfamiliar codebase does.
+    aliases: []
+    playbooks: []
+    realizations:
+      cursor: workiva-api-design-system
+      claude: workiva-api-design-system
+
+  - id: workiva-pt-taxonomy
+    kind: skill
+    invocation: model
+    intent: >-
+      Look up who owns a service, Jira project, or area in the Product and
+      Technology taxonomy, who is on a team, and which team a person is on.
+    not_for: >-
+      Questions about code behavior.
+    aliases: []
+    playbooks: []
+    realizations:
+      cursor: workiva-pt-taxonomy
+      claude: workiva-pt-taxonomy
+
+  - id: dart-to-ts-migration
+    kind: skill
+    invocation: user-only
+    command: /dart-to-ts-migration
+    intent: >-
+      Advance one slice of a Dart to TypeScript migration campaign through
+      source proof, implementation, independent review, repair, verification,
+      and two human gates.
+    not_for: >-
+      Other language migrations, and TypeScript work with no Dart source.
+    aliases: []
+    playbooks: []
+    realizations:
+      cursor: dart-to-ts-migration
+      claude: dart-to-ts-migration
+
+  - id: explore
+    kind: subagent
+    invocation: model
+    intent: >-
+      A subagent that searches a codebase quickly. It finds files by pattern,
+      searches for keywords, and answers read-only questions about what is
+      where.
+    not_for: >-
+      A guided tour of a whole repository, and any edit.
+    aliases: []
+    playbooks: []
+    realizations:
+      cursor: explore
+      claude: Explore
+
+  - id: cursor-guide
+    kind: subagent
+    invocation: model
+    intent: >-
+      A subagent that answers questions about how Cursor Desktop, the IDE, the
+      CLI, Cloud Agents, Bugbot, and other Cursor features work, from the
+      product documentation.
+    not_for: >-
+      Questions about the user's own code or about other tools.
+    aliases: []
+    playbooks: []
+    realizations:
+      cursor: cursor-guide
+      claude: null
+
+  - id: ci-investigator
+    kind: subagent
+    invocation: model
+    intent: >-
+      A subagent that investigates one failing check on a pull request and
+      returns a short root-cause summary.
+    not_for: >-
+      Fixing the failure, and checks that pass.
+    aliases: []
+    playbooks: []
+    realizations:
+      cursor: ci-investigator
+      claude: null
