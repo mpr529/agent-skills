@@ -104,6 +104,7 @@ Security findings are hard stops, not checkboxes to work around:
 
 - **`scan` (Skill Security Scan):** A critical or high finding is a security gate. Stop and ask for a human security review.
 - **`semgrep`:** If `semgrep` fails, stop and ask for a human security review before merging.
+- **Code scanning alerts:** If an open code scanning alert affects a file you changed, stop and ask for a human security review before merging.
 
 Never remove, rename, or weaken flagged code to get past a security gate.
 
