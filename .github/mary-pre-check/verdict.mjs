@@ -29,6 +29,17 @@ export async function judgeReply(reply, expected, github) {
   return { ...judged, outcome: judged.ok ? "pass" : "fail" };
 }
 
+export function verdictLog(judged) {
+  if (judged.verdict && !judged.withhold) {
+    return JSON.stringify({
+      outcome: judged.ok ? "pass" : "fail",
+      reason: judged.reason,
+      max_severity: judged.verdict.max_severity,
+    });
+  }
+  return JSON.stringify({ reason: judged.reason });
+}
+
 export function verdictDocument(judged, gateFilesChanged) {
   if (judged.withhold || !judged.verdict) {
     return {
@@ -85,8 +96,7 @@ async function main() {
   const judged = await judgeReply(reply, expected, github);
   const document = verdictDocument(judged, process.env.MARY_GATE_FILES === "true");
   fs.writeFileSync(process.env.MARY_VERDICT_OUT ?? path.join(HERE, "verdict.json"), `${JSON.stringify(document)}\n`, { mode: 0o600 });
-  if (judged.verdict && !judged.withhold) process.stdout.write(`${JSON.stringify(judged.verdict)}\n`);
-  else process.stdout.write(`${JSON.stringify({ reason: judged.reason })}\n`);
+  process.stdout.write(`${verdictLog(judged)}\n`);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

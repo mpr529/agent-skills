@@ -16,5 +16,4 @@ if (!dest) {
   const lockText = fs.readFileSync(lockPath);
   fs.writeFileSync(path.join(dest, "pnpm-lock.yaml"), lockText, { mode: 0o600 });
   fs.writeFileSync(path.join(dest, "lockfile-integrity.txt"), integrityManifest(lockText.toString("utf8")), { mode: 0o600 });
-  fs.copyFileSync(path.join(HERE, "tree-digest-exclude.txt"), path.join(dest, "tree-digest-exclude.txt"));
 }

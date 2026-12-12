@@ -151,6 +151,7 @@ describe("ask invocation", () => {
     assert.equal(entry.includes(`${path.sep}.bin${path.sep}`), false);
     const args = createArgs(entry, "message.json");
     assert.equal(args[0], entry);
+    assert.ok(args.includes("--prod"));
     assert.ok(args.includes("--messages-file"));
     assert.equal(args.includes("--message"), false);
     assert.deepEqual(eventsArgs(entry, "ses_1").slice(0, 4), [entry, "session", "get", "ses_1"]);

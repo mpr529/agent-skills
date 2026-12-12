@@ -54,6 +54,7 @@ export function createArgs(entry, messageFile) {
     entry,
     "session",
     "create",
+    "--prod",
     "--slug",
     SLUG,
     "--team",
@@ -141,7 +142,7 @@ async function main() {
     pr: process.env.MARY_PR === "none" || process.env.MARY_PR === "" ? null : Number(process.env.MARY_PR),
     baseSha: process.env.MARY_BASE_SHA,
     headSha: process.env.MARY_HEAD_SHA,
-    root: HERE,
+    root: process.env.MARY_PACKAGE_ROOT || HERE,
   });
   if (!result.ok) {
     if (process.env.MARY_STATUS_FILE) fs.writeFileSync(process.env.MARY_STATUS_FILE, `${result.reason}\n`, { mode: 0o600 });

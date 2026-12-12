@@ -54,11 +54,10 @@ describe("static workflow checks", () => {
     assert.equal(job.includes("checks:"), false);
   });
 
-  it("report has only checks write, every job has runs-on, and ask is ubuntu-24.04", () => {
+  it("report can check out a private repo, every job has runs-on, and ask is ubuntu-24.04", () => {
     const report = trusted.slice(trusted.indexOf("  report:"));
-    assert.match(report, /permissions:\n\s+checks: write\n/);
+    assert.match(report, /permissions:\n\s+contents: read\n\s+checks: write\n/);
     assert.equal(report.includes("id-token:"), false);
-    assert.equal(report.includes("contents:"), false);
     for (const job of ["collect", "install", "ask", "report"]) {
       const start = trusted.indexOf(`\n  ${job}:`);
       const next = trusted.slice(start + 1).search(/\n  [a-z]/);
@@ -131,5 +130,37 @@ describe("static workflow checks", () => {
     const checkouts = [...trusted.matchAll(/uses: actions\/checkout@([0-9a-f]{40})[\s\S]*?persist-credentials: false/g)];
     assert.ok(checkouts.length >= 4);
     assert.equal(trusted.includes("ref: ${{ github.sha }}"), true);
+  });
+
+  it("ask has no pnpm setup, no pnpm invocation, and no registry access", () => {
+    const ask = trusted.slice(trusted.indexOf("  ask:"), trusted.indexOf("  report:"));
+    assert.equal(ask.includes("pnpm/action-setup"), false);
+    assert.equal(ask.includes("registry.npmjs.org"), false);
+    assert.equal(ask.includes("registry:"), false);
+    for (const use of ask.match(/uses:\s*\S+/g) ?? []) assert.equal(use.includes("pnpm"), false);
+    for (const block of runBlocks(ask)) {
+      assert.equal(/\bpnpm\b/.test(block), false, block);
+      assert.equal(block.includes("registry.npmjs.org"), false, block);
+    }
+    assert.ok(ask.indexOf("bind-tree.mjs") < ask.indexOf("- name: Ask Mary"));
+    assert.ok(ask.indexOf("--extract \"$ARCHIVE\"") < ask.indexOf("bind-tree.mjs"));
+  });
+
+  it("puts GITHUB_TOKEN only on Decide, Validate the verdict, and Post the check", () => {
+    assert.equal(trusted.split("GITHUB_TOKEN").length - 1, 3);
+    const ask = trusted.slice(trusted.indexOf("  ask:"), trusted.indexOf("  report:"));
+    const beforeSteps = ask.slice(0, ask.indexOf("\n    steps:"));
+    assert.equal(beforeSteps.includes("GITHUB_TOKEN"), false);
+    const token = "GITHUB_TOKEN: ${{ github.token }}";
+    const step = (yaml, name) => {
+      const start = yaml.indexOf(`- name: ${name}`);
+      const rest = yaml.slice(start + 1);
+      const next = rest.search(/\n {6}- name: |\n {2}[a-z]/);
+      return yaml.slice(start, next === -1 ? undefined : start + 1 + next);
+    };
+    assert.equal(step(trusted, "Decide whether to call Mary").includes(token), true);
+    assert.equal(step(ask, "Ask Mary").includes("GITHUB_TOKEN"), false);
+    assert.equal(step(ask, "Validate the verdict").includes(token), true);
+    assert.equal(step(trusted, "Post the check").includes(token), true);
   });
 });

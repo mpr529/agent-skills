@@ -26,7 +26,7 @@ const REQUIRED_SCRIPTS = [
   "verdict.mjs",
   "escape.mjs",
   "report.mjs",
-  "tree-digest.mjs",
+  "bind-tree.mjs",
   "verify-tarballs.mjs",
   "check-sdk.mjs",
 ];
@@ -260,7 +260,6 @@ async function main() {
     { github: githubFetch({ token: process.env.GITHUB_TOKEN ?? "", repo: repository }), root: HERE },
   );
   writeCollectOutputs(toOutputs(result));
-  if (result.reason === "fork_pr") process.exitCode = 1;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

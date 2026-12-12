@@ -90,6 +90,11 @@ export function githubFetch({ token, repo, fetchImpl = globalThis.fetch }) {
       const page = await paginate(`${root}/actions/runs/${runId}/jobs?per_page=100`, token, fetchImpl);
       return { jobs: page.items, complete: page.complete };
     },
+    async getWorkflowRun(id) {
+      const response = await request(`${root}/actions/runs/${id}`, token, fetchImpl);
+      const body = await response.json();
+      return { id: body.id, path: body.path ?? "" };
+    },
     async listCheckRuns(sha) {
       const response = await request(`${root}/commits/${sha}/check-runs?per_page=100`, token, fetchImpl);
       const body = await response.json();

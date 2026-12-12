@@ -28,6 +28,10 @@ export function releaseExit({ ok, mode }) {
   return { exitCode: 1, warn: false };
 }
 
+export function failureExit(mode) {
+  return releaseExit({ ok: false, mode });
+}
+
 async function main() {
   const sha = process.env.TAGGED_SHA ?? "";
   const workflowText = fs.readFileSync(path.join(HERE, "../workflows/mary-pre-check.yml"), "utf8");
@@ -66,6 +70,17 @@ async function main() {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   main().catch(() => {
-    process.exitCode = 1;
+    let mode = "enforce";
+    try {
+      const read = readMode(fs.readFileSync(path.join(HERE, "../workflows/mary-pre-check.yml"), "utf8"));
+      mode = read === "shadow" ? "shadow" : "enforce";
+    } catch {
+      mode = "enforce";
+    }
+    const decision = failureExit(mode);
+    if (decision.warn) {
+      process.stdout.write("::warning::Mary pre-check release block would fail (api_error)\n");
+    }
+    process.exitCode = decision.exitCode;
   });
 }

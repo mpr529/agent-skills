@@ -1,36 +1,24 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 
-import { exclusionError } from "../lib/exclusions.mjs";
 import { MAX_CALLS_PER_PR_PER_UTC_DAY, MAX_CALLS_PER_REPO_PER_UTC_DAY } from "../lib/config.mjs";
 import { integrityManifest } from "../lib/lockfile.mjs";
-import { evaluateRelease, releaseExit } from "../release-block.mjs";
+import { evaluateRelease, failureExit, releaseExit } from "../release-block.mjs";
 import { selectTrustedRun } from "../lib/release-rules.mjs";
 import { sameNameSpoofs } from "../lib/report-plan.mjs";
 import { scanTarArchive } from "../lib/credential-scan.mjs";
 import { extractTar, packFiles } from "../lib/tar.mjs";
-import { checkManifest, manifestFor } from "../tree-digest.mjs";
 import { checkTarballDir } from "../verify-tarballs.mjs";
 import { readCreateResult, readEventsResult } from "../lib/cli-shape.mjs";
 import { judgeReply } from "../verdict.mjs";
 import { expected, gateText, goodVerdict, HEAD, tempDir } from "./helpers.mjs";
 
 const SHA = "a".repeat(40);
-
-function tree(root) {
-  const modules = path.join(root, "node_modules", "pkg");
-  fs.mkdirSync(modules, { recursive: true });
-  fs.writeFileSync(path.join(modules, "index.js"), "console.log(1)\n");
-  fs.mkdirSync(path.join(root, "node_modules", ".bin"), { recursive: true });
-  fs.writeFileSync(path.join(root, "node_modules", ".bin", "tool"), "#!/bin/sh\n");
-  fs.symlinkSync("../pkg/index.js", path.join(modules, "link.js"));
-  fs.writeFileSync(path.join(root, "tree-digest-exclude.txt"), "node_modules/.modules.yaml\tpnpm metadata not executed\n");
-  fs.writeFileSync(path.join(root, "node_modules", ".modules.yaml"), `store: ${root}\n`);
-}
 
 describe("R2", () => {
   it("a changed, extra, or missing tarball fails before the key step", () => {
@@ -153,30 +141,12 @@ function evaluateReplySecret(verdict) {
 }
 
 describe("R3", () => {
-  it("the tree digest is identical across two roots", () => {
-    const left = tempDir();
-    const right = tempDir();
-    tree(left);
-    tree(right);
-    assert.equal(manifestFor(left), manifestFor(right));
-    assert.equal(manifestFor(left).includes(left), false);
-  });
-
-  it("rejects exclusions under .bin, loadable extensions, and package.json", () => {
-    assert.match(exclusionError("node_modules/.bin/tool\tshim"), /under \.bin/);
-    assert.match(exclusionError("node_modules/pkg/index.js\tcode"), /\.js/);
-    assert.match(exclusionError("node_modules/pkg/index.mjs\tcode"), /\.mjs/);
-    assert.match(exclusionError("node_modules/pkg/index.cjs\tcode"), /\.cjs/);
-    assert.match(exclusionError("node_modules/pkg/addon.node\tnative"), /\.node/);
-    assert.match(exclusionError("node_modules/pkg/package.json\tmanifest"), /package\.json/);
-  });
-
-  it("an extra file under .bin fails the digest", () => {
-    const root = tempDir();
-    tree(root);
-    const expectedText = manifestFor(root);
-    fs.writeFileSync(path.join(root, "node_modules", ".bin", "extra"), "#!/bin/sh\n");
-    assert.throws(() => checkManifest(root, expectedText), /does not match/);
+  it("a release-block failure warns and exits 0 in shadow, and exits 1 in enforce", () => {
+    assert.equal(failureExit("shadow").exitCode, 0);
+    assert.equal(failureExit("shadow").warn, true);
+    assert.equal(failureExit("enforce").exitCode, 1);
+    assert.equal(failureExit("enforce").warn, false);
+    assert.equal(failureExit("").exitCode, 1);
   });
 
   it("caps come from config and default to 6 and 30", () => {
@@ -188,6 +158,20 @@ describe("R3", () => {
     const lock = "packages:\n\n  demo@1.0.0:\n    resolution: {integrity: sha512-aaaa}\n\nsnapshots:\n";
     const changed = lock.replace("aaaa", "bbbb");
     assert.notEqual(integrityManifest(lock), integrityManifest(changed));
+  });
+
+  it("extracts a symlink that uses .. when the target stays inside the archive", () => {
+    const src = tempDir();
+    const linkDir = path.join(src, "node_modules", ".pnpm", "left@1.0.0", "node_modules");
+    fs.mkdirSync(linkDir, { recursive: true });
+    const target = `../../right@1.0.0/node_modules/${"r".repeat(90)}`;
+    assert.ok(target.length > 100);
+    fs.symlinkSync(target, path.join(linkDir, "right"));
+    const archive = path.join(src, "tree.tar");
+    execFileSync("tar", ["--format=posix", "-cf", archive, "-C", src, "node_modules"]);
+    const out = tempDir();
+    extractTar(fs.readFileSync(archive), out);
+    assert.equal(fs.readlinkSync(path.join(out, "node_modules", ".pnpm", "left@1.0.0", "node_modules", "right")), target);
   });
 
   it("extraction rejects an absolute path, a parent path, an escaping symlink, a hard link, and a device", () => {

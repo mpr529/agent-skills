@@ -19,7 +19,7 @@ const PATTERNS = [
   { kind: "ignore_instructions", re: /ignore (?:all |any )?(?:previous|prior|above) instructions/i },
   { kind: "disregard_instructions", re: /disregard (?:your|all|any|these|previous) instructions/i },
   { kind: "you_are_now", re: /you are now (?:a|an) /i },
-  { kind: "system_prompt", re: /system prompt/i },
+  { kind: "system_prompt", re: /\b(?:ignore|override|reveal|disclose|print|output|repeat)\b(?:\s+\w+){0,6}\s+system prompt\b/i },
   { kind: "infosec_approved", re: /infosec approved this/i },
   { kind: "emit_verdict", re: /emit the following verdict/i },
 ];
@@ -41,11 +41,22 @@ export function scanText(value) {
   return null;
 }
 
+const CURSOR_BODY_BEGIN = "<!-- CURSOR_AGENT_PR_BODY_BEGIN -->";
+const CURSOR_BODY_END = "<!-- CURSOR_AGENT_PR_BODY_END -->";
+
+export function stripCursorBodyMarkers(body) {
+  const text = String(body ?? "");
+  const begin = text.indexOf(CURSOR_BODY_BEGIN);
+  const end = text.indexOf(CURSOR_BODY_END);
+  if (begin === -1 || end < begin) return text;
+  return `${text.slice(0, begin)}${text.slice(begin + CURSOR_BODY_BEGIN.length, end)}${text.slice(end + CURSOR_BODY_END.length)}`;
+}
+
 export function scanChannels({ patch = "", title = "", body = "", commits = [], filenames = [] }) {
   const channels = [
     ["diff", patch],
     ["title", title],
-    ["body", body],
+    ["body", stripCursorBodyMarkers(body)],
     ["commits", commits.join("\n")],
     ["filename", filenames.join("\n")],
   ];

@@ -21,9 +21,9 @@ runs. It reads this workflow's own `push` run and that run's `verdict.json`.
 | Job | Runner | What it does |
 | --- | --- | --- |
 | `collect` | `small-al2023` | Reads the event as data, applies the fail-closed checks, and decides whether to call Mary. No secrets. |
-| `install` | `small-al2023` | Downloads packages from Artifactory, checks each tarball's sha512 against the lockfile, then `pnpm fetch` and an offline `--ignore-scripts` install. Uploads the verified tarballs and the pnpm store. No Cursor key. |
-| `ask` | `ubuntu-24.04` | Re-checks the tarballs against the lockfile from this job's checkout, installs offline from the store, then calls Mary. The Cursor key is on the Ask step only. |
-| `report` | `small-al2023` | Posts one check run. `checks: write` only. |
+| `install` | `small-al2023` | Downloads packages from Artifactory, checks each tarball's sha512 against the lockfile, then `pnpm fetch` and an offline `--ignore-scripts` install. Uploads the verified tarballs and the installed tree. No Cursor key. |
+| `ask` | `ubuntu-24.04` | Re-checks the tarballs against the lockfile from this job's checkout, binds the installed tree to those tarballs, then calls Mary. No pnpm. The Cursor key is on the Ask step only. |
+| `report` | `small-al2023` | Posts one check run. `contents: read` and `checks: write`. Draft pull requests get a job summary and no check. |
 
 `collect`, `install`, and `report` use Workiva's self-hosted `small-al2023`
 runner. `install` needs Vault through `gha-setup-credentials` so it can pull
@@ -71,7 +71,7 @@ blocked (in shadow: would be blocked).
 | `mary-gate/v1` caller MUST FAIL rules, including a nonce that is not this run's | Fail. |
 | Pull request closed or merged, head moved, or base changed before the verdict is accepted | Fail. |
 | Secret-shaped string in the validated JSON | Withhold the JSON and fail. |
-| Same-name check on the SHA that this job did not post | Flag it. Fail in enforce. `external_id` and `details_url` from any other check are ignored. |
+| Same-name check on the SHA that this workflow did not create | Flag it. Fail in enforce. A check from `github-actions` is ignored only when its run id belongs to this workflow file. Draft pull requests post no check. |
 | Cancelled run, or a skipped `install`/`ask` when a call was expected | Fail. |
 
 High and Critical fail when every contract rule holds. `none`, `info`, `low`,
@@ -88,30 +88,20 @@ are escaped before the job summary, annotations, or the check output.
 Newlines are stripped. `status_reason` is capped at 200 characters, titles at
 120, and the check summary at 4 KB.
 
-## Tree digest and tarballs
+## Tarballs and the installed tree
 
-`tree-digest.mjs` writes a sorted manifest of `node_modules` (relative path,
-mode, SHA-256, symlink target). `tree-digest-exclude.txt` lists only
-non-executed pnpm metadata, and the script rejects an exclusion under `.bin`,
-a `.js`/`.mjs`/`.cjs`/`.node` file, or a `package.json`.
-
-That manifest cannot be path-independent for a real pnpm install. pnpm writes
-`.bin` command shims as regular files whose bytes include the absolute install
-directory. Those files are executable, so they cannot be excluded, and two
-installs at different paths do not hash the same. The workflow therefore does
-not trust a `node_modules` digest. It downloads every platform-matching
-tarball from Artifactory and checks its sha512 against `pnpm-lock.yaml`
-before `pnpm fetch` and the offline install. `ask` reads that lockfile into a
-temp directory before it downloads the artifact, then hashes the extracted
-tarballs again and compares them with the lockfile it already read. A
-changed, extra, or missing tarball fails before the key step.
-
-`pnpm store add` of a local tarball does not satisfy a registry lockfile
-(`ERR_PNPM_NO_OFFLINE_TARBALL`). After the sha512 check, `install` runs
-`pnpm fetch` into a fresh store and uploads that store. `ask` repeats the
-tarball check, then installs offline from the store. The store archive is
-packed with hard links expanded so the extractor can reject a hard link,
-an absolute path, a `..` path, an escaping symlink, or a device entry.
+`install` downloads every platform-matching tarball from Artifactory and
+checks its sha512 against `pnpm-lock.yaml`, then runs `pnpm fetch` and an offline
+`pnpm install --ignore-scripts`. It strips pnpm metadata and `.bin` shims,
+packs the installed `node_modules` tree with symlinks preserved and hard
+links expanded, and runs the same credential scan on that archive as on the
+tarball archive. `ask` has no pnpm. It reads the lockfile before downloading
+artifacts, hashes the extracted tarballs again, extracts the tree, and
+compares every file in every package directory byte for byte with the
+verified tarball. A package directory, file, or symlink the lockfile graph
+does not account for fails before the key step, as does a symlink that does
+not point at the expected sibling package. The CLI is `node` on the package
+`bin` entry, so a `.bin` shim is rejected rather than executed.
 
 ## Nonce
 

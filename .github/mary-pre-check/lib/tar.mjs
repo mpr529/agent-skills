@@ -94,6 +94,7 @@ export function listEntries(buf) {
   let offset = 0;
   let pax = {};
   let longName = "";
+  let longLink = "";
   while (offset + BLOCK <= buf.length) {
     const header = parseHeader(buf.subarray(offset, offset + BLOCK));
     offset += BLOCK;
@@ -110,11 +111,16 @@ export function listEntries(buf) {
       longName = data.toString("utf8").replace(/\0.*/, "");
       continue;
     }
+    if (header.typeflag === "K") {
+      longLink = data.toString("utf8").replace(/\0.*/, "");
+      continue;
+    }
     const name = pax.path || longName || (header.prefix ? `${header.prefix}/${header.name}` : header.name);
-    const linkname = pax.linkpath || header.linkname;
+    const linkname = pax.linkpath || longLink || header.linkname;
     entries.push({ name, typeflag: header.typeflag, size, linkname, data: Buffer.from(data) });
     pax = {};
     longName = "";
+    longLink = "";
   }
   return entries;
 }
@@ -134,7 +140,7 @@ export function assertSafeEntry(entry) {
   }
   if (type === "2") {
     const link = String(entry.linkname ?? "");
-    if (link.startsWith("/") || link.includes("\0") || link.split("/").includes("..")) {
+    if (link.startsWith("/") || link.includes("\0")) {
       const failure = new Error(`tar symlink escapes the archive: ${name}`);
       failure.code = "bad_tar";
       throw failure;

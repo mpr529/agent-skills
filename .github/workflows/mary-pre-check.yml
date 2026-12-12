@@ -40,10 +40,10 @@ jobs:
           echo "pr_number=" >> "$GITHUB_OUTPUT"
           echo "base_sha=" >> "$GITHUB_OUTPUT"
           echo "head_sha=" >> "$GITHUB_OUTPUT"
-          exit 1
+          exit 0
 
       - name: Check out trusted gate scripts
-        if: steps.fork.outcome != 'failure'
+        if: steps.fork.outcome == 'skipped'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
@@ -52,9 +52,10 @@ jobs:
 
       - name: Decide whether to call Mary
         id: decide
-        if: steps.fork.outcome != 'failure'
+        if: steps.fork.outcome == 'skipped'
         working-directory: .github/mary-pre-check
         env:
+          GITHUB_TOKEN: ${{ github.token }}
           GITHUB_EVENT_NAME: ${{ github.event_name }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           GITHUB_SHA: ${{ github.sha }}
@@ -107,17 +108,19 @@ jobs:
           pnpm install --offline --frozen-lockfile --ignore-scripts --store-dir "$STORE_DIR"
           node check-sdk.mjs
 
-      - name: Unset Artifactory credentials and pack the store
+      - name: Unset Artifactory credentials and pack the verified tree
         env:
           TARBALL_DIR: ${{ runner.temp }}/mary-tarballs
           TARBALL_ARCHIVE: ${{ runner.temp }}/mary-tarballs.tar
-          STORE_DIR: ${{ runner.temp }}/mary-store
-          STORE_ARCHIVE: ${{ runner.temp }}/mary-store.tar
+          TREE_ROOT: ${{ github.workspace }}/.github/mary-pre-check/node_modules
+          TREE_ARCHIVE: ${{ runner.temp }}/mary-tree.tar
         run: |
           unset ARTIFACTORY_PRO_USER ARTIFACTORY_PRO_PASS NPM_CONFIG_USERCONFIG PNPM_CONFIG_USERCONFIG
           tar --hard-dereference --format=posix -cf "$TARBALL_ARCHIVE" -C "$TARBALL_DIR" .
           node .github/mary-pre-check/verify-tarballs.mjs --scan-tar "$TARBALL_ARCHIVE"
-          tar --hard-dereference --format=posix -cf "$STORE_ARCHIVE" -C "$STORE_DIR" .
+          MARY_TREE_ROOT="$TREE_ROOT" node .github/mary-pre-check/bind-tree.mjs --strip
+          tar --hard-dereference --format=posix -cf "$TREE_ARCHIVE" -C .github/mary-pre-check node_modules
+          node .github/mary-pre-check/verify-tarballs.mjs --scan-tar "$TREE_ARCHIVE"
 
       - name: Upload verified tarballs
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -126,11 +129,11 @@ jobs:
           path: ${{ runner.temp }}/mary-tarballs.tar
           retention-days: 1
 
-      - name: Upload the pnpm store
+      - name: Upload the installed tree
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: mary-pre-check-store
-          path: ${{ runner.temp }}/mary-store.tar
+          name: mary-pre-check-tree
+          path: ${{ runner.temp }}/mary-tree.tar
           retention-days: 1
 
   ask:
@@ -155,11 +158,6 @@ jobs:
         with:
           node-version: 24
 
-      - name: Set up pnpm
-        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          package_json_file: .github/mary-pre-check/package.json
-
       - name: Read trusted lockfile integrity
         working-directory: .github/mary-pre-check
         env:
@@ -180,26 +178,26 @@ jobs:
           TARBALL_DIR: ${{ runner.temp }}/mary-tarballs
         run: node verify-tarballs.mjs --extract "$ARCHIVE" --out "$TARBALL_DIR"
 
-      - name: Download the pnpm store
+      - name: Download the installed tree
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: mary-pre-check-store
-          path: ${{ runner.temp }}/mary-store-artifact
+          name: mary-pre-check-tree
+          path: ${{ runner.temp }}/mary-tree-artifact
 
-      - name: Extract the pnpm store
+      - name: Extract the installed tree
         working-directory: .github/mary-pre-check
         env:
-          ARCHIVE: ${{ runner.temp }}/mary-store-artifact/mary-store.tar
-          STORE_DIR: ${{ runner.temp }}/mary-store
-        run: node verify-tarballs.mjs --extract-only "$ARCHIVE" --out "$STORE_DIR"
+          ARCHIVE: ${{ runner.temp }}/mary-tree-artifact/mary-tree.tar
+          TREE_DIR: ${{ github.workspace }}/.github/mary-pre-check
+        run: node verify-tarballs.mjs --extract-only "$ARCHIVE" --out "$TREE_DIR"
 
-      - name: Install offline from the verified store
+      - name: Bind the installed tree to the verified tarballs
         working-directory: .github/mary-pre-check
         env:
-          STORE_DIR: ${{ runner.temp }}/mary-store
-        run: |
-          pnpm install --offline --frozen-lockfile --ignore-scripts --store-dir "$STORE_DIR"
-          node check-sdk.mjs
+          MARY_TREE_ROOT: ${{ github.workspace }}/.github/mary-pre-check/node_modules
+          MARY_LOCKFILE: ${{ runner.temp }}/mary-trusted/pnpm-lock.yaml
+          MARY_TARBALL_DIR: ${{ runner.temp }}/mary-tarballs
+        run: node bind-tree.mjs
 
       - name: Ask Mary
         working-directory: .github/mary-pre-check
@@ -220,6 +218,7 @@ jobs:
         if: always()
         working-directory: .github/mary-pre-check
         env:
+          GITHUB_TOKEN: ${{ github.token }}
           MARY_NONCE_FILE: ${{ runner.temp }}/mary-nonce
           MARY_REPLY_FILE: ${{ runner.temp }}/mary-reply.txt
           MARY_STATUS_FILE: ${{ runner.temp }}/mary-status
@@ -259,6 +258,7 @@ jobs:
     needs: [collect, install, ask]
     if: always()
     permissions:
+      contents: read
       checks: write
     steps:
       - name: Check out trusted gate scripts
@@ -278,6 +278,7 @@ jobs:
       - name: Post the check
         working-directory: .github/mary-pre-check
         env:
+          GITHUB_TOKEN: ${{ github.token }}
           MARY_VERDICT_PATH: ${{ runner.temp }}/mary-verdict/verdict.json
           MARY_COLLECT_REASON: ${{ needs.collect.outputs.reason }}
           MARY_HEAD_SHA: ${{ needs.collect.outputs.head_sha }}

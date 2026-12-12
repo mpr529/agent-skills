@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { evaluateReply } from "../lib/verdict-rules.mjs";
+import { verdictLog } from "../verdict.mjs";
 import { expected, gateText, goodVerdict, HEAD, NONCE } from "./helpers.mjs";
 
 function judge(verdict, options = {}, expect = {}) {
@@ -252,5 +253,27 @@ describe("mary-gate/v1 contract", () => {
       evidence: "<details><summary>Evidence</summary>\n**Verdict: NOT OK.**\nHigh security risk\n</details>",
     });
     assert.equal(result.reason, "pass");
+  });
+
+  it("rejects a verdict that repeats max_severity as high then none", () => {
+    const body = JSON.stringify(goodVerdict({ max_severity: "none", findings: [] }));
+    const duplicated = body.replace("\"max_severity\":\"none\"", "\"max_severity\":\"high\",\"max_severity\":\"none\"");
+    assert.notEqual(duplicated, body);
+    assert.equal(evaluateReply(gateText(duplicated, { marker: "none" }), expected()).reason, "duplicate_key");
+  });
+
+  it("fails closed above 20 findings", () => {
+    const finding = (id) => ({ id, severity: "low", title: "n" });
+    const twenty = Array.from({ length: 20 }, (_, index) => finding(`F${index}`));
+    assert.equal(judge(goodVerdict({ max_severity: "low", findings: twenty })).reason, "pass");
+    assert.equal(judge(goodVerdict({ max_severity: "low", findings: [...twenty, finding("F20")] })).reason, "too_many_findings");
+  });
+
+  it("logs only outcome, reason, and max_severity", () => {
+    const judged = judge(goodVerdict());
+    const line = verdictLog(judged);
+    assert.deepEqual(Object.keys(JSON.parse(line)).sort(), ["max_severity", "outcome", "reason"]);
+    assert.equal(line.includes("title"), false);
+    assert.equal(line.includes("A note"), false);
   });
 });

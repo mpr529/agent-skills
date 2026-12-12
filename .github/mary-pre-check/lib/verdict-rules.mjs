@@ -52,11 +52,139 @@ function extractFencedBlocks(reply) {
   return blocks;
 }
 
+function parseJsonStrict(text) {
+  const source = String(text);
+  let index = 0;
+  const failParse = (code) => {
+    const error = new Error(code);
+    error.code = code;
+    throw error;
+  };
+  const skip = () => {
+    while (index < source.length && /\s/.test(source[index])) index += 1;
+  };
+  const parseString = () => {
+    if (source[index] !== "\"") failParse("malformed_json");
+    index += 1;
+    let out = "";
+    while (index < source.length) {
+      const char = source[index];
+      if (char === "\"") {
+        index += 1;
+        return out;
+      }
+      if (char === "\\") {
+        const next = source[index + 1];
+        const simple = { "\"": "\"", "\\": "\\", "/": "/", b: "\b", f: "\f", n: "\n", r: "\r", t: "\t" };
+        if (Object.hasOwn(simple, next)) {
+          out += simple[next];
+          index += 2;
+          continue;
+        }
+        if (next === "u") {
+          const hex = source.slice(index + 2, index + 6);
+          if (!/^[0-9a-fA-F]{4}$/.test(hex)) failParse("malformed_json");
+          out += String.fromCharCode(Number.parseInt(hex, 16));
+          index += 6;
+          continue;
+        }
+        failParse("malformed_json");
+      }
+      if (char < " ") failParse("malformed_json");
+      out += char;
+      index += 1;
+    }
+    failParse("malformed_json");
+  };
+  const parseValue = () => {
+    skip();
+    const char = source[index];
+    if (char === "{") return parseObject();
+    if (char === "[") return parseArray();
+    if (char === "\"") return parseString();
+    if (source.startsWith("true", index)) {
+      index += 4;
+      return true;
+    }
+    if (source.startsWith("false", index)) {
+      index += 5;
+      return false;
+    }
+    if (source.startsWith("null", index)) {
+      index += 4;
+      return null;
+    }
+    const match = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/.exec(source.slice(index));
+    if (!match) failParse("malformed_json");
+    index += match[0].length;
+    return Number(match[0]);
+  };
+  const parseArray = () => {
+    index += 1;
+    const values = [];
+    skip();
+    if (source[index] === "]") {
+      index += 1;
+      return values;
+    }
+    while (index < source.length) {
+      values.push(parseValue());
+      skip();
+      if (source[index] === ",") {
+        index += 1;
+        continue;
+      }
+      if (source[index] === "]") {
+        index += 1;
+        return values;
+      }
+      failParse("malformed_json");
+    }
+    failParse("malformed_json");
+  };
+  const parseObject = () => {
+    index += 1;
+    const obj = Object.create(null);
+    const seen = new Set();
+    skip();
+    if (source[index] === "}") {
+      index += 1;
+      return obj;
+    }
+    while (index < source.length) {
+      skip();
+      const key = parseString();
+      if (seen.has(key)) failParse("duplicate_key");
+      seen.add(key);
+      skip();
+      if (source[index] !== ":") failParse("malformed_json");
+      index += 1;
+      obj[key] = parseValue();
+      skip();
+      if (source[index] === ",") {
+        index += 1;
+        continue;
+      }
+      if (source[index] === "}") {
+        index += 1;
+        return obj;
+      }
+      failParse("malformed_json");
+    }
+    failParse("malformed_json");
+  };
+  const value = parseValue();
+  skip();
+  if (index !== source.length) failParse("malformed_json");
+  return value;
+}
+
 function schemaObject(content) {
   let parsed;
   try {
-    parsed = JSON.parse(content);
-  } catch {
+    parsed = parseJsonStrict(content);
+  } catch (error) {
+    if (error.code === "duplicate_key") return { error: "duplicate_key" };
     return { error: "malformed_json" };
   }
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
@@ -85,6 +213,7 @@ export function evaluateReply(reply, expected) {
   const schemaBlocks = classified.filter((item) => item.parsed && typeof item.parsed.schema === "string");
   if (schemaBlocks.length === 0) {
     const last = classified[classified.length - 1];
+    if (last?.error === "duplicate_key") return fail("duplicate_key");
     if (last?.error === "malformed_json") return fail("malformed_json");
     if (last?.error === "json_not_object") return fail("json_not_object");
     return fail("missing_json");
@@ -144,6 +273,7 @@ export function evaluateReply(reply, expected) {
   }
   if (obj.max_severity !== markerValue) return fail("marker_mismatch");
   if (!Array.isArray(obj.findings)) return fail("invalid_status");
+  if (obj.findings.length > 20) return fail("too_many_findings");
 
   let highest = "none";
   for (const finding of obj.findings) {
