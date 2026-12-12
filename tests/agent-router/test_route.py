@@ -152,6 +152,16 @@ class GuardTest(unittest.TestCase):
         expected = {**EXPECTED_BASE, "layer": "guard", "action": "invoke", "target": "deslop", "rule_id": "G-slash-deslop", "realization": "deslop"}
         self.assertEqual(flat(decide("how", guard_result=(guard, None))), expected)
 
+    def test_guard_recommend_downgrades_model_route_and_never_escalates_user_only(self):
+        recommend_guard = RouteDecision(layer="guard", action="recommend", target="deslop", rule_id="F-open-pr-no-duplicate")
+        expected = {**EXPECTED_BASE, "layer": "guard", "action": "recommend", "target": "deslop", "rule_id": "F-open-pr-no-duplicate", "realization": "deslop", "say": "Route: deslop"}
+        self.assertEqual(flat(decide("how", guard_result=(recommend_guard, None))), expected)
+
+        invoke_guard = RouteDecision(layer="guard", action="invoke", target="mode-skill", rule_id="G-slash-mode")
+        escalate_attempt = flat(decide("how", guard_result=(invoke_guard, None)))
+        self.assertEqual(escalate_attempt["action"], "recommend")
+        self.assertEqual(escalate_attempt["say"], "Route: mode-skill")
+
     def test_opt_out_guard_forwards_over_a_valid_proposal(self):
         guard = RouteDecision(layer="guard", action="forward", rule_id="G-opt-out")
         self.assertEqual(flat(decide("how", guard_result=(guard, None))), {**EXPECTED_BASE, "layer": "guard", "rule_id": "G-opt-out"})

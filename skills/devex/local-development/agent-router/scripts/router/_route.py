@@ -100,9 +100,10 @@ def decide(
     granted = grant.rule_id if grant is not None and route.id in grant.allowed_routes else None
     if granted is None and guard is not None and guard.mode == "unattended":
         granted = guard.rule_id
+    action = "recommend" if (guard is not None and guard.action == "recommend") else route.action
     decision = RouteDecision(
         layer="guard" if granted else layer,
-        action=route.action,
+        action=action,
         target=route.id,
         playbook=playbook,
         mode="unattended" if granted else "off",
@@ -111,7 +112,7 @@ def decide(
         mode_suggestion=suggestion,
     )
     say = None
-    if route.action == "recommend":
+    if action == "recommend":
         say = f"Route: {route.id}" + (f" ({playbook})" if playbook else "")
     return Dispatch(decision, realization=realization, say=say)
 
