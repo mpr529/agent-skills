@@ -341,6 +341,42 @@ export async function startRecording({
       await wait(after);
     },
 
+    /**
+     * Drags with real mouse events, moving the visible cursor along the path. Works for resize
+     * handles, sliders, and HTML5 drag-and-drop, where locator.dragTo often doesn't fire.
+     * `target` is a locator or an offset { dx, dy } from the start point. `from` and `to` are points
+     * inside the source and target boxes (default: their centers).
+     */
+    async drag(locator, target, text, { from, to, steps = 20, after = 1000 } = {}) {
+      if (text) await qa.step(text);
+      const box = await qa.point(locator);
+      const start = {
+        x: box.x + (from ? from.x : box.width / 2),
+        y: box.y + (from ? from.y : box.height / 2),
+      };
+      let end;
+      if (typeof target.boundingBox === 'function') {
+        const t = await rectOf(target);
+        end = { x: t.x + (to ? to.x : t.width / 2), y: t.y + (to ? to.y : t.height / 2) };
+      } else {
+        end = { x: start.x + (target.dx || 0), y: start.y + (target.dy || 0) };
+      }
+      await page.mouse.move(start.x, start.y);
+      await page.mouse.down();
+      // A small first move lets drag-and-drop libraries recognise the gesture as a drag.
+      await page.mouse.move(start.x + 3, start.y + 3, { steps: 3 });
+      for (let i = 1; i <= steps; i++) {
+        const x = start.x + ((end.x - start.x) * i) / steps;
+        const y = start.y + ((end.y - start.y) * i) / steps;
+        await page.mouse.move(x, y);
+        await overlay('moveCursor', x, y);
+        await page.waitForTimeout(25);
+      }
+      await page.waitForTimeout(200);
+      await page.mouse.up();
+      await wait(after);
+    },
+
     /** Neutral blue box around an element. hold = 0 keeps it until clearCallouts(). */
     async callout(locator, label, { color = INFO, hold = 1800 } = {}) {
       const box = await rectOf(locator);

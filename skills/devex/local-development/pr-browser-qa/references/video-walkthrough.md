@@ -98,7 +98,8 @@ try {
 | `intro({ title, lines })` | Full-screen title card. Call it first, before any navigation. |
 | `scenario(n, title, { mocked })` | Starts a chapter and sets the caption: "Scenario n of total", the title, and a `Real data` or `Mocked: …` badge. Clears the previous step, result, and boxes. `mocked` is `false`, `true`, or a short note of what was mocked. |
 | `step(text)` | The caption's step line, e.g. "Clicking Create". |
-| `click` / `hover` / `type` / `fill` / `select` / `press` | Show the step (when given text), move the visible cursor, do the action, then pause briefly. `type` types visibly and clears the field first. Use `fill` for long text the viewer doesn't need to watch. |
+| `click` / `hover` / `type` / `fill` / `select` / `press` / `drag` | Show the step (when given text), move the visible cursor, do the action, then pause briefly. `type` types visibly and clears the field first. Use `fill` for long text the viewer doesn't need to watch. |
+| `drag(locator, target, text, { from, to })` | Real mouse drag with the cursor following it. `target` is a locator or `{ dx, dy }`. Use it for resize handles, sliders, and drag-and-drop, where `locator.dragTo` often doesn't fire. |
 | `callout(locator, label)` | Neutral blue box. `hold: 0` keeps it until `clearCallouts()`. |
 | `result(status, observed, { locator, label, keep })` | `status` is `pass`, `fail`, `env`, or `skipped`. Shows `✓ Pass: <observed>` in the caption, boxes the locator in that colour, hides the cursor, and saves a still (app plus caption) to `video/stills/`. The box is cleared after its hold, so it never frames whatever replaces the element; `keep: true` leaves it up until the next `scenario()` or `clearCallouts()`. Call it more than once for a scenario with several checks. The chapter takes the worst status. |
 | `skipped(n, title, reason)` | A short chapter for a scenario that can't be shown. |
@@ -118,6 +119,7 @@ Options for `startRecording`: `viewport` (the app's size, default 1440×900; the
 - **Port the mocks exactly** as you used them through the MCP (same routes, methods, and bodies with real ids), and check each one's hit count before `result()`. `references/network-mocking.md` still applies: install routes before the request, match narrowly, and fulfil CORS preflights for cross-origin APIs.
 - **Start each scenario from a direct URL** where you can, instead of clicking through navigation already shown in an earlier chapter. One clear setup per scenario is enough.
 - **Keep it short.** Aim for under 5 minutes in total. Use `pace: 0.8` for long runs. Don't add pauses beyond the built-in ones unless the viewer needs time to read something.
+- **Wait on conditions, not fixed sleeps.** Wait for the state you need (`await locator.waitFor()`, `page.waitForResponse(...)`, `page.waitForURL(...)`) instead of `qa.pause()` or `page.waitForTimeout()`. When something genuinely takes a while, such as a save or an import, call `qa.step('Waiting for the export to finish')` first, so the viewer knows why nothing is moving.
 
 ### Real writes must not be sent twice
 
