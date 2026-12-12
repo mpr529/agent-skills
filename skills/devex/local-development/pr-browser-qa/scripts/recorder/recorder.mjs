@@ -106,7 +106,8 @@ async function requireFfmpeg() {
  * @param {object} opts
  * @param {string} opts.name   File name without extension, e.g. "pr1234-qa-walkthrough".
  * @param {string} opts.outDir Directory for the video, <name>.chapters.json, and stills/.
- * @param {string|object} opts.session Path to session.json from capture-session.mjs (or its contents).
+ * @param {string|object} opts.session Path to session.json from capture-session.mjs (or its contents), or,
+ *   in cloud mode, a Playwright storageState file (like auth.json) or object.
  * @param {string} opts.header Caption footer line, on every frame, e.g. "PR #1234 · abc1234 · local dev server".
  * @param {number} opts.total  Number of scenarios in the whole plan, for "Scenario 3 of 9". When the
  *   walkthrough is split across videos, give every video the same total and keep numbering scenarios
@@ -128,7 +129,9 @@ export async function startRecording({
 }) {
   if (!name || !outDir || !session) throw new Error('startRecording needs name, outDir, and session');
   await requireFfmpeg();
-  const saved = typeof session === 'string' ? JSON.parse(await fs.readFile(session, 'utf8')) : session;
+  const raw = typeof session === 'string' ? JSON.parse(await fs.readFile(session, 'utf8')) : session;
+  // capture-session.mjs wraps the storageState; a cloud login script saves it bare.
+  const saved = raw.storageState ? raw : { storageState: raw };
   await fs.mkdir(outDir, { recursive: true });
   const stillsDir = path.join(outDir, 'stills');
   await fs.mkdir(stillsDir, { recursive: true });
