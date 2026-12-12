@@ -112,9 +112,8 @@ each: what you chose, and what must change if it is wrong. List the rest one
 line each, grouped by plan section, with a link to `DECISIONS.md`.
 
 Under the list, name the way out. If an assumption or a guided answer is wrong,
-out of date, or stretched to fit this candidate, they send it back with
-`--reopen`, as [How to approve](#how-to-approve) shows, rather than approving
-around it.
+out of date, or stretched to fit this candidate, they send it back, as
+[How to approve](#how-to-approve) shows, rather than approving around it.
 
 ### Changed since you saw the draft
 
@@ -129,8 +128,11 @@ pull request description, rather than by a link.
 
 ### How to approve
 
-The commands, ready to copy, with the real branch, campaign directory, and
-skill path when you know them:
+When the approver is in this conversation, ask them to approve here, and say
+that you then run the approval command in their name. To send a decision back,
+or to accept a finding instead of fixing it, they name it and give a reason.
+Otherwise, give the commands, ready to copy, with the real branch, campaign
+directory, and skill path when you know them:
 
 ```bash
 git fetch origin <branch>

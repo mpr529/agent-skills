@@ -12,8 +12,9 @@ Use this reference when you want to run the built-in Cursor adapter instead of t
 ## Requirements
 
 - `cursor-agent` must be installed and available on `PATH`.
-- The workspace must be trusted or the command must be run with `--trust`.
+- The workspace must already be trusted in Cursor. Headless `cursor-agent` runs fail in an untrusted workspace. To trust it for these runs only, add `--trust-workspace`, which passes `--trust` to `cursor-agent`. Use it only for a workspace whose contents you trust: headless `cursor-agent` has full tool access, including shell commands and file writes.
 - The project root must be the workspace where Cursor should discover `.cursor/skills/`.
+- Commands run without a shell. Custom `--eval-command` and `--improver-command` templates are split into arguments and each placeholder fills exactly one argument, so pipes, redirection and `VAR=value` prefixes do not work; put them in a wrapper script instead.
 
 ## Minimum command
 
@@ -85,7 +86,7 @@ python -m scripts.improve_description \
   --skill-path /absolute/path/to/your-skill \
   --project-root /absolute/path/to/workspace \
   --assistant-label "Cursor Agent" \
-  --improver-command "cursor-agent -p --output-format text --trust --workspace {project_root_quoted} {model_arg}"
+  --improver-command "cursor-agent -p --output-format text {trust_arg} --workspace {project_root} {model_arg}"
 ```
 
 ## Expected layout

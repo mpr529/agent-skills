@@ -17,7 +17,8 @@ metadata:
 # agent-review-ready
 
 A stdlib-only Python watcher (`scripts/watch.py`) does all Slack and GitHub plumbing. You (the agent) only
-review the PR and call its subcommands. The watcher never runs Claude and never runs PR code.
+review the PR and call its subcommands. The watcher never runs Claude and never runs PR code. The optional
+`scripts/dispatch.py` starts one Claude session per job but never reads PR content.
 
 Slack goes through the Baymax dev REST API with your own Baymax session; there is no Slack token. Reads and
 reactions use `POST /api/v1/tools/call`; claim and release replies are posted by the Baymax bot through
@@ -90,7 +91,9 @@ reactions use `POST /api/v1/tools/call`; claim and release replies are posted by
    `state.json`, which the review agent's user can write, so an agent that can edit that file can forge it. Keep
    `state_dir` and the config out of the review session's reach with the deny rules above. `human_gate` comes
    from the config file only.
-4. Start it per `references/launch-modes.md` (Zellij cron with `--once`, or an iTerm pane with `--loop`).
+4. Start it per `references/launch-modes.md` (Zellij cron with `--once`, an iTerm pane with `--loop`, or
+   `scripts/dispatch.py` in an iTerm pane, which runs `--loop` and opens a new pane with its own Claude session for
+   each job).
 
 ## Scope
 
@@ -141,14 +144,15 @@ consumer must dedupe by `job_id` (a stalled job returns once more as `<job_id>#2
    `post --job <id> --findings <file> --approve-in-session`, which records the approval and posts in one call. It
    exits 5 unless the file's sha256 equals the one the last `gate-open` recorded, so a file changed after the
    reviewer saw it is never posted. On Discard run `ack <job_id>`. Leave `post` and `ack` out of the session's
-   allow list so each one raises a permission prompt: that prompt is the human gate. With permission prompts off or
-   auto-accept the gate is gone, so do not use session mode there.
+   allow list so each one raises a permission prompt: that prompt is the human gate. With permission prompts off,
+   auto-accept or auto mode the gate is gone, so do not use session mode there. From Claude Code 2.1.283 a session
+   with no mode set starts in auto mode, so start it with `claude --permission-mode manual`.
    **Known limit:** the script prints the review, but the session relays it, so the reviewer trusts that the agent
    showed the output unaltered. Dialog mode has no such step, since `gate-run` renders the dialog itself. If either
    side says `dialog` the flag and `gate-open` exit 1; on an ungated job (`human_gate: false`) the flag is ignored.
    Posted text has approval phrases ("sign-off", "+1", "+10", "QA+1", "Security+1") bracketed so it cannot read as an approval to a bot.
 6. On `post` (dialog mode, or an ungated job) run `post --job <id> --findings <file>`: one GitHub review (`event=COMMENT`, pinned to the job's
-   `head_sha`, hidden marker so reruns never double-post). It prints the review URL. Then `ack <job_id>`. In session mode `post --approve-in-session` from 5b already
+   `head_sha`, hidden marker so reruns never double-post). It prints the review URL, then posts one bot reply in the claim's Slack thread, `reviewed: <job_id> <review link|repo#n> (COMMENT, <k> inline: <counts>)`; that reply is best effort, so a failure is logged and `post` still exits 0 (running `post` again retries it). The reply can take up to ~5 minutes after the URL prints, so run `post` with an explicit timeout of 5 minutes or more (a 2-minute tool default would kill it; the round is already recorded, and running `post` again retries the reply). Then `ack <job_id>`. In session mode `post --approve-in-session` from 5b already
    posted, so skip this step and only `ack`.
 7. `release <pr_url>` abandons a claim: it posts `released: <key>` and removes the emoji unless another live claim
    exists. A released PR is reclaimed when any newer top-level channel message links it; the old thread is not reclaimed.

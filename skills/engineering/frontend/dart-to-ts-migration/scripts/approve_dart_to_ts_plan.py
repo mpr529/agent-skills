@@ -7,9 +7,9 @@ coordinated YAML fields in a file you had to clone the branch to touch, under
 validator rules you had not read. The hard part of approving was the mechanics,
 not the judgment, which pushes people toward "looks fine, approve".
 
-**A person runs this, not the agent.** The agent writes the plan and asks for
-approval. You author the approval commit, so the record says a human made the
-decision, not that an agent recorded one.
+The agent writes the plan and asks for approval. When you approve in its
+conversation, it runs this in your name; otherwise you run it. SKILL.md, under
+"Plan approval", says what counts as approval.
 
 The command refuses to approve a plan that is not ready, and says why:
 
@@ -22,8 +22,8 @@ The command refuses to approve a plan that is not ready, and says why:
   modernization baseline that is not an ancestor of this commit.
 
 The decisions the agent did not ask you about reach you as ``assumed``
-decisions. Approving converts each one into an answer in your name, in your
-commit, because approving a plan means owning the assumptions it rests on.
+decisions. Approving converts each one into an answer in your name, because
+approving a plan means owning the assumptions it rests on.
 
 ``guided`` decisions are left exactly as they are. Those came from guidance your
 team wrote down, so they are already owned, and rewriting them in your name
@@ -34,7 +34,7 @@ fit, send it back instead of approving around it::
 
 That returns the decision to ``open``, records who reopened it and why, and
 refuses the approval. Push the branch so the agent sees it. Once somebody
-answers, bring your copy of the branch up to date and approve again.
+answers, the plan needs a new approval.
 
 If you disagree with a finding rather than wanting it fixed, override it::
 
@@ -384,8 +384,7 @@ def check_ready(campaign: Path, root: Path, overrides: Dict[str, str]) -> None:
     if not review.is_fresh_for(campaign):
         raise ApprovalError(
             "the plan changed after it was reviewed, so the review no longer "
-            "describes what you would be approving. Ask the agent to review it "
-            "again."
+            "describes what you would be approving. Have it reviewed again."
         )
 
     if review.outcome == "blocked":
@@ -405,8 +404,10 @@ def check_ready(campaign: Path, root: Path, overrides: Dict[str, str]) -> None:
         )
         raise ApprovalError(
             "the plan review left these findings open:\n{0}\n\n"
-            "Ask the agent to repair them, or accept one with "
-            '--override {1}="your reason".'.format(lines, still_open[0].identifier)
+            "Repair them, or accept one with "
+            '--override {1}="the approver\'s reason".'.format(
+                lines, still_open[0].identifier
+            )
         )
 
 
@@ -537,7 +538,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Approve a migration plan.")
     parser.add_argument("campaign", type=Path, help="The campaign directory.")
     parser.add_argument(
-        "--identity", required=True, help="Your name, recorded as the approver."
+        "--identity", required=True, help="The approver's name."
     )
     parser.add_argument("--date", help="Approval date, as YYYY-MM-DD. Defaults to today.")
     parser.add_argument(
@@ -586,9 +587,9 @@ def main(argv: Optional[List[str]] = None) -> int:
             identifiers = reopen(campaign, Path(root), identity, date, reopens)
             print(
                 "Sent {0} back to be answered, as {1} on {2}.\n"
-                "The plan is not approved. Once somebody answers, update the "
-                "branch and run this command again.\n"
-                "Push the branch now, so the agent sees what you sent "
+                "The plan is not approved. Once somebody answers, it needs a new "
+                "approval.\n"
+                "Push the branch now, so the agent sees what was sent "
                 "back.".format(", ".join(identifiers), identity, date)
             )
             return 1

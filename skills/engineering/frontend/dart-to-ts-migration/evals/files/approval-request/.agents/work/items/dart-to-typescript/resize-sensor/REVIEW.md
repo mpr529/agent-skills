@@ -1,6 +1,6 @@
 ---
 schema_version: 2
-plan_digest: 6555b1d1fd46831c10a0dfdfb8088bc8f733dcc10c6ece3223f6dba111526c48
+plan_digest: 141a01437b6892a312dc386e18b20c8784b122695c7c2ee971a1634cc8ce154f
 review_round: 2
 outcome: pass
 reviewed_at: 2026-11-17
@@ -36,9 +36,8 @@ Number findings `F1`, `F2`, and so on. Severity is `blocker` (the plan cannot go
 to a human), `should-fix` (the plan would mislead implementation), or `note`
 (advisory). Status is `open`, `resolved`, or `overridden`.
 
-A finding may be overridden only by a named human, with a reason, recorded on
-the finding itself. The approval script writes this when a human passes
-`--override`.
+Only the plan approver may override a finding, with a reason. The approval
+script's `--override` records it on the finding itself.
 
 ### F1 — blocker — The cleanup answer was given without the analyzer's evidence
 

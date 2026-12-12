@@ -1,0 +1,17 @@
+oxlint --type-aware, typeAware on, workiva() preset, no overrides. Repo: wdesk-like monorepo.
+Counts by rule | package | scope (test = *.test.ts, stories, __mocks__; source = everything else)
+
+typescript/no-floating-promises            packages/app        source  14
+typescript/no-floating-promises            packages/app        test     9
+typescript/no-floating-promises            packages/billing    test     3
+typescript/no-unsafe-type-assertion        packages/app        test   120
+typescript/no-unsafe-type-assertion        packages/app        source  40
+typescript/no-unsafe-type-assertion        packages/billing    test    22
+typescript/unbound-method                  packages/app        test    60
+typescript/unbound-method                  packages/app        source   2
+typescript/no-unnecessary-type-assertion   packages/app        source  35   (auto-fixable)
+typescript/no-unnecessary-type-assertion   packages/billing    source  10   (auto-fixable)
+typescript/consistent-return               packages/billing    source  12
+packages/shell                                                      0 findings
+
+Test globs in this repo: **/*.test.{ts,tsx}, **/*.stories.tsx, **/__mocks__/**, **/test-utils/**

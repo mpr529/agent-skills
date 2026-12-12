@@ -13,8 +13,10 @@ Source: [Workiva/lifecycle](https://github.com/Workiva/lifecycle). Read the pack
 
 ## Dependency
 
+Don't take `@latest` blindly: each lifecycle tag raises its minimum `platform`, which can drag `go-auth`, gRPC, `app_intelligence_go` and others along. Lifecycle's Go source has been identical from v1.0.229 to v1.0.337, so pick the newest tag whose `go.mod` the repo's existing `platform` satisfies (read each candidate with `go mod download -json github.com/Workiva/lifecycle@<tag>`). Tags before v1.0.83 import `platform/ges/consumer`, which newer platforms dropped. One exception: require `github.com/Workiva/platform` v1.4.507 or later. Older versions commit every polled offset on a rebalance, so deletion events queued behind the one being handled can be skipped and never answered. If the repo is below v1.4.507, upgrade `platform` to exactly v1.4.507 and list the modules it moves in the PR.
+
 ```sh
-go get github.com/Workiva/lifecycle@latest
+go get github.com/Workiva/lifecycle@<tag> github.com/Workiva/platform@v1.4.507   # platform only if the repo is older
 go mod tidy
 ```
 
@@ -169,12 +171,15 @@ Downstream calls made during deletion need a context carrying the service's iden
 
 ## Long-running deletes
 
-If a delete may exceed a few minutes, or must be throttled:
+When the service has a job system, deletion runs in the recurring job described in [database-safety.md](database-safety.md#the-recurring-deletion-job); this is the Go side of it:
 
-1. In the handler, enqueue a task on the service's existing queue (SQS, a jobs table, and so on). Include the serialized `LifecycleDomainEvent`, or at least the org ID, workspace ID, correlation ID, and dry-run flag.
+1. In the handler, record the request (the request table, or the service's existing work queue). Include the serialized `LifecycleDomainEvent`, or at least the org ID, workspace ID, correlation ID, and dry-run flag.
 2. Publish `WORKIVA_OPERATION_QUEUED` and return. If enqueueing fails, publish FAILED.
-3. In the worker, do the delete or count in batches. Then rebuild the operation event with `NewLifecycleOperationEventBuilder(originalEvent)` so the operation ID matches, and publish COMPLETE (with the total count) or FAILED.
-4. Make the task idempotent: retries and duplicate events must be safe.
+3. At the start of each run, for a non-dry-run request, re-run the safety check on the stored event: `ok, err := consumer.NewDefaultValidator().Validate(ctx, originalEvent)` (inject a `consumer.Validator` so tests can stub it). If `err != nil`, skip the run without deleting; it counts as a run without progress. If `!ok`, publish FAILED with a fixed reason ("workspace is no longer inactive or has members") and what was deleted so far, and finish the request.
+4. Do one bounded slice of the delete or count. When it's finished, rebuild the operation event with `NewLifecycleOperationEventBuilder(originalEvent)` so the operation ID matches, and publish COMPLETE (with the total count) or FAILED.
+5. Make the task idempotent: retries and duplicate events must be safe.
+
+Session settings (`foreign_key_checks`, trigger guards, isolation, timeouts) go on a connection from `db.Conn(ctx)`, reset in a `defer` before `conn.Close()`; `*sql.DB` may run each statement on a different pooled connection. See [database-safety.md](database-safety.md#mysql-and-aurora-mysql).
 
 ## Wiring
 
