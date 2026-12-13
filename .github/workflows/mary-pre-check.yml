@@ -1,0 +1,299 @@
+name: Mary pre-check
+
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize, ready_for_review]
+  push:
+    branches:
+      - master
+
+permissions: {}
+
+env:
+  MARY_PRE_CHECK_MODE: shadow
+
+concurrency:
+  group: mary-pre-check-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    runs-on: small-al2023
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+    outputs:
+      call_mary: ${{ steps.decide.outputs.call_mary || steps.fork.outputs.call_mary }}
+      reason: ${{ steps.decide.outputs.reason || steps.fork.outputs.reason }}
+      pr_number: ${{ steps.decide.outputs.pr_number || steps.fork.outputs.pr_number }}
+      base_sha: ${{ steps.decide.outputs.base_sha || steps.fork.outputs.base_sha }}
+      head_sha: ${{ steps.decide.outputs.head_sha || steps.fork.outputs.head_sha }}
+    steps:
+      - name: Fail closed on a fork pull request
+        id: fork
+        if: github.event_name == 'pull_request_target' && github.event.pull_request.head.repo.full_name != github.repository
+        run: |
+          echo "call_mary=false" >> "$GITHUB_OUTPUT"
+          echo "reason=fork_pr" >> "$GITHUB_OUTPUT"
+          echo "pr_number=" >> "$GITHUB_OUTPUT"
+          echo "base_sha=" >> "$GITHUB_OUTPUT"
+          echo "head_sha=" >> "$GITHUB_OUTPUT"
+          exit 0
+
+      - name: Check out trusted gate scripts
+        if: steps.fork.outcome == 'skipped'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: .github/mary-pre-check
+
+      - name: Decide whether to call Mary
+        id: decide
+        if: steps.fork.outcome == 'skipped'
+        working-directory: .github/mary-pre-check
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_SHA: ${{ github.sha }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+        run: node collect.mjs
+
+  install:
+    runs-on: small-al2023
+    timeout-minutes: 25
+    needs: collect
+    if: needs.collect.outputs.call_mary == 'true' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Check out trusted gate scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: .github/mary-pre-check
+
+      - name: Set up Artifactory credentials
+        uses: Workiva/gha-setup-credentials/javascript@f9afbd92b4b8dd332236ab00efa860f8c1b32327 # v3.0.9
+        with:
+          package-manager: pnpm
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: .github/mary-pre-check/package.json
+
+      - name: Download tarballs and verify lockfile integrity
+        working-directory: .github/mary-pre-check
+        env:
+          TARBALL_DIR: ${{ runner.temp }}/mary-tarballs
+        run: node verify-tarballs.mjs --out "$TARBALL_DIR"
+
+      - name: Fetch into a pnpm store and install offline
+        working-directory: .github/mary-pre-check
+        env:
+          STORE_DIR: ${{ runner.temp }}/mary-store
+        run: |
+          pnpm fetch --store-dir "$STORE_DIR" --frozen-lockfile
+          pnpm install --offline --frozen-lockfile --ignore-scripts --store-dir "$STORE_DIR"
+          node check-sdk.mjs
+
+      - name: Unset Artifactory credentials and pack the verified tree
+        env:
+          TARBALL_DIR: ${{ runner.temp }}/mary-tarballs
+          TARBALL_ARCHIVE: ${{ runner.temp }}/mary-tarballs.tar
+          TREE_ROOT: ${{ github.workspace }}/.github/mary-pre-check/node_modules
+          TREE_ARCHIVE: ${{ runner.temp }}/mary-tree.tar
+        run: |
+          unset ARTIFACTORY_PRO_USER ARTIFACTORY_PRO_PASS NPM_CONFIG_USERCONFIG PNPM_CONFIG_USERCONFIG
+          rm -rf "${RUNNER_TEMP}/mary-tarball-stage"
+          mkdir -p "${RUNNER_TEMP}/mary-tarball-stage"
+          cp -a "$TARBALL_DIR" "${RUNNER_TEMP}/mary-tarball-stage/node_modules"
+          tar --hard-dereference --format=posix -cf "$TARBALL_ARCHIVE" -C "${RUNNER_TEMP}/mary-tarball-stage" node_modules
+          node .github/mary-pre-check/verify-tarballs.mjs --scan-tar "$TARBALL_ARCHIVE"
+          MARY_TREE_ROOT="$TREE_ROOT" node .github/mary-pre-check/bind-tree.mjs --strip
+          tar --hard-dereference --format=posix -cf "$TREE_ARCHIVE" -C .github/mary-pre-check node_modules
+          node .github/mary-pre-check/verify-tarballs.mjs --scan-tar "$TREE_ARCHIVE"
+
+      - name: Upload verified tarballs
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: mary-pre-check-tarballs
+          path: ${{ runner.temp }}/mary-tarballs.tar
+          retention-days: 1
+
+      - name: Upload the installed tree
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: mary-pre-check-tree
+          path: ${{ runner.temp }}/mary-tree.tar
+          retention-days: 1
+
+  ask:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    needs: [collect, install]
+    if: needs.collect.outputs.call_mary == 'true' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)
+    environment: mary-pre-check
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Check out trusted gate scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: .github/mary-pre-check
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Read trusted lockfile integrity
+        working-directory: .github/mary-pre-check
+        env:
+          TRUSTED_MANIFEST_DEST: ${{ runner.temp }}/mary-trusted
+        run: node read-trusted-manifest.mjs
+
+      - name: Download verified tarballs
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: mary-pre-check-tarballs
+          path: ${{ runner.temp }}/mary-tarball-artifact
+
+      - name: Extract tarballs and verify them against the trusted lockfile
+        working-directory: .github/mary-pre-check
+        env:
+          TRUSTED_MANIFEST_DEST: ${{ runner.temp }}/mary-trusted
+          ARCHIVE: ${{ runner.temp }}/mary-tarball-artifact/mary-tarballs.tar
+          TARBALL_DIR: ${{ runner.temp }}/mary-tarballs
+        run: node verify-tarballs.mjs --extract "$ARCHIVE" --out "$TARBALL_DIR"
+
+      - name: Download the installed tree
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: mary-pre-check-tree
+          path: ${{ runner.temp }}/mary-tree-artifact
+
+      - name: Extract the installed tree
+        working-directory: .github/mary-pre-check
+        env:
+          ARCHIVE: ${{ runner.temp }}/mary-tree-artifact/mary-tree.tar
+          TREE_DIR: ${{ runner.temp }}/mary-tree
+        run: node verify-tarballs.mjs --extract-only "$ARCHIVE" --out "$TREE_DIR"
+
+      - name: Bind the installed tree to the verified tarballs
+        working-directory: .github/mary-pre-check
+        env:
+          MARY_TREE_ROOT: ${{ runner.temp }}/mary-tree/node_modules
+          MARY_LOCKFILE: ${{ runner.temp }}/mary-trusted/pnpm-lock.yaml
+          MARY_TARBALL_DIR: ${{ runner.temp }}/mary-tarballs/node_modules
+        run: node bind-tree.mjs
+
+      - name: Ask Mary
+        working-directory: .github/mary-pre-check
+        env:
+          MARY_PACKAGE_ROOT: ${{ runner.temp }}/mary-tree
+          CURSOR_API_KEY: ${{ secrets.MARY_PRE_CHECK_CURSOR_API_KEY }}
+          MARY_NONCE_FILE: ${{ runner.temp }}/mary-nonce
+          MARY_REPLY_FILE: ${{ runner.temp }}/mary-reply.txt
+          MARY_MESSAGE_FILE: ${{ runner.temp }}/mary-message.json
+          MARY_SESSION_FILE: ${{ runner.temp }}/mary-session
+          MARY_STATUS_FILE: ${{ runner.temp }}/mary-status
+          MARY_PR: ${{ needs.collect.outputs.pr_number }}
+          MARY_BASE_SHA: ${{ needs.collect.outputs.base_sha }}
+          MARY_HEAD_SHA: ${{ needs.collect.outputs.head_sha }}
+          MARY_GATE_FILES: ${{ needs.collect.outputs.reason == 'ready_gate_files' && 'true' || 'false' }}
+        run: node ask-mary.mjs
+
+      - name: Validate the verdict
+        if: always()
+        working-directory: .github/mary-pre-check
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MARY_NONCE_FILE: ${{ runner.temp }}/mary-nonce
+          MARY_REPLY_FILE: ${{ runner.temp }}/mary-reply.txt
+          MARY_STATUS_FILE: ${{ runner.temp }}/mary-status
+          MARY_VERDICT_OUT: ${{ runner.temp }}/verdict.json
+          MARY_PR: ${{ needs.collect.outputs.pr_number }}
+          MARY_BASE_SHA: ${{ needs.collect.outputs.base_sha }}
+          MARY_HEAD_SHA: ${{ needs.collect.outputs.head_sha }}
+          MARY_GATE_FILES: ${{ needs.collect.outputs.reason == 'ready_gate_files' && 'true' || 'false' }}
+        run: node verdict.mjs
+
+      - name: Upload verdict
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: mary-pre-check-verdict
+          path: ${{ runner.temp }}/verdict.json
+          retention-days: ${{ github.event_name == 'push' && 90 || 14 }}
+
+      - name: Delete the raw reply
+        if: always()
+        env:
+          MARY_REPLY_FILE: ${{ runner.temp }}/mary-reply.txt
+          MARY_NONCE_FILE: ${{ runner.temp }}/mary-nonce
+          MARY_MESSAGE_FILE: ${{ runner.temp }}/mary-message.json
+          MARY_SESSION_FILE: ${{ runner.temp }}/mary-session
+        run: node .github/mary-pre-check/delete-sensitive.mjs
+
+      - name: Cancel Mary session if this job was cancelled
+        if: always()
+        env:
+          MARY_JOB_CANCELLED: ${{ job.status == 'cancelled' && 'true' || 'false' }}
+        run: node .github/mary-pre-check/cancel-session.mjs
+
+  report:
+    runs-on: small-al2023
+    timeout-minutes: 10
+    needs: [collect, install, ask]
+    if: always()
+    permissions:
+      contents: read
+      checks: write
+    steps:
+      - name: Check out trusted gate scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: .github/mary-pre-check
+
+      - name: Download verdict
+        if: needs.ask.result == 'success' || needs.ask.result == 'failure'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: mary-pre-check-verdict
+          path: ${{ runner.temp }}/mary-verdict
+
+      - name: Post the check
+        working-directory: .github/mary-pre-check
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MARY_VERDICT_PATH: ${{ runner.temp }}/mary-verdict/verdict.json
+          MARY_COLLECT_REASON: ${{ needs.collect.outputs.reason }}
+          MARY_HEAD_SHA: ${{ needs.collect.outputs.head_sha }}
+          MARY_CALL_MARY: ${{ needs.collect.outputs.call_mary }}
+          MARY_INSTALL_RESULT: ${{ needs.install.result }}
+          MARY_ASK_RESULT: ${{ needs.ask.result }}
+          MARY_CANCELLED: ${{ needs.ask.result == 'cancelled' && 'true' || 'false' }}
+          MARY_GATE_FILES: ${{ needs.collect.outputs.reason == 'ready_gate_files' && 'true' || 'false' }}
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+        run: node report.mjs

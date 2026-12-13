@@ -1,0 +1,269 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+import {
+  BASE_BRANCH,
+  DEBOUNCE_MS,
+  MAX_CALLS_PER_PR_PER_UTC_DAY,
+  MAX_CALLS_PER_REPO_PER_UTC_DAY,
+  MAX_DIFF_FILES,
+  MAX_PATCH_BYTES,
+  MAX_TOTAL_PATCH_BYTES,
+  REPO,
+} from "./lib/config.mjs";
+import { isGateFile } from "./lib/gate-files.mjs";
+import { writeCollectOutputs } from "./lib/outputs.mjs";
+import { scanChannels } from "./tripwire.mjs";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const SHA_RE = /^[0-9a-f]{40}$/;
+const ZERO_SHA = "0".repeat(40);
+const REQUIRED_SCRIPTS = [
+  "collect.mjs",
+  "tripwire.mjs",
+  "ask-mary.mjs",
+  "verdict.mjs",
+  "escape.mjs",
+  "report.mjs",
+  "bind-tree.mjs",
+  "verify-tarballs.mjs",
+  "check-sdk.mjs",
+];
+
+function fail(reason, fields = {}) {
+  return {
+    callMary: false,
+    reason,
+    prNumber: fields.prNumber ?? "",
+    baseSha: fields.baseSha ?? "",
+    headSha: fields.headSha ?? "",
+    gateFilesChanged: false,
+    channel: fields.channel ?? "",
+    kind: fields.kind ?? "",
+  };
+}
+
+function ready(fields, gateFilesChanged) {
+  return {
+    callMary: true,
+    reason: gateFilesChanged ? "ready_gate_files" : "ready",
+    prNumber: fields.prNumber ?? "",
+    baseSha: fields.baseSha,
+    headSha: fields.headSha,
+    gateFilesChanged,
+    channel: "",
+    kind: "",
+  };
+}
+
+export function scriptsMissing(root) {
+  return REQUIRED_SCRIPTS.filter((name) => !fs.existsSync(path.join(root, name)));
+}
+
+function sha(value) {
+  return typeof value === "string" && SHA_RE.test(value) ? value : null;
+}
+
+function diffProblem(files) {
+  if (!Array.isArray(files)) return "incomplete_diff";
+  if (files.length > MAX_DIFF_FILES) return "incomplete_diff";
+  let total = 0;
+  for (const file of files) {
+    const changes = Number(file?.additions ?? 0) + Number(file?.deletions ?? 0);
+    const patch = file?.patch;
+    if (changes > 0 && typeof patch !== "string") return "incomplete_diff";
+    if (typeof patch === "string") {
+      const bytes = Buffer.byteLength(patch);
+      if (bytes > MAX_PATCH_BYTES) return "incomplete_diff";
+      total += bytes;
+      if (total > MAX_TOTAL_PATCH_BYTES) return "incomplete_diff";
+    }
+  }
+  return null;
+}
+
+async function countCalls(github, { pr, now, runId }) {
+  const clock = typeof now === "function" ? now() : now;
+  const day = clock.toISOString().slice(0, 10);
+  const listed = await github.listWorkflowRuns({ created: `>=${day}T00:00:00Z` });
+  if (!listed?.complete || !Array.isArray(listed.runs)) return { error: "cap_unreadable" };
+  let repoCount = 0;
+  let prCount = 0;
+  let prUnreadable = false;
+  for (const run of listed.runs) {
+    if (String(run.id) === String(runId)) continue;
+    const jobs = await github.listJobs(run.id);
+    if (!jobs?.complete || !Array.isArray(jobs.jobs)) return { error: "cap_unreadable" };
+    const ask = jobs.jobs.find((job) => job.name === "ask");
+    const called = ask && ask.conclusion !== "skipped" && ask.status !== "skipped";
+    if (!called) continue;
+    repoCount += 1;
+    if (pr == null) continue;
+    if (run.event === "pull_request_target") {
+      const numbers = Array.isArray(run.pull_requests)
+        ? run.pull_requests.map((item) => item?.number).filter((number) => Number.isInteger(number))
+        : [];
+      if (numbers.length === 0) prUnreadable = true;
+      else if (numbers.includes(pr)) prCount += 1;
+    }
+  }
+  if (pr != null && prUnreadable) return { error: "cap_unreadable" };
+  if (repoCount >= MAX_CALLS_PER_REPO_PER_UTC_DAY) return { error: "cap_reached" };
+  if (pr != null && prCount >= MAX_CALLS_PER_PR_PER_UTC_DAY) return { error: "cap_reached" };
+  return { repoCount, prCount };
+}
+
+export async function evaluateCollect(input, deps) {
+  const root = deps.root ?? HERE;
+  if (scriptsMissing(root).length > 0) return fail("missing_scripts");
+  const eventName = input.eventName;
+  const payload = input.payload ?? {};
+  const repository = input.repository;
+  if (repository !== REPO) return fail("wrong_repo");
+
+  if (eventName === "pull_request_target") {
+    const pull = payload.pull_request ?? {};
+    const headRepo = pull.head?.repo?.full_name ?? "";
+    if (!headRepo || headRepo !== repository) return fail("fork_pr");
+    const login = String(pull.user?.login ?? "");
+    if (login === "dependabot[bot]" || login.startsWith("dependabot")) return fail("dependabot");
+    const number = pull.number;
+    if (typeof number !== "number" || !Number.isInteger(number) || number <= 0) return fail("invalid_pr");
+    const headSha = sha(pull.head?.sha);
+    const baseSha = sha(pull.base?.sha);
+    if (!headSha || !baseSha) return fail("invalid_sha");
+    if (pull.base?.ref !== BASE_BRANCH) return fail("base_not_master");
+    if (pull.draft === true) {
+      return fail("draft", { prNumber: String(number), baseSha, headSha });
+    }
+    const mode = input.mode;
+    if (mode !== "shadow" && mode !== "enforce") return fail("unknown_mode");
+    let files;
+    let commits;
+    try {
+      files = await deps.github.listPullFiles(number);
+      commits = await deps.github.listPullCommits(number);
+    } catch {
+      return fail("api_error");
+    }
+    if (!files?.complete || !commits?.complete) return fail("incomplete_diff");
+    if (diffProblem(files.files)) return fail("incomplete_diff");
+    const names = files.files.map((file) => file.filename);
+    if (names.some((name) => isGateFile(name))) return fail("gate_files");
+    const trip = scanChannels({
+      patch: files.files.map((file) => file.patch ?? "").join("\n"),
+      title: pull.title ?? "",
+      body: pull.body ?? "",
+      commits: commits.commits.map((commit) => commit.message ?? ""),
+      filenames: names,
+    });
+    if (trip.hit) return fail("tripwire", { channel: trip.channel, kind: trip.kind });
+    await deps.sleep(deps.debounceMs ?? DEBOUNCE_MS);
+    let fresh;
+    try {
+      fresh = await deps.github.getPull(number);
+    } catch {
+      return fail("api_error");
+    }
+    if (fresh.headSha !== headSha || fresh.baseRef !== BASE_BRANCH || fresh.state !== "open") {
+      return fail("superseded");
+    }
+    try {
+      const caps = await countCalls(deps.github, { pr: number, now: deps.now ?? new Date(), runId: input.runId });
+      if (caps.error) return fail(caps.error);
+    } catch {
+      return fail("cap_unreadable");
+    }
+    return ready({ prNumber: String(number), baseSha, headSha }, false);
+  }
+
+  if (eventName === "push") {
+    if (payload.ref !== "refs/heads/master") return fail("base_not_master");
+    const headSha = sha(input.sha) ?? sha(payload.after);
+    if (!headSha) return fail("invalid_sha");
+    if (payload.before == null || payload.before === "") return fail("push_missing_before");
+    if (!sha(payload.before) && payload.before !== ZERO_SHA) return fail("invalid_sha");
+    if (payload.before === ZERO_SHA) return fail("push_zero_before");
+    if (payload.forced === true) return fail("push_forced");
+    const mode = input.mode;
+    if (mode !== "shadow" && mode !== "enforce") return fail("unknown_mode");
+    let compared;
+    try {
+      compared = await deps.github.compare(payload.before, headSha);
+    } catch {
+      return fail("api_error");
+    }
+    if (!compared?.complete) return fail("incomplete_diff");
+    if (compared.status !== "ahead" && compared.status !== "identical") return fail("push_non_ancestor");
+    if (diffProblem(compared.files)) return fail("incomplete_diff");
+    const names = (compared.files ?? []).map((file) => file.filename);
+    const gateFilesChanged = names.some((name) => isGateFile(name));
+    const trip = scanChannels({
+      patch: (compared.files ?? []).map((file) => file.patch ?? "").join("\n"),
+      title: "",
+      body: "",
+      commits: (compared.commits ?? []).map((commit) => commit.message ?? ""),
+      filenames: names,
+    });
+    if (trip.hit) return fail("tripwire", { channel: trip.channel, kind: trip.kind });
+    await deps.sleep(deps.debounceMs ?? DEBOUNCE_MS);
+    let ref;
+    try {
+      ref = await deps.github.getRef("heads/master");
+    } catch {
+      return fail("api_error");
+    }
+    if (ref.sha !== headSha) return fail("superseded");
+    try {
+      const caps = await countCalls(deps.github, { pr: null, now: deps.now ?? new Date(), runId: input.runId });
+      if (caps.error) return fail(caps.error);
+    } catch {
+      return fail("cap_unreadable");
+    }
+    return ready({ prNumber: "", baseSha: payload.before, headSha }, gateFilesChanged);
+  }
+
+  return fail("wrong_repo");
+}
+
+function toOutputs(result) {
+  return {
+    call_mary: result.callMary ? "true" : "false",
+    reason: result.reason,
+    pr_number: result.prNumber,
+    base_sha: result.baseSha,
+    head_sha: result.headSha,
+  };
+}
+
+async function main() {
+  const eventName = process.env.GITHUB_EVENT_NAME ?? "";
+  const repository = process.env.GITHUB_REPOSITORY ?? "";
+  const eventPath = process.env.GITHUB_EVENT_PATH;
+  if (!eventPath) {
+    writeCollectOutputs(toOutputs(fail("api_error")));
+    process.exitCode = 1;
+    return;
+  }
+  const payload = JSON.parse(fs.readFileSync(eventPath, "utf8"));
+  const { githubFetch } = await import("./lib/github.mjs");
+  const result = await evaluateCollect(
+    {
+      eventName,
+      repository,
+      payload,
+      sha: process.env.GITHUB_SHA ?? "",
+      runId: process.env.GITHUB_RUN_ID ?? "",
+      mode: process.env.MARY_PRE_CHECK_MODE ?? "",
+    },
+    { github: githubFetch({ token: process.env.GITHUB_TOKEN ?? "", repo: repository }), root: HERE },
+  );
+  writeCollectOutputs(toOutputs(result));
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch(() => {
+    process.exitCode = 1;
+  });
+}
