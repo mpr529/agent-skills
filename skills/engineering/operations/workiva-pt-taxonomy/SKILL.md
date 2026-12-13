@@ -23,7 +23,7 @@ Use the first option that works:
 1. **Google Drive.** Open the sheet by ID `14gK69JvqFMRR5rNJ6h3JivORRaaqIMVe1GynoAkOnT8` and read the `Teams`, `People`, `Jira Projects`, and `Components` tabs.
 2. **No Drive access.** Ask the user to open the sheet, select the tab they need (`Teams`, `People`, `Jira Projects`, or `Components`), choose File > Download > Comma-separated values, and attach the file. Do not guess.
 
-If the sheet will not open, the user needs view access. They can ask Engineering Operations.
+If the sheet will not open, the user needs view access and can request it from Engineering Operations.
 
 ## Tabs
 
