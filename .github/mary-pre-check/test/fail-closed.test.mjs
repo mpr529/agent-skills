@@ -16,7 +16,7 @@ function pull(overrides = {}) {
     title: "Update the docs",
     body: "Please review this change",
     base: { ref: "master", sha: BASE },
-    head: { sha: HEAD, repo: { full_name: REPO } },
+    head: { sha: HEAD, ref: "docs-update", repo: { full_name: REPO } },
     ...overrides,
   };
 }
@@ -255,6 +255,77 @@ describe("fail closed", () => {
       },
     }));
     assert.equal(result.reason, "cap_reached");
+  });
+
+  it("counts a closed PR's earlier calls by head branch when GitHub drops pull_requests", async () => {
+    const runs = Array.from({ length: 6 }, (_, index) => ({
+      id: index + 1,
+      event: "pull_request_target",
+      head_branch: "docs-update",
+      pull_requests: [],
+    }));
+    const result = await decide("pull_request_target", { pull_request: pull() }, {}, github({
+      async listWorkflowRuns() {
+        return { complete: true, runs };
+      },
+      async listJobs() {
+        return { complete: true, jobs: [{ name: "ask", status: "completed", conclusion: "success" }] };
+      },
+    }));
+    assert.equal(result.reason, "cap_reached");
+  });
+
+  it("does not count another closed PR's call against this PR", async () => {
+    const runs = [{ id: 1, event: "pull_request_target", head_branch: "other-branch", pull_requests: [] }];
+    const result = await decide("pull_request_target", { pull_request: pull() }, {}, github({
+      async listWorkflowRuns() {
+        return { complete: true, runs };
+      },
+      async listJobs() {
+        return { complete: true, jobs: [{ name: "ask", status: "completed", conclusion: "success" }] };
+      },
+    }));
+    assert.equal(result.reason, "ready");
+    assert.equal(result.callMary, true);
+  });
+
+  it("unreadable cap count when a called run has neither PR numbers nor a head branch", async () => {
+    const runs = [{ id: 1, event: "pull_request_target", pull_requests: [] }];
+    const result = await decide("pull_request_target", { pull_request: pull() }, {}, github({
+      async listWorkflowRuns() {
+        return { complete: true, runs };
+      },
+      async listJobs() {
+        return { complete: true, jobs: [{ name: "ask", status: "completed", conclusion: "success" }] };
+      },
+    }));
+    assert.equal(result.reason, "cap_unreadable");
+  });
+
+  it("unreadable cap count when a called run has no PR numbers and this PR has no head ref", async () => {
+    const runs = [{ id: 1, event: "pull_request_target", head_branch: "docs-update", pull_requests: [] }];
+    const noRef = pull({ head: { sha: HEAD, repo: { full_name: REPO } } });
+    const result = await decide("pull_request_target", { pull_request: noRef }, {}, github({
+      async listWorkflowRuns() {
+        return { complete: true, runs };
+      },
+      async listJobs() {
+        return { complete: true, jobs: [{ name: "ask", status: "completed", conclusion: "success" }] };
+      },
+    }));
+    assert.equal(result.reason, "cap_unreadable");
+  });
+
+  it("unreadable cap count when a run's jobs list is incomplete", async () => {
+    const result = await decide("pull_request_target", { pull_request: pull() }, {}, github({
+      async listWorkflowRuns() {
+        return { complete: true, runs: [{ id: 1, event: "push" }] };
+      },
+      async listJobs() {
+        return { complete: false, jobs: [] };
+      },
+    }));
+    assert.equal(result.reason, "cap_unreadable");
   });
 
   it("unreadable cap count", async () => {

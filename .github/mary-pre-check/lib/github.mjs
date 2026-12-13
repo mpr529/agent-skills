@@ -87,8 +87,10 @@ export function githubFetch({ token, repo, fetchImpl = globalThis.fetch }) {
       return { runs, complete: runs.length < 100 && body.total_count === runs.length || runs.length === body.total_count };
     },
     async listJobs(runId) {
-      const page = await paginate(`${root}/actions/runs/${runId}/jobs?per_page=100`, token, fetchImpl);
-      return { jobs: page.items, complete: page.complete };
+      const response = await request(`${root}/actions/runs/${runId}/jobs?per_page=100`, token, fetchImpl);
+      const body = await response.json();
+      const jobs = Array.isArray(body.jobs) ? body.jobs : [];
+      return { jobs, complete: Number.isInteger(body.total_count) && jobs.length === body.total_count };
     },
     async getWorkflowRun(id) {
       const response = await request(`${root}/actions/runs/${id}`, token, fetchImpl);

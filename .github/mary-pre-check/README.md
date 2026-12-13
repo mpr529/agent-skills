@@ -65,7 +65,7 @@ blocked (in shadow: would be blocked).
 | Push to `master` changes those files | Flagged on the summary and in `verdict.json`, and Mary is still called. A release commit that bumps `package.json` gets its own verdict. Nothing is inherited from a parent commit. |
 | Tripwire (injection marker, HTML comment, reviewer-directed text, planted `mary-gate` JSON or `Gate review:` line, including zero-width and homoglyph variants) in the diff, title, body, commit messages, or file names | Fail. Benign look-alikes are listed in the tests. |
 | GitHub API error, incomplete diff, file or size cap, unreadable Mary-call count | Fail. |
-| More than the daily cap | Fail. Caps live only in `lib/config.mjs`: 6 per PR and 30 per repository per UTC day. Dustin has not confirmed the numbers. |
+| More than the daily cap | Fail. Caps live only in `lib/config.mjs`: 6 per PR and 30 per repository per UTC day. GitHub stops linking a run to its PR once the PR closes, so those runs count against any PR with the same head branch. Dustin has not confirmed the numbers. |
 | Head moved during the ~180s debounce | Fail as superseded. |
 | Missing or unknown mode, missing gate script, install error, CLI other than 0.7.7, credential material in the tarball archive, missing key, CLI failure, delivery `skipped` or `failed`, HTTP 402 or 429, timeout, no final message, unrecognised CLI JSON | Fail. |
 | `mary-gate/v1` caller MUST FAIL rules, including a nonce that is not this run's | Fail. |
