@@ -56,8 +56,12 @@ describe("static workflow checks", () => {
 
   it("report can check out a private repo, every job has runs-on, and ask is ubuntu-24.04", () => {
     const report = trusted.slice(trusted.indexOf("  report:"));
-    assert.match(report, /permissions:\n\s+contents: read\n\s+checks: write\n\s+id-token: write\n/);
-    assert.match(report, /pnpm install --prod --frozen-lockfile --ignore-scripts/);
+    assert.match(report, /permissions:\n\s+contents: read\n\s+checks: write\n/);
+    assert.equal(report.includes("id-token:"), false);
+    assert.equal(report.includes("gha-setup-credentials"), false);
+    assert.equal(report.includes("pnpm"), false);
+    assert.equal(report.includes("setup-node"), false);
+    assert.equal(report.includes("npm install"), false);
     for (const job of ["collect", "install", "ask", "report"]) {
       const start = trusted.indexOf(`\n  ${job}:`);
       const next = trusted.slice(start + 1).search(/\n  [a-z]/);
@@ -146,7 +150,7 @@ describe("static workflow checks", () => {
     assert.ok(ask.indexOf("--extract \"$ARCHIVE\"") < ask.indexOf("bind-tree.mjs"));
     assert.equal(ask.includes("github.workspace"), false);
     assert.match(ask, /MARY_PACKAGE_ROOT: \$\{\{ runner\.temp \}\}\/mary-tree/);
-    assert.equal(trusted.split("package-manager-cache: false").length - 1, 3);
+    assert.equal(trusted.split("package-manager-cache: false").length - 1, 2);
   });
 
   it("puts GITHUB_TOKEN only on Decide, Validate the verdict, and Post the check", () => {

@@ -9,10 +9,6 @@
     "node": "^24.0.0"
   },
   "dependencies": {
-    "@grok/agent-sdk": "0.7.7",
-    "escape-html": "1.0.3"
-  },
-  "devDependencies": {
-    "recheck": "4.6.2"
+    "@grok/agent-sdk": "0.7.7"
   }
 }

@@ -1,8 +1,10 @@
 import { randomBytes } from "node:crypto";
-
-import escapeHtmlText from "escape-html";
+import { createRequire } from "node:module";
 
 import { STATUS_REASON_MAX, SUMMARY_MAX_BYTES, TITLE_MAX } from "./lib/config.mjs";
+
+const require = createRequire(import.meta.url);
+const escapeHtmlText = require("./vendor/escape-html/index.js");
 
 const MARKDOWN = new Set("\\`*_{}[]()#+-.!|~>".split(""));
 
