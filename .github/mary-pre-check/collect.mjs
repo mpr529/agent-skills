@@ -237,6 +237,14 @@ function toOutputs(result) {
   };
 }
 
+export function buildDeps({ github } = {}) {
+  return {
+    github,
+    root: HERE,
+    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  };
+}
+
 async function main() {
   const eventName = process.env.GITHUB_EVENT_NAME ?? "";
   const repository = process.env.GITHUB_REPOSITORY ?? "";
@@ -257,13 +265,21 @@ async function main() {
       runId: process.env.GITHUB_RUN_ID ?? "",
       mode: process.env.MARY_PRE_CHECK_MODE ?? "",
     },
-    { github: githubFetch({ token: process.env.GITHUB_TOKEN ?? "", repo: repository }), root: HERE },
+    buildDeps({ github: githubFetch({ token: process.env.GITHUB_TOKEN ?? "", repo: repository }) }),
   );
   writeCollectOutputs(toOutputs(result));
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  main().catch(() => {
+  main().catch((error) => {
+    const name = error instanceof Error ? error.name : "Error";
+    const message = error instanceof Error ? error.message : "collect failed";
+    console.error(`::error::${name}: ${message}`);
+    try {
+      writeCollectOutputs(toOutputs(fail("api_error")));
+    } catch {
+      // Output file may be unavailable; exitCode still fails closed.
+    }
     process.exitCode = 1;
   });
 }
