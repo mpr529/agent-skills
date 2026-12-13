@@ -260,12 +260,13 @@ jobs:
 
   report:
     runs-on: small-al2023
-    timeout-minutes: 10
+    timeout-minutes: 20
     needs: [collect, install, ask]
     if: always()
     permissions:
       contents: read
       checks: write
+      id-token: write
     steps:
       - name: Check out trusted gate scripts
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -273,6 +274,28 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
           sparse-checkout: .github/mary-pre-check
+
+      - name: Set up Artifactory credentials
+        uses: Workiva/gha-setup-credentials/javascript@f9afbd92b4b8dd332236ab00efa860f8c1b32327 # v3.0.9
+        with:
+          package-manager: pnpm
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: .github/mary-pre-check/package.json
+
+      - name: Install production dependencies
+        working-directory: .github/mary-pre-check
+        run: |
+          pnpm install --prod --frozen-lockfile --ignore-scripts
+          unset ARTIFACTORY_PRO_USER ARTIFACTORY_PRO_PASS NPM_CONFIG_USERCONFIG PNPM_CONFIG_USERCONFIG
 
       - name: Download verdict
         if: needs.ask.result == 'success' || needs.ask.result == 'failure'

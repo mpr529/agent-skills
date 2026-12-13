@@ -8,10 +8,30 @@ function splitNameVersion(key) {
   return { name: base.slice(0, at), version: base.slice(at + 1) };
 }
 
-function bracketList(block, field) {
-  const match = new RegExp(`(?:^|\\n)    ${field}: \\[([^\\]]*)\\]`).exec(block);
-  if (!match) return null;
-  return match[1].split(",").map((item) => item.trim()).filter(Boolean);
+export const LOCKFILE_LIST_FIELDS = ["os", "cpu"];
+
+const FIELD_LINE = {
+  os: /^    os: \[([^\]]*)\]/,
+  cpu: /^    cpu: \[([^\]]*)\]/,
+};
+
+export function fieldPattern(field) {
+  if (!Object.hasOwn(FIELD_LINE, field)) {
+    const error = new Error(`lockfile field is not a known literal: ${field}`);
+    error.code = "lockfile";
+    throw error;
+  }
+  return FIELD_LINE[field];
+}
+
+export function bracketList(block, field) {
+  const pattern = fieldPattern(field);
+  for (const line of String(block).split("\n")) {
+    const match = pattern.exec(line);
+    if (!match) continue;
+    return match[1].split(",").map((item) => item.trim()).filter(Boolean);
+  }
+  return null;
 }
 
 export function matchesPlatform(entry, platform = process.platform, arch = process.arch) {
