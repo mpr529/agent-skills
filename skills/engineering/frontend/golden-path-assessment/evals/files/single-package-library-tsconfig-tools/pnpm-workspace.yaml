@@ -1,0 +1,2 @@
+configDependencies:
+  "@workiva/pnpm-plugin-config": "3.1.0+sha512-3MXI44wO1Def/r0jTMDwf42QJ+WbuBvyJ2VAnvTpobCQwHPxl9UDlEl29SL/JUq3XEd4HJNSPkUtshmYtUALqw=="
