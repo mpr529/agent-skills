@@ -1,0 +1,174 @@
+diff --git a/src/share/ShareDialog.test.tsx b/src/share/ShareDialog.test.tsx
+new file mode 100644
+index 0000000..607cc9b
+--- /dev/null
++++ b/src/share/ShareDialog.test.tsx
+@@ -0,0 +1,36 @@
++import { render, screen } from '@testing-library/react';
++import userEvent from '@testing-library/user-event';
++import { http, HttpResponse } from 'msw';
++import { setupServer } from 'msw/node';
++import { ShareDialog } from './ShareDialog';
++
++const ws = { id: 'ws_1', name: 'Demo workspace' };
++const INVITES = '/api/v1/workspaces/ws_1/invites';
++const server = setupServer();
++beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
++afterEach(() => server.resetHandlers());
++afterAll(() => server.close());
++
++const pending = { invites: [{ id: 'inv_1', email: 'ana@example.com', sentAt: new Date().toISOString() }] };
++
++it('lists pending invites', async () => {
++  server.use(http.get(INVITES, () => HttpResponse.json(pending)));
++  render(<ShareDialog workspace={ws} onClose={() => {}} />);
++  expect(await screen.findByText('ana@example.com')).toBeInTheDocument();
++});
++
++it('shows the empty state', async () => {
++  server.use(http.get(INVITES, () => HttpResponse.json({ invites: [] })));
++  render(<ShareDialog workspace={ws} onClose={() => {}} />);
++  expect(await screen.findByText('No pending invites')).toBeInTheDocument();
++});
++
++it('resends an invite', async () => {
++  server.use(
++    http.get(INVITES, () => HttpResponse.json(pending)),
++    http.post(`${INVITES}/inv_1/resend`, () => new HttpResponse(null, { status: 204 })),
++  );
++  render(<ShareDialog workspace={ws} onClose={() => {}} />);
++  await userEvent.click(await screen.findByRole('button', { name: 'Resend' }));
++  expect(await screen.findByText('Invite resent to ana@example.com.')).toBeInTheDocument();
++});
+diff --git a/src/share/ShareDialog.tsx b/src/share/ShareDialog.tsx
+index aa5400e..cad191f 100644
+--- a/src/share/ShareDialog.tsx
++++ b/src/share/ShareDialog.tsx
+@@ -1,7 +1,22 @@
+-import { FormEvent, useState } from 'react';
+-import { Button, Dialog, Spinner, TextField, useToast } from '../ui';
++import { FormEvent, useEffect, useState } from 'react';
++import { Button, Dialog, IconButton, Spinner, TextField, useToast } from '../ui';
+ import type { Workspace } from '../types';
+-import { shareWorkspace } from './api';
++import { Invite, listPendingInvites, resendInvite, revokeInvite, shareWorkspace } from './api';
++
++type ListProps = {
++  invites: Invite[] | null;
++  resendingId: string | null;
++  onResend: (invite: Invite) => void;
++  onRevoke: (invite: Invite) => void;
++};
++
++const DAY_MS = 24 * 60 * 60 * 1000;
++
++function sentAgo(sentAt: string): string {
++  const days = Math.floor((Date.now() - Date.parse(sentAt)) / DAY_MS);
++  if (days <= 0) return 'today';
++  return days === 1 ? '1 day ago' : `${days} days ago`;
++}
+ 
+ type Props = { workspace: Workspace; onClose: () => void };
+ 
+@@ -10,6 +25,12 @@ export function ShareDialog({ workspace, onClose }: Props) {
+   const [email, setEmail] = useState('');
+   const [fieldError, setFieldError] = useState<string | null>(null);
+   const [sending, setSending] = useState(false);
++  const [invites, setInvites] = useState<Invite[] | null>(null);
++  const [resendingId, setResendingId] = useState<string | null>(null);
++
++  useEffect(() => {
++    listPendingInvites(workspace.id).then(setInvites, () => setInvites([]));
++  }, [workspace.id]);
+ 
+   async function onSubmit(e: FormEvent) {
+     e.preventDefault();
+@@ -25,6 +46,7 @@ export function ShareDialog({ workspace, onClose }: Props) {
+     if (res.status === 201) {
+       toast.success(`Invite sent to ${to}.`);
+       setEmail('');
++      setInvites(await listPendingInvites(workspace.id));
+     } else {
+       toast.error("Something went wrong. Your invite wasn't sent.");
+     }
+@@ -38,6 +60,52 @@ export function ShareDialog({ workspace, onClose }: Props) {
+           {sending ? <Spinner size="small" label="Sending invite" /> : 'Send invite'}
+         </Button>
+       </form>
++      <PendingInvites
++        invites={invites}
++        resendingId={resendingId}
++        onResend={(invite) => resend(invite)}
++        onRevoke={(invite) => revoke(invite)}
++      />
+     </Dialog>
+   );
++
++  async function revoke(invite: Invite) {
++    try {
++      await revokeInvite(workspace.id, invite.id);
++      setInvites((list) => (list ?? []).filter((i) => i.id !== invite.id));
++      toast.success(`Invite to ${invite.email} revoked.`);
++    } catch {
++      toast.error("Couldn't revoke the invite. Try again.");
++    }
++  }
++
++  async function resend(invite: Invite) {
++    setResendingId(invite.id);
++    try {
++      await resendInvite(workspace.id, invite.id);
++      toast.success(`Invite resent to ${invite.email}.`);
++      setResendingId(null);
++    } catch {
++      // The request failed; keep the row so the user can try again.
++    }
++  }
++}
++
++function PendingInvites({ invites, resendingId, onResend, onRevoke }: ListProps) {
++  if (invites === null) return <Spinner size="small" label="Loading pending invites" />;
++  if (invites.length === 0) return <p className="share-dialog__empty">No pending invites</p>;
++  return (
++    <ul className="share-dialog__pending" aria-label="Pending invites">
++      {invites.map((invite) => (
++        <li key={invite.id}>
++          <span>{invite.email}</span>
++          <span className="share-dialog__sent">Sent {sentAgo(invite.sentAt)}</span>
++          <Button variant="link" disabled={resendingId === invite.id} onClick={() => onResend(invite)}>
++            {resendingId === invite.id ? <Spinner size="small" label="Resending" /> : 'Resend'}
++          </Button>
++          <IconButton icon="trash" onClick={() => onRevoke(invite)} />
++        </li>
++      ))}
++    </ul>
++  );
+ }
+diff --git a/src/share/api.ts b/src/share/api.ts
+index c927461..bad1ed5 100644
+--- a/src/share/api.ts
++++ b/src/share/api.ts
+@@ -1,5 +1,23 @@
+ import { apiClient } from '../lib/apiClient';
+ 
++export type Invite = { id: string; email: string; sentAt: string };
++
+ export async function shareWorkspace(workspaceId: string, email: string): Promise<Response> {
+   return apiClient.post(`/api/v1/workspaces/${workspaceId}/shares`, { email, role: 'editor' });
+ }
++
++export async function listPendingInvites(workspaceId: string): Promise<Invite[]> {
++  const res = await apiClient.get(`/api/v1/workspaces/${workspaceId}/invites?status=pending`);
++  if (!res.ok) throw new Error(`invites request failed: ${res.status}`);
++  return (await res.json()).invites;
++}
++
++export async function resendInvite(workspaceId: string, inviteId: string): Promise<void> {
++  const res = await apiClient.post(`/api/v1/workspaces/${workspaceId}/invites/${inviteId}/resend`);
++  if (!res.ok) throw new Error(`resend failed: ${res.status}`);
++}
++
++export async function revokeInvite(workspaceId: string, inviteId: string): Promise<void> {
++  const res = await apiClient.delete(`/api/v1/workspaces/${workspaceId}/invites/${inviteId}`);
++  if (!res.ok) throw new Error(`revoke failed: ${res.status}`);
++}

@@ -1,0 +1,60 @@
+# pr-prepare round configuration
+# Copy this file to rounds.yml in the same directory and customize for your team's skills.
+# The skill directory is the first existing of: .claude/skills/pr-prepare, .cursor/skills/pr-prepare,
+# .agents/skills/pr-prepare (project), then the same under $HOME (user).
+# The last round is always the final gate. With require_clean_gate: true it re-runs until a round
+# finds no CRITICAL/MAJOR findings (or max_rounds is hit); with false it runs once.
+# Add `background: true` for skills that run asynchronously (e.g. spawn a background agent) so
+# pr-prepare waits for completion before writing the artifact. Ignored where unsupported.
+# Add `sync_before: true` to merge the PR's base branch (and run the tests) before that round,
+# so an expensive round reviews the merged result rather than a stale branch.
+
+# Slack notifications: set to true and fill in the fields below if you have a Slack bot token.
+# When false (default), pr-prepare runs silently with no Slack messages.
+slack_notifications: false
+# slack_channel: D...        # DM channel ID or public channel ID
+# slack_token_env: MY_SLACK_BOT_TOKEN
+# slack_token_source: ~/.env.myapp.local  # file to source before reading the token env var
+
+# Audit trail storage — the ai-sdlc-artifacts service (nothing is committed to git).
+# artifacts_api_key_source is a file containing a line API_KEY=<key>.
+artifacts_base_url: "https://h.wk-dev.wdesk.org/s/ai-sdlc-artifacts"
+artifacts_api_key_source: ~/.env.myapp.local
+
+# If true, the final gate re-runs after fixing its findings until a round finds zero
+# CRITICAL/MAJOR findings (MINOR-only rounds count as passing). max_rounds is the hard
+# cap on total rounds across the entire cycle (default: 10).
+require_clean_gate: false
+# max_rounds: 10
+
+# gate_pool: optional list of skills to randomly draw from for gate re-runs.
+# If absent, re-runs reuse the last configured round's skill.
+# Useful when you want different review perspectives on each gate pass.
+# Keep gate_pool on cheaper skills: re-runs only need to verify fixes, and with
+# require_clean_gate an expensive gate skill can loop up to max_rounds times.
+# gate_pool:
+#   - your-review-skill
+#   - your-automated-review-skill
+
+# agent_models: role -> model name. Empty or absent = tool default. Model names are tool-specific.
+# agent_models:
+#   reviewer: ""
+
+# Any number of rounds is supported — the pattern below is an example, not a requirement.
+# The last round is always treated as the final gate regardless of how many rounds you configure.
+#
+# Cost tip — tier models across rounds. Run the early rounds on a cheaper model to clear the
+# obvious findings, then use one stronger-model pass as the final gate. Where your tool lets
+# skills pin a model (e.g. Claude Code frontmatter `model:`), set it on the review skills; the
+# `agent_models` map below documents/overrides the intended model per role (empty = tool default).
+# In practice a stronger-model final pass regularly finds real issues that several cheaper-model
+# rounds missed, and it's cheaper to run once at the end than on every round.
+rounds:
+  - skill: your-review-skill
+    description: "One-line description of what this skill does and its review methodology. Shown in the audit artifact so reviewers can calibrate the review without knowing the skill."
+  - skill: your-automated-review-skill
+    description: "Automated multi-dimension review across correctness, efficiency, and test coverage."
+    background: true  # remove if this skill does not spawn a background agent
+  - skill: your-review-skill-deep
+    description: "Final gate on a stronger model — same methodology as round 1, focused on cross-file interactions, concurrency, error propagation, and partial-failure behavior."
+    sync_before: true  # merge the base branch and re-test before this round runs

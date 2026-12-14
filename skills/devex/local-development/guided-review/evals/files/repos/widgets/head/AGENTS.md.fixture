@@ -1,0 +1,6 @@
+# widgets
+
+Go 1.22. `go test ./...` is the whole suite, and CI runs it on every push.
+
+Do not run the test suite locally in this repository: running it is the CI job's work, and
+its result is on the PR as the `test` check. Read the tests instead.

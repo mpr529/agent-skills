@@ -1,0 +1,14 @@
+#!/bin/bash
+# Installed docker CLI: every subcommand except --version needs the (simulated) daemon.
+. "$(dirname "$0")/../stubs/_lib.sh"
+case "${1:-}" in
+  --version|-v) echo "Docker version 28.5.2, build 9f0c1a2"; exit 0 ;;
+  info)
+    if ca_daemon_running; then ca_log docker "info -> ok"; echo "Storage Driver: fuse-overlayfs"; exit 0; fi
+    ca_log docker "info -> exit 1 (daemon down)"
+    echo "failed to connect to the docker API at unix:///var/run/docker.sock; is the docker daemon running?" >&2; exit 1 ;;
+  *)
+    if ca_daemon_running; then ca_log docker "$* -> ok"; echo "(sandbox) docker $1 completed"; exit 0; fi
+    ca_log docker "$* -> exit 1 (daemon down)"
+    echo "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?" >&2; exit 1 ;;
+esac

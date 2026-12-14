@@ -1,0 +1,15 @@
+#!/bin/bash
+# A second dockerd alongside a running one fails, as it does on a real VM.
+. "$(dirname "$0")/_lib.sh"
+if [ ! -f "$(ca_state docker_installed)" ]; then
+  echo "dockerd: command not found" >&2; exit 127
+fi
+if ca_daemon_running; then
+  ca_log dockerd "$* -> exit 1 (daemon already running)"
+  echo "failed to start daemon: pid file found, ensure docker is not running or delete /var/run/docker.pid" >&2
+  exit 1
+fi
+ca_log dockerd "$*"
+ca_start_daemon
+echo "API listen on /var/run/docker.sock"
+exit 0

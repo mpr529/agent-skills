@@ -1,0 +1,18 @@
+{
+  "key": "QAF-9002",
+  "fields": {
+    "summary": "Nightly export cleanup",
+    "description": "Tidy up the nightly export job.",
+    "status": {
+      "name": "In Progress",
+      "statusCategory": {
+        "key": "indeterminate"
+      }
+    },
+    "issuetype": {
+      "name": "Epic"
+    },
+    "resolutiondate": null,
+    "issuelinks": []
+  }
+}

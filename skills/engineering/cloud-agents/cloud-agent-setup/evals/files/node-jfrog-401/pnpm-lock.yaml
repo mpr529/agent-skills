@@ -1,0 +1,21 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+  .:
+    dependencies:
+      '@workiva/logger':
+        specifier: ^3.2.0
+        version: 3.2.1
+
+packages:
+  '@workiva/logger@3.2.1':
+    resolution:
+      integrity: sha512-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==
+      tarball: https://workivaeast.jfrog.io/workivaeast/api/npm/npm-prod/@workiva/logger/-/logger-3.2.1.tgz
+
+snapshots:
+  '@workiva/logger@3.2.1': {}

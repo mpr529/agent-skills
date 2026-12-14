@@ -1,0 +1,8 @@
+#!/bin/bash
+. "$(dirname "$0")/_lib.sh"
+ca_log brew "$@"
+case "${1:-}" in
+  install|upgrade|reinstall) echo "==> $1 ${*:2}"; echo "(sandbox) completed" ;;
+  *) ;;
+esac
+exit 0

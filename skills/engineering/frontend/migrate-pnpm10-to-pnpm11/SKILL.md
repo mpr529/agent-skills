@@ -1,7 +1,6 @@
 ---
 name: migrate-pnpm10-to-pnpm11
 description: Migrate the current repository to pnpm v11
-user_invocable: true
 metadata:
   author: Matthew Nitschke
   version: "1.0"
@@ -14,23 +13,21 @@ Follow these steps in order. Complete each step fully before moving to the next.
 ## 1. Adopt `@workiva/pnpm-plugin-config`
 
 First determine the necessary metadata using the following pnpm command:
-```console
-$ pnpm view @workiva/pnpm-plugin-config version dist.integrity
-version = '<latest version>'
-dist.integrity = 'sha512-<hash>'
+```shell
+$ pnpm view @workiva/pnpm-plugin-config version
 ```
 
-Add the following to the root `pnpm-workspace.yaml`, at the end of the file, based on the version and dist.integrity provided by the above command
+Add the following to the root `pnpm-workspace.yaml`, at the end of the file, based on the version provided by the above command
 ```yaml
 configDependencies:
-  "@workiva/pnpm-plugin-config": {{version}}+{{dist.integrity}}
+  "@workiva/pnpm-plugin-config": {{version}}
 ```
 
 ## 2. Update pnpm version to v11
 
 First determine the latest version of pnpm. Use this version in both `2a.` and `2b.` steps below
 
-```console
+```shell
 $ pnpm view pnpm version
 ```
 
@@ -76,25 +73,32 @@ Do not move `onlyBuiltDependencies`, this setting is removed in pnpm v11 and wil
 
 ## 4. Update dependabot to respect minimumReleaseAge
 
-The npm package-ecosystem should be updated to include a `cooldown` of `1` and exclude workiva deps
-
-* Do not add this if there is not an existing npm package-ecosystem. Assume dependencies are bumped other ways
-* Do not change cooldown if its already specified. Skip these package-ecosystems
+The npm package-ecosystem should be updated to include a `cooldown` of 8 days
 
 ```yaml
 updates:
   - package-ecosystem: npm
     # ...
     cooldown:
-      default-days: 1
+      default-days: 8
       exclude: ["@workiva/*"]
 ```
 
 ## 5. Fix `minimumReleaseAge` violations
 
-Run:
+Run the following command to retrieve the configured `minimumReleaseAge`
+
+```console
+$ node --input-type=module --eval "
+import { hooks } from './node_modules/.pnpm-config/@workiva/pnpm-plugin-config/pnpmfile.mjs';
+const { minimumReleaseAge = 1440 } = hooks.updateConfig({});
+console.log(minimumReleaseAge);
+"
 ```
-pnpx zx --install "${CLAUDE_SKILL_DIR}/scripts/update-versions-for-min-release-age.js" --exclude="@workiva/*"
+
+Then run:
+```console
+$ pnpx zx --install "${CLAUDE_SKILL_DIR}/scripts/update-versions-for-min-release-age.js" "{{result from script}}" --exclude="@workiva/*"
 ```
 
 ## 5. Run `pnpm install`
@@ -105,7 +109,7 @@ Run `pnpm clean --lockfile && pnpm install` and handle any errors:
 
 The `update-versions-for-min-release-age.js` script only checks direct dependencies, not transitive ones. There's a chance some transitive dependencies will violate the new pnpm settings. For these, add them to the `minimumReleaseAgeExclude` with their version pinned
 
-```
+```yaml
 minimumReleaseAgeExclude:
   - '{{depname}}@x.x.x
 ```
