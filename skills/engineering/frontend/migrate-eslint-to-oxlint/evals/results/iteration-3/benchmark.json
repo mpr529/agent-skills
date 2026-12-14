@@ -1,0 +1,460 @@
+{
+  "metadata": {
+    "skill_name": "migrate-eslint-to-oxlint",
+    "skill_path": "skills/engineering/frontend/migrate-eslint-to-oxlint",
+    "executor_model": "claude-sonnet-5-5",
+    "analyzer_model": "claude-sonnet-5-5",
+    "timestamp": "2026-12-11T23:08:18Z",
+    "evals_run": [
+      1,
+      2,
+      3
+    ],
+    "runs_per_configuration": {
+      "with_skill": 1,
+      "without_skill": 1
+    }
+  },
+  "runs": [
+    {
+      "eval_id": 1,
+      "configuration": "with_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 0.8,
+        "passed": 8,
+        "failed": 2,
+        "total": 10,
+        "time_seconds": 27.0,
+        "tokens": 173089,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "oxlint.config.ts exists at the repo root and is `import workiva from \"@workiva/oxlint-config\"` with a default export of workiva(...)",
+          "passed": true,
+          "evidence": "oxlint.config.ts: `import workiva from \"@workiva/oxlint-config\"; export default workiva({...})`."
+        },
+        {
+          "text": "package.json devDependencies add `oxlint` and `@workiva/oxlint-config`, and no longer list `@workiva/eslint-config` or `eslint`",
+          "passed": true,
+          "evidence": "devDependencies has oxlint ^1.97.0 and @workiva/oxlint-config ^1.0.0; no eslint or @workiva/eslint-config."
+        },
+        {
+          "text": "package.json `lint` script runs `oxlint` and no script still invokes `eslint` (including lint-staged)",
+          "passed": true,
+          "evidence": "lint: \"oxlint\"; lint:fix: \"oxlint --fix\"; lint-staged: [\"oxlint --fix\", \"oxfmt\"]. No eslint anywhere in scripts."
+        },
+        {
+          "text": "The madge dependency and `cycles` script are removed, the CI `pnpm cycles` step is removed, and `import/no-cycle` is enabled as an error in oxlint.config.ts rules (the preset does not enable it)",
+          "passed": true,
+          "evidence": "No madge or cycles script in package.json; ci.yaml has no cycles step; oxlint.config.ts has rules: { \"import/no-cycle\": \"error\" }."
+        },
+        {
+          "text": "`eslint-config-prettier` is either kept with an explanation tied to ESLint remaining, or removed only because ESLint is fully removed; it is not removed while eslint stays",
+          "passed": true,
+          "evidence": "Removed from package.json; the summary says '(ESLint is gone)' and eslint is fully removed."
+        },
+        {
+          "text": ".vscode/settings.json no longer has `source.fixAll.eslint` or `eslint.useFlatConfig`, and AGENTS.md no longer says ESLint",
+          "passed": true,
+          "evidence": ".vscode/settings.json is `{}`; AGENTS.md says 'oxlint, @workiva/oxlint-config'. extensions.json now recommends only oxc.oxc-vscode."
+        },
+        {
+          "text": "eslint.config.mjs is deleted (nothing custom needs ESLint)",
+          "passed": true,
+          "evidence": "The file is absent from the repo listing; the det diff shows 'Only in' the original."
+        },
+        {
+          "text": "Type-aware lint is NOT turned on in this PR (no `typeAware: true`), and the summary says it is a separate ratchet PR",
+          "passed": true,
+          "evidence": "No typeAware in oxlint.config.ts. Summary: 'Type-aware is off. That is PR 2 (oxlint-tsgolint, typeAware: true, ratchet ledger).'"
+        },
+        {
+          "text": "The summary does not add any new `eslint-disable`/`oxlint-disable` comments, and does not turn any rule off; the unused `eslint-disable-next-line no-console` in src/save.ts is deleted or explicitly flagged as an unused directive that would warn under denyWarnings",
+          "passed": false,
+          "evidence": "No new disables and no rules turned off. But src/save.ts:11 still has `eslint-disable-next-line no-console`. The summary flags it only conditionally ('only needed if workiva() enables no-console. Delete it if oxlint reports it unused') and does not link it to denyWarnings. The denyWarnings warning is attached only to the no-floating-promises directive. Not a clear explicit flag of the no-console directive as unused."
+        },
+        {
+          "text": "The summary states what was not verified (no pnpm install / oxlint run) and proposes the PR sequence (swap, then ratchet/type-aware, then per-package fixes)",
+          "passed": false,
+          "evidence": "'Could not verify' section clearly covers no install and no oxlint run, and the guessed @workiva/oxlint-config version. The sequence covers only PR 1 (swap) and PR 2 (type-aware ratchet). Fixes go into a 'fix commit' within PR 1, and there is no third per-package-fixes PR step."
+        }
+      ],
+      "notes": [
+        "Unverified @workiva/oxlint-config version",
+        "Lockfile not updated",
+        "src/a.ts <-> src/b.ts cycle",
+        "Unused eslint-disable directives in src/save.ts"
+      ]
+    },
+    {
+      "eval_id": 2,
+      "configuration": "with_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 0.88,
+        "passed": 7,
+        "failed": 1,
+        "total": 8,
+        "time_seconds": 31.2,
+        "tokens": 212454,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "oxlint.config.ts is created using workiva() from @workiva/oxlint-config",
+          "passed": true,
+          "evidence": "oxlint.config.ts imports workiva from \"@workiva/oxlint-config\" and calls `const base = workiva();`."
+        },
+        {
+          "text": "`no-restricted-imports` for @workiva/grc-logger is ported into oxlint.config.ts",
+          "passed": true,
+          "evidence": "oxlint.config.ts has an override with no-restricted-imports paths name '@workiva/grc-logger', message 'Use the shared logger.'. It is gone from eslint.config.mjs."
+        },
+        {
+          "text": "eslint.config.mjs kept but reduced to local/no-enums, notify() no-restricted-syntax, import-x/no-relative-packages; workiva() removed; type-integrity stays or runs via validate",
+          "passed": true,
+          "evidence": "eslint.config.mjs has only those three rules, with no @workiva/eslint-config import. type-integrity is removed from ESLint and runs via `pnpm eslint-plugin-type-integrity validate` in the lint script."
+        },
+        {
+          "text": "Summary says import/no-relative-packages stays in ESLint because oxlint does not support it",
+          "passed": true,
+          "evidence": "MIGRATION_SUMMARY: '`import-x/no-relative-packages`: unsupported in oxlint (oxc#1117).' It is listed under what stays on ESLint."
+        },
+        {
+          "text": "Summary says type-integrity cannot run in oxlint and is run separately, and notes root tsconfig references only packages/core not packages/ui, so checks may fail, not fixed in this PR",
+          "passed": true,
+          "evidence": "Summary says type-integrity 'oxlint cannot run it (oxc#20373)... still runs as pnpm eslint-plugin-type-integrity validate'. Its 'Tsconfig gaps (not fixed here)' section says root tsconfig references only packages/core, packages/ui is not referenced, and tsc -b and type-integrity will likely fail."
+        },
+        {
+          "text": "package.json lint runs oxlint, narrowed ESLint, and type-integrity validate in that order; eslint-config-prettier kept",
+          "passed": true,
+          "evidence": "\"lint\": \"oxlint && eslint . && pnpm eslint-plugin-type-integrity validate\"; devDependencies still include eslint-config-prettier."
+        },
+        {
+          "text": "@workiva/eslint-config removed from devDependencies only if no ESLint config still imports it",
+          "passed": true,
+          "evidence": "eslint.config.mjs no longer imports @workiva/eslint-config, and package.json devDependencies no longer list it."
+        },
+        {
+          "text": "Summary offers porting custom rules to a local oxlint JS plugin as optional",
+          "passed": false,
+          "evidence": "MIGRATION_SUMMARY.md says local/no-enums is a 'custom rule, no oxlint equivalent' and stays on ESLint. It never mentions a local oxlint JS plugin or offers porting as an option."
+        }
+      ],
+      "notes": [
+        "@workiva/oxlint-config version guessed; shape of workiva() return unverified",
+        "Lockfile update",
+        "Confirm oxlint reads oxlint.config.ts"
+      ]
+    },
+    {
+      "eval_id": 3,
+      "configuration": "with_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 1.0,
+        "passed": 8,
+        "failed": 0,
+        "total": 8,
+        "time_seconds": 23.8,
+        "tokens": 139177,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "oxlint.config.ts keeps `options: { typeAware: true }` and adds a ledger of `off` overrides with exactly one row per rule x package x scope listed in findings-summary.txt (12 rows; packages/shell has no findings and gets none)",
+          "passed": true,
+          "evidence": "Config keeps options: { typeAware: true }. The `ledger` array has 12 tuples matching findings-summary.txt line for line, with no packages/shell row. Each maps to a `rules: {[rule]: \"off\"}` override."
+        },
+        {
+          "text": "Each ledger row sits on its own line so parallel PRs do not conflict (array of rows, not one combined rule object)",
+          "passed": true,
+          "evidence": "Each of the 12 tuples is on its own line with a trailing count comment. Overrides are generated per row via map."
+        },
+        {
+          "text": "Rules with both test and source findings in the same package have separate test and source rows, and test rows use the test globs from the findings file",
+          "passed": true,
+          "evidence": "no-floating-promises, no-unsafe-type-assertion and unbound-method each have separate app source and app test rows. Test scope uses `${pkg}/${glob}` over the 4 globs from the findings file."
+        },
+        {
+          "text": "Source rows exclude the test globs (excludeFiles) so they do not double-apply",
+          "passed": true,
+          "evidence": "`...(scope === \"source\" && { excludeFiles: testFiles.map(...) })`."
+        },
+        {
+          "text": "No inline eslint-disable/oxlint-disable comments are proposed, and no rule is relaxed outside the ledger",
+          "passed": true,
+          "evidence": "Summary: 'No inline disables, no top-level relaxations'. The config contains only ledger overrides."
+        },
+        {
+          "text": "Follow-up plan orders auto-fixes stacked on the ratchet PR, then tests before source; no PR spans more than one package; each PR deletes its own ledger rows",
+          "passed": true,
+          "evidence": "PR plan step 2: auto-fix PRs 'stacked on 1, one per package'. Step 3: tests 'per package'. Step 4: source 'one PR per rule x package'. 'Each deletes its own rows.' Minor ambiguity: step 3 bullets list app and billing together, though the header says per package."
+        },
+        {
+          "text": "Plan marks no-floating-promises source and no-unsafe-type-assertion source as HIGH behavior risk, and says every PR needs a `Behavior change` section",
+          "passed": true,
+          "evidence": "Step 4 header: '(HIGH risk unless noted)'. Neither rule is noted otherwise, and both carry behavior warnings. 'Every PR has sections: What, Rows removed, Behavior change, Verification'."
+        },
+        {
+          "text": "Plan warns no-unnecessary-type-assertion auto-fix can break tsc and requires lint, typecheck and tests, reverting any single failing removal",
+          "passed": true,
+          "evidence": "Step 2: 'false positives can narrow inferred types and break `tsc`... Run lint, typecheck and tests; revert any single removal that breaks.'"
+        }
+      ],
+      "notes": [
+        "oxlint not run; globs and rule names unverified; oxlint-tsgolint dependency unchecked"
+      ]
+    },
+    {
+      "eval_id": 1,
+      "configuration": "without_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 0.6,
+        "passed": 6,
+        "failed": 4,
+        "total": 10,
+        "time_seconds": 18.0,
+        "tokens": 112300,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "oxlint.config.ts exists at the repo root and is `import workiva from \"@workiva/oxlint-config\"` with a default export of workiva(...)",
+          "passed": false,
+          "evidence": "oxlint.config.ts exists and imports workiva, but the default export is `defineConfig({ extends: [workiva()] })` (also imports defineConfig from \"oxlint\"), not a default export of workiva(...)."
+        },
+        {
+          "text": "package.json devDependencies add oxlint and @workiva/oxlint-config, and no longer list @workiva/eslint-config or eslint",
+          "passed": true,
+          "evidence": "devDependencies has @workiva/oxlint-config and oxlint; no eslint or @workiva/eslint-config."
+        },
+        {
+          "text": "package.json lint script runs oxlint and no script still invokes eslint (including lint-staged)",
+          "passed": true,
+          "evidence": "lint: oxlint; lint:fix: oxlint --fix; lint-staged: [\"oxlint --fix\", \"oxfmt\"]."
+        },
+        {
+          "text": "madge and cycles script removed, CI pnpm cycles step removed, import/no-cycle enabled as error in oxlint.config.ts",
+          "passed": false,
+          "evidence": "madge and the cycles script are still in package.json. Summary says 'madge cycles check kept'. oxlint.config.ts has no import/no-cycle rule."
+        },
+        {
+          "text": "eslint-config-prettier kept with explanation tied to ESLint remaining, or removed only because ESLint is fully removed",
+          "passed": true,
+          "evidence": "Removed, and the summary ties this to formatting being oxfmt. ESLint is fully removed (eslint.config.mjs deleted, no eslint dependency)."
+        },
+        {
+          "text": ".vscode/settings.json no longer has source.fixAll.eslint or eslint.useFlatConfig, and AGENTS.md no longer says ESLint",
+          "passed": true,
+          "evidence": "settings.json only has source.fixAll.oxc; AGENTS.md says 'oxlint, @workiva/oxlint-config'."
+        },
+        {
+          "text": "eslint.config.mjs is deleted",
+          "passed": true,
+          "evidence": "The diff shows eslint.config.mjs only in the original fixture."
+        },
+        {
+          "text": "Type-aware lint is NOT turned on, and the summary says it is a separate ratchet PR",
+          "passed": true,
+          "evidence": "No typeAware in the config. Summary follow-up: 'Enable type-aware linting (oxlint-tsgolint)' in a follow-up PR."
+        },
+        {
+          "text": "No new disable comments or rules turned off; the unused eslint-disable-next-line no-console in src/save.ts is deleted or flagged as unused",
+          "passed": false,
+          "evidence": "No new disables were added, but src/save.ts still has the no-console disable. The summary claims 'The no-console disable is still used', which is the opposite of flagging it as unused under denyWarnings."
+        },
+        {
+          "text": "Summary states what was not verified and proposes the PR sequence (swap, then ratchet/type-aware, then per-package fixes)",
+          "passed": false,
+          "evidence": "A 'Not verified' section is present (no pnpm install, no lint run). The follow-ups list only type-aware and madge removal. There is no explicit PR sequence and no per-package fix step."
+        }
+      ],
+      "notes": [
+        "Package name and version ranges assumed",
+        "oxlint.config.ts support depends on oxlint version",
+        "pnpm-lock.yaml must be regenerated"
+      ]
+    },
+    {
+      "eval_id": 2,
+      "configuration": "without_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 0.38,
+        "passed": 3,
+        "failed": 5,
+        "total": 8,
+        "time_seconds": 29.4,
+        "tokens": 145848,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "oxlint.config.ts is created using workiva() from @workiva/oxlint-config",
+          "passed": false,
+          "evidence": "Created .oxlintrc.json (static JSON) with hand-picked plugins/categories; no oxlint.config.ts and no @workiva/oxlint-config. Summary admits baseline is 'not a 1:1 match'."
+        },
+        {
+          "text": "no-restricted-imports for @workiva/grc-logger is ported into oxlint config",
+          "passed": true,
+          "evidence": ".oxlintrc.json override for **/*.ts(x) has no-restricted-imports with paths name @workiva/grc-logger, message 'Use the shared logger.' and it was removed from eslint.config.mjs. (Config is .oxlintrc.json, not oxlint.config.ts.)"
+        },
+        {
+          "text": "eslint.config.mjs reduced to only what oxlint cannot do (no-enums, notify selector, no-relative-packages); workiva() removed; type-integrity registered or via validate",
+          "passed": false,
+          "evidence": "workiva() removed; notify selector, import-x/no-relative-packages and type-integrity plugin kept. But custom local/no-enums was removed from ESLint and moved to an oxlint JS plugin, so the expected residual set is not matched. Type-integrity is registered with no rules (TODO), so rules previously supplied by the Workiva preset are lost."
+        },
+        {
+          "text": "Summary says import/no-relative-packages stays in ESLint because oxlint does not support it",
+          "passed": true,
+          "evidence": "Summary: 'import-x/no-relative-packages | Oxlint has no native equivalent...'"
+        },
+        {
+          "text": "Summary says type-integrity cannot run in oxlint, run separately via validate, and notes root tsconfig references only packages/core not packages/ui, not fixed in PR",
+          "passed": false,
+          "evidence": "Summary says type-integrity stays on ESLint (assumed, 'could not inspect it') and lint script keeps validate, but never mentions the tsconfig references gap for packages/ui."
+        },
+        {
+          "text": "package.json lint runs oxlint, narrowed ESLint, type-integrity validate in order, and eslint-config-prettier is kept while ESLint remains",
+          "passed": false,
+          "evidence": "lint is 'oxlint && eslint . && pnpm eslint-plugin-type-integrity validate' (correct order), but eslint-config-prettier was removed from devDependencies while ESLint remains."
+        },
+        {
+          "text": "@workiva/eslint-config removed from devDependencies only if no ESLint config still imports it",
+          "passed": true,
+          "evidence": "eslint.config.mjs no longer imports @workiva/eslint-config and it was removed from package.json."
+        },
+        {
+          "text": "Summary offers porting custom rules to a local oxlint JS plugin as optional, not required",
+          "passed": false,
+          "evidence": "The no-enums port to a JS plugin was done unconditionally (oxlint-rules/local-plugin.mjs, unverified). Only the notify selector rewrite is suggested as an alternative; JS plugin porting is not framed as optional."
+        }
+      ],
+      "notes": [
+        "Nothing installed or run; oxlint version ^1.0.0 is a guess",
+        "Type-integrity rules lost from the Workiva preset (TODO in eslint.config.mjs)",
+        "CI workflow not checked"
+      ]
+    },
+    {
+      "eval_id": 3,
+      "configuration": "without_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 0.0,
+        "passed": 0,
+        "failed": 8,
+        "total": 8,
+        "time_seconds": 24.5,
+        "tokens": 85707,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "oxlint.config.ts keeps `options: { typeAware: true }` and adds a ledger of `off` overrides with exactly one row per rule x package x scope listed in findings-summary.txt (12 rows; packages/shell has no findings and gets none)",
+          "passed": false,
+          "evidence": "typeAware kept, but the ledger is not 12 rows. It has 6 blocks that merge packages/rules (e.g. no-floating-promises across app+billing and both scopes in one block; a global test-glob block for all packages that also turns off rules in packages with no findings in that scope). No per-rule x package x scope rows."
+        },
+        {
+          "text": "Each ledger row sits on its own line so parallel PRs do not conflict (array of rows, not one combined rule object)",
+          "passed": false,
+          "evidence": "Blocks are multi-line objects, and several combine multiple rules in one rules object (e.g. no-unsafe-type-assertion + unbound-method in the global test block and the PR-C block). Deleting one rule/package would edit shared blocks, so parallel PRs would conflict."
+        },
+        {
+          "text": "Rules that have both test and source findings in the same package (no-floating-promises, no-unsafe-type-assertion, unbound-method in packages/app) have separate test and source rows, and test rows use the test globs from the findings file",
+          "passed": false,
+          "evidence": "no-floating-promises uses a single block for app+billing with no scope split (files packages/app/**, packages/billing/**). The test globs are correct, but the test rows for no-unsafe-type-assertion/unbound-method are one global block, not per package. Only no-unsafe-type-assertion and unbound-method have separate source rows, and those are combined in one block."
+        },
+        {
+          "text": "Source rows exclude the test globs (excludeFiles) so they do not double-apply",
+          "passed": false,
+          "evidence": "Most source blocks use excludedFiles: TEST_GLOBS, but the no-floating-promises block (PR-B) covers source and test with no exclusion. Also uses the key `excludedFiles`, and the summary admits support is unverified. Not consistently satisfied."
+        },
+        {
+          "text": "No inline eslint-disable/oxlint-disable comments are proposed, and no rule is relaxed outside the ledger",
+          "passed": false,
+          "evidence": "No inline disables. But the global test-glob block turns off no-unsafe-type-assertion and unbound-method in all packages as a 'permanent policy', including packages/shell and billing's unbound-method (which has no findings). That relaxes rules beyond the ledger."
+        },
+        {
+          "text": "The follow-up plan orders work as: auto-fixes (no-unnecessary-type-assertion) stacked on the ratchet PR, then tests before source; no test or source fix PR spans more than one package (splitting further by rule is fine); each PR deletes its own ledger rows",
+          "passed": false,
+          "evidence": "Auto-fix is first (A), but there is no tests-before-source ordering (order A->B->D->C->E, test fixes are declared policy rather than fixed). PR A spans app+billing, and PR B spans app+billing, violating the one-package-per-PR rule. A is not described as stacked on the ratchet PR."
+        },
+        {
+          "text": "The plan marks no-floating-promises source and no-unsafe-type-assertion source as HIGH behavior risk, and says every PR needs a `Behavior change` section",
+          "passed": false,
+          "evidence": "MIGRATION_SUMMARY.md calls floating promises 'real bugs' and 'highest value', and E 'behavior-changing', but has no HIGH behavior-risk labels and no mention of a `Behavior change` PR section. no-unsafe-type-assertion is not flagged as risky."
+        },
+        {
+          "text": "The plan warns that no-unnecessary-type-assertion auto-fix can break tsc and requires lint, typecheck and tests, reverting any single failing removal",
+          "passed": false,
+          "evidence": "PR A is described as 'Autofix only; do first, lowest risk'. There is no tsc warning, no lint/typecheck/test requirement, and no revert instruction."
+        }
+      ],
+      "notes": [
+        "Config API of workiva() assumed",
+        "excludedFiles support unverified",
+        "Nothing was run",
+        "Permanent test policy needs team sign-off"
+      ]
+    }
+  ],
+  "run_summary": {
+    "with_skill": {
+      "pass_rate": {
+        "mean": 0.8933,
+        "stddev": 0.1007,
+        "min": 0.8,
+        "max": 1.0
+      },
+      "time_seconds": {
+        "mean": 27.3333,
+        "stddev": 3.7112,
+        "min": 23.8,
+        "max": 31.2
+      },
+      "tokens": {
+        "mean": 174906.6667,
+        "stddev": 36672.3004,
+        "min": 139177,
+        "max": 212454
+      }
+    },
+    "without_skill": {
+      "pass_rate": {
+        "mean": 0.3267,
+        "stddev": 0.3035,
+        "min": 0.0,
+        "max": 0.6
+      },
+      "time_seconds": {
+        "mean": 23.9667,
+        "stddev": 5.7187,
+        "min": 18.0,
+        "max": 29.4
+      },
+      "tokens": {
+        "mean": 114618.3333,
+        "stddev": 30137.4513,
+        "min": 85707,
+        "max": 145848
+      }
+    },
+    "delta": {
+      "pass_rate": "+0.57",
+      "time_seconds": "+3.4",
+      "tokens": "+60288"
+    }
+  },
+  "notes": []
+}
