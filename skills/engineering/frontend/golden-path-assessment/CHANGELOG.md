@@ -4,6 +4,8 @@ All notable changes to the `golden-path-assessment` skill. Versions match `metad
 
 ## 1.1.0 (2026-12-14)
 
+[Workiva/agent-skills#291](https://github.com/Workiva/agent-skills/pull/291)
+
 ### Changed
 
 - `project-references` tells single-package repos from multi-package workspaces. In a single-package repo, such as a library, hand-written references are `aligned` without `@workiva/tsconfig-tools`. If `@workiva/tsconfig-tools` is present there, the check reports `behind` and says to remove it and the `sync-references` script. Multi-package workspaces still need `@workiva/tsconfig-tools`.
