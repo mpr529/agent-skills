@@ -1,0 +1,5 @@
+{
+  "extends": "@workiva/tsconfig/browser",
+  "include": ["src/**/*.test.ts", "src/**/*.test.tsx"],
+  "references": [{ "path": "./tsconfig.browser.json" }]
+}

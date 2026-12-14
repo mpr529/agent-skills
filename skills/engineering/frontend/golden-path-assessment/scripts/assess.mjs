@@ -217,7 +217,10 @@ const detect = {
       if (!solution && compositeOf(target) !== true) problems.push(`${target} is referenced but not composite, so tsc -b fails (TS6306)`);
     }
     if (problems.length) return R("behind", [...new Set(problems)].join("; "));
-    return allDeps["@workiva/tsconfig-tools"] ? R("aligned", `${withRefs.length} configs with valid references + tsconfig-tools`) : R("behind", "references valid, no @workiva/tsconfig-tools");
+    const tools = allDeps["@workiva/tsconfig-tools"];
+    // sync-references keeps cross-package references in step; one package has none to sync.
+    if (packages.length === 1) return tools ? R("behind", "single package: references valid, but @workiva/tsconfig-tools is for multi-package workspaces; remove it and the sync-references script") : R("aligned", `${withRefs.length} configs with valid references (single package, no tsconfig-tools needed)`);
+    return tools ? R("aligned", `${withRefs.length} configs with valid references + tsconfig-tools`) : R("behind", "references valid, no @workiva/tsconfig-tools");
   },
   "vite-version": (p) => p.deps.vite ? versionCheck(major(p.deps.vite), T.vite) : R("missing", "vite not a dependency"),
   vitest: (p) => p.deps.vitest ? R("aligned", "vitest") : p.deps.jest ? R("behind", "jest") : R("missing", "no test runner"),

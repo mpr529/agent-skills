@@ -10,7 +10,7 @@ description: >-
   edit AGENTS.md.
 metadata:
   owner: FEDX
-  version: "0.1.0"
+  version: "1.1.0"
 ---
 
 # Golden Path Assessment
@@ -62,6 +62,8 @@ In write mode, do not also write `golden-path-assessment.md`: `GOLDEN_PATH.md` r
 - `ring` in `checks.json` is what the detector scores. Where it differs from the radar, `radar_ring` holds the radar's ring and `ring_override` the reason, and the detector prints both. The one case today: oxlint is Trial on the radar but Adopt (scored) here. ESLint is Adopt on the radar and `@workiva/eslint-config` is supported, but oxlint is the FEDX target, so ESLint is `behind`, not `avoid`. The report states this once.
 - Prettier, biome, madge, vite+, TypeScript 7 (including `@typescript/native` and the `npm:@typescript/typescript6` alias setup) and dev containers are `avoid`: the plan removes them and names the replacement (`references/checks.json` `avoid-list` fix). Each is one row, in the PR group of the work that replaces it: prettier in `4-format`, TypeScript 7 in `6-typescript`, biome and madge in `3-lint`, vite+ and dev containers in `2-toolchain`. For madge that is oxlint `import/no-cycle` for file cycles and project references for package cycles, so no separate cycle tool or CI step is needed.
 - Do not recommend enabling `typeIntegrity` before project references exist.
+- Project references differ by repo shape. In a multi-package workspace, `@workiva/tsconfig-tools` `sync-references` generates them. In a single-package repo (one `package.json`, such as a library), the root `tsconfig.json` references its own `tsconfig.*.json` files by hand; never recommend `@workiva/tsconfig-tools` or a `sync-references` script there, and the detector reports them as `behind`.
+- A `configDependencies` entry is the version only (`"@workiva/pnpm-plugin-config": "3.1.0"`). Do not add a `+sha512-…` integrity suffix: `pnpm-lock.yaml` holds it.
 - Do not edit AGENTS.md. Report AGENTS.md drift from the golden path under "Needs a human decision".
 
 ## Extending

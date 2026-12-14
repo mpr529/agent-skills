@@ -1,0 +1,54 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - master
+      - _integration/**/*
+      - test_consume_workiva/**
+    tags:
+      - "*"
+
+permissions:
+  contents: read
+  id-token: write
+  pull-requests: write
+
+jobs:
+  build:
+    runs-on: small-al2023
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Workiva/gha-ts/setup-node@v1.9.2
+        id: setup-node
+        with:
+          run-install: true
+          run-build: true
+
+      - name: Package for NPM
+        run: pnpm pack
+
+      - name: Upload NPM Artifacts
+        uses: Workiva/gha-store-artifacts@v2.0.68
+        with:
+          NPM: acme-feature-flags-*.tgz
+
+  checks:
+    uses: Workiva/gha-ts/.github/workflows/checks.yaml@v1.9.2
+    with:
+      additional-checks: |
+        pnpm eslint-plugin-type-integrity validate
+
+  test-unit:
+    uses: Workiva/gha-ts/.github/workflows/test-unit.yaml@v1.9.2
+    with:
+      coverage: true
+
+  complete-build:
+    needs: ["build", "checks", "test-unit"]
+    runs-on: xs-al2023
+    steps:
+      - name: Setup git credentials
+        uses: Workiva/gha-setup-credentials/git@v3.0.9
+      - uses: Workiva/gha-build-complete@v1.0.8
