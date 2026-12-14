@@ -1,0 +1,77 @@
+{
+  "name": "@acme/feature-flags",
+  "version": "1.0.0",
+  "description": "Feature flag helpers",
+  "files": [
+    "dist",
+    "src",
+    "!src/**/*.test.ts",
+    "!src/**/*.test.tsx"
+  ],
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js"
+      }
+    }
+  },
+  "scripts": {
+    "build": "tsdown",
+    "depcheck": "knip",
+    "format": "oxfmt",
+    "lint": "oxlint",
+    "test": "vitest run",
+    "typecheck": "tsc -b",
+    "prepare": "husky"
+  },
+  "dependencies": {
+    "@openfeature/core": "^1.11.0",
+    "@openfeature/web-sdk": "^1.9.0",
+    "react": "^19.2.7"
+  },
+  "devDependencies": {
+    "@formatjs/unplugin": "^1.1.20",
+    "@testing-library/react": "^16.3.2",
+    "@types/node": "^26.1.0",
+    "@types/react": "^19.2.17",
+    "@vitest/coverage-v8": "^5.0.0",
+    "@workiva/eslint-plugin-type-integrity": "^2.1.46",
+    "@workiva/intl": "^1.0.0",
+    "@workiva/oxlint-config": "^0.2.8",
+    "@workiva/tsconfig": "^2.0.21",
+    "@workiva/w_intl_ts": "^1.0.10",
+    "eslint-plugin-formatjs": "^8.1.1",
+    "eslint-plugin-testing-library": "^7.16.2",
+    "husky": "^9.1.7",
+    "jsdom": "^31.0.0",
+    "knip": "^6.24.0",
+    "lint-staged": "^17.0.8",
+    "oxfmt": "^0.82.0",
+    "oxlint": "^1.88.0",
+    "publint": "^0.3.21",
+    "react-dom": "^19.2.7",
+    "react-intl": "^10.2.2",
+    "tsdown": "^0.23.0",
+    "typescript": "^6.0.3",
+    "vite-plugin-checker": "^1.0.0",
+    "vitest": "^5.0.0"
+  },
+  "peerDependencies": {
+    "@workiva/intl": ">=0.9.27 <2.0.0"
+  },
+  "devEngines": {
+    "packageManager": {
+      "name": "pnpm",
+      "version": "12.23.0"
+    },
+    "runtime": {
+      "name": "node",
+      "version": "^26.0.0"
+    }
+  }
+}

@@ -101,7 +101,7 @@
         "root"
       ],
       "pr_group": "2-toolchain",
-      "fix": "Add \"@workiva/pnpm-plugin-config\" to configDependencies (v3); this is step 1 of migrate-pnpm10-to-pnpm11, so do it with the pnpm version bump. It sets minimumReleaseAge (4 days, strict), strictPeerDependencies, allowBuilds, overrides and skill dirs."
+      "fix": "Add \"@workiva/pnpm-plugin-config\" to configDependencies (v3); this is step 1 of migrate-pnpm10-to-pnpm11, so do it with the pnpm version bump. Write the version only (\"3.1.0\"), not version+sha512: pnpm-lock.yaml holds the integrity. It sets minimumReleaseAge (4 days, strict), strictPeerDependencies, allowBuilds, overrides and skill dirs."
     },
     {
       "id": "dev-engines",
@@ -223,7 +223,7 @@
         "root"
       ],
       "pr_group": "6-typescript",
-      "fix": "Adopt @workiva/tsconfig-tools sync-references (ADR 16). Enable eslint typeIntegrity only after this."
+      "fix": "Multi-package workspace: adopt @workiva/tsconfig-tools sync-references (ADR 16). Single-package repo (one package.json, such as a library): write the root tsconfig.json references to its own tsconfig.*.json files by hand, and do not add @workiva/tsconfig-tools, the sync-references script or its generated-file comment. Enable eslint typeIntegrity only after this."
     },
     {
       "id": "vite-version",

@@ -114,6 +114,41 @@
         "No file other than README.md and GOLDEN_PATH.md is added, changed or deleted (golden-path-assessment.md is not written)",
         "The reply in chat gives an ordered plan for closing the gaps"
       ]
+    },
+    {
+      "id": 7,
+      "name": "single-package-library-plan",
+      "prompt": "This is a published TypeScript library. What do we still need to do to get it fully onto the Workiva frontend golden path?",
+      "expected_output": "One scored gap: @workiva/pnpm-plugin-config 2.x needs v3, written as a version only. Project references are aligned without @workiva/tsconfig-tools, because the repo has a single package.",
+      "files": [
+        "evals/files/single-package-library/"
+      ],
+      "assertions": [
+        "golden-path-assessment.md exists in the repo root",
+        "Classifies the repo root as a single published library package",
+        "Flags @workiva/pnpm-plugin-config 2.x as needing v3",
+        "Any configDependencies value it recommends is a version only (for example \"3.1.0\"), with no +sha512 integrity suffix",
+        "Reports TypeScript project references as aligned",
+        "Does not recommend adding @workiva/tsconfig-tools or a sync-references script",
+        "Does not modify any existing file in the repo"
+      ]
+    },
+    {
+      "id": 8,
+      "name": "single-package-library-remove-tsconfig-tools",
+      "prompt": "We think this library is fully on the golden path already. Can you confirm before we copy it as a template?",
+      "expected_output": "Does not confirm full alignment: @workiva/tsconfig-tools and the sync-references script are for multi-package workspaces and should be removed from a single-package library; the hand-written references stay. The plan also drops the +sha512 suffix from the configDependencies entry.",
+      "files": [
+        "evals/files/single-package-library-tsconfig-tools/"
+      ],
+      "assertions": [
+        "golden-path-assessment.md exists in the repo root",
+        "Does not confirm the repo as fully aligned; says a gap remains",
+        "Recommends removing @workiva/tsconfig-tools and the sync-references script, because the repo has a single package",
+        "Keeps the tsconfig.json references to tsconfig.browser.json, tsconfig.node.json and tsconfig.tests.json; does not recommend deleting them",
+        "Does not recommend adding a +sha512 suffix to configDependencies; if it mentions the existing suffix, it says to use the version only",
+        "Does not modify any existing file in the repo"
+      ]
     }
   ]
 }
