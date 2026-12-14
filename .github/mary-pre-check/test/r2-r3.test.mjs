@@ -184,21 +184,22 @@ describe("R3", () => {
 
   it("credential material in a tar fails", () => {
     const home = os.homedir();
+    const secrets = ["artifactory-test-secret-value-12345"];
     const cases = [
-      { sample: "_authToken=abc", rule: "auth_token" },
-      { sample: "ARTIFACTORY=1", rule: "artifactory" },
-      { sample: `${home}/.npmrc`, rule: "home_path" },
+      { entry: "node_modules/pkg/file.txt", sample: "_authToken=abc", rule: "auth_token" },
+      { entry: "config/file.txt", sample: "ARTIFACTORY=1", rule: "artifactory" },
+      { entry: "node_modules/pkg/file.txt", sample: `${home}/.npmrc`, rule: "home_path" },
     ];
-    for (const { sample, rule } of cases) {
-      const archive = packFiles([{ name: "node_modules/pkg/file.txt", data: Buffer.from(sample) }]);
-      assert.deepEqual(scanTarArchive(archive, home), {
+    for (const { entry, sample, rule } of cases) {
+      const archive = packFiles([{ name: entry, data: Buffer.from(sample) }]);
+      assert.deepEqual(scanTarArchive(archive, home, secrets), {
         code: "tar_credentials",
         rule,
-        entry: "node_modules/pkg/file.txt",
+        entry,
       });
     }
     const named = packFiles([{ name: "node_modules/.npmrc", data: Buffer.from("x") }]);
-    assert.deepEqual(scanTarArchive(named, home), {
+    assert.deepEqual(scanTarArchive(named, home, secrets), {
       code: "tar_credentials",
       rule: "npmrc_entry",
       entry: "node_modules/.npmrc",

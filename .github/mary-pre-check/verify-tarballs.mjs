@@ -128,6 +128,56 @@ export function formatScanFinding(finding) {
   return escapeAnnotation(finding.code ?? "bad_tar", 64);
 }
 
+export function collectScanSecrets(env = process.env) {
+  const values = [];
+  const seen = new Set();
+  const add = (val) => {
+    if (typeof val !== "string" || val === "") return;
+    if (seen.has(val)) return;
+    seen.add(val);
+    values.push(val);
+  };
+
+  const user = env.ARTIFACTORY_PRO_USER ?? "";
+  const pass = env.ARTIFACTORY_PRO_PASS ?? "";
+  add(user);
+  add(pass);
+  if (user && pass) add(`${user}:${pass}`);
+  add(env.ACTIONS_ID_TOKEN_REQUEST_TOKEN ?? "");
+  add(env.GITHUB_TOKEN ?? "");
+
+  for (const configPath of [env.NPM_CONFIG_USERCONFIG, env.PNPM_CONFIG_USERCONFIG]) {
+    if (!configPath || !fs.existsSync(configPath)) continue;
+    const text = fs.readFileSync(configPath, "utf8");
+    for (const line of text.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (trimmed === "" || trimmed.startsWith("#") || !trimmed.includes("=")) continue;
+      const eq = trimmed.indexOf("=");
+      const key = trimmed.slice(0, eq).trim();
+      const val = trimmed.slice(eq + 1).trim().replace(/^['"]|['"]$/g, "");
+      if (key.endsWith(":_auth") || key === "_auth") {
+        add(val);
+        try {
+          const decoded = Buffer.from(val, "base64").toString("utf8");
+          const colon = decoded.indexOf(":");
+          if (colon !== -1) {
+            const decodedPass = decoded.slice(colon + 1);
+            if (decodedPass) add(decodedPass);
+          }
+        } catch {
+          // Raw _auth value is still scanned.
+        }
+      } else if (
+        key.endsWith(":_authToken") || key === "_authToken" ||
+        key.endsWith(":_password") || key === "_password"
+      ) {
+        add(val);
+      }
+    }
+  }
+  return values;
+}
+
 async function main() {
   const args = process.argv.slice(2);
   const lockFlag = args.indexOf("--lockfile");
@@ -142,7 +192,8 @@ async function main() {
   }
   const scanFlag = args.indexOf("--scan-tar");
   if (scanFlag !== -1) {
-    const finding = scanTarArchive(fs.readFileSync(args[scanFlag + 1]), process.env.HOME ?? "");
+    const secretValues = collectScanSecrets(process.env);
+    const finding = scanTarArchive(fs.readFileSync(args[scanFlag + 1]), process.env.HOME ?? "", secretValues);
     if (finding) {
       process.stderr.write(`${formatScanFinding(finding)}\n`);
       process.exitCode = 1;

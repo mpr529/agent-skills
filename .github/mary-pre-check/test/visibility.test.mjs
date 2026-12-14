@@ -92,6 +92,7 @@ async function runCollect(eventName, payload, extra = {}, gh = collectGithub()) 
 
 describe("credential scan rule ids and entry reporting", () => {
   const fakeHome = "/home/runner-secret-user";
+  const dummySecrets = ["ci-job-artifactory-token-999999"];
   const cases = [
     {
       rule: "auth_token",
@@ -101,7 +102,7 @@ describe("credential scan rule ids and entry reporting", () => {
     },
     {
       rule: "artifactory",
-      entry: "node_modules/pkg/config.txt",
+      entry: "node_modules/pkg/.pnpmrc",
       content: "ARTIFACTORY_PRO_PASS=SUPER_SECRET_PASS_43210",
       secret: "SUPER_SECRET_PASS_43210",
     },
@@ -122,7 +123,7 @@ describe("credential scan rule ids and entry reporting", () => {
   for (const tc of cases) {
     it(`reports rule=${tc.rule} and entry name without leaking matched content`, () => {
       const archive = packFiles([{ name: tc.entry, data: Buffer.from(tc.content) }]);
-      const finding = scanTarArchive(archive, fakeHome);
+      const finding = scanTarArchive(archive, fakeHome, dummySecrets);
       assert.deepEqual(finding, {
         code: "tar_credentials",
         rule: tc.rule,
@@ -139,7 +140,7 @@ describe("credential scan rule ids and entry reporting", () => {
       const tarPath = path.join(dir, `${tc.rule}.tar`);
       fs.writeFileSync(tarPath, archive);
       const run = spawnSync(process.execPath, [VERIFY_TARBALLS_PATH, "--scan-tar", tarPath], {
-        env: { ...process.env, HOME: fakeHome },
+        env: { ...process.env, HOME: fakeHome, ARTIFACTORY_PRO_PASS: dummySecrets[0] },
         encoding: "utf8",
       });
       assert.equal(run.status, 1);
@@ -174,7 +175,7 @@ describe("credential scan rule ids and entry reporting", () => {
     const tarPath = path.join(dir, "evil.tar");
     fs.writeFileSync(tarPath, archive);
     const run = spawnSync(process.execPath, [VERIFY_TARBALLS_PATH, "--scan-tar", tarPath], {
-      env: { ...process.env, HOME: fakeHome },
+      env: { ...process.env, HOME: fakeHome, ARTIFACTORY_PRO_PASS: dummySecrets[0] },
       encoding: "utf8",
     });
     assert.equal(run.status, 1);
