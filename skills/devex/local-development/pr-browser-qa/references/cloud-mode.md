@@ -5,6 +5,7 @@ Scratch files live in `QA_TMP="${TMPDIR:-/tmp}/pr-browser-qa/pr-<N>"` (create it
 Use this when step 0 picks cloud: a Cursor Cloud Agent, Claude Code on the web, or `mode=cloud`. Nobody is watching, so the run signs in on its own, tests in a headless browser, and **posts the QA comment on the PR itself**. Steps 1–5 are the same as in local mode, with these differences:
 - Don't stop to have the plan approved. State any assumptions in the comment instead.
 - Don't ask questions mid-run. Where local mode would ask, take the default given here.
+- Evidence defaults to video in a Cursor Cloud Agent (`Evidence: video` in the plan), because the agent's artifacts can host the file. Elsewhere there's no host to link a video from, so it's screenshots (`Evidence: screenshots`), even if the user asked for video: say in the reply and the comment that video needs a Cursor Cloud Agent. Don't ask. If the recorder setup in section 5 fails, change the plan's line to screenshots and say why in the comment. See `video-walkthrough.md`, "In cloud mode".
 
 ## 1. "QA in progress" comment
 
@@ -69,11 +70,12 @@ await browser.close();
 - `SIGNED_IN_SELECTOR` must be a real CSS or Playwright selector, not prose. Turn the config's `signed_in_check` into one by finding the element in the app's code or the repo's e2e helpers (a `data-testid`, or a role and name). The env var *names* go on the command line; the values never do.
 - Adjust the locators to the real login form, which the repo's own e2e login helper usually shows.
 - **Install Playwright into `$QA_TMP` first, always**, at a pinned version (the one the base branch's lockfile uses, if any; otherwise the current release), and never from the worktree: `npm init -y --prefix "$QA_TMP" >/dev/null && npm i --prefix "$QA_TMP" playwright@<version> && npx --prefix "$QA_TMP" playwright install chromium`. Every cloud browser script, including the tester's, loads Playwright from there, because they all handle the session file.
+- **Video:** when the plan says `Evidence: video`, run `"$SKILL_DIR/scripts/setup-recorder.sh" --into "$QA_TMP"` right after the Playwright install above. It installs nothing: it copies the recorder into `$QA_TMP`, so testing and recording share one Playwright and one Chromium, and it checks that `ffmpeg` exists. If it fails, fall back to screenshots.
 - `auth.json` holds session cookies. Treat it as a secret: keep it in `$QA_TMP`, never copy it into the repo or the run directory, and delete it at the end.
 
 ## 6. Run the tester
 
-Spawn the tester as in step 9, with `mode: cloud`, the `$QA_TMP` path (load Playwright only from there), the storage-state path, the login command (to re-run if the session expires), and, in a Cursor agent, the agent id. In cloud mode the tester drives Playwright from Node scripts in `$QA_TMP/`, opening every context with `storageState` set to `$QA_TMP/auth.json`. The mocking recipes in `network-mocking.md` are the same `page.route` calls.
+Spawn the tester as in step 9, with `mode: cloud`, the `$QA_TMP` path (load Playwright only from there), the storage-state path, the login command (to re-run if the session expires), and, in a Cursor agent, the agent id. In video mode, also give it the path of `video-walkthrough.md` and `$QA_TMP` as the recorder directory. In cloud mode the tester drives Playwright from Node scripts in `$QA_TMP/`, opening every context with `storageState` set to `$QA_TMP/auth.json`. The mocking recipes in `network-mocking.md` are the same `page.route` calls.
 
 ## 7. Triage
 
@@ -81,14 +83,14 @@ Spawn the tester as in step 9, with `mode: cloud`, the `$QA_TMP` path (load Play
 - **Stopped early with `signed-out`:** re-run the login script once, then resume the same run as `triage.md` describes. If it fails again, mark the remaining scenarios `skipped`, with the note "session couldn't be restored", and carry on.
 - **`browser-closed` or `app-unreachable`:** restart what you started, once, and resume. Otherwise skip as above.
 
-## 8. Screenshots and posting the results
+## 8. Screenshots or videos, and posting the results
 
-**Screenshots.** GitHub's API can't attach images to a comment.
-- In a Cursor Cloud Agent: copy each screenshot to `/opt/cursor/artifacts/`, and link it as `https://cursor.com/agents/<agent-id>/artifacts?path=%2Fopt%2Fcursor%2Fartifacts%2F<file>`.
+**Screenshots and videos.** GitHub's API can't attach images or videos to a comment. Videos are handled like screenshots, with no 10 MB limit.
+- In a Cursor Cloud Agent: copy each screenshot (or, in video mode, each `video/pr<N>-qa-walkthrough*.mp4`) to `/opt/cursor/artifacts/`, and link it as `https://cursor.com/agents/<agent-id>/artifacts?path=%2Fopt%2Fcursor%2Fartifacts%2F<file>`.
 - Elsewhere: there's no image host. Name each screenshot in a code span, and end the comment with the run directory path so a reviewer with access to the session can find the files.
 
 **Comment.** Use `qa-comment-format.md` with two changes:
-- Each `[upload <file>]` line becomes `[<file>](<artifact link>)`, or `` `<file>` `` when there's no host.
+- Each `[upload <file>]` line becomes `[<file>](<artifact link>)`, or `` `<file>` `` when there's no host. In video mode the chapter table stays as `video-walkthrough.md` describes.
 - The first line ends with a link to the agent run when there is one, e.g. `([agent run](https://cursor.com/agents/<agent-id>))`.
 
 **Re-check the head right before posting:** `gh pr view <N> --json headRefOid --jq .headRefOid`.

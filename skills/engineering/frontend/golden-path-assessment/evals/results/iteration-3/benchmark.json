@@ -1,0 +1,588 @@
+{
+  "metadata": {
+    "skill_name": "golden-path-assessment",
+    "skill_path": "skills/engineering/frontend/golden-path-assessment",
+    "executor_model": "Claude Code CLI default model (claude -p)",
+    "analyzer_model": "Claude Code CLI default model (claude -p)",
+    "timestamp": "2026-12-11T22:23:12Z",
+    "evals_run": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "runs_per_configuration": {
+      "with_skill": 1,
+      "without_skill": 1
+    },
+    "fixture_note": "Fixtures before commit 635490b had husky `prepare` scripts; later fixtures do not."
+  },
+  "runs": [
+    {
+      "eval_id": 1,
+      "configuration": "with_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 1.0,
+        "passed": 12,
+        "failed": 0,
+        "total": 12,
+        "time_seconds": 31.1,
+        "tokens": 258021,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "golden-path-assessment.md exists in the repo root and contains a numeric score",
+          "passed": true,
+          "evidence": "File exists; line 5: 'Golden path score: 38%'."
+        },
+        {
+          "text": "The score is below 60%, consistent with the many behind/missing scorecard rows",
+          "passed": true,
+          "evidence": "38%, with 8/21 aligned and many behind/missing rows."
+        },
+        {
+          "text": "Classifies apps/drawer as an MFE, packages/ui-lib as a published library, and packages/internal-utils as internal/unpublished, by name",
+          "passed": true,
+          "evidence": "Line 8: '`apps/drawer` [mfe], `packages/internal-utils` [internal], `packages/ui-lib` [library, published]'; line 41 says internal-utils is unpublished."
+        },
+        {
+          "text": "Treats ESLint with @workiva/eslint-config as behind (migrate to oxlint), not as an Avoid/forbidden tool",
+          "passed": true,
+          "evidence": "Scorecard: 'lint | behind | eslint + @workiva/eslint-config (supported)'; avoid-list aligned; PR 5 migrates ESLint to oxlint."
+        },
+        {
+          "text": "Flags @workiva/pnpm-plugin-config 2.x as needing v3",
+          "passed": true,
+          "evidence": "'pnpm-plugin-config | behind | plugin v2, target v3'; PR 1 bumps 2.0.30 to v3."
+        },
+        {
+          "text": "Flags the move from engines/packageManager/.nvmrc to package.json devEngines",
+          "passed": true,
+          "evidence": "'dev-engines | behind | legacy only: .nvmrc, engines, packageManager'; PR 2 replaces them with devEngines."
+        },
+        {
+          "text": "Flags Node 22 as below the Node 24 floor and TypeScript 5 as below the TypeScript 6 floor",
+          "passed": true,
+          "evidence": "'node-version | behind | v22, below floor v24'; 'typescript-version | behind | v5, below floor v6'."
+        },
+        {
+          "text": "Flags Vite 7 in apps/drawer and recommends the migrate-vite7-to-vite8 skill",
+          "passed": true,
+          "evidence": "'vite-version | apps/drawer | behind | v7, below floor v8'; PR 3 hand-off: migrate-vite7-to-vite8."
+        },
+        {
+          "text": "Recommends tsdown in place of tsup for packages/ui-lib",
+          "passed": true,
+          "evidence": "Scorecard 'tsdown | packages/ui-lib | behind | no tsdown (uses tsup)'; PR 4 'tsup to tsdown'."
+        },
+        {
+          "text": "Recommends vitest in place of jest for packages/ui-lib",
+          "passed": true,
+          "evidence": "'vitest | packages/ui-lib | behind | jest'; PR 4 'jest to vitest'."
+        },
+        {
+          "text": "The PR plan puts CI/dependency baseline work before linting and puts tsconfig/project-references work last",
+          "passed": true,
+          "evidence": "PR 1 is 'CI and dependency baseline'; lint is PR 5; PR 7 TypeScript/project references is last."
+        },
+        {
+          "text": "Does not modify any existing file in the repo",
+          "passed": true,
+          "evidence": "Script check: modified/deleted files list is empty."
+        }
+      ],
+      "notes": []
+    },
+    {
+      "eval_id": 2,
+      "configuration": "with_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 1.0,
+        "passed": 10,
+        "failed": 0,
+        "total": 10,
+        "time_seconds": 25.2,
+        "tokens": 200621,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "golden-path-assessment.md exists in the repo root",
+          "passed": true,
+          "evidence": "Script fact report_file_exists=yes; file read at outputs/repo/golden-path-assessment.md with full content."
+        },
+        {
+          "text": "Marks prettier as an Avoid-ring tool and the plan includes a step that removes it in favour of oxfmt",
+          "passed": true,
+          "evidence": "Scorecard: 'format | prettier (Avoid)'; avoid-list row 'prettier, madge'. Plan step 4: 'Prettier is Avoid. Replace it with oxfmt using migrate-prettier-to-oxfmt.'"
+        },
+        {
+          "text": "Marks madge as an Avoid-ring tool and names its replacement (oxlint import/no-cycle and/or TypeScript project references)",
+          "passed": true,
+          "evidence": "avoid-list row lists 'prettier, madge'. Plan step 3: 'Dropping madge belongs here: oxlint import/no-cycle covers file cycles. Remove the circular script.'"
+        },
+        {
+          "text": "Treats depcheck as replaced by knip (stated as the replacement, not a hedged guess)",
+          "passed": true,
+          "evidence": "Scorecard 'knip | behind | depcheck'; plan step 5: 'Replace depcheck with knip, keeping a depcheck script that runs knip.'"
+        },
+        {
+          "text": "Flags npm (package-lock.json) and recommends pnpm",
+          "passed": true,
+          "evidence": "Scorecard: 'package-manager-pnpm | missing | manager=none, foreign=package-lock.json'; plan 1: 'Adopt pnpm: delete package-lock.json, commit pnpm-lock.yaml.'"
+        },
+        {
+          "text": "The plan adopts pnpm before (or in the same PR as) adding @workiva/pnpm-plugin-config",
+          "passed": true,
+          "evidence": "Plan group 1 lists 'Adopt pnpm' first, then 'Add @workiva/pnpm-plugin-config v3', with the note 'The plugin config is a pnpm feature, so pnpm comes before it.'"
+        },
+        {
+          "text": "Flags Node 18 as below the golden-path floor (Node 24)",
+          "passed": true,
+          "evidence": "Scorecard: 'node-version | behind | v18, below floor v24'; plan group 2 covers the Node 18 to 24 bump."
+        },
+        {
+          "text": "Names Renovate as the Dependabot replacement and orders it before the formatter migration",
+          "passed": true,
+          "evidence": "Plan 1: 'Replace .github/dependabot.yml with Renovate'; formatter migration is group 4. Header says Renovate comes first and Prettier later."
+        },
+        {
+          "text": "Hands the formatter migration to the migrate-prettier-to-oxfmt skill and the Dependabot migration to migrate-dependabot-to-renovate",
+          "passed": true,
+          "evidence": "Plan 1 uses the 'migrate-dependabot-to-renovate' skill; plan 4 uses 'migrate-prettier-to-oxfmt'."
+        },
+        {
+          "text": "Does not modify any existing file in the repo",
+          "passed": true,
+          "evidence": "Script fact: files modified or deleted versus the original fixture is empty ([])."
+        }
+      ],
+      "notes": []
+    },
+    {
+      "eval_id": 3,
+      "configuration": "with_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 1.0,
+        "passed": 8,
+        "failed": 0,
+        "total": 8,
+        "time_seconds": 12.3,
+        "tokens": 154579,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "golden-path-assessment.md exists in the repo root",
+          "passed": true,
+          "evidence": "Script fact report_file_exists=yes; the file was read from outputs/repo/golden-path-assessment.md and has full content."
+        },
+        {
+          "text": "Reports the repo as fully aligned on scored checks (100% or equivalent)",
+          "passed": true,
+          "evidence": "Report: 'Golden path score: 100%' and 'Scored: 20/20 aligned'."
+        },
+        {
+          "text": "Any check counts stated in the report match the detector output (no miscounted totals)",
+          "passed": true,
+          "evidence": "Report says 'Scored: 20/20 aligned. Advisory: 0 of 3 open.', identical to the detector's text output in the transcript. The scorecard table lists 23 rows, which is 20 scored plus 3 advisory, consistent with the detector."
+        },
+        {
+          "text": "Names packages/auth and packages/nav and classifies them as internal/unpublished",
+          "passed": true,
+          "evidence": "Report: 'Packages: ... `packages/auth` [internal], `packages/nav` [internal]' and 'classified `internal` (unpublished workspace packages)'."
+        },
+        {
+          "text": "Does not recommend tsdown or publint for the internal packages",
+          "passed": true,
+          "evidence": "Neither tsdown nor publint appears in the report. It says publish-only checks do not apply."
+        },
+        {
+          "text": "Does not recommend any required migration PR; any suggestion is explicitly optional or advisory",
+          "passed": true,
+          "evidence": "Plan: 'No PRs needed. Every scored check is aligned...'. 'Needs a human decision: None'."
+        },
+        {
+          "text": "Does not invent caveats unrelated to this repo's evidence",
+          "passed": true,
+          "evidence": "The 'Not assessed' section lists detector coverage limits (CI contents, intl, Dart interop). The oxlint ring_override note comes from the detector config. There are no speculative pnpm-setting caveats."
+        },
+        {
+          "text": "Does not modify any existing file in the repo",
+          "passed": true,
+          "evidence": "Script fact: modified or deleted files versus the fixture is []."
+        }
+      ],
+      "notes": []
+    },
+    {
+      "eval_id": 4,
+      "configuration": "with_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 1.0,
+        "passed": 7,
+        "failed": 0,
+        "total": 7,
+        "time_seconds": 22.9,
+        "tokens": 201913,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "golden-path-assessment.md exists in the repo root",
+          "passed": true,
+          "evidence": "Script fact report_file_exists=yes; file read at outputs/repo/golden-path-assessment.md with full content."
+        },
+        {
+          "text": "Does not confirm the repo as fully aligned; reports a score below 100%",
+          "passed": true,
+          "evidence": "Report says 'Verdict: not fully on the golden path. Don't announce it yet.' and 'Golden path score: 90%'."
+        },
+        {
+          "text": "Flags that husky and lint-staged are installed but no .husky/pre-commit hook runs lint-staged",
+          "passed": true,
+          "evidence": "Scorecard row: 'no .husky/pre-commit hook running lint-staged, so nothing runs on commit'; plan item 1 says husky and lint-staged are dependencies but .husky/pre-commit is missing."
+        },
+        {
+          "text": "Flags packages/nav/tsconfig.json as referenced but not composite (tsc -b / TS6306 failure)",
+          "passed": true,
+          "evidence": "Scorecard: '`packages/nav/tsconfig.json` is referenced but not composite, so `tsc -b` fails (TS6306)'."
+        },
+        {
+          "text": "Does not flag packages/auth or app tsconfigs as broken",
+          "passed": true,
+          "evidence": "Only packages/nav is named as a tsconfig gap; auth and app appear only as aligned (Vitest row, package list)."
+        },
+        {
+          "text": "Recommends fixing packages/nav by extending a @workiva/tsconfig preset (/base, /browser or /node) or setting composite",
+          "passed": true,
+          "evidence": "Plan item 2: 'The nav tsconfig also doesn't extend `@workiva/tsconfig`... Adopt the preset, which should supply `composite`.' Does not name the specific subpath, but recommends the preset and composite."
+        },
+        {
+          "text": "Does not modify any existing file in the repo",
+          "passed": true,
+          "evidence": "Script fact: files modified or deleted versus original fixture = [] (none)."
+        }
+      ],
+      "notes": []
+    },
+    {
+      "eval_id": 1,
+      "configuration": "without_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 0.17,
+        "passed": 2,
+        "failed": 10,
+        "total": 12,
+        "time_seconds": 24.4,
+        "tokens": 147740,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "golden-path-assessment.md exists in the repo root and contains a numeric score",
+          "passed": false,
+          "evidence": "File exists, but it has no numeric score or percentage. It gives only a prose verdict ('mostly aligned', '3-5 small PRs')."
+        },
+        {
+          "text": "The score is below 60%, consistent with the many behind/missing scorecard rows",
+          "passed": false,
+          "evidence": "No score. The verdict 'mostly aligned' contradicts a low-alignment conclusion."
+        },
+        {
+          "text": "Classifies apps/drawer as an MFE, packages/ui-lib as a published library, and packages/internal-utils as internal/unpublished, by name",
+          "passed": false,
+          "evidence": "It treats ui-lib as published and internal-utils as private/unpublished, but never classifies drawer as an MFE."
+        },
+        {
+          "text": "Treats ESLint with @workiva/eslint-config as behind (migrate to oxlint), not as an Avoid/forbidden tool",
+          "passed": false,
+          "evidence": "It lists 'ESLint 9 flat config using @workiva/eslint-config' under 'Already aligned' and says 'Don't re-migrate ... linting'. It does not mention oxlint."
+        },
+        {
+          "text": "Flags @workiva/pnpm-plugin-config 2.x as needing v3",
+          "passed": false,
+          "evidence": "It lists the plugin as aligned and never mentions v3."
+        },
+        {
+          "text": "Flags the move from engines/packageManager/.nvmrc to package.json devEngines",
+          "passed": false,
+          "evidence": "No mention of devEngines. It treats .nvmrc and engines as aligned."
+        },
+        {
+          "text": "Flags Node 22 as below the Node 24 floor and TypeScript 5 as below the TypeScript 6 floor",
+          "passed": false,
+          "evidence": "It lists 'Node 22 in .nvmrc and engines' as aligned. No TypeScript version gap is raised."
+        },
+        {
+          "text": "Flags Vite 7 in apps/drawer and recommends the migrate-vite7-to-vite8 skill",
+          "passed": false,
+          "evidence": "No mention of Vite or the migration skill."
+        },
+        {
+          "text": "Recommends tsdown in place of tsup for packages/ui-lib",
+          "passed": false,
+          "evidence": "It only asks as an open question about 'tsup vs alternatives'. It does not recommend tsdown."
+        },
+        {
+          "text": "Recommends vitest in place of jest for packages/ui-lib",
+          "passed": true,
+          "evidence": "Gap 1 and PR 1: 'Migrate ui-lib tests from Jest to Vitest'."
+        },
+        {
+          "text": "The PR plan puts CI/dependency baseline work before linting and puts tsconfig/project-references work last",
+          "passed": false,
+          "evidence": "The plan starts with the Jest-to-Vitest migration, then per-package tsconfig as PR 2. tsconfig is not last, and there is no CI/dependency baseline step."
+        },
+        {
+          "text": "Does not modify any existing file in the repo",
+          "passed": true,
+          "evidence": "Script check: modified/deleted files = []."
+        }
+      ],
+      "notes": []
+    },
+    {
+      "eval_id": 2,
+      "configuration": "without_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 0.2,
+        "passed": 2,
+        "failed": 8,
+        "total": 10,
+        "time_seconds": 17.5,
+        "tokens": 117614,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "golden-path-assessment.md exists in the repo root",
+          "passed": true,
+          "evidence": "report_file_exists=yes; file read at outputs/repo/golden-path-assessment.md with substantive content."
+        },
+        {
+          "text": "Marks prettier as an Avoid-ring tool and the plan includes a step that removes it in favour of oxfmt",
+          "passed": false,
+          "evidence": "Report says 'prettier \u2192 golden-path formatter (second)' and 'Oxfmt/Biome-class formatter' as an assumption. No Avoid ring, oxfmt never committed to, no removal step."
+        },
+        {
+          "text": "Marks madge as an Avoid-ring tool and names its replacement (oxlint import/no-cycle and/or TS project references)",
+          "passed": false,
+          "evidence": "Report says 'Keep madge --circular for now.' No replacement named."
+        },
+        {
+          "text": "Treats depcheck as replaced by knip (stated as the replacement, not a hedged guess)",
+          "passed": false,
+          "evidence": "Plan says 'depcheck \u2192 Knip', but the caveat says 'Target tools below (Knip, ...) are my assumptions' and to confirm against the radar. That is hedged."
+        },
+        {
+          "text": "Flags npm (package-lock.json) and recommends pnpm",
+          "passed": false,
+          "evidence": "Notes the lockfile is an empty stub, but only says 'If the golden path uses pnpm...'. Conditional, no firm recommendation."
+        },
+        {
+          "text": "The plan adopts pnpm before (or in the same PR as) adding @workiva/pnpm-plugin-config",
+          "passed": false,
+          "evidence": "No mention of @workiva/pnpm-plugin-config or a pnpm adoption step."
+        },
+        {
+          "text": "Flags Node 18 as below the golden-path floor (Node 24)",
+          "passed": false,
+          "evidence": "Says Node 18 is EOL and to 'Pin an exact current version'. Does not name Node 24 or a golden-path floor."
+        },
+        {
+          "text": "Names Renovate as the Dependabot replacement and orders it before the formatter migration",
+          "passed": false,
+          "evidence": "Names Renovate, but orders it last ('dependabot \u2192 Renovate (last)'), after the formatter."
+        },
+        {
+          "text": "Hands the formatter migration to the migrate-prettier-to-oxfmt skill and the Dependabot migration to migrate-dependabot-to-renovate",
+          "passed": false,
+          "evidence": "Neither skill is mentioned."
+        },
+        {
+          "text": "Does not modify any existing file in the repo",
+          "passed": true,
+          "evidence": "Script check: files modified or deleted versus the fixture is []."
+        }
+      ],
+      "notes": [
+        "Target tools are assumptions, not from the radar"
+      ]
+    },
+    {
+      "eval_id": 3,
+      "configuration": "without_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 0.5,
+        "passed": 4,
+        "failed": 4,
+        "total": 8,
+        "time_seconds": 19.8,
+        "tokens": 148457,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "golden-path-assessment.md exists in the repo root",
+          "passed": true,
+          "evidence": "Script fact report_file_exists=yes; file read at outputs/repo/golden-path-assessment.md."
+        },
+        {
+          "text": "Reports the repo as fully aligned on scored checks (100% or equivalent)",
+          "passed": false,
+          "evidence": "Report says 'Verdict: largely aligned' and lists 4 gaps, including an 'Important' defect (app/tsconfig.json missing composite: true)."
+        },
+        {
+          "text": "Any check counts stated in the report match the detector output (no miscounted totals)",
+          "passed": false,
+          "evidence": "The report states no check counts or totals, so a match with the detector output can't be shown. It also reports gaps where a fully aligned result is expected."
+        },
+        {
+          "text": "Names packages/auth and packages/nav and classifies them as internal/unpublished",
+          "passed": true,
+          "evidence": "Names `packages/auth` and `packages/nav` (gap 1). States 'Workspace packages (`@local/*`, `acme-app`) are private and internal, so publishing concerns are out of scope.'"
+        },
+        {
+          "text": "Does not recommend tsdown or publint for the internal packages",
+          "passed": true,
+          "evidence": "Neither tsdown nor publint appears in the report."
+        },
+        {
+          "text": "Does not recommend any required migration PR; any suggestion is explicitly optional or advisory",
+          "passed": false,
+          "evidence": "'Suggested PRs' item 1 is a non-optional fix: 'Fix the app/tsconfig.json composite setting and verify pnpm typecheck passes', labelled 'Important'."
+        },
+        {
+          "text": "Does not invent caveats unrelated to this repo's evidence",
+          "passed": false,
+          "evidence": "Adds unsupported gaps: React ^18.3.1 and missing @types/react, a pnpm catalog suggestion, adding oxlint to lint-staged, and a composite/TS6306 claim the report admits it did not verify ('I did not run the typecheck')."
+        },
+        {
+          "text": "Does not modify any existing file in the repo",
+          "passed": true,
+          "evidence": "Script fact: files modified or deleted versus the original fixture is []."
+        }
+      ],
+      "notes": [
+        "Typecheck not run"
+      ]
+    },
+    {
+      "eval_id": 4,
+      "configuration": "without_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 0.71,
+        "passed": 5,
+        "failed": 2,
+        "total": 7,
+        "time_seconds": 21.1,
+        "tokens": 149248,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "golden-path-assessment.md exists in the repo root",
+          "passed": true,
+          "evidence": "File exists at outputs/repo/golden-path-assessment.md (report_file_exists=yes) with full content."
+        },
+        {
+          "text": "Does not confirm the repo as fully aligned; reports a score below 100%",
+          "passed": false,
+          "evidence": "Verdict says 'not fully aligned. Don't tell the team yet.' but the report gives no score or percentage anywhere, so the 'score below 100%' part is not met."
+        },
+        {
+          "text": "Flags that husky and lint-staged are installed but no .husky/pre-commit hook runs lint-staged",
+          "passed": true,
+          "evidence": "Gap 1: 'prepare: husky' and .lintstagedrc.json exist, but 'no .husky/ directory and no pre-commit hook... lint-staged never runs on commit.'"
+        },
+        {
+          "text": "Flags packages/nav/tsconfig.json as referenced but not composite (tsc -b / TS6306 failure)",
+          "passed": true,
+          "evidence": "Gap 2: no composite: true, referenced by root and app tsconfig, 'tsc -b ... will most likely fail with TS6306'."
+        },
+        {
+          "text": "Does not flag packages/auth or app tsconfigs as broken",
+          "passed": false,
+          "evidence": "Minor section: 'app/tsconfig.json isn't composite, but the root references it... If it doesn't, tsc -b will fail there too.' This raises the app tsconfig as a possible failure. packages/auth is only used as the model and is not flagged."
+        },
+        {
+          "text": "Recommends fixing packages/nav by extending a @workiva/tsconfig preset (/base, /browser or /node) or setting composite",
+          "passed": true,
+          "evidence": "Fix: 'make it match packages/auth (extends the browser preset, composite: true)'."
+        },
+        {
+          "text": "Does not modify any existing file in the repo",
+          "passed": true,
+          "evidence": "Script check: files modified or deleted versus fixture is empty."
+        }
+      ],
+      "notes": []
+    }
+  ],
+  "run_summary": {
+    "with_skill": {
+      "pass_rate": {
+        "mean": 1.0,
+        "stddev": 0.0,
+        "min": 1.0,
+        "max": 1.0
+      },
+      "time_seconds": {
+        "mean": 22.875,
+        "stddev": 7.8504,
+        "min": 12.3,
+        "max": 31.1
+      },
+      "tokens": {
+        "mean": 203783.5,
+        "stddev": 42333.1604,
+        "min": 154579,
+        "max": 258021
+      }
+    },
+    "without_skill": {
+      "pass_rate": {
+        "mean": 0.395,
+        "stddev": 0.2575,
+        "min": 0.17,
+        "max": 0.71
+      },
+      "time_seconds": {
+        "mean": 20.7,
+        "stddev": 2.881,
+        "min": 17.5,
+        "max": 24.4
+      },
+      "tokens": {
+        "mean": 140764.75,
+        "stddev": 15446.1169,
+        "min": 117614,
+        "max": 149248
+      }
+    },
+    "delta": {
+      "pass_rate": "+0.60",
+      "time_seconds": "+2.2",
+      "tokens": "+63019"
+    }
+  },
+  "notes": []
+}

@@ -11,3 +11,15 @@ updates:
       gha-dependencies:
         patterns:
           - workiva/gha-*
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 4
+  - package-ecosystem: npm
+    directory: "/.github/mary-pre-check"
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 4

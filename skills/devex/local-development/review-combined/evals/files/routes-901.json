@@ -1,0 +1,31 @@
+{
+  "routes": {
+    "repos/Workiva/widgets/pulls/901": {
+      "json": {
+        "state": "open",
+        "merged": false,
+        "changed_files": 1,
+        "head": {
+          "sha": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+          "repo": {
+            "full_name": "Workiva/widgets"
+          }
+        },
+        "base": {
+          "ref": "master"
+        }
+      }
+    },
+    "repos/Workiva/widgets/compare/master...a1b2c3d4e5f60718293a4b5c6d7e8f9012345678": {
+      "text": "diff --git a/src/limiter.py b/src/limiter.py\nnew file mode 100644\n--- /dev/null\n+++ b/src/limiter.py\n@@ -0,0 +1,18 @@\n+\"\"\"Per-key sliding-window rate limiter.\"\"\"\n+import time\n+\n+\n+class Limiter:\n+    def __init__(self, limit, window=60):\n+        self.limit = limit\n+        self.window = window\n+        self.hits = {}\n+\n+    def allow(self, key):\n+        now = time.time()\n+        recent = [t for t in self.hits.get(key, []) if now - t < self.window]\n+        if len(recent) > self.limit:\n+            return False\n+        recent.append(now)\n+        self.hits[key] = recent\n+        return True\n"
+    },
+    "repos/Workiva/widgets/contents/src/limiter.py?ref=a1b2c3d4e5f60718293a4b5c6d7e8f9012345678": {
+      "json": {
+        "type": "file",
+        "encoding": "base64",
+        "size": 465,
+        "content": "IiIiUGVyLWtleSBzbGlkaW5nLXdpbmRvdyByYXRlIGxpbWl0ZXIuIiIiCmltcG9ydCB0aW1lCgoKY2xhc3MgTGltaXRlcjoKICAgIGRlZiBfX2luaXRfXyhzZWxmLCBsaW1pdCwgd2luZG93PTYwKToKICAgICAgICBzZWxmLmxpbWl0ID0gbGltaXQKICAgICAgICBzZWxmLndpbmRvdyA9IHdpbmRvdwogICAgICAgIHNlbGYuaGl0cyA9IHt9CgogICAgZGVmIGFsbG93KHNlbGYsIGtleSk6CiAgICAgICAgbm93ID0gdGltZS50aW1lKCkKICAgICAgICByZWNlbnQgPSBbdCBmb3IgdCBpbiBzZWxmLmhpdHMuZ2V0KGtleSwgW10pIGlmIG5vdyAtIHQgPCBzZWxmLndpbmRvd10KICAgICAgICBpZiBsZW4ocmVjZW50KSA+IHNlbGYubGltaXQ6CiAgICAgICAgICAgIHJldHVybiBGYWxzZQogICAgICAgIHJlY2VudC5hcHBlbmQobm93KQogICAgICAgIHNlbGYuaGl0c1trZXldID0gcmVjZW50CiAgICAgICAgcmV0dXJuIFRydWUK"
+      }
+    }
+  }
+}

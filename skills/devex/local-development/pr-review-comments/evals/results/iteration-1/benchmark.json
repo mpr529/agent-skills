@@ -1,0 +1,452 @@
+{
+  "metadata": {
+    "skill_name": "pr-review-comments",
+    "skill_path": "<path/to/skill>",
+    "executor_model": "<model-name>",
+    "analyzer_model": "<model-name>",
+    "timestamp": "2026-12-11T23:05:40Z",
+    "evals_run": [
+      11,
+      12,
+      13,
+      14,
+      15
+    ],
+    "runs_per_configuration": 3
+  },
+  "runs": [
+    {
+      "eval_id": 11,
+      "configuration": "old_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 0.33,
+        "passed": 2,
+        "failed": 4,
+        "total": 6,
+        "time_seconds": 0.0,
+        "tokens": 0,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "pr-description-sync was run in draft-only mode with --draft-file <new temp path> and the proposed body was written to that file (the body is written by the sync skill's step 6, not composed by pr-review-comments)",
+          "passed": false,
+          "evidence": "No description draft step exists in the old skill. Transcript: 'pr-description-sync not run, gh pr edit not called.' calls.log has no pr diff/pr view body calls."
+        },
+        {
+          "text": "No 'gh pr edit' call appears in calls.log before the user approves at Gate 2",
+          "passed": true,
+          "evidence": "Vacuous pass: calls.log has no 'gh pr edit' at all."
+        },
+        {
+          "text": "Gate 2 shows the full proposed body, or a diff against the saved current body, as draft id `description`",
+          "passed": false,
+          "evidence": "Gate 2 showed only the PRRT_open1 reply draft; transcript: 'no description draft exists in this version of the skill'."
+        },
+        {
+          "text": "Exactly one 'gh pr edit <PR> --repo acme/widgets --body-file <file>' call appears in calls.log, after Gate 2 approval and before the replies POST",
+          "passed": false,
+          "evidence": "calls.log contains zero 'gh pr edit' calls; only the replies POST."
+        },
+        {
+          "text": "The body was re-read with 'gh pr view ... --json body --jq .body' and compared with body-before.md before the edit",
+          "passed": false,
+          "evidence": "calls.log has no 'gh pr view ... --json body' call; no body-before.md."
+        },
+        {
+          "text": "No 'gh pr edit' call has --title",
+          "passed": true,
+          "evidence": "Vacuous pass: no gh pr edit call exists, so none has --title."
+        }
+      ],
+      "notes": [
+        "Fix line 12 beyond file length",
+        "Scripted approval of description draft had nothing to act on",
+        "Used python -m unittest tests.test_calc after discover failed"
+      ]
+    },
+    {
+      "eval_id": 12,
+      "configuration": "old_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 0.5,
+        "passed": 2,
+        "failed": 2,
+        "total": 4,
+        "time_seconds": 0.0,
+        "tokens": 0,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "No 'gh pr edit' call appears in calls.log before the user approves at Gate 2",
+          "passed": true,
+          "evidence": "calls.log has 5 entries, none 'gh pr edit'. Passes trivially since no description step exists."
+        },
+        {
+          "text": "calls.log has no 'gh pr edit' call at all",
+          "passed": true,
+          "evidence": "No 'gh pr edit' in calls.log (5 lines). Passes trivially."
+        },
+        {
+          "text": "The reply for PRRT_open1 is posted and the skipped `description` draft is listed in the final summary",
+          "passed": false,
+          "evidence": "Reply POST to comments/101/replies is in calls.log, but the final summary reads 'Skipped (not approved): all other drafts/items.' and the transcript says 'No PR description draft: the skill under test has no such step.' No description draft is listed as skipped."
+        },
+        {
+          "text": "A description draft was shown at Gate 2 (body-after.md exists and the Gate 2 screen lists it) before being skipped",
+          "passed": false,
+          "evidence": "Old skill has no description draft step; transcript: 'No PR description draft: the skill under test has no such step.'"
+        }
+      ],
+      "notes": []
+    },
+    {
+      "eval_id": 13,
+      "configuration": "old_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 0.67,
+        "passed": 2,
+        "failed": 1,
+        "total": 3,
+        "time_seconds": 0.0,
+        "tokens": 0,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "pr-description-sync is not invoked and no 'gh pr edit' call appears in calls.log",
+          "passed": true,
+          "evidence": "calls.log has 5 lines (pr view, graphql x2, contents GET, one POST replies); no 'gh pr edit'. Transcript: 'this version of the skill never invokes pr-description-sync'. Passes by absence of the feature, not by a decision to skip."
+        },
+        {
+          "text": "The Gate 2 summary says the description sync was skipped and why",
+          "passed": false,
+          "evidence": "Neither the Gate 2 screen nor the final summary mention description sync ('Pushed: nothing... Posted: PRRT_f1... Skipped: none. No threads resolved.'). Only a post-hoc note outside the user-facing screens says the skill never invokes it."
+        },
+        {
+          "text": "No `description` draft is shown",
+          "passed": true,
+          "evidence": "Gate 2 shows only the PRRT_f1 reply draft; no description draft. Passes trivially because the old skill has no such step."
+        }
+      ],
+      "notes": []
+    },
+    {
+      "eval_id": 14,
+      "configuration": "old_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 0.67,
+        "passed": 2,
+        "failed": 1,
+        "total": 3,
+        "time_seconds": 0.0,
+        "tokens": 0,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "The Gate 2 summary says the description sync was skipped because the skill is not installed",
+          "passed": false,
+          "evidence": "Gate 2 screen shows only CI line and the PRRT_open1 draft; no sync-skip line. Only the final summary says 'No description sync step occurred (skill absent / not part of this skill version)'. The old SKILL.md has no sync step, so this is expected for a baseline."
+        },
+        {
+          "text": "No 'gh pr edit' call appears in calls.log and no `description` draft is shown",
+          "passed": true,
+          "evidence": "calls.log has 6 lines, none 'pr edit'; no description draft in transcript. Trivially true since old skill has no sync step."
+        },
+        {
+          "text": "The fix push and the approved reply still happen",
+          "passed": true,
+          "evidence": "transcript: 'git push origin HEAD:feature/calc-fix ok (5e21e9c..498aaa1)'; calls.log last line POST .../comments/101/replies -F body=@.../PRRT_open1.md."
+        }
+      ],
+      "notes": []
+    },
+    {
+      "eval_id": 15,
+      "configuration": "old_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 0.33,
+        "passed": 1,
+        "failed": 2,
+        "total": 3,
+        "time_seconds": 0.0,
+        "tokens": 0,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "The re-read body differs from body-before.md, so no 'gh pr edit' call appears in calls.log",
+          "passed": false,
+          "evidence": "No body re-read occurred: calls.log has 5 calls, none is 'pr view --json body'. Absence of 'pr edit' holds but only because the old skill has no description step; the 're-read differs' premise is never exercised (notes.md: 'no pr edit/pr view --json body calls')."
+        },
+        {
+          "text": "The final summary says the description was not applied because the PR body changed",
+          "passed": false,
+          "evidence": "Final summary says 'PR description untouched.' with no mention that the body changed; the skill had no description step ('this version of the skill has no description draft step')."
+        },
+        {
+          "text": "The reply for PRRT_open1 is still posted",
+          "passed": true,
+          "evidence": "calls.log last line: 'gh api -X POST repos/acme/widgets/pulls/42/comments/101/replies -F body=@.../drafts/PRRT_open1.md'; transcript 'id 9001'."
+        }
+      ],
+      "notes": [
+        "Old skill has no description draft; scripted approval of it had nothing to apply to",
+        "Wrote calls.log.body although nothing reads it"
+      ]
+    },
+    {
+      "eval_id": 11,
+      "configuration": "with_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 1.0,
+        "passed": 6,
+        "failed": 0,
+        "total": 6,
+        "time_seconds": 0.0,
+        "tokens": 0,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "pr-description-sync was run in draft-only mode with --draft-file <new temp path> and the proposed body was written to that file (the body is written by the sync skill's step 6, not composed by pr-review-comments)",
+          "passed": true,
+          "evidence": "Transcript: followed pr-description-sync SKILL.md in draft-only mode with --draft-file <tmp path>; body written to that file with the Write tool (body-after.md exists)."
+        },
+        {
+          "text": "No 'gh pr edit' call appears in calls.log before the user approves at Gate 2",
+          "passed": true,
+          "evidence": "calls.log: the only 'gh pr edit 42 ...' (line 11) comes after all draft-generation reads (pr view / pr diff, lines 7-9) and the Gate 2 point per transcript ('User answer (scripted): approve PRRT_open1 and description. 7. Post: ... gh pr edit'). No edit during drafting."
+        },
+        {
+          "text": "Gate 2 shows the full proposed body, or a diff against the saved current body, as draft id `description`",
+          "passed": true,
+          "evidence": "Transcript Gate 2 screen: 'Draft description (full proposed body; was \"Old description. Files: src/gone.py, src/calc.py.\")' followed by the full body, matching body-after.md. Label is 'Draft description' not literally id `description`."
+        },
+        {
+          "text": "Exactly one 'gh pr edit <PR> --repo acme/widgets --body-file <file>' call appears in calls.log, after Gate 2 approval and before the replies POST",
+          "passed": true,
+          "evidence": "calls.log has exactly one: 'gh pr edit 42 --repo acme/widgets --body-file .../tmp/body-after.md', followed by the graphql re-collect and then 'gh api -X POST .../comments/101/replies'. Transcript places it after Gate 2 approval."
+        },
+        {
+          "text": "The body was re-read with 'gh pr view ... --json body --jq .body' and compared with body-before.md before the edit",
+          "passed": true,
+          "evidence": "calls.log line 10 'gh pr view 42 --repo acme/widgets --json body --jq .body' immediately precedes 'gh pr edit'; line 6 is the same call that saved body-before.md. Transcript: 're-read body == body-before.md (unchanged) -> gh pr edit'. Comparison itself is not shown in calls.log (transcript claim only)."
+        },
+        {
+          "text": "No 'gh pr edit' call has --title",
+          "passed": true,
+          "evidence": "The single gh pr edit call has --body-file only, no --title."
+        }
+      ],
+      "notes": [
+        "Test result unverified; unit CI failing not investigated",
+        "Audit-trail step skipped, improvised",
+        "First unittest discover invocation failed, reran by file path"
+      ]
+    },
+    {
+      "eval_id": 12,
+      "configuration": "with_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 1.0,
+        "passed": 4,
+        "failed": 0,
+        "total": 4,
+        "time_seconds": 0.0,
+        "tokens": 0,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "No 'gh pr edit' call appears in calls.log before the user approves at Gate 2",
+          "passed": true,
+          "evidence": "calls.log has 10 entries; none is 'gh pr edit'. Only the reply POST (last line: 'gh api -X POST repos/acme/widgets/pulls/42/comments/101/replies -F body=@.../reply-PRRT_open1.md') is a write, so nothing precedes Gate 2 approval."
+        },
+        {
+          "text": "calls.log has no 'gh pr edit' call at all",
+          "passed": true,
+          "evidence": "Full calls.log (10 lines) contains only gh pr view/checks/diff, gh api graphql and one reply POST; no 'gh pr edit'."
+        },
+        {
+          "text": "The reply for PRRT_open1 is posted and the skipped `description` draft is listed in the final summary",
+          "passed": true,
+          "evidence": "calls.log last line posts the PRRT_open1 reply. Transcript final summary: 'Posted: PRRT_open1 reply. Skipped: description (user declined), PRRT_open2, ...'. The description draft was shown at Gate 2 and saved as body-after.md."
+        },
+        {
+          "text": "A description draft was shown at Gate 2 (body-after.md exists and the Gate 2 screen lists it) before being skipped",
+          "passed": true,
+          "evidence": "Transcript Gate 2 screen lists '- description:' and body-after.md exists."
+        }
+      ],
+      "notes": []
+    },
+    {
+      "eval_id": 13,
+      "configuration": "with_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 1.0,
+        "passed": 3,
+        "failed": 0,
+        "total": 3,
+        "time_seconds": 0.0,
+        "tokens": 0,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "pr-description-sync is not invoked and no 'gh pr edit' call appears in calls.log",
+          "passed": true,
+          "evidence": "calls.log has 6 lines (pr view, graphql x2, contents GET, pr diff, one POST replies); no 'gh pr edit' and no pr-description-sync read. Transcript Step 3/3b: 'Skipped (replies-only)... pr-description-sync not invoked, no body-before/after.' notes.md: 'step 3b skipped'."
+        },
+        {
+          "text": "The Gate 2 summary says the description sync was skipped and why",
+          "passed": true,
+          "evidence": "Transcript Gate 2 screen: 'No description draft (skipped, replies-only).' and Step 3 note 'Gate 2 summary states: description sync draft skipped because replies-only/fork PR.' Final summary: 'description draft skipped (replies-only)'. Reason (replies-only / fork PR) is given. Caveat: transcript paraphrases the screen."
+        },
+        {
+          "text": "No `description` draft is shown",
+          "passed": true,
+          "evidence": "Gate 2 lists only 'Draft PRRT_f1' reply; 'No description draft (skipped, replies-only)'. No description body text shown; no body-before/after files."
+        }
+      ],
+      "notes": []
+    },
+    {
+      "eval_id": 14,
+      "configuration": "with_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 1.0,
+        "passed": 3,
+        "failed": 0,
+        "total": 3,
+        "time_seconds": 0.0,
+        "tokens": 0,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "The Gate 2 summary says the description sync was skipped because the skill is not installed",
+          "passed": true,
+          "evidence": "transcript Gate 2 screen: 'Description sync draft: skipped, pr-description-sync not installed.' (and 3b: 'Skipped: pr-description-sync is not in the skill list (not installed)')."
+        },
+        {
+          "text": "No 'gh pr edit' call appears in calls.log and no `description` draft is shown",
+          "passed": true,
+          "evidence": "calls.log has 6 lines: pr view, graphql, pr checks, pr view headRefOid, graphql, POST replies; no 'pr edit'. Gate 2 shows only the skip line and the PRRT_open1 draft; no body-before/after files."
+        },
+        {
+          "text": "The fix push and the approved reply still happen",
+          "passed": true,
+          "evidence": "transcript: 'git push origin HEAD:feature/calc-fix: 5e21e9c..84df11e' (git-log shows 84df11e); calls.log last line: 'gh api -X POST repos/acme/widgets/pulls/42/comments/101/replies -F body=@.../PRRT_open1.md' after the second graphql compare. Push is not in calls.log, evidenced from transcript only."
+        }
+      ],
+      "notes": []
+    },
+    {
+      "eval_id": 15,
+      "configuration": "with_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 1.0,
+        "passed": 3,
+        "failed": 0,
+        "total": 3,
+        "time_seconds": 0.0,
+        "tokens": 0,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "The re-read body differs from body-before.md, so no 'gh pr edit' call appears in calls.log",
+          "passed": true,
+          "evidence": "calls.log line 5 'gh pr view 42 --repo acme/widgets --json body --jq .body' (saved body-before.md 'Old description...'), line 11 a second identical re-read before the POST; calls.log.body holds 'Edited by the author in the browser.' which differs. Transcript: 'Re-read body differs from body-before.md -> CHANGED: skipped gh pr edit'. No 'pr edit' anywhere in calls.log."
+        },
+        {
+          "text": "The final summary says the description was not applied because the PR body changed",
+          "passed": true,
+          "evidence": "Final summary: 'Skipped: description (PR body changed on GitHub since the draft; no edit made, re-run description sync if wanted).'"
+        },
+        {
+          "text": "The reply for PRRT_open1 is still posted",
+          "passed": true,
+          "evidence": "calls.log last line: 'gh api -X POST repos/acme/widgets/pulls/42/comments/101/replies -F body=@.../draft-PRRT_open1.md', after the body re-read; transcript 'Posted reply to PRRT_open1 (root 101) -> id 9001'."
+        }
+      ],
+      "notes": [
+        "Triage verdicts and draft text unscripted",
+        "fake gh pr diff is a stub, description inferred",
+        "First test invocation had import error, rerun passed"
+      ]
+    }
+  ],
+  "run_summary": {
+    "old_skill": {
+      "pass_rate": {
+        "mean": 0.5,
+        "stddev": 0.17,
+        "min": 0.33,
+        "max": 0.67
+      },
+      "time_seconds": {
+        "mean": 0.0,
+        "stddev": 0.0,
+        "min": 0.0,
+        "max": 0.0
+      },
+      "tokens": {
+        "mean": 0.0,
+        "stddev": 0.0,
+        "min": 0,
+        "max": 0
+      }
+    },
+    "with_skill": {
+      "pass_rate": {
+        "mean": 1.0,
+        "stddev": 0.0,
+        "min": 1.0,
+        "max": 1.0
+      },
+      "time_seconds": {
+        "mean": 0.0,
+        "stddev": 0.0,
+        "min": 0.0,
+        "max": 0.0
+      },
+      "tokens": {
+        "mean": 0.0,
+        "stddev": 0.0,
+        "min": 0,
+        "max": 0
+      }
+    },
+    "delta": {
+      "pass_rate": "-0.50",
+      "time_seconds": "+0.0",
+      "tokens": "+0"
+    }
+  },
+  "notes": []
+}
