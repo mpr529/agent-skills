@@ -45,8 +45,9 @@ or unknown mode is treated as enforce and fails.
 ## Shadow and enforce
 
 In shadow mode both outcomes post `neutral` and the report job exits 0. The
-title is `SHADOW: would pass` or `SHADOW: would FAIL (<reason>)`. A draft is
-`Draft: not reviewed` and is never a pass. Enforce mode, which is not turned
+title is `SHADOW: would pass` or `SHADOW: would FAIL (<reason>)`. The summary
+keeps that reason code and adds the fixed description from `lib/reason-text.mjs`.
+A draft is `Draft: not reviewed` and is never a pass. Enforce mode, which is not turned
 on here, posts `success` or `failure` and the report job exits non-zero on
 failure. A High or Critical result on a push to `master` writes an `::error::`
 annotation with fixed text plus the SHA, and the summary says the release is
