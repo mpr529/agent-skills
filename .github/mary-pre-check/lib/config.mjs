@@ -43,4 +43,4 @@ export const TOP_KEYS = [
 ];
 export const FINDING_KEYS = ["id", "severity", "title"];
 
-export const COLLECT_OUTPUT_KEYS = ["call_mary", "reason", "pr_number", "base_sha", "head_sha"];
+export const COLLECT_OUTPUT_KEYS = ["call_mary", "reason", "pr_number", "base_sha", "head_sha", "collect_notes"];

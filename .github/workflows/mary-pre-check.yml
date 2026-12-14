@@ -30,6 +30,7 @@ jobs:
       pr_number: ${{ steps.decide.outputs.pr_number || steps.fork.outputs.pr_number }}
       base_sha: ${{ steps.decide.outputs.base_sha || steps.fork.outputs.base_sha }}
       head_sha: ${{ steps.decide.outputs.head_sha || steps.fork.outputs.head_sha }}
+      collect_notes: ${{ steps.decide.outputs.collect_notes || steps.fork.outputs.collect_notes }}
     steps:
       - name: Fail closed on a fork pull request
         id: fork
@@ -40,6 +41,7 @@ jobs:
           echo "pr_number=" >> "$GITHUB_OUTPUT"
           echo "base_sha=" >> "$GITHUB_OUTPUT"
           echo "head_sha=" >> "$GITHUB_OUTPUT"
+          echo "collect_notes=" >> "$GITHUB_OUTPUT"
           exit 0
 
       - name: Check out trusted gate scripts
@@ -109,21 +111,38 @@ jobs:
           pnpm install --offline --frozen-lockfile --ignore-scripts --store-dir "$STORE_DIR"
           node check-sdk.mjs
 
-      - name: Unset Artifactory credentials and pack the verified tree
+      - name: Unset Artifactory credentials and pack the tarball archive
         env:
           TARBALL_DIR: ${{ runner.temp }}/mary-tarballs
           TARBALL_ARCHIVE: ${{ runner.temp }}/mary-tarballs.tar
-          TREE_ROOT: ${{ github.workspace }}/.github/mary-pre-check/node_modules
-          TREE_ARCHIVE: ${{ runner.temp }}/mary-tree.tar
         run: |
           unset ARTIFACTORY_PRO_USER ARTIFACTORY_PRO_PASS NPM_CONFIG_USERCONFIG PNPM_CONFIG_USERCONFIG
           rm -rf "${RUNNER_TEMP}/mary-tarball-stage"
           mkdir -p "${RUNNER_TEMP}/mary-tarball-stage"
           cp -a "$TARBALL_DIR" "${RUNNER_TEMP}/mary-tarball-stage/node_modules"
           tar --hard-dereference --format=posix -cf "$TARBALL_ARCHIVE" -C "${RUNNER_TEMP}/mary-tarball-stage" node_modules
+
+      - name: Scan tarball archive
+        env:
+          TARBALL_ARCHIVE: ${{ runner.temp }}/mary-tarballs.tar
+        run: |
+          unset ARTIFACTORY_PRO_USER ARTIFACTORY_PRO_PASS NPM_CONFIG_USERCONFIG PNPM_CONFIG_USERCONFIG
           node .github/mary-pre-check/verify-tarballs.mjs --scan-tar "$TARBALL_ARCHIVE"
+
+      - name: Strip metadata and pack the installed tree
+        env:
+          TREE_ROOT: ${{ github.workspace }}/.github/mary-pre-check/node_modules
+          TREE_ARCHIVE: ${{ runner.temp }}/mary-tree.tar
+        run: |
+          unset ARTIFACTORY_PRO_USER ARTIFACTORY_PRO_PASS NPM_CONFIG_USERCONFIG PNPM_CONFIG_USERCONFIG
           MARY_TREE_ROOT="$TREE_ROOT" node .github/mary-pre-check/bind-tree.mjs --strip
           tar --hard-dereference --format=posix -cf "$TREE_ARCHIVE" -C .github/mary-pre-check node_modules
+
+      - name: Scan installed tree
+        env:
+          TREE_ARCHIVE: ${{ runner.temp }}/mary-tree.tar
+        run: |
+          unset ARTIFACTORY_PRO_USER ARTIFACTORY_PRO_PASS NPM_CONFIG_USERCONFIG PNPM_CONFIG_USERCONFIG
           node .github/mary-pre-check/verify-tarballs.mjs --scan-tar "$TREE_ARCHIVE"
 
       - name: Upload verified tarballs
@@ -293,6 +312,7 @@ jobs:
           MARY_ASK_RESULT: ${{ needs.ask.result }}
           MARY_CANCELLED: ${{ needs.ask.result == 'cancelled' && 'true' || 'false' }}
           MARY_GATE_FILES: ${{ needs.collect.outputs.reason == 'ready_gate_files' && 'true' || 'false' }}
+          MARY_COLLECT_NOTES: ${{ needs.collect.outputs.collect_notes }}
           GITHUB_EVENT_NAME: ${{ github.event_name }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           GITHUB_RUN_ID: ${{ github.run_id }}

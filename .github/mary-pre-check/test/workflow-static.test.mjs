@@ -83,7 +83,7 @@ describe("static workflow checks", () => {
   });
 
   it("collect outputs are the only GITHUB_OUTPUT writes", () => {
-    const allowed = new Set(["call_mary", "reason", "pr_number", "base_sha", "head_sha"]);
+    const allowed = new Set(["call_mary", "reason", "pr_number", "base_sha", "head_sha", "collect_notes"]);
     const files = [trusted, ...fs.readdirSync(path.resolve(import.meta.dirname, "..")).filter((name) => name.endsWith(".mjs")).map((name) => fs.readFileSync(path.resolve(import.meta.dirname, "..", name), "utf8"))];
     const text = files.join("\n");
     assert.equal(text.includes("GITHUB_ENV"), false);

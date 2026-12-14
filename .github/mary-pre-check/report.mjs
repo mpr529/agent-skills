@@ -30,6 +30,7 @@ export async function buildReport(input, deps) {
   let maxSeverity = "";
   let gateFilesChanged = input.gateFilesChanged === true;
   let draft = reason === "draft";
+  const collectNotes = Array.isArray(input.collectNotes) ? input.collectNotes : [];
   if (input.verdict && !forced) {
     outcome = input.verdict.outcome === "pass" ? "pass" : "fail";
     reason = input.verdict.reason ?? reason;
@@ -45,7 +46,7 @@ export async function buildReport(input, deps) {
   }
   const writeSummary = (plan, spoof) => {
     if (!deps.summaryFile) return;
-    fs.appendFileSync(deps.summaryFile, `${summaryText({ plan, findings, statusReason, spoof })}\n`);
+    fs.appendFileSync(deps.summaryFile, `${summaryText({ plan, findings, statusReason, spoof, collectNotes })}\n`);
   };
   if (draft) {
     const plan = planReport({ mode, reason: "draft", outcome: "fail", draft: true, spoof: false, gateFilesChanged });
@@ -68,7 +69,7 @@ export async function buildReport(input, deps) {
     spoof: preExisting.length > 0,
     gateFilesChanged,
   });
-  const summary = summaryText({ plan, findings, statusReason, spoof: preExisting.length > 0 });
+  const summary = summaryText({ plan, findings, statusReason, spoof: preExisting.length > 0, collectNotes });
   const created = await deps.github.createCheckRun({
     name: CHECK_NAME,
     head_sha: headSha,
@@ -97,6 +98,7 @@ export async function buildReport(input, deps) {
       findings,
       statusReason,
       spoof: true,
+      collectNotes,
     });
     await deps.github.updateCheckRun(created.id, {
       conclusion: finalPlan.conclusion,
@@ -112,12 +114,22 @@ export async function buildReport(input, deps) {
     ? (shadow ? "Release of this commit would be blocked." : "Release of this commit is blocked.")
     : "";
   if (deps.summaryFile) {
-    fs.appendFileSync(deps.summaryFile, `${summaryText({ plan: finalPlan, findings, statusReason, spoof, pushAlert: alert })}\n`);
+    fs.appendFileSync(deps.summaryFile, `${summaryText({ plan: finalPlan, findings, statusReason, spoof, pushAlert: alert, collectNotes })}\n`);
   }
-  if (statusReason || findings.length > 0) {
-    deps.writeStdout(`${logBlock(summaryText({ plan: finalPlan, findings, statusReason, spoof }))}\n`);
+  if (statusReason || findings.length > 0 || collectNotes.length > 0) {
+    deps.writeStdout(`${logBlock(summaryText({ plan: finalPlan, findings, statusReason, spoof, collectNotes }))}\n`);
   }
   return { exitCode: finalPlan.exitCode, reason: finalPlan.reason, checkId: created.id, posted: true };
+}
+
+function parseCollectNotes(raw) {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((item) => typeof item === "string") : [];
+  } catch {
+    return [];
+  }
 }
 
 async function main() {
@@ -134,6 +146,7 @@ async function main() {
       eventName: process.env.GITHUB_EVENT_NAME ?? "",
       cancelled: process.env.MARY_CANCELLED === "true",
       gateFilesChanged: process.env.MARY_GATE_FILES === "true",
+      collectNotes: parseCollectNotes(process.env.MARY_COLLECT_NOTES ?? ""),
       verdict,
       needs: {
         callMary: process.env.MARY_CALL_MARY === "true",

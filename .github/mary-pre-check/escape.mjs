@@ -12,6 +12,16 @@ export function neutralizeCommands(value) {
   return String(value).replaceAll("::", ":\u200b:");
 }
 
+export function escapeAnnotation(value, max = 200) {
+  const escaped = String(value ?? "")
+    .replaceAll("%", "%25")
+    .replaceAll("\r", "%0D")
+    .replaceAll("\n", "%0A")
+    .replaceAll("::", ":\u200b:");
+  if (escaped.length <= max) return escaped;
+  return `${escaped.slice(0, max)}...`;
+}
+
 export function escapeHtml(value) {
   return escapeHtmlText(String(value));
 }

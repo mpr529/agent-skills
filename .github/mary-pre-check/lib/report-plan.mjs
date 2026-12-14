@@ -1,6 +1,6 @@
 import { CHECK_NAME } from "./config.mjs";
 import { describeReason } from "./reason-text.mjs";
-import { capSummary, presentReason, presentTitle, wrapStopCommands } from "../escape.mjs";
+import { capSummary, escapeAnnotation, presentField, presentReason, presentTitle, wrapStopCommands } from "../escape.mjs";
 
 export function resolveMode(value) {
   if (value === "shadow") return { mode: "shadow", known: true };
@@ -10,8 +10,9 @@ export function resolveMode(value) {
 
 export function planReport({ mode, reason, outcome, draft = false, spoof = false, gateFilesChanged = false }) {
   const resolved = resolveMode(mode);
-  const effectiveReason = resolved.known ? reason : "unknown_mode";
-  const failing = !resolved.known || spoof || outcome !== "pass" || (reason && reason !== "pass" && reason !== "ready" && reason !== "ready_gate_files");
+  const rawReason = resolved.known ? reason : "unknown_mode";
+  const effectiveReason = escapeAnnotation(rawReason, 64);
+  const failing = !resolved.known || spoof || outcome !== "pass" || (rawReason && rawReason !== "pass" && rawReason !== "ready" && rawReason !== "ready_gate_files");
   if (draft && resolved.known && !spoof) {
     return {
       conclusion: "neutral",
@@ -44,21 +45,27 @@ export function planReport({ mode, reason, outcome, draft = false, spoof = false
 }
 
 export function releaseAnnotation(sha, shadow) {
+  const safeSha = escapeAnnotation(sha, 64);
   const text = shadow
-    ? `Mary pre-check: release of ${sha} would be blocked`
-    : `Mary pre-check: release of ${sha} is blocked`;
+    ? `Mary pre-check: release of ${safeSha} would be blocked`
+    : `Mary pre-check: release of ${safeSha} is blocked`;
   return `::error::${text}`;
 }
 
-export function summaryText({ plan, findings = [], statusReason = "", spoof = false, pushAlert = "" }) {
+export function summaryText({ plan, findings = [], statusReason = "", spoof = false, pushAlert = "", collectNotes = [] }) {
   const lines = [
     plan.title,
-    `Reason: ${plan.reason}`,
-    describeReason(plan.reason),
+    `Reason: ${escapeAnnotation(plan.reason, 64)}`,
+    escapeAnnotation(describeReason(plan.reason), 300),
     "Automated pre-check, not a security review.",
     "The posted check is forgeable until a non-forgeable identity exists.",
   ];
-  if (plan.gateFilesChanged) lines.push("Gate files changed on this master push. Mary was still called.");
+  if (plan.gateFilesChanged) lines.push("Gate files changed. Mary was still called.");
+  for (const note of collectNotes ?? []) {
+    if (typeof note === "string" && note !== "") {
+      lines.push(presentField(escapeAnnotation(note, 200), 220));
+    }
+  }
   if (statusReason) lines.push(`Status reason: ${presentReason(statusReason)}`);
   for (const finding of findings) {
     lines.push(`${presentTitle(finding.severity)}: ${presentTitle(finding.title)}`);
