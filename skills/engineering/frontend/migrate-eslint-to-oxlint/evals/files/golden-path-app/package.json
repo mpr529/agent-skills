@@ -1,0 +1,22 @@
+{
+  "name": "golden-path-app",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "format": "oxfmt .",
+    "typecheck": "tsc -b",
+    "cycles": "madge --circular --extensions ts,tsx src"
+  },
+  "lint-staged": { "*.{ts,tsx}": ["eslint --fix", "oxfmt"] },
+  "devDependencies": {
+    "@workiva/eslint-config": "^2.0.5",
+    "eslint": "^10.0.0",
+    "eslint-config-prettier": "^10.0.0",
+    "madge": "^8.0.0",
+    "lint-staged": "^15.0.0",
+    "oxfmt": "^0.20.0",
+    "typescript": "^5.9.0"
+  }
+}

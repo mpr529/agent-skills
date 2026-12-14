@@ -1,0 +1,6 @@
+packages:
+  - apps/*
+  - packages/*
+
+configDependencies:
+  "@workiva/pnpm-plugin-config": 2.0.30

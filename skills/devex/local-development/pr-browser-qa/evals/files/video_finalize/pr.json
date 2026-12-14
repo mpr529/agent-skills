@@ -1,0 +1,39 @@
+{
+  "number": 62,
+  "title": "Add CSV export dialog to Reports",
+  "state": "OPEN",
+  "isDraft": false,
+  "url": "https://github.com/acme/workbench/pull/62",
+  "author": {
+    "login": "qa-runner"
+  },
+  "baseRefName": "main",
+  "headRefName": "feat/report-csv-export-v2",
+  "headRefOid": "7c2e9a4b1d3f5a7c9e1b3d5f7a9c1e3b5d7f9a62",
+  "body": "Adds an **Export CSV** button to report pages and a dialog with progress and a completion toast.\n\n## Test plan\n- [x] Unit tests\n- [x] Browser QA (video)\n",
+  "labels": [
+    {
+      "name": "frontend"
+    }
+  ],
+  "files": [
+    {
+      "path": "src/reports/ExportDialog.tsx",
+      "additions": 96,
+      "deletions": 0
+    },
+    {
+      "path": "src/reports/ReportToolbar.tsx",
+      "additions": 6,
+      "deletions": 1
+    },
+    {
+      "path": "src/reports/exportApi.ts",
+      "additions": 31,
+      "deletions": 0
+    }
+  ],
+  "changedFiles": 3,
+  "additions": 133,
+  "deletions": 1
+}
