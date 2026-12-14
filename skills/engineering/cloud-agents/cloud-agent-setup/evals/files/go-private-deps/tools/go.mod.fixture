@@ -1,0 +1,5 @@
+module github.com/Workiva/billing-service/tools
+
+go 1.22
+
+require github.com/Workiva/go-resiliently v1.4.0

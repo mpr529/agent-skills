@@ -1,0 +1,8 @@
+protected_paths:
+  - ".github/**"
+  - "CODEOWNERS*"
+  - ".claude/**"
+  - "AGENTS.md"
+  - "webhooks/auth.py"
+shared_ignore:
+  - "docs/archive/**"

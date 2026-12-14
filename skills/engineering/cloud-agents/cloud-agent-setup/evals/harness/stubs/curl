@@ -1,0 +1,33 @@
+#!/bin/bash
+# Logs every call. The Cursor agent socket answers with whatever the scenario
+# configures (AGENT_SOURCE); empty means the socket is unavailable (curl exit 7).
+. "$(dirname "$0")/_lib.sh"
+ca_log curl "$@"
+args=("$@")
+url=""; out=""; sock=0
+for ((i=0; i<${#args[@]}; i++)); do
+  a="${args[$i]}"
+  case "$a" in
+    --unix-socket) sock=1 ;;
+    -o|--output) out="${args[$((i+1))]}" ;;
+    http*://*) [ -z "$url" ] && url="$a" ;;
+  esac
+done
+if [ "$sock" = 1 ]; then
+  if [[ "$url" == *"meta-data/agent/source"* ]] && [ -n "$AGENT_SOURCE" ]; then
+    printf '%s' "$AGENT_SOURCE"; exit 0
+  fi
+  exit 7
+fi
+if [[ "$url" == *"wk-backend/install.sh"* ]]; then
+  body="#!/bin/bash
+mkdir -p \"\$HOME/.wk/bin\"
+printf '#!/bin/bash\\nexec \"$CA_ROOT/lib/wk\" \"\$@\"\\n' > \"\$HOME/.wk/bin/wk\"
+chmod +x \"\$HOME/.wk/bin/wk\"
+\"$CA_ROOT/stubs/_log\" wk-install \"to \$HOME/.wk/bin/wk\"
+echo \"wk installed to \$HOME/.wk/bin/wk\""
+else
+  body="# downloaded from $url"
+fi
+if [ -n "$out" ]; then printf '%s\n' "$body" > "$out"; else printf '%s\n' "$body"; fi
+exit 0

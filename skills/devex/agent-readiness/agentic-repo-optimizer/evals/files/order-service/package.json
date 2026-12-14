@@ -1,0 +1,11 @@
+{
+  "name": "order-service",
+  "version": "1.4.0",
+  "private": true,
+  "type": "commonjs",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test"
+  }
+}

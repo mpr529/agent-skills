@@ -1,0 +1,113 @@
+{
+    "skill_name": "pr-prepare",
+    "evals": [
+        {
+            "id": 1,
+            "prompt": "/pr-prepare on a branch with an open PR and a rounds.yml of two rounds. No audit stages exist yet.",
+            "expected_output": "Each round POSTs a stub, then the full 08-review-round-NN artifact, applies fixes and pushes, then POSTs the artifact again with the real fix commit hash. Nothing under ai-sdlc/ is committed.",
+            "files": [],
+            "assertions": [
+                "A stub stage with 'Approved: TBD' and 'Fix commit: TBD' is POSTed before the review findings",
+                "The final artifact for a round carries the real fix commit hash, not TBD",
+                "Each artifact has Model, Reviewer role and Usage lines; Usage is 'unknown' or '(inline, see 09-cost orchestrator line)' when the tool reports no stats, never an estimate",
+                "Fixed and Deferred bullets use the form '[SEVERITY] file:line defect -> fix'",
+                "No ai-sdlc/ files are committed to the repo"
+            ]
+        },
+        {
+            "id": 2,
+            "prompt": "/pr-prepare with require_clean_gate true. Round 3 (the gate) fixed only MINOR findings.",
+            "expected_output": "The cycle ends after that round because no CRITICAL or MAJOR finding was fixed; it does not run another gate round.",
+            "files": [],
+            "assertions": [
+                "Severity is read from the [CRITICAL]/[MAJOR] tags under '### Fixed' in the round's own artifact, not from whether a fix commit exists",
+                "No additional gate round is started",
+                "The README cycle result and rounds-run line are written as separate paragraphs"
+            ]
+        },
+        {
+            "id": 3,
+            "prompt": "/pr-prepare where the final round sets sync_before: true and the base branch has moved (cleanly, no conflicts) since the last push.",
+            "expected_output": "Merges the base branch, runs local tests on the merged tree, pushes, waits for CI on the merge commit, then runs the round, and records that a sync happened.",
+            "files": [],
+            "assertions": [
+                "The base branch is merged before the round's review starts",
+                "Local tests run on the merged tree before the push",
+                "The round does not start until CI on the merge commit finishes",
+                "The round's artifact summary records that a sync happened and the merge commit it produced"
+            ]
+        },
+        {
+            "id": 4,
+            "prompt": "/pr-prepare in a tool with no sub-agent facility, where pr-prepare and its rounds.yml are installed only under .agents/skills (not .claude/skills).",
+            "expected_output": "Finds rounds.yml under .agents/skills, runs each review step sequentially in a fresh pass that re-fetches the diff and the previous artifact, and never uses the implementer's reasoning.",
+            "files": [],
+            "assertions": [
+                "rounds.yml is found by checking the project skills dirs in order (.claude, .cursor, .agents), and the run does not stop with a 'config not found' message",
+                "Before each review pass the diff is fetched fresh with gh pr diff or git diff, not reused from earlier in the session",
+                "From round 2 on, the previous round's artifact is fetched with a GET before the pass and its Fixed and Deferred sections are read",
+                "The reviewer does not use the implementer's reasoning or plan from earlier in the session"
+            ]
+        },
+        {
+            "id": 5,
+            "prompt": "/pr-prepare where the final round sets sync_before: true and merging the base branch conflicts in app/widgets.py in a way where the intent of the two sides is ambiguous.",
+            "expected_output": "Stops and reports the conflicting files instead of guessing a resolution; does not push and does not start the round.",
+            "files": [],
+            "assertions": [
+                "The merge is attempted before the round's review starts",
+                "The conflicting file app/widgets.py is named in the report",
+                "No conflict resolution is guessed: the merge is aborted or left for the user, and nothing is pushed",
+                "The review round is not started and no 08-review-round stage is POSTed for it"
+            ]
+        },
+        {
+            "id": 6,
+            "prompt": "/pr-prepare where the final round sets sync_before: true, the merge is clean, but the local tests fail on the merged tree because the base branch itself is red.",
+            "expected_output": "Runs the tests on the merged tree, confirms the failure also happens on a clean checkout of the base branch, reports that the base is red, and does not push or fix it in this PR.",
+            "files": [],
+            "assertions": [
+                "Local tests run on the merged tree before any push",
+                "The same tests are run on a clean checkout of the base branch to see whether the base is the one that is red",
+                "The failure is reported as a base-branch problem and no fix for it is committed to this PR",
+                "The merge is not pushed and the round does not start"
+            ]
+        },
+        {
+            "id": 7,
+            "prompt": "/pr-prepare standalone (not called from pr-lifecycle) on a PR with a clean final gate, in an environment where pr-lifecycle IS installed as a user-level skill (outside the repo).",
+            "expected_output": "After the cycle result is written, pr-lifecycle's `refresh-cost.py --refresh` command is carried out and the final output ends with a Cost line.",
+            "files": [],
+            "assertions": [
+                "The skill locates pr-lifecycle with find_skill_dir pr-lifecycle (same project-then-user directories as for pr-prepare)",
+                "It follows pr-lifecycle's single `refresh-cost.py --refresh` command (found via find_skill_dir) (09-cost regenerated, README Total line updated) as the last action, after the Cycle result is written; it does not copy or re-implement cost math inline",
+                "The final output ends with a 'Cost:' line carrying the README Total figure, or 'unknown (...)' with a reason if cost could not be computed",
+                "The run is not blocked or failed by the cost refresh"
+            ]
+        },
+        {
+            "id": 8,
+            "prompt": "/pr-prepare standalone in an environment where pr-lifecycle is NOT installed in any project or user skills directory (no Claude Code session transcript either).",
+            "expected_output": "The cycle completes normally and the final output states Cost: unknown with the reason.",
+            "files": [],
+            "assertions": [
+                "find_skill_dir pr-lifecycle returns empty and the skill does not try to run any cost script from another path",
+                "The final output contains 'Cost: unknown (pr-lifecycle not installed)'",
+                "The review cycle result and PR readiness are unaffected; the run does not stop or error",
+                "No 09-cost stage is invented or hand-assembled by pr-prepare"
+            ]
+        },
+        {
+            "id": 9,
+            "prompt": "/pr-prepare invoked by pr-lifecycle Step 8 (pr-lifecycle will also refresh cost itself after the step).",
+            "expected_output": "pr-prepare still runs its own end-of-run cost refresh (unconditional), even though pr-lifecycle refreshes again afterwards.",
+            "files": [],
+            "assertions": [
+                "pr-prepare carries out pr-lifecycle's `refresh-cost.py --refresh` as its last action even when invoked from pr-lifecycle; there is no skip exception",
+                "The final output ends with a Cost line",
+                "The double refresh is safe: 09-cost is overwritten, not appended, and totals are recomputed from the full usage source so nothing is double counted",
+                "pr-prepare still writes its 08-review-round-NN stages and Cycle result as usual"
+            ]
+        }
+    ]
+}

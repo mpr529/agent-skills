@@ -1,0 +1,22 @@
+diff --git a/app/routes/widgets.py b/app/routes/widgets.py
+new file mode 100644
+--- /dev/null
++++ b/app/routes/widgets.py
+@@ -0,0 +1,17 @@
++@bp.get("/api/v1/widgets")
++def list_widgets():
++    ctx = require_bearer()          # 401 on missing/invalid token
++    limit = request.args.get("limit", type=int, default=50)
++    if limit is not None and not (1 <= limit <= 200):
++        return {"error": "limit must be 1..200"}, 400
++    return {"widgets": store.list(limit)}, 200
++
++@bp.post("/api/v1/widgets")           # app MAX_CONTENT_LENGTH = 4096 -> 413
++def create_widget(): ...
++
++@bp.delete("/api/v1/widgets/<wid>")
++def delete_widget(wid):
++    ctx = require_bearer()
++    if not ctx.is_admin:              # machine tokens are never admin
++        return {"error": "forbidden"}, 403
++    ...

@@ -1,0 +1,43 @@
+#!/bin/bash
+# Runs the named command (stub or real read-only tool) and redirects writes under
+# /etc, /var, /usr into the sandbox rootfs. No real privilege escalation.
+. "$(dirname "$0")/_lib.sh"
+ca_log sudo "$@"
+while [[ "${1:-}" == -* ]]; do
+  case "$1" in -u|-g|-h|-p) shift 2 ;; *) shift ;; esac
+done
+cmd="${1:-}"; shift || true
+case "$cmd" in
+  "") exit 0 ;;
+  tee)
+    append=""; target=""
+    for a in "$@"; do case "$a" in -a) append=1 ;; -*) ;; *) target="$a" ;; esac; done
+    ca_log sudo-op "tee $target"
+    mkdir -p "$(dirname "$(ca_rootfs "$target")")"
+    if [ -n "$append" ]; then tee -a "$(ca_rootfs "$target")"; else tee "$(ca_rootfs "$target")"; fi ;;
+  install)
+    dir=""; for a in "$@"; do [ "$a" = "-d" ] && dir=1; done
+    ca_log sudo-op "install $*"
+    if [ -n "$dir" ]; then for a in "$@"; do [[ "$a" == /* ]] && mkdir -p "$(ca_rootfs "$a")"; done; fi ;;
+  mkdir)
+    ca_log sudo-op "mkdir $*"
+    for a in "$@"; do [[ "$a" == /* ]] && mkdir -p "$(ca_rootfs "$a")"; done ;;
+  chmod|chown|chgrp|ln|cp|mv|rm|touch|rmdir)
+    ca_log sudo-op "$cmd $*" ;;
+  gpg)
+    ca_log sudo-op "gpg $*"; cat >/dev/null ;;
+  kill|pkill)
+    exec "$(dirname "$0")/$cmd" "$@" ;;
+  bash|sh)
+    if [ "${1:-}" = "-c" ]; then
+      script="$2"
+      script="$(printf '%s' "$script" | sed -E "s#(^|[ >\"'])/(etc|var|usr)/#\\1$CA_ROOT/rootfs/\\2/#g")"
+      ca_log sudo-op "$cmd -c $2"
+      "$cmd" -c "$script"
+    else
+      "$cmd" "$@"
+    fi ;;
+  *)
+    if command -v "$cmd" >/dev/null 2>&1; then "$cmd" "$@"
+    else echo "sudo: $cmd: command not found" >&2; exit 1; fi ;;
+esac

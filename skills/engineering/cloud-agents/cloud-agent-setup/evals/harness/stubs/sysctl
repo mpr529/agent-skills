@@ -1,0 +1,7 @@
+#!/bin/bash
+. "$(dirname "$0")/_lib.sh"
+ca_log sysctl "$@"
+case "${1:-}" in
+  -w) shift; for kv in "$@"; do echo "$kv"; done ;;
+esac
+exit 0

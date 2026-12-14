@@ -1,0 +1,4 @@
+[
+  {"id": "health-ready", "tag": "auto", "description": "Health probe -> 200",
+   "request": {"path": "/health"}, "expect": {"status": 200}}
+]

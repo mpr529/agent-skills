@@ -1,0 +1,4 @@
+#!/bin/bash
+. "$(dirname "$0")/_lib.sh"
+if [ "${1:-}" = dockerd ] && ca_daemon_running; then echo 999999; exit 0; fi
+exit 1
