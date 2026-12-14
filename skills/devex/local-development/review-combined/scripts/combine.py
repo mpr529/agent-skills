@@ -1012,15 +1012,17 @@ def cmd_assemble(args):
         "%d finding(s) written to %s (%d anchored inline)" % (kept, out_path, kept - unanchored)] + failed_lines)
     # Configured cross-check runs here, so it never depends on the orchestrator remembering step 10.
     # Advisory and never fatal. cross_check_arg=None means "use config"; `--cross-check off` disables it.
-    if resolve_config(config_arg=None, cross_check_arg=getattr(args, "cross_check", None))["cross_check"] is not None:
+    # Everything, including config resolution and the import, sits inside the try: die() raises Exit.
+    try:
         import argparse as _ap
-        import cross_check as _cc
-        try:
-            _cc.cmd_cross_check(_ap.Namespace(run_dir=run_dir, findings=out_path, config=None,
-                                              cross_check=getattr(args, "cross_check", None),
-                                              timeout=_cc.CROSS_CHECK_TIMEOUT))
-        except Exception as exc:  # advisory step: the review stands without it
-            print("cross-check: failed to run (%s); the review stands without it" % exc)
+        config_arg = getattr(args, "config", None)
+        cross_arg = getattr(args, "cross_check", None)
+        if resolve_config(config_arg=config_arg, cross_check_arg=cross_arg)["cross_check"] is not None:
+            import cross_check as _cc
+            _cc.cmd_cross_check(_ap.Namespace(run_dir=run_dir, findings=out_path, config=config_arg,
+                                              cross_check=cross_arg, timeout=_cc.CROSS_CHECK_TIMEOUT))
+    except Exception as exc:  # advisory step: the review stands without it
+        print("cross-check: failed to run (%s); the review stands without it" % getattr(exc, "message", exc))
     return 0
 
 
@@ -1059,6 +1061,7 @@ def build_parser():
     s.add_argument("--run-dir", required=True)
     s.add_argument("--out")
     s.add_argument("--cross-check", help="cursor[@model] or off; default: config")
+    s.add_argument("--config", help="config file path, as passed to resolve")
     s.set_defaults(fn=cmd_assemble)
     s = sub.add_parser("resolve")
     s.add_argument("--reviewers")
