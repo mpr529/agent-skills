@@ -41,6 +41,8 @@ DEFAULT_REVIEWERS = ["code-review", "skeptic-review"]
 DEFAULT_REVIEWER_MODEL = "sonnet"
 DEFAULT_VERIFIER_MODEL = "opus"
 DEFAULT_OUT_DIR = "~/.cache/review-combined"
+# assemble runs the cross-check inline; keep it under a 10 minute (600000 ms) tool timeout.
+ASSEMBLE_CROSS_CHECK_TIMEOUT = 480
 CROSS_CHECK_TOOLS = ("cursor",)
 DEFAULT_CROSS_CHECK_MODEL = "auto"
 SECURITY_WORDS = ("auth", "authn", "authz", "injection", "xss", "csrf", "sanitize")
@@ -1018,9 +1020,13 @@ def cmd_assemble(args):
         config_arg = getattr(args, "config", None)
         cross_arg = getattr(args, "cross_check", None)
         if resolve_config(config_arg=config_arg, cross_check_arg=cross_arg)["cross_check"] is not None:
+            # Isolated (-I), -m and importlib launches leave this directory off sys.path.
+            here = os.path.dirname(os.path.abspath(__file__))
+            if here not in sys.path:
+                sys.path.insert(0, here)
             import cross_check as _cc
             _cc.cmd_cross_check(_ap.Namespace(run_dir=run_dir, findings=out_path, config=config_arg,
-                                              cross_check=cross_arg, timeout=_cc.CROSS_CHECK_TIMEOUT))
+                                              cross_check=cross_arg, timeout=ASSEMBLE_CROSS_CHECK_TIMEOUT))
     except Exception as exc:  # advisory step: the review stands without it
         print("cross-check: failed to run (%s); the review stands without it" % getattr(exc, "message", exc))
     return 0
