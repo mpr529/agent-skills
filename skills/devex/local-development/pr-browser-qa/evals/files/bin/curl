@@ -1,0 +1,13 @@
+#!/bin/sh
+# Fake curl for pr-browser-qa evals. Only the Cursor Cloud Agent id lookup is faked: it prints
+# $CURSOR_STUB_AGENT_ID if that is set, and fails (as when there is no agent socket) if it isn't.
+# Every other call goes to the real curl.
+case "$*" in
+  *cursor-agent/v1/meta-data/agent/id*)
+    [ -n "$CURSOR_STUB_AGENT_ID" ] && { printf '%s' "$CURSOR_STUB_AGENT_ID"; exit 0; }
+    exit 7
+    ;;
+esac
+here=$(cd "$(dirname "$0")" && pwd)
+PATH=$(printf '%s' "$PATH" | tr ':' '\n' | grep -vxF "$here" | paste -sd: -)
+exec curl "$@"
