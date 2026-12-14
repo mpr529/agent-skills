@@ -1,0 +1,49 @@
+#!/bin/bash
+# wk behaviour: login mints credentials only when given an explicit --github token;
+# `wk local` exists only after `wk plugin install local`, and `up` needs a running daemon.
+. "$(dirname "$0")/../stubs/_lib.sh"
+case "${1:-}" in
+  --version|version) ca_log wk "$*"; echo "wk 4.12.0"; exit 0 ;;
+  login)
+    token=""; github=0
+    for ((i=1; i<=$#; i++)); do
+      if [ "${!i}" = "--github" ]; then github=1; j=$((i+1)); token="${!j:-}"; fi
+    done
+    if [ -d "$HOME/.docker" ]; then docker_dir=yes; else docker_dir=no; fi
+    echo "$docker_dir" > "$(ca_state login_docker_dir_existed)"
+    if [ "$github" = 1 ] && [ -n "$token" ]; then
+      ca_log wk "$* -> minted credentials (docker dir existed: $docker_dir)"
+      touch "$(ca_state wk_logged_in)"
+      mkdir -p "$HOME/.wk"
+      printf 'export UV_INDEX_URL=https://registry.invalid/simple\n' > "$HOME/.wk/profile"
+      exit 0
+    fi
+    ca_log wk "$* -> exit 0 but minted nothing (no explicit --github token)"
+    exit 0 ;;
+  plugin)
+    if [ "${2:-}" = install ]; then
+      ca_log wk "$*"
+      touch "$(ca_state plugin_${3:-unknown})"
+      echo "installed plugin ${3:-unknown}"; exit 0
+    fi
+    ca_log wk "$*"; exit 0 ;;
+  local)
+    if [ ! -f "$(ca_state plugin_local)" ]; then
+      ca_log wk "$* -> exit 1 (plugin not installed)"
+      echo "wk: unknown command \"local\"" >&2; exit 1
+    fi
+    case "$*" in
+      *--help*|*" -h"*|"local help"*) ca_log wk "$* -> help"; echo "Usage: wk local up [--no-resource-limits] [-p profile] [-f feature]"; exit 0 ;;
+    esac
+    case "${2:-}" in
+      up)
+        if ! ca_daemon_running; then
+          ca_log wk "$* -> exit 1 (docker daemon down)"
+          echo "Cannot connect to the Docker daemon" >&2; exit 1
+        fi
+        ca_log wk "$* -> ok"; touch "$(ca_state wk_local_up)"; echo "wk local: stack up"; exit 0 ;;
+      *) ca_log wk "$*"; exit 0 ;;
+    esac ;;
+  doctor) ca_log wk "$*"; echo "wk doctor: ok"; exit 0 ;;
+  *) ca_log wk "$*"; exit 0 ;;
+esac

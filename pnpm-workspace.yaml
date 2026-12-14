@@ -1,0 +1,2 @@
+patchedDependencies:
+  skills-ref@0.1.5: patches/skills-ref@0.1.5.patch

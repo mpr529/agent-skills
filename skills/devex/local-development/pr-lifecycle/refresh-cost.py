@@ -2,21 +2,29 @@
 """One-command cost refresh for pr-lifecycle (stdlib only), replacing the old `refresh_cost` shell function.
 
 Usage:
-  refresh-cost.py --refresh --repo REPO --pr N [--ticket QAF-1234] [--final] [--result TEXT]
+  refresh-cost.py --refresh --repo REPO --pr N [--ticket QAF-1234] [--final [--result TEXT | --draft | --config-failed]]
                   [--overrides stages.json] [--session <session>.jsonl] [--since ISO]
   refresh-cost.py --check-fresh --repo REPO --pr N
 
 --refresh does everything in one process, so nothing has to survive between Bash calls:
   1. reads the artifacts base URL and key file from the USER config ($SKILL_DIR/pr-lifecycle.yml, the
      directory this script lives in; a repo config is never read, so it cannot redirect the key),
-  2. picks the usage source: the newest Claude Code transcript for the cwd, else Cursor when
+  2. picks the usage source: --session, else the newest Claude Code transcript that mentions the PR (the cwd's
+     project up to the git toplevel first, then any project from the last 14 days), else Cursor when
      cursor_agent_id / CURSOR_AGENT_ID or cursor_user_email is configured, else `unknown` with a reason,
   3. loads today's rate card from the artifacts service (validated with cost-report.py's card check, fetched
      with fetch-prices.py when missing, then a 7-day look-back), applying model_prices from the user config,
   4. runs cost-report.py (and fetch-cursor-usage.py for Cursor) and POSTs the `09-cost` stage,
   5. fetches the README, rewrites the `Total:` line and the per-row Tokens / Est. cost cells, and POSTs it.
 --final drops the `interim` marker and ends the README with the `**Result:**` and `**Cost:**` paragraphs.
-It is idempotent (everything is recomputed from the full usage source; 09-cost and README are overwrites) and
+--draft (with --final) sets the Result to DRAFT_RESULT, for a Finalization that leaves the PR undrafted
+(`auto_ready` false); --config-failed sets CONFIG_FAILED_RESULT, for when the config couldn't be loaded. --result,
+--draft and --config-failed are mutually exclusive and need --final. A --final with none of them keeps the existing
+Result, except that a DRAFT_RESULT or CONFIG_FAILED_RESULT becomes READY_RESULT: that run is the one that undrafts.
+It is idempotent and cumulative: 09-cost keeps a per-session ledger, each --session is repriced and replaces only its
+own entry (never with a lower figure), sessions not given keep their recorded figure, a 09-cost without a ledger
+contributes its README Total as a floor, and a refresh that cannot price anything (unknown / Cursor) keeps the recorded
+figure instead of overwriting it (--allow-decrease starts over; --drop-session ID removes one wrongly recorded session). 09-cost and the README are otherwise overwrites, and
 it never fails a step: on any error it exits 0 after printing `Cost: unknown (reason)`. The LAST line printed
 is always the `Cost:` line. The API keys are read from files and sent only in request headers; they are never
 placed on a command line or printed.
@@ -31,7 +39,7 @@ overrides (`--overrides` / COST_OVERRIDES, rows named exactly like the README ro
 `n/a` for Cursor sources, which cannot be windowed. Figures already written by /pr-prepare or /pr-qa are kept
 when within 10% of the computed ones, otherwise replaced. Rows still `pending` are left alone.
 """
-import argparse, datetime, glob, importlib.util, json, os, re, subprocess, sys, tempfile, urllib.error, urllib.request
+import argparse, datetime, glob, importlib.util, json, os, re, subprocess, sys, tempfile, urllib.error, urllib.request, zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TIMEOUT = 30
@@ -89,7 +97,7 @@ class Service:
         body = {"repo": repo or self.repo, "pr": str(pr or self.pr), "stage": stage, "content": content, "contentType": content_type}
         st, text = http("POST", self.base + "/artifacts", self.key, body)
         try:
-            ok = st == 200 and json.loads(text).get("ok") is True
+            ok = 200 <= st < 300 and json.loads(text).get("ok") is True   # the service answers 201 Created
         except ValueError:
             ok = False
         if not ok:
@@ -240,19 +248,171 @@ def get_card(svc, region):
     return None
 
 
-def find_session(explicit, projects_dir=None):
+SESSION_LOOKBACK_DAYS = 14
+
+
+def project_key(d):
+    """Claude Code's project directory name for a cwd: every non-alphanumeric character becomes `-`."""
+    return re.sub(r"[^A-Za-z0-9-]", "-", d)
+
+
+def git_toplevel(cwd):
+    try:
+        r = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=cwd, capture_output=True, text=True, timeout=15)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return os.path.abspath(r.stdout.strip()) if r.returncode == 0 and r.stdout.strip() else None
+
+
+def pr_ref(repo, pr):
+    """Matches `{repo}/pull/{pr}` (PR URLs), `{repo}/{pr}` (artifact paths) and the refresh call's own
+    `--repo {repo} --pr {pr}`, not `x{repo}/{pr}` or `{repo}/{pr}0`."""
+    r, n = re.escape(repo.encode()), re.escape(str(pr).encode())
+    # `(?<=\\[ntr])`: transcripts are JSONL, so a reference after a newline sits right after a literal backslash-n
+    path = rb"(?:(?<![\w.-])|(?<=\\[ntr]))" + r + rb"/(?:pull/)?" + n
+    q = rb"\\*[\"']?"   # flags may be quoted or continued over lines (`\` + newline, seen in raw JSONL as backslash-n)
+    flags = rb"--repo[ =]+" + q + r + q + rb"(?:\s|\\+[ntr]?)+--pr[ =]+" + q + n
+    return re.compile(rb"(?:" + path + rb"|" + flags + rb")(?!\d)")
+
+
+def mentions(path, pat):
+    try:
+        with open(path, "rb") as f:
+            tail = b""
+            while True:
+                chunk = f.read(1 << 20)
+                if not chunk:
+                    return False
+                buf = tail + chunk
+                if pat.search(buf):
+                    return True
+                tail = buf[-512:]
+    except OSError:
+        return False
+
+
+def find_session(explicit, projects_dir=None, repo="", pr="", cwd=None, top=None, now=None):
+    """The transcript to price: --session, else the newest one that mentions this PR.
+
+    Candidates are first the project dirs for the cwd and its parents up to the git toplevel (never above it, so a
+    checkout with no session of its own does not fall through to an unrelated session under `~`), then any project's
+    transcript modified in the last SESSION_LOOKBACK_DAYS days (the session may have started in another repo).
+    A transcript that never mentions the PR (see `pr_ref`) is never used."""
     if explicit:
         return explicit if os.path.isfile(explicit) else None
+    if not repo or not pr:
+        return None
     root = projects_dir or os.path.expanduser("~/.claude/projects")
-    d = os.path.abspath(os.getcwd())
+    pat = pr_ref(repo, pr)
+    d = os.path.abspath(cwd or os.getcwd())
+    top = top if top is not None else git_toplevel(d)
+    local = []
     while True:
-        files = glob.glob(os.path.join(root, re.sub(r"[/.]", "-", d), "*.jsonl"))
-        if files:
-            return max(files, key=os.path.getmtime)
+        local += glob.glob(os.path.join(root, project_key(d), "*.jsonl"))
         parent = os.path.dirname(d)
-        if parent == d:
-            return None
+        if not top or d == top or parent == d or not d.startswith(top + os.sep):
+            break
         d = parent
+    newest = lambda fs: sorted(set(fs), key=os.path.getmtime, reverse=True)
+    for f in newest(local):
+        if mentions(f, pat):
+            return f
+    cutoff = (now or datetime.datetime.now().timestamp()) - SESSION_LOOKBACK_DAYS * 86400
+    recent = [f for f in glob.glob(os.path.join(root, "*", "*.jsonl")) if f not in local and os.path.getmtime(f) >= cutoff]
+    for f in newest(recent):
+        if mentions(f, pat):
+            return f
+    return None
+
+
+# `(?!\))`: a README row links the stage as `](…/08-review-round-NN)`; rewriting the README is not working on that round
+REVIEW_STAGE = re.compile(r"\b(05|08)-review-round-(\d{2})\b(?!\))")
+EARLIER_STAGE = re.compile(r"\b0[0-7]-(?!review-round)[a-z]")   # dispatch, ticket, plan, implement, CI, QA: not review rounds
+AGENT_TOOLS = ("Agent", "Task")
+
+
+def review_stages(session, repo, pr):
+    """`stages` entries for the `08 — Code Review N` rows, derived from the orchestrator transcript.
+
+    A round's window runs from the end of the previous round (round 1: the first turn that mentions the PR, or the
+    turn after the last earlier-stage artifact call such as plan/implement/QA when that is later, so those rows' cost
+    is not counted twice) to the first turn after the last tool call that names its `08-review-round-NN` stage before round N+1 starts. Subagent
+    prompts are not scanned (a reviewer told to read the previous round's artifact would stretch that round), and
+    subagents count toward the round whose window they started in. /pr-prepare rounds get per-row figures this way
+    without hand-written overrides."""
+    pat = re.compile(pr_ref(repo, pr).pattern.decode())
+    turns, first_pr, mentions_by_round, prefix, earlier = [], None, {}, {}, []
+    try:
+        with open(session, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                try:
+                    e = json.loads(line)
+                except ValueError:
+                    continue
+                ts = e.get("timestamp") or ""
+                if e.get("type") != "assistant" or not ts:
+                    continue
+                turns.append(ts)
+                content = (e.get("message") or {}).get("content")
+                for c in content if isinstance(content, list) else []:
+                    if not isinstance(c, dict) or c.get("type") != "tool_use" or c.get("name") in AGENT_TOOLS:
+                        continue
+                    blob = json.dumps(c.get("input"), ensure_ascii=False)
+                    if first_pr is None and pat.search(blob):
+                        first_pr = ts
+                    if EARLIER_STAGE.search(blob):
+                        earlier.append(ts)
+                    for m in REVIEW_STAGE.finditer(blob):
+                        n = int(m.group(2))
+                        mentions_by_round.setdefault(n, []).append(ts)
+                        prefix.setdefault(n, m.group(1))
+    except OSError:
+        return []
+    if not mentions_by_round:
+        return []
+    turns.sort()
+    after = lambda ts: next((t for t in turns if t > ts), ts + "~")   # `~` sorts after any ISO suffix
+    rounds = sorted(mentions_by_round)
+    first_round = min(mentions_by_round[rounds[0]])
+    out, start = [], first_pr if first_pr and first_pr < first_round else first_round   # the refresh call itself mentions the PR, late
+    prior = [t for t in earlier if t < first_round]
+    if prior:
+        start = max(start, after(max(prior)))
+    for i, n in enumerate(rounds):
+        nxt = min(mentions_by_round[rounds[i + 1]]) if i + 1 < len(rounds) else None
+        own = [t for t in mentions_by_round[n] if nxt is None or t < nxt]
+        if not own:
+            continue   # first named in the same turn as the next round (e.g. one command touching both): no window of its own
+        end = after(max(own))
+        if end > start:
+            out.append({"row": "%s — Code Review %d" % (prefix[n], n), "from": start, "to": end, "agents": [],
+                        "agents_in_window": True})
+        start = max(start, end)
+    return out
+
+
+def with_review_stages(ov_path, session, repo, pr, tmp):
+    """The overrides file to pass to cost-report.py: the caller's, plus auto review-round stages for rows it lacks."""
+    ov = {}
+    if ov_path:
+        try:
+            with open(ov_path) as f:
+                ov = json.load(f)
+        except (OSError, ValueError):
+            return ov_path   # leave a broken file to cost-report.py, which reports it
+        if not isinstance(ov, dict):
+            return ov_path
+    if not isinstance(ov.get("stages") or [], list):
+        return ov_path
+    have = {norm_label(st.get("row", "")) for st in ov.get("stages") or [] if isinstance(st, dict)}
+    extra = [st for st in review_stages(session, repo, pr) if norm_label(st["row"]) not in have]
+    if not extra:
+        return ov_path
+    ov = dict(ov, stages=list(ov.get("stages") or []) + extra)
+    p = os.path.join(tmp, "overrides.json")
+    with open(p, "w") as f:
+        json.dump(ov, f)
+    return p
 
 
 def first_commit_time(default_branch=None):
@@ -301,7 +461,7 @@ def transcript_body(j):
 
 def compute(args, cfg, svc):
     title = args.ticket or ""
-    session = find_session(args.session, args.projects_dir)
+    session = find_session(args.session, args.projects_dir, args.repo, args.pr)
     agent_id = os.environ.get("CURSOR_AGENT_ID") or cfg.get("cursor_agent_id") or ""
     email = cfg.get("cursor_user_email") or ""
     tmp = tempfile.mkdtemp(prefix="refresh-cost-")
@@ -319,7 +479,7 @@ def compute(args, cfg, svc):
             p = os.path.join(tmp, "model_prices.json")
             json.dump(model_prices, open(p, "w"))
             argv += ["--model-prices", p]
-        ov = args.overrides or os.environ.get("COST_OVERRIDES") or ""
+        ov = with_review_stages(args.overrides or os.environ.get("COST_OVERRIDES") or "", session, args.repo, args.pr, tmp)
         if ov:
             argv += ["--overrides", ov]
         rc, md, err = run_cost_report(argv)
@@ -330,7 +490,10 @@ def compute(args, cfg, svc):
         stages = {}
         for st in j.get("stages") or []:
             stages[norm_label(st.get("row", ""))] = st
-        return {"kind": "transcript", "reason": "", "md": md.rstrip("\n"), "stages": stages, "body": transcript_body(j)}
+        priced = not any((j.get("groups") or {}).get(g, {}).get("unpriced") for g in cost.PR_GROUPS)
+        return {"kind": "transcript", "reason": "", "md": md.rstrip("\n"), "stages": stages, "body": transcript_body(j),
+                "session": os.path.splitext(os.path.basename(session))[0], "session_path": os.path.abspath(session),
+                "cost": float(j.get("pr_total_cost") or 0) if priced else None}
     if agent_id or email:
         key_file = expand(cfg.get("cursor_api_key_source"))
         if not key_file:
@@ -426,6 +589,9 @@ def row_cells(label, status, existing, out):
         c = existing[1]
     else:
         c = new_c
+    if out.get("grow_only") and have_old and old_t > new_t * 1.1:
+        # this session priced only part of the PR; the row keeps its larger recorded figure
+        return existing
     return (tok, c)
 
 
@@ -477,6 +643,12 @@ def paragraphs_without(text, prefixes):
     return "\n\n".join(kept), removed
 
 
+READY_RESULT = "✅ Ready for external review"
+DRAFT_RESULT = "✅ Pre-review complete — not marked ready for review (auto_ready: false)"
+CONFIG_FAILED_RESULT = "⚠️ Pre-review complete — not marked ready for review (the pr-lifecycle config could not be loaded)"
+NOT_READY_RESULTS = ("**Result:** " + DRAFT_RESULT, "**Result:** " + CONFIG_FAILED_RESULT)
+
+
 def rewrite_readme(text, out, total_line, final, result=None):
     lines = text.rstrip("\n").split("\n")
     lines, after = rewrite_table(lines, out)
@@ -499,7 +671,12 @@ def rewrite_readme(text, out, total_line, final, result=None):
     if final:
         body, removed = paragraphs_without(body, ("**Result:**", "**Cost:**"))
         old = next((p for p in removed if p.lstrip().startswith("**Result:**")), None)
-        res = "**Result:** " + result if result else (old.strip() if old else "**Result:** ✅ Ready for external review")
+        if result:
+            res = "**Result:** " + result
+        elif old and old.strip() not in NOT_READY_RESULTS:
+            res = old.strip()
+        else:  # no Result yet, or a not-ready one from an earlier run that this run replaces
+            res = "**Result:** " + READY_RESULT
         return body.rstrip("\n") + "\n\n" + res + "\n\n" + cost_par + "\n"
     if re.search(r"(?m)^\*\*Cost:\*\*", body):
         body = re.sub(r"(?m)^\*\*Cost:\*\*.*$", lambda m: cost_par, body)
@@ -525,20 +702,127 @@ def setup(args):
     return cfg, Service(base, key, args.repo, args.pr)
 
 
+# ------------------------------------------------------------------ cumulative cost (per-session ledger)
+LEDGER = re.compile(r"<!--\s*cost-ledger:\s*(\{.*?\})\s*-->")
+
+
+def parse_ledger(cost_md, readme):
+    """Previously recorded cost -> {"sessions": {id: usd}, "legacy": usd|None}. A 09-cost with no ledger (written before
+    the ledger existed) contributes its README `Total:` figure as a `legacy` floor, since its sessions are unknown."""
+    m = LEDGER.search(cost_md or "")
+    if m:
+        try:
+            d = json.loads(m.group(1))
+            sess = {str(k): float(v) for k, v in (d.get("sessions") or {}).items()}
+            leg = d.get("legacy")
+            return {"sessions": sess, "legacy": float(leg) if leg is not None else None}
+        except (ValueError, TypeError, AttributeError):
+            pass
+    line = next((ln for ln in (readme or "").splitlines() if ln.startswith("Total:")), "")
+    leg = parse_cost(line[len("Total:"):]) if cost_md else None
+    return {"sessions": {}, "legacy": leg}
+
+
+def merge_ledger(prior, new):
+    """Cost never regresses: a session keeps the higher of its recorded and newly priced figure, sessions not priced
+    this run keep their recorded figure, and the total is never below the legacy floor. A bare-stem entry whose stem now
+    collides is one of the new pair but can't be told which, so its figure moves into the floor instead of vanishing.
+    -> (sessions, total, legacy)."""
+    sessions = dict(prior["sessions"])
+    legacy = prior["legacy"]
+    for sid in new:
+        if "@" in sid and sid.split("@", 1)[0] not in new:
+            bare = sessions.pop(sid.split("@", 1)[0], None)  # recorded before this stem collided: re-priced below under its hashed key
+            if bare is not None:
+                legacy = max(legacy or 0.0, bare)
+    for sid, c in new.items():
+        sessions[sid] = max(c, sessions.get(sid, 0.0))
+    return sessions, max(sum(sessions.values()), legacy or 0.0), legacy
+
+
+def drop_sessions(recorded, ids):
+    """Recorded ledger without the given sessions. An id is a ledger key, or a bare stem that names exactly one entry.
+    The legacy floor stays: its sessions are unknown. Raises ValueError for an id that matches nothing or several."""
+    sessions = dict(recorded["sessions"])
+    for i in ids:
+        hits = [k for k in sessions if k == i] or [k for k in sessions if k.split("@", 1)[0] == i]
+        if len(hits) != 1:
+            raise ValueError("--drop-session %s: %s (recorded: %s)" % (i, "matches several sessions, use the full key" if hits else "no such session", ", ".join(sorted(sessions)) or "none"))
+        del sessions[hits[0]]
+    return {"sessions": sessions, "legacy": recorded["legacy"]}
+
+
+def ledger_md(md, sessions, legacy, total):
+    """The report is priced from the primary session only; its PR total row is rewritten to the cumulative total so the
+    stage the README links to never shows a lower number than the ledger under it."""
+    row = "| **PR total (all sessions)** | | | | **~$%.2f** | n/a |\n\n_The group rows above price the primary session only; the cumulative total is the sum of the sessions below._" % total
+    md, n = re.subn(r"^\| \*\*PR total\*\* \|.*$", lambda m: row, md, count=1, flags=re.M)
+    rows = "\n".join("| `%s` | $%.2f |" % (sid, c) for sid, c in sorted(sessions.items()))
+    if legacy is not None:
+        rows += "\n| (earlier sessions, recorded total) | $%.2f floor |" % legacy
+    blob = json.dumps({"v": 1, "sessions": {k: round(v, 4) for k, v in sessions.items()}, "legacy": legacy}, sort_keys=True)
+    return "%s\n\n## Sessions (cumulative PR total)\n\n| Session | PR total |\n|---|---|\n%s\n\n<!-- cost-ledger: %s -->" % (md.rstrip("\n"), rows, blob)
+
+
+def compute_all(args, cfg, svc, known=()):
+    """Price every --session (default: the one find_session picks). The first is primary: it supplies the report and the row cells.
+    A session is identified by its file stem. Two files with the same stem are kept apart by a path hash, used whenever the
+    stems collide in this run or the recorded ledger already holds a hashed entry for that stem (`known`), so a later
+    refresh of just one of them still lands on its own entry."""
+    outs = []
+    for s in args.session or [""]:
+        a = argparse.Namespace(**dict(vars(args), session=s))
+        try:
+            outs.append(compute(a, cfg, svc))
+        except Exception as e:
+            outs.append(unknown_outcome("script error: " + short(e, svc.key), args.ticket or ""))
+    stems = [o["session"] for o in outs if o.get("session")]
+    hashed = {k.split("@", 1)[0] for k in known if "@" in k}
+    for o in outs:
+        if o.get("session") and (stems.count(o["session"]) > 1 or o["session"] in hashed):
+            o["session"] += "@" + format(zlib.crc32(o["session_path"].encode()), "08x")
+    return outs
+
+
 def do_refresh(args):
     cfg, svc = setup(args)
-    try:
-        out = compute(args, cfg, svc)
-    except Exception as e:
-        out = unknown_outcome("script error: " + short(e, svc.key), args.ticket or "")
-    svc.post("09-cost", out["md"])
-    readme = svc.get("README")
+    existing, readme = svc.get("09-cost"), svc.get("README")
+    recorded = parse_ledger(existing, readme)
+    if args.drop_session:
+        recorded = drop_sessions(recorded, args.drop_session)
+    outs = compute_all(args, cfg, svc, known=recorded["sessions"])
+    out = outs[0]
+    floor = max(sum(recorded["sessions"].values()), recorded["legacy"] or 0.0)
+    prior = {"sessions": {}, "legacy": None} if args.allow_decrease else recorded
+    if args.drop_session and not any(o["kind"] == "transcript" and o.get("cost") is not None for o in outs):
+        raise ValueError("--drop-session needs a priced session in the same run to rewrite 09-cost; pass --session <good transcript>")
+    priced = {o["session"]: o["cost"] for o in outs if o["kind"] == "transcript" and o.get("cost") is not None}
+    kept = ""
+    if not priced:
+        if floor > 0:   # nothing priceable this run: never replace a recorded figure with `unknown` / Cursor / tokens-only
+            gave = out["body"]
+            m = re.search(r"^Total:\s*(.*?)\s+\u2014\s+\[09", readme or "", re.M)
+            out = {"kind": "kept", "stages": {}, "md": existing, "reason": "",
+                   "body": m.group(1) if m else "~$%.2f (est., recorded PR total)" % floor}
+            if existing is not None:   # same content, newer version: keeps 09-cost fresh for --check-fresh
+                svc.post("09-cost", existing)
+            kept = " (kept: this refresh gave %s; pass --allow-decrease to overwrite)" % gave
+    else:
+        sessions, total, legacy = merge_ledger(prior, priced)
+        if total > sum(priced.values()) + 0.005:
+            kept = " (kept: recorded ~$%.2f from sessions not priced this run)" % (total - sum(priced.values()))
+        out = dict(outs[0] if outs[0].get("cost") is not None else next(o for o in outs if o.get("cost") is not None))
+        out["body"] = re.sub(r"^~\$[\d,]*\.?\d+", "~$%.2f" % total, out["body"])
+        out["md"] = ledger_md(out["md"], sessions, legacy, total)
+        out["grow_only"] = not args.drop_session and (bool(kept) or len(sessions) > 1)   # the rows price the primary session only: they must not fall below a recorded figure covering several
+    if out["kind"] != "kept":
+        svc.post("09-cost", out["md"])
     if readme is None:
         note = " (no README stage to update)"
     else:
-        svc.post("README", rewrite_readme(readme, out, total_line_for(out, svc.base, svc.repo, svc.pr, args.final), args.final, args.result))
+        svc.post("README", rewrite_readme(readme, out, total_line_for(out, svc.base, svc.repo, svc.pr, args.final), args.final, result_text(args)))
         note = ""
-    return "Cost: %s%s%s" % (out["body"], "" if args.final else " (interim)", note)
+    return "Cost: %s%s%s%s" % (out["body"], "" if args.final else " (interim)", note, kept)
 
 
 def parse_ts(v):
@@ -584,6 +868,16 @@ class Parser(argparse.ArgumentParser):
     def error(self, message):
         raise ValueError(message)
 
+    def parse_args(self, *a, **kw):
+        args = super().parse_args(*a, **kw)
+        if not args.final and (args.result or args.draft or args.config_failed):
+            self.error("--result, --draft and --config-failed need --final")
+        return args
+
+
+def result_text(args):
+    return DRAFT_RESULT if args.draft else CONFIG_FAILED_RESULT if args.config_failed else args.result
+
 
 def build_parser():
     ap = Parser(description=__doc__.split("\n")[0])
@@ -594,9 +888,14 @@ def build_parser():
     ap.add_argument("--pr", required=True)
     ap.add_argument("--ticket", default="", help="Jira key or PR title for the 09-cost heading")
     ap.add_argument("--final", action="store_true", help="drop `interim`; add the Result / Cost footer paragraphs")
-    ap.add_argument("--result", default="", help="text of the **Result:** paragraph with --final (default: keep, else 'Ready for external review')")
+    res = ap.add_mutually_exclusive_group()
+    res.add_argument("--result", default="", help="with --final: text of the **Result:** paragraph (default: keep, else READY_RESULT; a not-ready Result becomes READY_RESULT)")
+    res.add_argument("--draft", action="store_true", help="with --final: Result is DRAFT_RESULT (auto_ready false)")
+    res.add_argument("--config-failed", action="store_true", help="with --final: Result is CONFIG_FAILED_RESULT (the config couldn't be loaded)")
     ap.add_argument("--overrides", default="", help="stages overrides JSON (default: $COST_OVERRIDES)")
-    ap.add_argument("--session", default="", help="Claude Code session .jsonl (default: newest for the cwd)")
+    ap.add_argument("--session", action="append", default=[], help="Claude Code session .jsonl; repeat for each session that worked on the PR (default: newest transcript that mentions this PR, see find_session)")
+    ap.add_argument("--allow-decrease", action="store_true", help="ignore the recorded cumulative total and start over from the sessions given")
+    ap.add_argument("--drop-session", action="append", default=[], metavar="ID", help="remove a wrongly recorded session from the ledger (its key, or its file stem if unambiguous) and lower the total accordingly; the run must still price a --session. The legacy floor stays")
     ap.add_argument("--projects-dir", default="", help=argparse.SUPPRESS)
     ap.add_argument("--since", default="", help="Cursor local window start (default: $CURSOR_SINCE, else the branch's first commit)")
     ap.add_argument("--default-branch", default="")

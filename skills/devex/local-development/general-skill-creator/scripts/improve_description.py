@@ -2,7 +2,8 @@
 """Improve a skill description based on eval results.
 
 By default this uses `claude -p`, but the improver command can be replaced with
-any CLI that accepts the prompt on stdin and returns text on stdout.
+any CLI that accepts the prompt on stdin and returns text on stdout. The
+command runs without a shell (see scripts.utils.render_command).
 """
 
 import argparse
@@ -14,17 +15,14 @@ import subprocess
 import sys
 from pathlib import Path
 
-from scripts.utils import parse_skill_md
+from scripts.run_eval import TRUST_WORKSPACE_HELP
+from scripts.utils import parse_skill_md, render_command
 
 DEFAULT_IMPROVER_COMMAND = "claude -p --output-format text {model_arg}"
 DEFAULT_CURSOR_IMPROVER_COMMAND = (
-    "cursor-agent -p --output-format text --trust "
-    "--workspace {project_root_quoted} {model_arg}"
+    "cursor-agent -p --output-format text {trust_arg} "
+    "--workspace {project_root} {model_arg}"
 )
-
-
-def _build_model_arg(model: str | None) -> str:
-    return f"--model {shlex.quote(model)}" if model else ""
 
 
 def _call_improver(
@@ -34,21 +32,28 @@ def _call_improver(
     improver_command: str,
     project_root: Path | None,
     unset_env_vars: list[str],
+    trust_workspace: bool = False,
     timeout: int = 300,
 ) -> str:
     """Run the configured improver command with the prompt on stdin."""
-    command = improver_command.format(
-        model=model or "",
-        model_quoted=shlex.quote(model) if model else "",
-        model_arg=_build_model_arg(model),
-        project_root=str(project_root) if project_root else "",
-        project_root_quoted=shlex.quote(str(project_root)) if project_root else "",
-    ).strip()
+    root = str(project_root or Path.cwd())
+    command = render_command(
+        improver_command,
+        {
+            "model": model or "",
+            "model_quoted": model or "",
+            "project_root": root,
+            "project_root_quoted": root,
+        },
+        {
+            "model_arg": ["--model", model] if model else [],
+            "trust_arg": ["--trust"] if trust_workspace else [],
+        },
+    )
     env = {k: v for k, v in os.environ.items() if k not in unset_env_vars}
 
     result = subprocess.run(
         command,
-        shell=True,
         input=prompt,
         capture_output=True,
         text=True,
@@ -58,7 +63,7 @@ def _call_improver(
     if result.returncode != 0:
         raise RuntimeError(
             f"Improver command failed with exit code {result.returncode}\n"
-            f"command: {command}\nstderr: {result.stderr}"
+            f"command: {shlex.join(command)}\nstderr: {result.stderr}"
         )
     return result.stdout
 
@@ -77,6 +82,7 @@ def improve_description(
     assistant_label: str = "assistant",
     project_root: Path | None = None,
     unset_env_vars: list[str] | None = None,
+    trust_workspace: bool = False,
 ) -> str:
     """Call the configured improver command to improve the description."""
     unset_env_vars = unset_env_vars or ["CLAUDECODE"]
@@ -168,6 +174,7 @@ Please respond with only the new description text in <new_description> tags, not
         improver_command=improver_command,
         project_root=project_root,
         unset_env_vars=unset_env_vars,
+        trust_workspace=trust_workspace,
     )
 
     match = re.search(r"<new_description>(.*?)</new_description>", text, re.DOTALL)
@@ -202,6 +209,7 @@ Please respond with only the new description text in <new_description> tags, not
             improver_command=improver_command,
             project_root=project_root,
             unset_env_vars=unset_env_vars,
+            trust_workspace=trust_workspace,
         )
         match = re.search(r"<new_description>(.*?)</new_description>", shorten_text, re.DOTALL)
         shortened = match.group(1).strip().strip('"') if match else shorten_text.strip().strip('"')
@@ -237,10 +245,12 @@ def main():
         "--improver-command",
         default=DEFAULT_IMPROVER_COMMAND,
         help=(
-            "Shell command template used to improve the description. Supported placeholders: "
-            "{model}, {model_quoted}, {model_arg}, {project_root}, {project_root_quoted}"
+            "Command template used to improve the description. It is split into arguments "
+            "and run without a shell. Supported placeholders: {model}, {model_arg}, "
+            "{trust_arg}, {project_root}"
         ),
     )
+    parser.add_argument("--trust-workspace", action="store_true", help=TRUST_WORKSPACE_HELP)
     parser.add_argument(
         "--assistant-label",
         default="assistant",
@@ -283,6 +293,7 @@ def main():
         assistant_label=args.assistant_label,
         project_root=Path(args.project_root).resolve() if args.project_root else None,
         unset_env_vars=args.unset_env_var,
+        trust_workspace=args.trust_workspace,
     )
 
     if args.verbose:

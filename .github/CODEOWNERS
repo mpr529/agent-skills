@@ -1,0 +1,45 @@
+/skills/devex/documentation/adr-authoring/ @Workiva/fedx
+/skills/devex/local-development/draft-pr/ @scottnedderman-wk
+/skills/devex/local-development/general-skill-creator/ @Workiva/fedx
+/skills/devex/local-development/monitor-ci/ @scottnedderman-wk
+/skills/devex/local-development/project-intro/ @scottnedderman-wk
+/skills/devex/local-development/resolve-ci-failure/ @scottnedderman-wk
+/skills/devex/local-development/handoff/ @jeffrudnick-wk
+/skills/devex/local-development/run-carbon/ @mikepray-wk
+/skills/devex/local-development/pr-review-comments/ @jeffrudnick-wk
+/skills/devex/local-development/pr-browser-qa/ @forrestmusgrove-wk
+
+/skills/engineering/cloud-agents/ @Workiva/ai-enablement
+/skills/engineering/frontend/migrate-vite7-to-vite8/ @Workiva/fedx
+/skills/engineering/frontend/migrate-gha-setup-credentials/ @edwardweymouth-wk
+/skills/engineering/frontend/dart-to-ts-migration/ @kirkrichardson-wk
+/skills/engineering/architecture/workiva-api-design-system/ @yuanwang-wf
+/skills/engineering/standards/customer-data-deletion/ @macleodbroad-wf
+/tests/dart-to-ts-migration/ @kirkrichardson-wk
+/tests/pr-review-comments/ @jeffrudnick-wk
+/skills/devex/local-development/security-audit/ @jeffrudnick-wk
+/tests/security-audit/ @jeffrudnick-wk
+/skills/devex/local-development/review-combined/ @jeffrudnick-wk
+/tests/review-combined/ @jeffrudnick-wk
+/skills/devex/local-development/guided-review/ @Workiva/data-sharing-squad @tomdeering-wf @kaitlynchilders-wk
+/tests/guided-review/ @Workiva/data-sharing-squad @tomdeering-wf @kaitlynchilders-wk
+/skills/devex/local-development/ask-baymax/ @jeffrudnick-wk
+/tests/ask-baymax/ @jeffrudnick-wk
+
+# agent-review-ready backup owner: Conrad Miller (@conradmiller-wk)
+/skills/devex/local-development/agent-review-ready/ @jeffrudnick-wk @conradmiller-wk
+/tests/agent-review-ready/ @jeffrudnick-wk @conradmiller-wk
+
+/skills/devex/local-development/skill-benchmark/ @ryancolvard-wk
+
+# Sensitive paths: AI-Enablement approval required (PTAI-1822). Keep this block last (last match wins).
+/.github/              @Workiva/ai-enablement
+/marketplace.yaml      @Workiva/ai-enablement
+/package.json          @Workiva/ai-enablement
+/pnpm-lock.yaml        @Workiva/ai-enablement
+/pnpm-workspace.yaml   @Workiva/ai-enablement
+/patches/              @Workiva/ai-enablement
+/.npmrc                @Workiva/ai-enablement
+/aviary.yaml           @Workiva/ai-enablement
+/Makefile              @Workiva/ai-enablement
+/AGENTS.md             @Workiva/ai-enablement

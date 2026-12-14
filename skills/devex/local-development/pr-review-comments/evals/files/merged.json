@@ -1,0 +1,18 @@
+{
+  "view": {
+    "number": 42,
+    "state": "MERGED",
+    "headRefName": "feature/calc-fix",
+    "headRefOid": "5e21e9c9661ce637f0a888ad4a2bb52fc63d9e20",
+    "isCrossRepository": false,
+    "maintainerCanModify": false,
+    "headRepository": {
+      "nameWithOwner": "acme/widgets"
+    },
+    "headRepositoryOwner": {
+      "login": "acme"
+    },
+    "baseRefName": "main",
+    "title": "Fix calc rounding"
+  }
+}

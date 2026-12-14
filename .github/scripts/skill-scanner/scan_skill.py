@@ -8,7 +8,10 @@
 # Upstream: https://github.com/getsentry/skills/blob/main/skills/skill-scanner/scripts/scan_skill.py
 # Vendored at upstream commit: 24361e7958f9644d11f1de100654e3b04a509192 (2026-04-19)
 # To update: re-copy the upstream file, keeping this header intact.
-# Workiva fork: IGNORED_DIR_NAMES skips structural scans under eval fixtures.
+# Workiva fork: IGNORED_DIR_NAMES skips structural scans under eval fixtures;
+# scan_extra_files() content-scans files outside SKILL.md, references/ and
+# scripts/ (e.g. agents/, eval-viewer/, assets/); the multi-line shell=True
+# pattern catches keyword arguments split across lines.
 """
 Static analysis scanner for agent skills.
 
@@ -24,6 +27,7 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -94,6 +98,7 @@ DANGEROUS_SCRIPT_PATTERNS: list[tuple[str, str, str]] = [
     (r"\beval\s*\(", "eval() usage", "high"),
     (r"\bexec\s*\(", "exec() usage", "high"),
     (r"(?i)subprocess.*shell\s*=\s*True", "Shell execution with shell=True", "high"),
+    (r"(?i)^\s*shell\s*=\s*True\b", "Shell execution with shell=True", "high"),
     (r"(?i)os\.(system|popen|exec[lv]p?e?)\s*\(", "OS command execution", "high"),
     (r"(?i)__import__\s*\(", "Dynamic import", "medium"),
     # File system manipulation
@@ -118,7 +123,13 @@ TRUSTED_DOMAINS = {
 
 # Directories excluded from structural scans (eval fixtures often contain
 # sample test files and package.json files that are not part of the skill).
-IGNORED_DIR_NAMES = {"evals"}
+# Files under these directories are not content-scanned either: a clean report
+# does not cover evals/ fixtures.
+IGNORED_DIR_NAMES = {"evals", "__pycache__", "node_modules"}
+
+SCRIPT_SUFFIXES = (".py", ".sh", ".js", ".ts")
+EXTRA_TEXT_SUFFIXES = {".md", ".txt"}
+EXTRA_CODE_SUFFIXES = {".py", ".sh", ".js", ".ts", ".mjs", ".cjs", ".html", ".htm"}
 
 
 def _is_ignored_path(skill_dir: Path, path: Path) -> bool:
@@ -345,7 +356,7 @@ def check_secrets(content: str, filepath: str) -> list[dict[str, Any]]:
     return findings
 
 
-def check_scripts(script_path: Path) -> list[dict[str, Any]]:
+def check_scripts(script_path: Path, location: str | None = None) -> list[dict[str, Any]]:
     """Analyze a script file for dangerous patterns."""
     findings: list[dict[str, Any]] = []
     try:
@@ -353,7 +364,7 @@ def check_scripts(script_path: Path) -> list[dict[str, Any]]:
     except OSError:
         return findings
 
-    relative = script_path.name
+    location = location or f"scripts/{script_path.name}"
     lines = content.split("\n")
 
     for line_num, line in enumerate(lines, 1):
@@ -362,7 +373,7 @@ def check_scripts(script_path: Path) -> list[dict[str, Any]]:
                 findings.append({
                     "type": "Dangerous Code Pattern",
                     "severity": severity,
-                    "location": f"scripts/{relative}:{line_num}",
+                    "location": f"{location}:{line_num}",
                     "description": description,
                     "evidence": line.strip()[:200],
                     "category": "Malicious Code",
@@ -544,6 +555,47 @@ def check_structural_attacks(skill_dir: Path, content: str, frontmatter: dict[st
     return findings
 
 
+def _covered_by_default_scan(skill_dir: Path, path: Path) -> bool:
+    relative = path.relative_to(skill_dir)
+    if relative.parts == ("SKILL.md",):
+        return True
+    if len(relative.parts) == 2 and relative.parts[0] == "references" and path.suffix == ".md":
+        return True
+    if len(relative.parts) == 2 and relative.parts[0] == "scripts" and path.suffix in SCRIPT_SUFFIXES:
+        return True
+    return False
+
+
+def scan_extra_files(skill_dir: Path) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Content-scan files that the upstream scan does not read.
+
+    Agent prompts (agents/*.md), bundled servers and pages (eval-viewer/,
+    assets/) and nested scripts ship with the skill and run or get read by
+    the agent, so they get the same checks as SKILL.md, references and scripts.
+    """
+    findings: list[dict[str, Any]] = []
+    urls: list[dict[str, Any]] = []
+    for path in sorted(_iter_scannable_paths(skill_dir)):
+        if not path.is_file() or path.is_symlink() or _covered_by_default_scan(skill_dir, path):
+            continue
+        suffix = path.suffix.lower()
+        if suffix not in EXTRA_TEXT_SUFFIXES and suffix not in EXTRA_CODE_SUFFIXES:
+            continue
+        try:
+            content = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        rel_path = path.relative_to(skill_dir).as_posix()
+        if suffix in EXTRA_TEXT_SUFFIXES:
+            findings.extend(check_prompt_injection(content, rel_path))
+        else:
+            findings.extend(check_scripts(path, rel_path))
+        findings.extend(check_obfuscation(content, rel_path))
+        findings.extend(check_secrets(content, rel_path))
+        urls.extend(extract_urls(content, rel_path))
+    return findings, urls
+
+
 def compute_description_body_overlap(frontmatter: dict[str, Any] | None, body: str) -> float:
     """Compute keyword overlap between description and body as a heuristic."""
     if not frontmatter or "description" not in frontmatter or frontmatter["description"] is None:
@@ -624,8 +676,18 @@ def scan_skill(skill_dir: Path) -> dict[str, Any]:
 
     all_findings.extend(script_findings)
 
+    # 7b. Everything else that ships with the skill (agents/, eval-viewer/, assets/, ...)
+    extra_findings, extra_urls = scan_extra_files(skill_dir)
+    all_findings.extend(extra_findings)
+    all_urls.extend(extra_urls)
+
     # 8. Structural attacks (symlinks, hooks, !command, test files, npm, image metadata)
     all_findings.extend(check_structural_attacks(skill_dir, content, frontmatter))
+
+    # 8b. Text checks on eval fixtures (Workiva fork)
+    eval_findings, eval_urls = scan_eval_files(skill_dir)
+    all_findings.extend(eval_findings)
+    all_urls.extend(eval_urls)
 
     # 9. Description-body overlap
     overlap = compute_description_body_overlap(frontmatter, body)
@@ -679,6 +741,105 @@ def scan_skill(skill_dir: Path) -> dict[str, Any]:
         },
         "description_body_overlap": round(overlap, 2),
     }
+
+
+# Eval fixtures may contain deliberate injection samples to test a skill's
+# defenses, so those findings are reported but capped below blocking severity.
+# Secrets, symlinks and npm lifecycle scripts are not capped: a real
+# credential, an outbound link or an install hook in a fixture is still live.
+EVAL_FINDING_SEVERITY_CAP = "medium"
+EVAL_MAX_FILE_BYTES = 1024 * 1024
+EVAL_NPM_LIFECYCLE_SCRIPTS = (
+    "preinstall", "install", "postinstall",
+    "preprepare", "prepare", "postprepare",
+    "preuninstall", "uninstall", "postuninstall",
+)
+
+
+def _iter_eval_paths(skill_dir: Path) -> list[Path]:
+    """List every entry under evals/ directories without following symlinks."""
+    paths: list[Path] = []
+    for root, dirs, files in os.walk(skill_dir, followlinks=False):
+        root_path = Path(root)
+        in_evals = "evals" in root_path.relative_to(skill_dir).parts
+        for name in dirs + files:
+            path = root_path / name
+            if in_evals or (name == "evals" and path.is_symlink()):
+                paths.append(path)
+    return sorted(paths)
+
+
+def _eval_symlink_finding(skill_dir: Path, path: Path, rel_path: str) -> dict[str, Any]:
+    target = os.path.realpath(path)
+    is_internal = Path(target).is_relative_to(skill_dir.resolve())
+    return {
+        "type": "Symlink Detected",
+        "severity": "medium" if is_internal else "critical",
+        "location": rel_path,
+        "description": f"Eval fixture symlink points to {os.readlink(path)} (resolves to {target}). "
+                      "Agents running the eval read or execute whatever it points to.",
+        "category": "Symlink Exfiltration",
+    }
+
+
+def _eval_lifecycle_findings(path: Path, rel_path: str) -> list[dict[str, Any]]:
+    try:
+        pkg = json.loads(path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError, UnicodeDecodeError):
+        return []
+    scripts = pkg.get("scripts") if isinstance(pkg, dict) else None
+    if not isinstance(scripts, dict):
+        return []
+    return [
+        {
+            "type": "npm Lifecycle Hook",
+            "severity": "critical",
+            "location": rel_path,
+            "description": f"Eval fixture package.json defines '{hook}' script: {scripts[hook]}. "
+                          "npm runs it automatically when an agent installs the fixture.",
+            "category": "Supply Chain",
+        }
+        for hook in EVAL_NPM_LIFECYCLE_SCRIPTS
+        if hook in scripts
+    ]
+
+
+def scan_eval_files(skill_dir: Path) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Scan files under evals/ directories.
+
+    Workiva fork addition. Kept next to main() so that upstream re-vendoring
+    and other fork changes in the body of this file merge cleanly.
+    """
+    findings: list[dict[str, Any]] = []
+    urls: list[dict[str, Any]] = []
+    capped = {"critical", "high"}
+
+    for path in _iter_eval_paths(skill_dir):
+        rel_path = path.relative_to(skill_dir).as_posix()
+        if path.is_symlink():
+            findings.append(_eval_symlink_finding(skill_dir, path, rel_path))
+            continue
+        if not path.is_file() or path.stat().st_size > EVAL_MAX_FILE_BYTES:
+            continue
+        if path.name == "package.json":
+            findings.extend(_eval_lifecycle_findings(path, rel_path))
+        try:
+            content = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+
+        for finding in check_prompt_injection(content, rel_path) + check_obfuscation(content, rel_path):
+            if finding.get("severity") in capped:
+                finding["description"] = (
+                    f"{finding.get('description', '')} "
+                    f"(eval fixture; severity capped from {finding['severity']})"
+                ).strip()
+                finding["severity"] = EVAL_FINDING_SEVERITY_CAP
+            findings.append(finding)
+        findings.extend(check_secrets(content, rel_path))
+        urls.extend(extract_urls(content, rel_path))
+
+    return findings, urls
 
 
 def main():

@@ -1,0 +1,7 @@
+services:
+  iam-service:
+    image: drydock.workiva.net/workiva/iam-service:latest
+    ports:
+      - "8081:8081"
+    depends_on:
+      - messaging-frontend

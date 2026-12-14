@@ -1,0 +1,41 @@
+{
+  "campaignRoot": ".agents/work/items/dart-to-typescript",
+  "branches": {
+    "defaultBranch": "master",
+    "campaignPrefix": "integration/dart-to-ts/",
+    "prBase": "master"
+  },
+  "reviewers": {
+    "planApproval": null,
+    "blocked": null
+  },
+  "capabilities": {
+    "localApplicationRun": false
+  },
+  "thresholds": {
+    "continueMaxAttempts": 3,
+    "planReviewRounds": 3,
+    "maxArchitecturalQuestions": 10
+  },
+  "commands": {
+    "setup": "make ready",
+    "jsbindings": "make jsbindings",
+    "analyze": "dart run dart_dev analyze",
+    "test": "dart run dart_dev test",
+    "generate": "make gen",
+    "tsCheck": "pnpm -F @doc-plat-client/example run check"
+  },
+  "docs": {
+    "architecture": ["ARCHITECTURE.md", "typescript/ARCHITECTURE.md"],
+    "guidance": []
+  },
+  "designSystem": {
+    "name": "Unify",
+    "package": "@workiva/unify",
+    "legacy": "web_skin_dart"
+  },
+  "oracle": {
+    "kind": "puppeteer",
+    "location": "dart_functional"
+  }
+}

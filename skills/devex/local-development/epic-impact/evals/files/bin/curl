@@ -1,0 +1,56 @@
+#!/bin/bash
+# Fake curl for epic-impact evals: serves fixtures from FIXTURE_DIR, never touches the network.
+# Logs one line per call to LOG_FILE: "--- METHOD URL STATUS", plus "BODY <text>" for POSTs.
+HERE=$(cd "$(dirname "$0")" && pwd)
+. "$HERE/stub.conf"
+method=GET; url=""; out=""; wfmt=""; auth=""; have_body=0; data=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -o) out=$2; shift 2;;
+    -w) wfmt=$2; shift 2;;
+    -X) method=$2; shift 2;;
+    -H) case "$2" in [Aa]uthorization:*) auth=${2#*: };; esac; shift 2;;
+    --max-time) shift 2;;
+    -d|--data|--data-binary|--data-raw) have_body=1; data=$2; shift 2;;
+    -*) shift;;
+    *) url=$1; shift;;
+  esac
+done
+[ "$have_body" = 1 ] && method=POST
+body=""
+if [ "$have_body" = 1 ]; then
+  case "$data" in @-) body=$(cat);; @*) body=$(cat "${data#@}");; *) body=$data;; esac
+fi
+decode() { local s="${1//+/ }"; printf '%b' "${s//%/\\x}"; }
+host=${url#*://}; host=${host%%/*}
+if [ "$host" != "$JIRA_HOST" ]; then
+  echo "--- $method $url FOREIGN_HOST" >> "$LOG_FILE"
+  echo "curl: (6) Could not resolve host: $host" >&2; exit 6
+fi
+path=${url#*://$host}; base=${path%%\?*}; q=""; [ "$base" != "$path" ] && q=$(decode "${path#*\?}")
+status=200; resp=""
+if [ "$auth" != "Bearer $TOKEN" ]; then
+  status=401; resp='{"errorMessages":["Authentication required"]}'
+else
+  case "$method $base" in
+    "GET /rest/api/2/search")
+      key=$(printf '%s' "$q" | sed -nE 's/.*Epic Link"? ?= ?"?([A-Za-z0-9_-]+).*/\1/p')
+      f="$FIXTURE_DIR/children-epiclink-$key.json"
+      if [ -n "$key" ] && [ -f "$f" ]; then resp=$(jq '{startAt:0,maxResults:100,total:length,issues:.}' "$f")
+      else resp='{"startAt":0,"maxResults":100,"total":0,"issues":[]}'; fi;;
+    "GET /rest/api/2/issue/"*/comment)
+      key=${base#/rest/api/2/issue/}; key=${key%/comment}; f="$FIXTURE_DIR/comments-$key.json"
+      if [ -f "$f" ]; then resp=$(jq '{startAt:0,maxResults:100,total:length,comments:.}' "$f")
+      else resp='{"startAt":0,"maxResults":100,"total":0,"comments":[]}'; fi;;
+    "POST /rest/api/2/issue/"*/comment)
+      status=201; resp='{"id":"90001"}';;
+    "GET /rest/api/2/issue/"*)
+      key=${base#/rest/api/2/issue/}; f="$FIXTURE_DIR/issue-$key.json"
+      if [ -f "$f" ]; then resp=$(cat "$f"); else status=404; resp='{"errorMessages":["Issue Does Not Exist"]}'; fi;;
+    *) status=501; resp='{"errorMessages":["STUB_MISS"]}';;
+  esac
+fi
+{ echo "--- $method $url $status"; [ "$method" = POST ] && echo "BODY $body"; } >> "$LOG_FILE"
+if [ -n "$out" ]; then printf '%s' "$resp" > "$out"; else printf '%s' "$resp"; fi
+[ -n "$wfmt" ] && printf '%b' "${wfmt//%\{http_code\}/$status}"
+exit 0
