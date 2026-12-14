@@ -186,7 +186,7 @@ describe("R3", () => {
     const home = os.homedir();
     const secrets = ["artifactory-test-secret-value-12345"];
     const cases = [
-      { entry: "node_modules/pkg/file.txt", sample: "_authToken=abc", rule: "auth_token" },
+      { entry: "config/file.txt", sample: "_authToken=abc", rule: "auth_token" },
       { entry: "config/file.txt", sample: "ARTIFACTORY=1", rule: "artifactory" },
       { entry: "node_modules/pkg/file.txt", sample: `${home}/.npmrc`, rule: "home_path" },
     ];
