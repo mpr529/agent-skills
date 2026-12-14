@@ -27,8 +27,7 @@
     "lint": "oxlint",
     "sync-references": "tsconfig-tools sync-references",
     "test": "vitest run",
-    "typecheck": "tsc -b",
-    "prepare": "husky"
+    "typecheck": "tsc -b"
   },
   "dependencies": {
     "@openfeature/core": "^1.11.0",
