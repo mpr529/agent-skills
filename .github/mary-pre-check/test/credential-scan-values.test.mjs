@@ -114,14 +114,13 @@ describe("credential scan Option 1+ (real secret values + scoped bare ARTIFACTOR
     });
   });
 
-  it("catches all R3 credential-shape patterns on every file", () => {
+  it("catches all non-JWT R3 credential-shape patterns inside node_modules", () => {
     const secrets = ["unrelated-ci-secret-12345"];
     const shapes = [
       { rule: "npm_auth", sample: "_auth=YWJjZGVmZ2hpamts" },
       { rule: "auth_token", sample: "_authToken=tok_1234567890" },
       { rule: "auth_token", sample: "//workivaeast.jfrog.io/artifactory/:_authToken" },
       { rule: "npm_password", sample: "_password=c2VjcmV0" },
-      { rule: "jwt", sample: "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.signature1234" },
       { rule: "jfrog_api_key", sample: `AKCp${"A1b2C3d4".repeat(9)}` },
       { rule: "jfrog_ref_token", sample: `cmVmdGtu${"OjAxOjIx".repeat(7)}` },
     ];
@@ -134,6 +133,43 @@ describe("credential scan Option 1+ (real secret values + scoped bare ARTIFACTOR
         entry,
       }, tc.rule);
     }
+  });
+
+  it("scopes the JWT-shape rule outside node_modules and to rc/env files inside node_modules, while R1 still catches real values everywhere", () => {
+    const secrets = ["unrelated-ci-secret-12345"];
+    const syntheticJwt = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJzeW50aGV0aWMtdGVzdCJ9.synthetic_sig_value_01";
+
+    // (a) synthetic JWT in a node_modules test file does not fail
+    const nmTestEntry = "node_modules/.pnpm/example@1.0.0/node_modules/example/src/tests/sample.test.ts";
+    assert.equal(
+      scanTarArchive(packFiles([{ name: nmTestEntry, data: Buffer.from(`const sample = "${syntheticJwt}";\n`) }]), fakeHome, secrets),
+      null,
+    );
+
+    // (b) same string outside node_modules fails with rule=jwt
+    const nonNmEntry = "config/token.txt";
+    assert.deepEqual(
+      scanTarArchive(packFiles([{ name: nonNmEntry, data: Buffer.from(syntheticJwt) }]), fakeHome, secrets),
+      { code: "tar_credentials", rule: "jwt", entry: nonNmEntry },
+    );
+
+    // (c) same string in node_modules/somepkg/.npmrc and a *.env file under node_modules fails
+    const nmNpmrc = "node_modules/somepkg/.npmrc";
+    assert.deepEqual(
+      scanTarArchive(packFiles([{ name: nmNpmrc, data: Buffer.from(syntheticJwt) }]), fakeHome, secrets),
+      { code: "tar_credentials", rule: "npmrc_entry", entry: nmNpmrc },
+    );
+    const nmEnv = "node_modules/somepkg/local.env";
+    assert.deepEqual(
+      scanTarArchive(packFiles([{ name: nmEnv, data: Buffer.from(`TOKEN=${syntheticJwt}\n`) }]), fakeHome, secrets),
+      { code: "tar_credentials", rule: "jwt", entry: nmEnv },
+    );
+
+    // (d) a real credential value from the R1 set inside a node_modules test file still fails via secret_value
+    assert.deepEqual(
+      scanTarArchive(packFiles([{ name: nmTestEntry, data: Buffer.from(`const leaked = "${syntheticJwt}";\n`) }]), fakeHome, [syntheticJwt]),
+      { code: "tar_credentials", rule: "secret_value", entry: nmTestEntry },
+    );
   });
 
   it("keeps bare-word ARTIFACTORY outside node_modules and in rc/env files inside node_modules", () => {
