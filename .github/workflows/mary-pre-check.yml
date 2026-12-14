@@ -125,9 +125,7 @@ jobs:
       - name: Scan tarball archive
         env:
           TARBALL_ARCHIVE: ${{ runner.temp }}/mary-tarballs.tar
-        run: |
-          unset ARTIFACTORY_PRO_USER ARTIFACTORY_PRO_PASS NPM_CONFIG_USERCONFIG PNPM_CONFIG_USERCONFIG
-          node .github/mary-pre-check/verify-tarballs.mjs --scan-tar "$TARBALL_ARCHIVE"
+        run: node .github/mary-pre-check/verify-tarballs.mjs --scan-tar "$TARBALL_ARCHIVE"
 
       - name: Strip metadata and pack the installed tree
         env:
@@ -141,9 +139,7 @@ jobs:
       - name: Scan installed tree
         env:
           TREE_ARCHIVE: ${{ runner.temp }}/mary-tree.tar
-        run: |
-          unset ARTIFACTORY_PRO_USER ARTIFACTORY_PRO_PASS NPM_CONFIG_USERCONFIG PNPM_CONFIG_USERCONFIG
-          node .github/mary-pre-check/verify-tarballs.mjs --scan-tar "$TREE_ARCHIVE"
+        run: node .github/mary-pre-check/verify-tarballs.mjs --scan-tar "$TREE_ARCHIVE"
 
       - name: Upload verified tarballs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
