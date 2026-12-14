@@ -83,7 +83,7 @@ function diffProblem(files) {
   return null;
 }
 
-async function countCalls(github, { pr, now, runId }) {
+async function countCalls(github, { pr, branch, now, runId }) {
   const clock = typeof now === "function" ? now() : now;
   const day = clock.toISOString().slice(0, 10);
   const listed = await github.listWorkflowRuns({ created: `>=${day}T00:00:00Z` });
@@ -104,8 +104,14 @@ async function countCalls(github, { pr, now, runId }) {
       const numbers = Array.isArray(run.pull_requests)
         ? run.pull_requests.map((item) => item?.number).filter((number) => Number.isInteger(number))
         : [];
-      if (numbers.length === 0) prUnreadable = true;
-      else if (numbers.includes(pr)) prCount += 1;
+      // GitHub drops pull_requests once a PR closes; a PR's head branch never changes.
+      if (numbers.length > 0) {
+        if (numbers.includes(pr)) prCount += 1;
+      } else if (!branch || typeof run.head_branch !== "string") {
+        prUnreadable = true;
+      } else if (run.head_branch === branch) {
+        prCount += 1;
+      }
     }
   }
   if (pr != null && prUnreadable) return { error: "cap_unreadable" };
@@ -170,7 +176,12 @@ export async function evaluateCollect(input, deps) {
       return fail("superseded");
     }
     try {
-      const caps = await countCalls(deps.github, { pr: number, now: deps.now ?? new Date(), runId: input.runId });
+      const caps = await countCalls(deps.github, {
+        pr: number,
+        branch: typeof pull.head?.ref === "string" ? pull.head.ref : "",
+        now: deps.now ?? new Date(),
+        runId: input.runId,
+      });
       if (caps.error) return fail(caps.error);
     } catch {
       return fail("cap_unreadable");
