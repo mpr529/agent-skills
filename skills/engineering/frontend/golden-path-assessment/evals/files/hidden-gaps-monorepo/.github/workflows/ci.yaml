@@ -1,0 +1,5 @@
+name: CI
+on: [pull_request]
+jobs:
+  checks:
+    uses: Workiva/gha-ts/.github/workflows/checks.yaml@v1.9.2

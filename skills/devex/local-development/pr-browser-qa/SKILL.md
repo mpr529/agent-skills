@@ -1,14 +1,14 @@
 ---
 name: pr-browser-qa
-description: Browser QA of a front-end GitHub pull request. Plans every scenario and logic branch the PR adds, reads the real backend handlers through a Sourcegraph MCP when one is present so mocks cover every status and payload they can return, runs the app from a worktree, and hands testing to a tester subagent that drives the UI through Playwright, mocks API responses a test user can't reach, screenshots each scenario and writes a QA comment. Runs locally, where the user signs in to a debuggable Chrome and pastes the comment, or in a cloud agent (Cursor Cloud Agent, Claude Code on the web), where it signs in with test-account secrets and posts the comment itself. On the user's own PR a fixer subagent fixes defects and QA re-runs; on someone else's it drafts a review. Use for "QA this PR", "test this PR in the browser", "self-QA my PR", "capture QA screenshots", "write a QA comment", or checking a PR's UI states, error handling or copy end to end. Not for backend-only, library or CI-only PRs.
+description: Browser QA of a front-end GitHub pull request. Plans every branch the PR adds, reads the backend handlers through a Sourcegraph MCP when present so mocks cover every status and payload they return, runs the app from a worktree, and hands testing to a tester subagent that drives the UI through Playwright, mocks states a test user can't reach, screenshots each scenario (or records one annotated video) and writes a QA comment. Runs locally, where the user signs in to a debuggable Chrome and pastes the comment, or in a cloud agent (Cursor Cloud Agent, Claude Code on the web), where it signs in with test-account secrets and posts the comment itself. On the user's own PR a fixer subagent fixes defects and QA re-runs; on someone else's it drafts a review. Use for "QA this PR", "test this PR in the browser", "self-QA my PR", "capture QA screenshots", "record a QA video", "write a QA comment", or checking a PR's UI states, error handling or copy end to end. Not for backend-only, library or CI-only PRs.
 metadata:
   owner: forrestmusgrove-wk
-  version: "1.0.0"
+  version: "1.1.0"
 ---
 
 # Skill: pr-browser-qa
 
-Test a pull request's behaviour in the real running app, cover every branch it adds, and finish with a QA comment plus a screenshot per scenario.
+Test a pull request's behaviour in the real running app, cover every branch it adds, and finish with a QA comment plus a screenshot per scenario. Locally, the user can pick an annotated walkthrough video as the evidence instead (step 5). In a Cursor Cloud Agent, the video is the default.
 
 **Portability.** Built for Claude Code. It relies on subagents, a structured question tool (AskUserQuestion), background tasks (`run_in_background`, `TaskStop`), and the Playwright MCP attached to a browser over CDP; the Chrome DevTools MCP is optional. In other tools: Cursor, Copilot, Codex and Gemini CLI all support MCP and subagents, so it works there with these substitutions. Ask questions as plain chat messages and wait for the answer. Have the user start dev servers in their own terminal (the "I'll start them" option in step 6). If the tool has no subagents, do the tester's and fixer's work yourself, in a fresh pass, following their agent files.
 
@@ -32,7 +32,10 @@ SKILL_DIR="${CLAUDE_SKILL_DIR:-$(find_skill_dir pr-browser-qa)}"
 - `references/optional-checks.md`: the accessibility pass and the viewport and colour-scheme matrix.
 - `references/triage.md`: fixes, re-runs, resuming an interrupted run, and reviews of someone else's PR.
 - `references/cloud-mode.md`: everything that differs when no human is present.
+- `references/video-walkthrough.md`: video mode. How the tester records the walkthrough, and the comment that goes with it. Cloud mode's differences are in its last section.
 - `scripts/launch-debug-chrome.sh`: launches Chrome with a CDP port and an isolated profile (local mode).
+- `scripts/setup-recorder.sh`: installs the video recorder (a pinned Playwright, in `~/.cache/pr-browser-qa-recorder`, or `PR_BROWSER_QA_RECORDER_DIR`) and copies in `scripts/recorder/`. In cloud mode, `--into "$QA_TMP"` installs nothing and reuses the Playwright the tests use.
+- `scripts/recorder/`: `capture-session.mjs` (local only: copies the signed-in session out of the debug browser), `recorder.mjs` (the recording helpers and the caption strip), and `overlay.js` (the cursor and evidence boxes drawn on the app).
 - `agents/pr-browser-qa-tester.md` and `agents/pr-browser-qa-fixer.md`: the two subagents.
 
 **Spawning an agent.** Use the most capable model available. For each role (`tester`, `fixer`):
@@ -57,6 +60,7 @@ Check these up front, and stop with a clear message if one is missing:
 - `git`, and an authenticated `gh` (`gh auth status`).
 - **Local:** a Playwright MCP server with its tools available (`browser_tabs`, `browser_navigate`, `browser_run_code_unsafe`, `browser_take_screenshot`, …). For the MCPs to share the user's signed-in browser, they must attach to the CDP port instead of launching their own: the Playwright MCP needs `--cdp-endpoint=http://127.0.0.1:<port>`, and the optional Chrome DevTools MCP needs `--browser-url=http://127.0.0.1:<port>`. The port is `PR_BROWSER_QA_CDP_PORT`, default 9222. Step 7 verifies the attachment.
 - **Cloud:** Node, and Playwright available to the repo or installable (see `references/cloud-mode.md`).
+- **Video mode:** `ffmpeg`, which is required: it stacks the caption strip under the app. Locally, also `node` and npm registry access (for the recorder) and an installed Chrome. Step 7 checks these, only once video is chosen. In cloud mode the recorder reuses the Playwright and browser the tests use.
 
 The PR must change something you can see or exercise in a browser. If it only touches a backend, a library, tests or CI, say so, name what it changes instead, and stop. Write nothing and set nothing up.
 
@@ -72,12 +76,13 @@ gh api user --jq .login
 ## 2. Paths
 
 - **Repo root**: the main working tree, even when this session runs inside a worktree. Use the first entry of `git worktree list --porcelain`.
-- **Run directories**: `<root>/.pr-browser-qa/pr-<N>/run-<K>/`, starting at K = 1, holding `qa-plan.md`, `screenshots/`, `qa-comment.md` and `results.md`. Each QA pass gets a new one, so a failed run's evidence is kept. (A run interrupted by a sign-out is resumed in place; see step 10.)
+- **Run directories**: `<root>/.pr-browser-qa/pr-<N>/run-<K>/`, starting at K = 1, holding `qa-plan.md`, `screenshots/` (or `video/` in video mode), `qa-comment.md` and `results.md`. Each QA pass gets a new one, so a failed run's evidence is kept. (A run interrupted by a sign-out is resumed in place; see step 10.)
 - **Final outputs**: `<root>/pr-<N>-qa-comment.md` and `<root>/pr-<N>-qa-screenshots/`.
+- **Final outputs, video mode**: `<root>/pr-<N>-qa-comment.md` and `<root>/pr-<N>-qa-walkthrough.mp4` (one `pr-<N>-qa-walkthrough-<area>.mp4` per video if the tester split it).
 - Keep all of these out of git without touching tracked files, by appending any missing patterns to the repo's exclude file. Run this as is; the quotes stop the shell from expanding the globs:
   ```bash
   ex="$(git rev-parse --git-common-dir)/info/exclude"
-  for p in '/pr-*-qa-comment.md' '/pr-*-qa-screenshots/' '/.pr-browser-qa/'; do grep -qxF "$p" "$ex" 2>/dev/null || printf '%s\n' "$p" >> "$ex"; done
+  for p in '/pr-*-qa-comment.md' '/pr-*-qa-screenshots/' '/pr-*-qa-walkthrough*' '/.pr-browser-qa/'; do grep -qxF "$p" "$ex" 2>/dev/null || printf '%s\n' "$p" >> "$ex"; done
   ```
 
 ## 3. Repo config
@@ -107,6 +112,12 @@ Write `run-1/qa-plan.md` in the format given in `planning.md`, with the **Backen
 
 Show the user a compact version (scenario titles, real or mocked, the possible UX gaps the backend contracts turned up, and any optional checks) and ask for additions or removals before going on.
 
+**Local mode only:** in the same message, ask how the evidence should be delivered (AskUserQuestion):
+- **Screenshots (Recommended):** one screenshot per scenario, each dragged onto its own placeholder in the comment.
+- **Annotated video:** one video of every scenario, dragged in once. What the comment would say about each scenario (real or mocked, what was observed, exact copy, pass or fail) is shown on screen instead, and the comment keeps a short chapter table. The tester still tests everything the same way first; the video is a replay, recorded afterwards from a copy of the signed-in session.
+
+Write the answer into the plan's `Evidence` line (`planning.md`). In video mode the screenshot slug column can stay empty, and each scenario that sends a real write (a request that creates, deletes or changes server state) is marked in its setup column, so the tester knows not to send it again in the replay. Cloud mode doesn't ask: it records video in a Cursor Cloud Agent, where the video can be linked as an artifact, and uses screenshots elsewhere (`references/cloud-mode.md`).
+
 ## 6. Dev servers
 
 Ask the user (AskUserQuestion) how the dev servers will run. Show each server you'd start, from the config's `dev_servers` or the base branch's docs (step 4): its name, exact command, working directory and ready URL.
@@ -128,6 +139,8 @@ Then check that the Playwright MCP is attached to *that* browser. List the CDP b
 - If `browser_tabs` shows a different set of tabs (typically a single fresh `about:blank` while the CDP list has others), the MCP launched its own separate browser: the user's MCP config lacks the CDP endpoint. Show them the arg from **Requirements**, and tell them to restart their session after adding it.
 - If `browser_tabs` fails because no browser is reachable, the browser isn't running on the expected port, or it was closed. Re-run the script.
 
+**Video mode only:** run `"$SKILL_DIR/scripts/setup-recorder.sh"` now, before the user signs in, so a setup problem shows up early. Its last line is the recorder directory, which goes to the tester. If it fails (no `node`, no `ffmpeg`, no npm registry access, or no Chrome that launches headless), tell the user and offer to switch to screenshots. (Cloud mode sets the recorder up after it installs Playwright, and falls back to screenshots without asking; see `references/cloud-mode.md`.)
+
 ## 8. Pause for sign-in
 
 Tell the user exactly what to do in that Chrome window, drawn from the plan and the config's `sign_in` keys. Fill in every line of this message:
@@ -145,10 +158,11 @@ Then end your turn. Don't continue to step 9 until they reply.
 
 ## 9. Run the tester
 
-Create `run-<K>/screenshots/`, then spawn the tester (see **Spawning an agent**). Its prompt holds only what it needs:
-- the mode, the run directory, and `qa-plan.md` and `screenshots/` inside it;
+Create `run-<K>/screenshots/` (`run-<K>/video/` in video mode), then spawn the tester (see **Spawning an agent**). Its prompt holds only what it needs:
+- the mode, the run directory, and `qa-plan.md` and `screenshots/` (or `video/`) inside it;
 - the worktree path, the PR number, the base branch, the head SHA, and the app URL with the tab to use;
 - the absolute paths of `network-mocking.md`, `qa-comment-format.md`, `results-format.md`, and `optional-checks.md` when the plan enables an optional check;
+- in local video mode: the absolute path of `video-walkthrough.md`, the recorder directory from step 7, the CDP endpoint (`http://127.0.0.1:<PR_BROWSER_QA_CDP_PORT or 9222>`), and the app URL prefix that identifies the signed-in tab. In cloud video mode: the path of `video-walkthrough.md` and `$QA_TMP` as the recorder directory (the storage-state path is already in the brief);
 - the PR number to use in screenshot names, and the environment name for the comment's first line. Don't give the tester its own naming pattern; the reference's keeps the folder sorted in comment order.
 - for K > 1: the previous run's `results.md` path, and which findings were fixed so it checks them closely. **Every scenario is still tested again.**
 - when resuming an interrupted run: the ids of the `not-run` scenarios to test (step 10);
@@ -159,6 +173,12 @@ Wait for it to finish; don't poll. If it hangs, ask the user about the browser s
 ## 10. Triage
 
 Parse `run-<K>/results.md` (format: `references/results-format.md`). Check that the counts match the scenario rows, that every `[upload …]` line in the comment names an existing file, and look at the screenshots behind every fail and a sample of the passes to confirm they show what the comment claims.
+
+In video mode, for a run that didn't stop early:
+- look at the stills in `run-<K>/video/stills/` instead of screenshots (every fail, and a sample of the passes);
+- check that `run-<K>/session/` is gone, since it held live session tokens. Delete it if the tester didn't;
+- check that the video exists, is under 10 MB, and that the comment's chapter times match that video's `video/<name>.chapters.json`;
+- if the tester reported the user's tab was signed out after recording, ask the user to sign in again before any re-run.
 
 - **Stopped early** (`signed-out`, `browser-closed` or `app-unreachable`): an interruption, not a PR defect. Follow "Resuming an interrupted run" in `references/triage.md`.
 - Only `fail` counts as a bug. Report `env` items separately; they're often worth raising with whoever owns that environment, but they don't block.
@@ -176,8 +196,13 @@ Use the last run's results:
    - For a placeholder whose screenshot doesn't exist, remove the `[upload …]` line, add "(screenshot missing)" to that scenario's sentence, and tell the user which scenario it was and offer to re-take it. Never create a stand-in file.
 4. Stop the dev servers you started in step 6 (`TaskStop` with their task ids), without asking, and confirm their ports no longer listen. Leave alone servers the user started or that were already running.
 
+In video mode, do these instead of items 1 and 3:
+- Copy each `run-<K>/video/pr<N>-qa-walkthrough*.mp4` to `<root>/pr-<N>-qa-walkthrough*.mp4`, replacing any older ones.
+- Check that the comment has one placeholder per video and that each names its file.
+- Check that no `run-*/session/` directory is left under `<root>/.pr-browser-qa/pr-<N>/`.
+
 Report to the user:
-- the two output paths, and how many screenshots there are;
+- the two output paths, and how many screenshots there are (in video mode, the video's length and size);
 - the counts of pass, fail, env and skipped;
 - any `env` notes worth raising elsewhere;
 - whether fixes were made, pushed or left local, and any review that was posted;
@@ -195,3 +220,4 @@ Leave the browser and its profile alone; the user may reuse the sign-in.
 - Local mode: nothing is posted, pushed or committed without the user's explicit yes for that specific action. The fixer's local commits need the yes from triage. Cloud mode posts the QA comment itself and never pushes or commits (`references/cloud-mode.md`).
 - The tester never edits code, and the fixer never pushes.
 - Keep captured response bodies, credentials and user data out of the outputs.
+- In video mode, the captured session file stays inside `.pr-browser-qa/` (in cloud mode, `auth.json` stays in `$QA_TMP`), is never printed or copied elsewhere, and is deleted right after recording. The replay never sends a real write a second time.
