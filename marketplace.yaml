@@ -38,6 +38,13 @@ plugins:
     skills:
       - devex/local-development/guided-review
 
+  skill-authoring:
+    name: Skill Authoring
+    description: Skill authoring workflows and best practices for creating, evaluating, and improving agent skills.
+
+    skills:
+      - devex/local-development/general-skill-creator
+
   pt-taxonomy:
     name: P&T Taxonomy
     description: Find who owns a Workiva P&T team, service catalog component, or Jira project, and who to contact, from the P&T Taxonomy sheet.
@@ -59,7 +66,7 @@ plugins:
 
   pr-browser-qa:
     name: PR Browser QA
-    description: Browser QA of front-end pull requests, locally in a signed-in Chrome or in a cloud agent, with network mocks, per-scenario screenshots, a QA comment, and tester and fixer agents.
+    description: Browser QA of front-end pull requests, locally in a signed-in Chrome or in a cloud agent, with network mocks, per-scenario screenshots or an annotated walkthrough video, a QA comment, and tester and fixer agents.
 
     skills:
       - devex/local-development/pr-browser-qa
@@ -71,7 +78,7 @@ plugins:
   cloud-agents:
     name: Workiva Cloud Agent env setup
     description: Org policy for dedicated Workiva Cursor Cloud Agent Environment Setup sessions only.
-    version: 1.0.8
+    version: 1.0.9
 
     skills:
       - engineering/cloud-agents/cloud-agent-setup

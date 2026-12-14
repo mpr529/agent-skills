@@ -2425,7 +2425,17 @@ PHRASES = [
     ("F24", "auto-mode.md",
      r"opens with `Automated review pass \(unattended; not reviewed by the invoker\):`",
      "and opens each reply with the unattended line"),
+    # B11: the setup stop shows the commit range as two shas (evals 1[0], iteration 1).
+    ("B11", "SKILL.md", r"the range between the two commits",
+     "the setup stop is told to show the range between the two commits as shas"),
+    ("B11", "setup.md", r'range: "\\\(\(\.baseRefOid // "\?"\)\[:7\]\)\.\.\.\\\(\(\.headRefOid // "\?"\)\[:7\]\)"',
+     "setup's summary read prints the base...head range, with ? for a sha the fetch lacks"),
+    ("B11", "SKILL.md", r"`main · [0-9a-f]{7}\.\.\.[0-9a-f]{7}`",
+     "the setup stop's range example shows two seven-character shas"),
     # E12: the pinned sha is never read through an unset variable.
+    ("E12", "re-review.md",
+     r'\. "\$REVIEW_DIR/state\.env"[^\n]*\n: "\$\{BASE:\?[^\n]*"\$\{REVIEWED:\?[^\n]*\ngit fetch origin "pull/<n>/head"',
+     "the re-review range-diff recipe sources state.env and guards BASE and REVIEWED before it reads them"),
     ("E12", "setup.md", r"> \"\$REVIEW_DIR/state\.env\"",
      "setup writes REVIEWED and BASE to state.env, because shell state does not survive"),
     ("E12", "setup.md", r"The claim-comment recipes and an\s+aspect's pinned reads add",
@@ -2594,6 +2604,37 @@ def check_claim_guard(r):
         r.fail("E12", "no claim recipe found to check", key="no claim recipe found")
     elif not bad:
         r.ok("E12", f"every claim recipe guards REVIEWED ({seen} found)")
+
+
+COMPARE_VAR = re.compile(r"\$\{?(BASE|REVIEWED|POST_COMMIT)\b(?!:-)")
+
+
+def check_compare_guard(r):
+    """E12: every recipe that pins a diff through `compare/` guards the shas it reads."""
+    seen = 0
+    bad = False
+    for rel in md_files():
+        for block in FENCED_BLOCK.finditer(read(rel)):
+            text = block.group(1)
+            for match in re.finditer(r"gh api\b(?:[^\n]|\\\n)*?compare/(\S*)", text):
+                seen += 1
+                before = text[:match.start()]
+                if '. "$REVIEW_DIR/state.env"' not in before:
+                    bad = True
+                    r.fail("E12", f"{rel}: a compare recipe does not source state.env first, so a "
+                                  "shell that lost its variables has nothing to recover them from",
+                           key=f"{rel} compare recipe without state.env source")
+                for var in sorted(set(COMPARE_VAR.findall(match.group(1)))):
+                    if "${" + var + ":?" not in before:
+                        bad = True
+                        r.fail("E12", f"{rel}: a compare recipe reads ${var} without guarding it, "
+                                      "so an unset variable requests compare/... and the empty "
+                                      "diff fails every anchor",
+                               key=f"{rel} compare recipe without {var} guard")
+    if seen == 0:
+        r.fail("E12", "no compare recipe found to check", key="no compare recipe found")
+    elif not bad:
+        r.ok("E12", f"every compare recipe guards the shas it reads ({seen} found)")
 
 
 def check_audit_comment_author(r):
@@ -3913,7 +3954,7 @@ def main():
                check_duplication, check_marker_tokens, check_review_payload_tool,
                check_anchor_verification, check_signoff_scan,
                check_payload_test_suite, check_watermark, check_reply_examples, check_reply_verified,
-               check_audit_comment_author, check_claim_guard, check_edit_verbs,
+               check_audit_comment_author, check_claim_guard, check_compare_guard, check_edit_verbs,
                check_footer_legend,
                check_allow_unlinked_scope, check_f16_no_gyre_recipe,
                check_phrases, check_no_worktree_isolation, check_no_shared_tmp, check_gate1_discussion_shape, check_order, check_d3,

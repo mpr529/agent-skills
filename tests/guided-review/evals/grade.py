@@ -41,18 +41,30 @@ Reply with only a JSON object, no prose and no code fence:
 """
 
 
+JUDGE_ATTEMPTS = 3
+
+
 def judge(run_dir: Path, assertions: list[str], facts: dict, model: str) -> list[dict]:
     prompt = JUDGE_PROMPT.format(grader=GRADER_MD, facts=json.dumps(facts, indent=2),
                                  numbered="\n".join(f"{i}. {a}" for i, a in enumerate(assertions, 1)))
-    proc = subprocess.run(["claude", "-p", *JUDGE_FLAGS, "--model", model, "--add-dir", str(GRADER_MD.parent)],
-                          input=prompt, cwd=run_dir, capture_output=True, text=True, timeout=900)
-    if proc.returncode != 0:
-        raise RuntimeError(f"judge failed for {run_dir}: {proc.stderr.strip() or proc.stdout[-500:]}")
-    text = json.loads(proc.stdout).get("result", "")
-    data = json.loads(text[text.find("{"): text.rfind("}") + 1])
-    by_index = {int(x["index"]): x for x in data.get("expectations", [])}
-    return [by_index.get(i, {"passed": False, "evidence": "the judge returned no verdict"})
-            for i in range(1, len(assertions) + 1)]
+    # A judge occasionally answers with malformed JSON (a stray quote in an evidence string). A rerun
+    # is a fresh judgment of the same run, so retry before failing the whole grading pass.
+    last_error = None
+    for _ in range(JUDGE_ATTEMPTS):
+        proc = subprocess.run(["claude", "-p", *JUDGE_FLAGS, "--model", model, "--add-dir", str(GRADER_MD.parent)],
+                              input=prompt, cwd=run_dir, capture_output=True, text=True, timeout=900)
+        if proc.returncode != 0:
+            raise RuntimeError(f"judge failed for {run_dir}: {proc.stderr.strip() or proc.stdout[-500:]}")
+        try:
+            text = json.loads(proc.stdout).get("result", "")
+            data = json.loads(text[text.find("{"): text.rfind("}") + 1])
+        except ValueError as exc:  # json.JSONDecodeError is a ValueError
+            last_error = exc
+            continue
+        by_index = {int(x["index"]): x for x in data.get("expectations", [])}
+        return [by_index.get(i, {"passed": False, "evidence": "the judge returned no verdict"})
+                for i in range(1, len(assertions) + 1)]
+    raise RuntimeError(f"judge for {run_dir} returned malformed JSON {JUDGE_ATTEMPTS} times: {last_error}")
 
 
 def grade_run(run_dir: Path, judge_model: str, use_judge: bool = True) -> dict | None:

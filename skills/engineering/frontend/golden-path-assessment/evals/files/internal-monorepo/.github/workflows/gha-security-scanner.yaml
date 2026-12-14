@@ -1,0 +1,5 @@
+name: Security
+on: [pull_request]
+jobs:
+  scan:
+    uses: Workiva/gha-security-scanner/.github/workflows/scan.yaml@v1

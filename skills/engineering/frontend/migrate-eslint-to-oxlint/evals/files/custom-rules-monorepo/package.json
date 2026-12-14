@@ -1,0 +1,17 @@
+{
+  "name": "custom-rules-monorepo",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "lint": "eslint . && pnpm eslint-plugin-type-integrity validate",
+    "typecheck": "tsc -b"
+  },
+  "devDependencies": {
+    "@workiva/eslint-config": "^2.0.5",
+    "@workiva/eslint-plugin-type-integrity": "^2.1.46",
+    "eslint": "^10.0.0",
+    "eslint-config-prettier": "^10.0.0",
+    "eslint-plugin-import-x": "^4.17.1",
+    "typescript": "^5.9.0"
+  }
+}

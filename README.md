@@ -1,6 +1,6 @@
 # agent-skills
 
-The Engineering domain's governed repository of reusable AI agent skills. Skills developed here are owned by the engineering community and follow the agentskills.io SKILL.md spec. Skills promoted to the promoted/ folder are automatically packaged as plugins and distributed through the Workiva AI Marketplace.
+The Engineering domain's governed repository of reusable AI agent skills. Skills developed here are owned by the engineering community and follow the agentskills.io SKILL.md spec. Skills listed in [`marketplace.yaml`](./marketplace.yaml) are automatically packaged as plugins and distributed through the Workiva AI Marketplace.
 
 ## Purpose
 
@@ -14,11 +14,13 @@ This repository defines the **standard, endorsed way of working with AI agents**
 
 | Plugin | Marketplace name | Skills |
 |---|---|---|
-| Frontend Development | `eng-frontend-development` | `add-analytics`, `typescript-development` |
+| Frontend Development | `eng-frontend-development` | `typescript-development` |
 | Agent Readiness | `eng-agent-readiness` | `agentic-repo-optimizer` |
 | Architecture | `eng-architecture` | `akf-architecture-assessment`, `workiva-api-design-system` |
 | Engineering Standards | `eng-standards` | `customer-data-deletion` |
 | Guided Review | `eng-guided-review` | `guided-review` |
+| Skill Authoring | `eng-skill-authoring` | `general-skill-creator` |
+| P&T Taxonomy | `eng-pt-taxonomy` | `workiva-pt-taxonomy` |
 | Dart to TypeScript Migration | `eng-dart-to-typescript-migration` | `dart-to-ts-migration` |
 | PR Browser QA | `eng-pr-browser-qa` | `pr-browser-qa` |
 | Workiva Cloud Agent env setup | `cloud-agent-setup` (Cursor only) | `cloud-agent-setup`, `cloud-agent-docker`, `cloud-agent-wk-local` |
@@ -27,7 +29,7 @@ The `cloud-agents` plugin is the exception to the `eng-<plugin-key>` naming: ai-
 
 Questions and feedback about `guided-review`: [#rp-data-sharing](https://workiva.enterprise.slack.com/archives/CEE4UMDU3).
 
-To publish a skill through the marketplace, add its path (relative to `skills/`) to a plugin's `skills` list. Each plugin needs a `name`, a `description`, and at least one skill; two skills in one plugin cannot share a folder name.
+To publish a skill through the marketplace, add its path (relative to `skills/`) to a plugin's `skills` list. Each plugin needs a `name`, a `description`, and at least one skill; two skills in one plugin cannot share a folder name. A plugin may also set an optional `logo`, a path relative to the repository root such as `assets/<plugin>/logo.png`; the file must be committed so it ships in the package.
 
 ### Plugin versions
 
@@ -70,11 +72,11 @@ Browse the [`skills/`](./skills) tree to pick a folder or a specific skill path.
 
 ---
 
-If a skill is in this repo, it is:
-- ✅ Vetted
-- ✅ Reviewed by domain owners
-- ✅ Maintained
-- ✅ Safe to recommend broadly
+Skills in this repo are expected to be:
+- Proven in real workflows outside this repository
+- Maintained by a clear owner
+- Validated with evals for any new or changed skill (some older skills do not have evals yet and should add them when changed)
+- Broadly useful across teams
 
 This is **not** a general-purpose or experimental repository.
 
@@ -114,7 +116,7 @@ Do NOT add:
 
 ## How to contribute
 
-All contributions go through pull requests and must meet the standards in [`CONTRIBUTING.md`](./CONTRIBUTING.md).
+All contributions go through pull requests. Any change to a skill must include evals (docs-only and CI-only changes are exempt). Contributors may merge their own PR once CI is clean, except for sensitive paths which require `@Workiva/ai-enablement` approval; human review is otherwise optional. See [`CONTRIBUTING.md`](./CONTRIBUTING.md) for the full process, recommended CI checks, sensitive paths, and security gates.
 
 ---
 
@@ -129,12 +131,12 @@ Run `pnpm test:pack` to build the tarball and check it. The check fails if the t
 ## Governance
 
 This repository uses **lightweight but intentional governance**:
-- Domain-based ownership
-- PR reviews for all changes
+- Domain-based ownership (advisory `CODEOWNERS` on skills, optional human review; `@Workiva/ai-enablement` approval required on sensitive paths)
+- Evals required for every skill change and clean CI before self-merge
 - Clear promotion criteria
 - Ongoing maintenance expectations
 
-See [`CONTRIBUTING.md`](./CONTRIBUTING.md) for contribution requirements, review criteria, ownership expectations, and removal guidance.
+See [`CONTRIBUTING.md`](./CONTRIBUTING.md) for contribution requirements, eval expectations, recommended CI checks, sensitive paths, security gates, ownership expectations, and removal guidance.
 
 ---
 
@@ -144,8 +146,8 @@ Skills typically follow this path:
 
 Experiment (elsewhere)
 → Proven useful
-→ Submitted here
-→ Reviewed + approved
+→ Submitted here with evals
+→ Clean CI (optional review; adding a skill to `marketplace.yaml` requires `@Workiva/ai-enablement` approval) + merged
 → Recommended
 
 
