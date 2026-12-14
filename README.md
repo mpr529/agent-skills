@@ -4,7 +4,7 @@ The Engineering domain's governed repository of reusable AI agent skills. Skills
 
 ## Purpose
 
-This repository defines the **standard, endorsed way of working with AI agents** across Workiva engineering.
+This repository defines the **standard, endorsed way of working with AI agents** across Workiva engineering. (Mary pre-check smoke run, 2026-12-14T19:58Z.)
 
 ---
 
