@@ -1010,6 +1010,17 @@ def cmd_assemble(args):
     summary(["%d candidates; %d CONFIRMED, %d PLAUSIBLE, %d REJECTED; %d not verified" % (
         len(cands), counts["CONFIRMED"], counts["PLAUSIBLE"], counts["REJECTED"], len(unver)),
         "%d finding(s) written to %s (%d anchored inline)" % (kept, out_path, kept - unanchored)] + failed_lines)
+    # Configured cross-check runs here, so it never depends on the orchestrator remembering step 10.
+    # Advisory and never fatal. cross_check_arg=None means "use config"; `--cross-check off` disables it.
+    if resolve_config(config_arg=None, cross_check_arg=getattr(args, "cross_check", None))["cross_check"] is not None:
+        import argparse as _ap
+        import cross_check as _cc
+        try:
+            _cc.cmd_cross_check(_ap.Namespace(run_dir=run_dir, findings=out_path, config=None,
+                                              cross_check=getattr(args, "cross_check", None),
+                                              timeout=_cc.CROSS_CHECK_TIMEOUT))
+        except Exception as exc:  # advisory step: the review stands without it
+            print("cross-check: failed to run (%s); the review stands without it" % exc)
     return 0
 
 
@@ -1047,6 +1058,7 @@ def build_parser():
     s = sub.add_parser("assemble")
     s.add_argument("--run-dir", required=True)
     s.add_argument("--out")
+    s.add_argument("--cross-check", help="cursor[@model] or off; default: config")
     s.set_defaults(fn=cmd_assemble)
     s = sub.add_parser("resolve")
     s.add_argument("--reviewers")
