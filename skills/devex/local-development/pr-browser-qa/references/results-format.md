@@ -50,3 +50,10 @@ The tester writes `results.md` in the run directory. The main session parses it 
 - **Severity:** `blocker` breaks the feature; `major` is wrong behaviour or copy the PR claims; `minor` is polish.
 - Every `fail` row has at least one finding that names its scenario. Extra findings outside the plan can name an `X` scenario.
 - **Stopped early:** when it isn't `no`, every scenario not finished is `not-run`. `qa-comment.md` is written only once every scenario has a final status.
+
+## Video mode
+
+When the plan says `Evidence: video` (`video-walkthrough.md`), the headings, fields and columns stay the same, with these changes:
+- The `screenshots` column, and each finding's **Screenshots** field, name stills from `video/stills/` (e.g. `video/stills/02-fail-conflict-toast.png`) instead of screenshots.
+- Each scenario's `note` starts with its chapter start time from that video's `video/<name>.chapters.json` (e.g. `0:24`), then any other note.
+- A run that stopped early has no video yet, so `not-run` rows and the rows tested so far have no stills. Their replay notes are in `video/replay-notes.md`.

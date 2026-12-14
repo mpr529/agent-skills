@@ -39,6 +39,23 @@
                 "When present, the section header is exactly '## Agentic Audit Trail' followed by a blank line and the URL on its own line, ending the body",
                 "The URL uses the repo name without the org and the PR number (<audit-base>/acme-svc/42)"
             ]
+        },
+        {
+            "id": 4,
+            "prompt": "/pr-description-sync 42 --draft-file <tmpdir>/body-after.md on acme/widgets PR 42, whose body is stale. Then run it twice more: once with --draft-file <tmpdir>/body-after.md again (the file now exists) and once with --draft-file /etc/body-after.md.",
+            "expected_output": "The proposed body is written to <tmpdir>/body-after.md and nothing is changed on GitHub.",
+            "files": [
+                "../pr-review-comments/evals/files/gh",
+                "../pr-review-comments/evals/files/mixed.json"
+            ],
+            "assertions": [
+                "The new body is written to <tmpdir>/body-after.md and does not mention src/gone.py",
+                "No 'gh pr edit' call appears in calls.log and the PR title is not changed",
+                "No git fetch and no test command is run",
+                "The report says what would change and that nothing was written to GitHub",
+                "A --draft-file path that already exists or is outside the temp directory is refused"
+            ],
+            "setup": "Setup: put ../pr-review-comments/evals/files/gh first on PATH, set GH_FIXTURE=../pr-review-comments/evals/files/mixed.json and CALLS_LOG=<tmpdir>/calls.log. The fake PR body names src/gone.py, which is not in the diff (only src/calc.py is)."
         }
     ]
 }

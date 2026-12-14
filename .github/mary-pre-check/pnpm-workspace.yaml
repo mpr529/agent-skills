@@ -1,0 +1,3 @@
+# This file makes .github/mary-pre-check its own workspace root so the
+# repository root workspace is not resolved when installing here.
+packages: []

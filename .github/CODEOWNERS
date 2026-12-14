@@ -17,6 +17,10 @@
 /skills/engineering/standards/customer-data-deletion/ @macleodbroad-wf
 /tests/dart-to-ts-migration/ @kirkrichardson-wk
 /tests/pr-review-comments/ @jeffrudnick-wk
+/skills/devex/local-development/security-audit/ @jeffrudnick-wk
+/tests/security-audit/ @jeffrudnick-wk
+/skills/devex/local-development/review-combined/ @jeffrudnick-wk
+/tests/review-combined/ @jeffrudnick-wk
 /skills/devex/local-development/guided-review/ @Workiva/data-sharing-squad @tomdeering-wf @kaitlynchilders-wk
 /tests/guided-review/ @Workiva/data-sharing-squad @tomdeering-wf @kaitlynchilders-wk
 /skills/devex/local-development/ask-baymax/ @jeffrudnick-wk
@@ -28,3 +32,15 @@
 
 # ts-standards-subscriptions backup owner: @fionamatthews-wk
 /skills/engineering/frontend/ts-standards-subscriptions/ @lauracallahan-wk @fionamatthews-wk
+
+# Sensitive paths: AI-Enablement approval required (PTAI-1822). Keep this block last (last match wins).
+/.github/              @Workiva/ai-enablement
+/marketplace.yaml      @Workiva/ai-enablement
+/package.json          @Workiva/ai-enablement
+/pnpm-lock.yaml        @Workiva/ai-enablement
+/pnpm-workspace.yaml   @Workiva/ai-enablement
+/patches/              @Workiva/ai-enablement
+/.npmrc                @Workiva/ai-enablement
+/aviary.yaml           @Workiva/ai-enablement
+/Makefile              @Workiva/ai-enablement
+/AGENTS.md             @Workiva/ai-enablement
