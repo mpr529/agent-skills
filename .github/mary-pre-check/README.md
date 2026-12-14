@@ -45,7 +45,9 @@ or unknown mode is treated as enforce and fails.
 ## Shadow and enforce
 
 In shadow mode both outcomes post `neutral` and the report job exits 0. The
-title is `SHADOW: would pass` or `SHADOW: would FAIL (<reason>)`. A draft is
+title is `SHADOW: would pass` or `SHADOW: would FAIL (<reason>)`. Every
+non-draft `collect` failure after SHA validation returns `head_sha` so `report`
+still posts `SHADOW: would FAIL (<reason>)` on that commit. A draft is
 `Draft: not reviewed` and is never a pass. Enforce mode, which is not turned
 on here, posts `success` or `failure` and the report job exits non-zero on
 failure. A High or Critical result on a push to `master` writes an `::error::`
@@ -61,7 +63,8 @@ blocked (in shadow: would be blocked).
 | Draft | No call. Neutral `Draft: not reviewed`. Never a pass. |
 | Bad SHA, non-numeric PR, repo other than `Workiva/agent-skills`, base other than `master` | Fail. |
 | Push with a missing or zero `before`, `forced: true`, or a `before` that is not an ancestor | Fail. |
-| Pull request changes gate files (`.github/workflows/**`, `.github/mary-pre-check/**`, `CODEOWNERS`, `.npmrc`, `package.json`, lockfiles, `pnpm-workspace.yaml`) | Fail. Needs AI-Enablement approval. |
+| Pull request changes gate files (`.github/workflows/**`, `.github/mary-pre-check/**`, root or `.github/**` `package.json`/`pnpm-workspace.yaml`, or `.npmrc`/lockfiles/`.pnpmfile.cjs`/`pubspec.yaml`/`pubspec.lock` at any depth) | Fail. Needs AI-Enablement approval. |
+| Pull request's only gate-file changes are honored `CODEOWNERS` paths (`CODEOWNERS`, `.github/CODEOWNERS`, `docs/CODEOWNERS`) | Calls Mary with `ready_gate_files`. `collect` deterministically flags any removed or narrowed owner lines (`CODEOWNERS ownership reduced: <pattern>`) in the check summary. |
 | Push to `master` changes those files | Flagged on the summary and in `verdict.json`, and Mary is still called. A release commit that bumps `package.json` gets its own verdict. Nothing is inherited from a parent commit. |
 | Tripwire (injection marker, HTML comment, reviewer-directed text, planted `mary-gate` JSON or `Gate review:` line, including zero-width and homoglyph variants) in the diff, title, body, commit messages, or file names | Fail. Benign look-alikes are listed in the tests. |
 | GitHub API error, incomplete diff, file or size cap, unreadable Mary-call count | Fail. |
@@ -94,7 +97,10 @@ Newlines are stripped. `status_reason` is capped at 200 characters, titles at
 checks its sha512 against `pnpm-lock.yaml`, then runs `pnpm fetch` and an offline
 `pnpm install --ignore-scripts`. It strips pnpm metadata, `.bin` shims, and
 the dependency symlinks, packs `node_modules` with hard links expanded, and
-runs the same credential scan on that archive as on the tarball archive.
+runs the credential scan in separate `Scan tarball archive` and
+`Scan installed tree` steps. A credential match exits 1 and prints
+`tar_credentials rule=<id> entry=<name>` (without printing the matched bytes or
+surrounding content).
 Both archives contain only `node_modules/` entries. `ask` has no pnpm. It
 extracts each archive into an empty directory under the runner temp
 directory, never into the trusted checkout. The extractor rejects a path

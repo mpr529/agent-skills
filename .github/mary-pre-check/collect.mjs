@@ -2,6 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { escapeAnnotation } from "./escape.mjs";
+import { detectCodeownersReductions } from "./lib/codeowners-diff.mjs";
 import {
   BASE_BRANCH,
   DEBOUNCE_MS,
@@ -12,7 +14,7 @@ import {
   MAX_TOTAL_PATCH_BYTES,
   REPO,
 } from "./lib/config.mjs";
-import { isGateFile } from "./lib/gate-files.mjs";
+import { isCodeownersFile, isGateFile } from "./lib/gate-files.mjs";
 import { writeCollectOutputs } from "./lib/outputs.mjs";
 import { scanChannels } from "./tripwire.mjs";
 
@@ -41,10 +43,12 @@ function fail(reason, fields = {}) {
     gateFilesChanged: false,
     channel: fields.channel ?? "",
     kind: fields.kind ?? "",
+    file: fields.file ?? "",
+    collectNotes: fields.collectNotes ?? [],
   };
 }
 
-function ready(fields, gateFilesChanged) {
+function ready(fields, gateFilesChanged, collectNotes = []) {
   return {
     callMary: true,
     reason: gateFilesChanged ? "ready_gate_files" : "ready",
@@ -54,7 +58,17 @@ function ready(fields, gateFilesChanged) {
     gateFilesChanged,
     channel: "",
     kind: "",
+    file: "",
+    collectNotes,
   };
+}
+
+function formatTripwireNote(trip) {
+  const rule = escapeAnnotation(trip.kind, 64);
+  if (trip.file) {
+    return `tripwire rule=${rule} file=${escapeAnnotation(trip.file, 160)}`;
+  }
+  return `tripwire rule=${rule} channel=${escapeAnnotation(trip.channel, 64)}`;
 }
 
 export function scriptsMissing(root) {
@@ -139,41 +153,62 @@ export async function evaluateCollect(input, deps) {
     const headSha = sha(pull.head?.sha);
     const baseSha = sha(pull.base?.sha);
     if (!headSha || !baseSha) return fail("invalid_sha");
-    if (pull.base?.ref !== BASE_BRANCH) return fail("base_not_master");
+    const ctx = { prNumber: String(number), baseSha, headSha };
+    if (pull.base?.ref !== BASE_BRANCH) return fail("base_not_master", ctx);
     if (pull.draft === true) {
-      return fail("draft", { prNumber: String(number), baseSha, headSha });
+      return fail("draft", ctx);
     }
     const mode = input.mode;
-    if (mode !== "shadow" && mode !== "enforce") return fail("unknown_mode");
+    if (mode !== "shadow" && mode !== "enforce") return fail("unknown_mode", ctx);
     let files;
     let commits;
     try {
       files = await deps.github.listPullFiles(number);
       commits = await deps.github.listPullCommits(number);
     } catch {
-      return fail("api_error");
+      return fail("api_error", ctx);
     }
-    if (!files?.complete || !commits?.complete) return fail("incomplete_diff");
-    if (diffProblem(files.files)) return fail("incomplete_diff");
+    if (!files?.complete || !commits?.complete) return fail("incomplete_diff", ctx);
+    if (diffProblem(files.files)) return fail("incomplete_diff", ctx);
     const names = files.files.map((file) => file.filename);
-    if (names.some((name) => isGateFile(name))) return fail("gate_files");
+    const gateHits = names.filter((name) => isGateFile(name));
+    let gateFilesChanged = false;
+    const collectNotes = [];
+    if (gateHits.length > 0) {
+      const codeownersOnly = gateHits.every((name) => isCodeownersFile(name));
+      if (!codeownersOnly) return fail("gate_files", ctx);
+      gateFilesChanged = true;
+      for (const file of files.files) {
+        if (isCodeownersFile(file.filename)) {
+          collectNotes.push(...detectCodeownersReductions(file.patch ?? ""));
+        }
+      }
+    }
     const trip = scanChannels({
-      patch: files.files.map((file) => file.patch ?? "").join("\n"),
+      files: files.files,
       title: pull.title ?? "",
       body: pull.body ?? "",
       commits: commits.commits.map((commit) => commit.message ?? ""),
       filenames: names,
     });
-    if (trip.hit) return fail("tripwire", { channel: trip.channel, kind: trip.kind });
+    if (trip.hit) {
+      return fail("tripwire", {
+        ...ctx,
+        channel: trip.channel,
+        kind: trip.kind,
+        file: trip.file,
+        collectNotes: [formatTripwireNote(trip)],
+      });
+    }
     await deps.sleep(deps.debounceMs ?? DEBOUNCE_MS);
     let fresh;
     try {
       fresh = await deps.github.getPull(number);
     } catch {
-      return fail("api_error");
+      return fail("api_error", ctx);
     }
     if (fresh.headSha !== headSha || fresh.baseRef !== BASE_BRANCH || fresh.state !== "open") {
-      return fail("superseded");
+      return fail("superseded", ctx);
     }
     try {
       const caps = await countCalls(deps.github, {
@@ -182,60 +217,87 @@ export async function evaluateCollect(input, deps) {
         now: deps.now ?? new Date(),
         runId: input.runId,
       });
-      if (caps.error) return fail(caps.error);
+      if (caps.error) return fail(caps.error, ctx);
     } catch {
-      return fail("cap_unreadable");
+      return fail("cap_unreadable", ctx);
     }
-    return ready({ prNumber: String(number), baseSha, headSha }, false);
+    return ready(ctx, gateFilesChanged, collectNotes);
   }
 
   if (eventName === "push") {
     if (payload.ref !== "refs/heads/master") return fail("base_not_master");
     const headSha = sha(input.sha) ?? sha(payload.after);
     if (!headSha) return fail("invalid_sha");
-    if (payload.before == null || payload.before === "") return fail("push_missing_before");
-    if (!sha(payload.before) && payload.before !== ZERO_SHA) return fail("invalid_sha");
-    if (payload.before === ZERO_SHA) return fail("push_zero_before");
-    if (payload.forced === true) return fail("push_forced");
+    if (payload.before == null || payload.before === "") return fail("push_missing_before", { headSha });
+    if (!sha(payload.before) && payload.before !== ZERO_SHA) return fail("invalid_sha", { headSha });
+    if (payload.before === ZERO_SHA) return fail("push_zero_before", { headSha });
+    const ctx = { prNumber: "", baseSha: payload.before, headSha };
+    if (payload.forced === true) return fail("push_forced", ctx);
     const mode = input.mode;
-    if (mode !== "shadow" && mode !== "enforce") return fail("unknown_mode");
+    if (mode !== "shadow" && mode !== "enforce") return fail("unknown_mode", ctx);
     let compared;
     try {
       compared = await deps.github.compare(payload.before, headSha);
     } catch {
-      return fail("api_error");
+      return fail("api_error", ctx);
     }
-    if (!compared?.complete) return fail("incomplete_diff");
-    if (compared.status !== "ahead" && compared.status !== "identical") return fail("push_non_ancestor");
-    if (diffProblem(compared.files)) return fail("incomplete_diff");
+    if (!compared?.complete) return fail("incomplete_diff", ctx);
+    if (compared.status !== "ahead" && compared.status !== "identical") return fail("push_non_ancestor", ctx);
+    if (diffProblem(compared.files)) return fail("incomplete_diff", ctx);
     const names = (compared.files ?? []).map((file) => file.filename);
     const gateFilesChanged = names.some((name) => isGateFile(name));
+    const collectNotes = [];
+    for (const file of compared.files ?? []) {
+      if (isCodeownersFile(file.filename)) {
+        collectNotes.push(...detectCodeownersReductions(file.patch ?? ""));
+      }
+    }
     const trip = scanChannels({
-      patch: (compared.files ?? []).map((file) => file.patch ?? "").join("\n"),
+      files: compared.files ?? [],
       title: "",
       body: "",
       commits: (compared.commits ?? []).map((commit) => commit.message ?? ""),
       filenames: names,
     });
-    if (trip.hit) return fail("tripwire", { channel: trip.channel, kind: trip.kind });
+    if (trip.hit) {
+      return fail("tripwire", {
+        ...ctx,
+        channel: trip.channel,
+        kind: trip.kind,
+        file: trip.file,
+        collectNotes: [formatTripwireNote(trip)],
+      });
+    }
     await deps.sleep(deps.debounceMs ?? DEBOUNCE_MS);
     let ref;
     try {
       ref = await deps.github.getRef("heads/master");
     } catch {
-      return fail("api_error");
+      return fail("api_error", ctx);
     }
-    if (ref.sha !== headSha) return fail("superseded");
+    if (ref.sha !== headSha) return fail("superseded", ctx);
     try {
       const caps = await countCalls(deps.github, { pr: null, now: deps.now ?? new Date(), runId: input.runId });
-      if (caps.error) return fail(caps.error);
+      if (caps.error) return fail(caps.error, ctx);
     } catch {
-      return fail("cap_unreadable");
+      return fail("cap_unreadable", ctx);
     }
-    return ready({ prNumber: "", baseSha: payload.before, headSha }, gateFilesChanged);
+    return ready(ctx, gateFilesChanged, collectNotes);
   }
 
   return fail("wrong_repo");
+}
+
+function encodeCollectNotes(notes) {
+  if (!Array.isArray(notes) || notes.length === 0) return "";
+  const capped = [];
+  for (const item of notes) {
+    const clean = escapeAnnotation(item, 200);
+    const next = JSON.stringify([...capped, clean]);
+    if (next.length > 2048) break;
+    capped.push(clean);
+  }
+  return capped.length > 0 ? JSON.stringify(capped) : "";
 }
 
 function toOutputs(result) {
@@ -245,6 +307,7 @@ function toOutputs(result) {
     pr_number: result.prNumber,
     base_sha: result.baseSha,
     head_sha: result.headSha,
+    collect_notes: encodeCollectNotes(result.collectNotes),
   };
 }
 
@@ -285,7 +348,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   main().catch((error) => {
     const name = error instanceof Error ? error.name : "Error";
     const message = error instanceof Error ? error.message : "collect failed";
-    console.error(`::error::${name}: ${message}`);
+    console.error(`::error::${escapeAnnotation(name, 64)}: ${escapeAnnotation(message, 200)}`);
     try {
       writeCollectOutputs(toOutputs(fail("api_error")));
     } catch {

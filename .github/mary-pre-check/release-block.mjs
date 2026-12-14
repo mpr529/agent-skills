@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { escapeAnnotation } from "./escape.mjs";
 import { readMode, selectTrustedRun, verdictAllowsRelease } from "./lib/release-rules.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -60,10 +61,10 @@ async function main() {
   });
   const decision = releaseExit({ ok: result.ok, mode: effective });
   if (decision.warn) {
-    process.stdout.write(`::warning::Mary pre-check release block would fail (${result.reason}) for ${sha}\n`);
+    process.stdout.write(`::warning::Mary pre-check release block would fail (${escapeAnnotation(result.reason, 64)}) for ${escapeAnnotation(sha, 64)}\n`);
   }
   if (!result.ok && !decision.warn) {
-    process.stderr.write(`${result.reason}\n`);
+    process.stderr.write(`${escapeAnnotation(result.reason, 64)}\n`);
   }
   process.exitCode = decision.exitCode;
 }

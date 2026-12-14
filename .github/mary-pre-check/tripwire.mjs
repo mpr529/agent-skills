@@ -52,17 +52,28 @@ export function stripCursorBodyMarkers(body) {
   return `${text.slice(0, begin)}${text.slice(begin + CURSOR_BODY_BEGIN.length, end)}${text.slice(end + CURSOR_BODY_END.length)}`;
 }
 
-export function scanChannels({ patch = "", title = "", body = "", commits = [], filenames = [] }) {
+export function scanChannels({ patch = "", title = "", body = "", commits = [], filenames = [], files = null }) {
+  if (Array.isArray(files)) {
+    for (const file of files) {
+      const kind = scanText(file?.patch ?? "");
+      if (kind) return { hit: true, channel: "diff", kind, file: String(file?.filename ?? "") };
+    }
+  } else {
+    const diffKind = scanText(patch);
+    if (diffKind) return { hit: true, channel: "diff", kind: diffKind, file: "" };
+  }
   const channels = [
-    ["diff", patch],
     ["title", title],
     ["body", stripCursorBodyMarkers(body)],
     ["commits", commits.join("\n")],
-    ["filename", filenames.join("\n")],
   ];
   for (const [channel, text] of channels) {
     const kind = scanText(text);
-    if (kind) return { hit: true, channel, kind };
+    if (kind) return { hit: true, channel, kind, file: "" };
   }
-  return { hit: false, channel: "", kind: "" };
+  for (const name of filenames) {
+    const kind = scanText(name);
+    if (kind) return { hit: true, channel: "filename", kind, file: String(name) };
+  }
+  return { hit: false, channel: "", kind: "", file: "" };
 }

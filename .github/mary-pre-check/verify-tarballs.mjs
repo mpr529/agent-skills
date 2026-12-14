@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { escapeAnnotation } from "./escape.mjs";
 import { ARTIFACTORY_REGISTRY } from "./lib/config.mjs";
 import { scanTarArchive } from "./lib/credential-scan.mjs";
 import { matchesPlatform, parseLockfileIntegrities } from "./lib/lockfile.mjs";
@@ -113,6 +114,20 @@ export function checkTarballDir(dir, lockText) {
   return { count: found.size };
 }
 
+const MAX_ENTRY_NAME_LENGTH = 200;
+
+export function sanitizeEntryName(name) {
+  return escapeAnnotation(name, MAX_ENTRY_NAME_LENGTH);
+}
+
+export function formatScanFinding(finding) {
+  if (!finding) return "";
+  if (finding.code === "tar_credentials") {
+    return `tar_credentials rule=${escapeAnnotation(finding.rule, 64)} entry=${sanitizeEntryName(finding.entry)}`;
+  }
+  return escapeAnnotation(finding.code ?? "bad_tar", 64);
+}
+
 async function main() {
   const args = process.argv.slice(2);
   const lockFlag = args.indexOf("--lockfile");
@@ -129,7 +144,7 @@ async function main() {
   if (scanFlag !== -1) {
     const finding = scanTarArchive(fs.readFileSync(args[scanFlag + 1]), process.env.HOME ?? "");
     if (finding) {
-      process.stderr.write(`${finding}\n`);
+      process.stderr.write(`${formatScanFinding(finding)}\n`);
       process.exitCode = 1;
     }
     return;
