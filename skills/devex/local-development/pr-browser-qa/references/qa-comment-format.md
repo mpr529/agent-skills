@@ -1,5 +1,7 @@
 # QA comment format
 
+In video mode (`Evidence: video` in the plan), the comment takes the shape in `video-walkthrough.md` instead. This file's wording rules still apply.
+
 The comment is written so the user can paste it straight into a GitHub PR comment, delete each `[upload …]` placeholder line, and drag the named screenshot onto the spot where that line was. GitHub inserts the image markdown right there.
 
 ## File

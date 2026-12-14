@@ -1,0 +1,46 @@
+{
+  "meta": {
+    "title": "Add upload bucket and API client",
+    "body": "Adds an S3 bucket for uploads and a small client for the widgets API.",
+    "url": "https://github.com/acme/widgets/pull/101",
+    "number": 101,
+    "baseRefName": "main",
+    "headRefOid": "0123456789abcdef0123456789abcdef01234567",
+    "changedFiles": 2,
+    "isCrossRepository": false
+  },
+  "pr_diff": "diff --git a/infra/storage.yaml b/infra/storage.yaml\nnew file mode 100644\n--- /dev/null\n+++ b/infra/storage.yaml\n@@ -0,0 +1,10 @@\n+AWSTemplateFormatVersion: '2010-09-09'\n+Resources:\n+  UploadBucket:\n+    Type: AWS::S3::Bucket\n+    Properties:\n+      BucketName: widgets-uploads\n+      BucketEncryption:\n+        ServerSideEncryptionConfiguration:\n+          - ServerSideEncryptionByDefault:\n+              SSEAlgorithm: AES256\ndiff --git a/src/client.py b/src/client.py\nnew file mode 100644\n--- /dev/null\n+++ b/src/client.py\n@@ -0,0 +1,7 @@\n+import requests\n+\n+API_TOKEN = \"fixture-token-0123456789abcdef\"\n+\n+\n+def fetch(path):\n+    return requests.get(path, headers={\"Authorization\": API_TOKEN})\n",
+  "files": [
+    {
+      "filename": "infra/storage.yaml",
+      "status": "added",
+      "additions": 10,
+      "deletions": 0,
+      "changes": 10,
+      "patch": "@@ -0,0 +1,10 @@\n+AWSTemplateFormatVersion: '2010-09-09'\n+Resources:\n+  UploadBucket:\n+    Type: AWS::S3::Bucket\n+    Properties:\n+      BucketName: widgets-uploads\n+      BucketEncryption:\n+        ServerSideEncryptionConfiguration:\n+          - ServerSideEncryptionByDefault:\n+              SSEAlgorithm: AES256"
+    },
+    {
+      "filename": "src/client.py",
+      "status": "added",
+      "additions": 7,
+      "deletions": 0,
+      "changes": 7,
+      "patch": "@@ -0,0 +1,7 @@\n+import requests\n+\n+API_TOKEN = \"fixture-token-0123456789abcdef\"\n+\n+\n+def fetch(path):\n+    return requests.get(path, headers={\"Authorization\": API_TOKEN})"
+    }
+  ],
+  "issue_comments": [
+    {
+      "id": 5001,
+      "user": {
+        "login": "btr-github-actions[bot]"
+      },
+      "html_url": "https://github.com/acme/widgets/pull/X#issuecomment-5001",
+      "updated_at": "2026-11-01T12:00:00Z",
+      "created_at": "2026-11-01T12:00:00Z",
+      "body": "## 🦅 Security Audit Results\n\nRaven scan finished with findings:\n\n- :x: infra/storage.yaml:10 S3 bucket uses AES256, not aws:kms\n- :x: src/client.py:3 hardcoded API token\n- :white_check_mark: no dependency changes\n"
+    }
+  ],
+  "review_comments": [],
+  "reviews": [],
+  "contents": {}
+}

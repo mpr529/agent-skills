@@ -1,0 +1,331 @@
+{
+  "_comment": "Golden path checks. `ring` is what assess.mjs scores. It mirrors radar.frontend.workiva.dev; where FEDX scores a check differently, `radar_ring` records the radar's ring and `ring_override` says why (assess.mjs reports both). Detection logic lives in scripts/assess.mjs keyed by `id`. Edit this file to move a tool between rings or bump a version target.",
+  "radar": {
+    "source": "https://github.com/Workiva/frontend-radar/tree/master/source/radar",
+    "last_reviewed": "2026-12-11"
+  },
+  "targets": {
+    "_comment": "Version targets from the FEDX Ecosystem Adoption Sourcegraph insights dashboard. `target` is where new work should land; `floor` is the oldest major still acceptable. Refresh from the dashboard.",
+    "as_of": "2026-12-11",
+    "node": {
+      "target": 24,
+      "floor": 24
+    },
+    "pnpm": {
+      "target": 12,
+      "floor": 11
+    },
+    "typescript": {
+      "target": 6,
+      "floor": 6,
+      "note": "v7 is Avoid on the radar"
+    },
+    "vite": {
+      "target": 8,
+      "floor": 8
+    },
+    "vitest": {
+      "target": null,
+      "floor": null,
+      "note": "Track with Vite; no insight yet"
+    }
+  },
+  "pr_groups": {
+    "1-ci-baseline": {
+      "title": "CI and dependency baseline",
+      "risk": "low",
+      "skills": [
+        "migrate-dependabot-to-renovate",
+        "migrate-gha-setup-credentials"
+      ]
+    },
+    "2-toolchain": {
+      "title": "Toolchain pins and versions",
+      "risk": "low",
+      "skills": [
+        "migrate-pnpm10-to-pnpm11",
+        "migrate-vite7-to-vite8"
+      ]
+    },
+    "3-lint": {
+      "title": "Linting",
+      "risk": "medium",
+      "skills": [
+        "migrate-eslint-to-oxlint"
+      ]
+    },
+    "4-format": {
+      "title": "Formatting",
+      "risk": "low",
+      "skills": [
+        "migrate-prettier-to-oxfmt"
+      ]
+    },
+    "5-deadcode-hooks": {
+      "title": "Dead code and git hooks",
+      "risk": "low",
+      "skills": []
+    },
+    "6-typescript": {
+      "title": "TypeScript config and project references",
+      "risk": "high",
+      "skills": []
+    }
+  },
+  "checks": [
+    {
+      "id": "package-manager-pnpm",
+      "title": "pnpm is the package manager",
+      "ring": "adopt",
+      "applies_to": [
+        "root"
+      ],
+      "pr_group": "1-ci-baseline",
+      "fix": "Adopt pnpm first (delete package-lock.json / yarn.lock, commit pnpm-lock.yaml); @workiva/pnpm-plugin-config and the other pnpm checks depend on it."
+    },
+    {
+      "id": "pnpm-version",
+      "title": "pnpm version at or above floor",
+      "ring": "adopt",
+      "applies_to": [
+        "root"
+      ],
+      "pr_group": "2-toolchain",
+      "fix": "Run migrate-pnpm10-to-pnpm11; v12 is a version bump from v11."
+    },
+    {
+      "id": "pnpm-plugin-config",
+      "title": "@workiva/pnpm-plugin-config v3 in configDependencies",
+      "ring": "adopt",
+      "applies_to": [
+        "root"
+      ],
+      "pr_group": "2-toolchain",
+      "fix": "Add \"@workiva/pnpm-plugin-config\" to configDependencies (v3); this is step 1 of migrate-pnpm10-to-pnpm11, so do it with the pnpm version bump. It sets minimumReleaseAge (4 days, strict), strictPeerDependencies, allowBuilds, overrides and skill dirs."
+    },
+    {
+      "id": "dev-engines",
+      "title": "package.json devEngines pins node and an exact pnpm version",
+      "ring": "adopt",
+      "applies_to": [
+        "root"
+      ],
+      "pr_group": "2-toolchain",
+      "fix": "Add devEngines.runtime (node) and devEngines.packageManager (pnpm, exact version, no range), then remove .nvmrc, .tool-versions, the root packageManager field and (in app repos) root engines.node. Radar patterns/package-json-devEngines (Adopt) and ADR 13 as amended 2026-12-11 (frontend_docs#464) both retire .nvmrc and .tool-versions; ADR 24 pins devEngines.packageManager exactly. Published build-tooling packages may keep engines.node."
+    },
+    {
+      "id": "node-version",
+      "title": "Node version at or above floor",
+      "ring": "adopt",
+      "applies_to": [
+        "root"
+      ],
+      "pr_group": "2-toolchain",
+      "fix": "Pin devEngines.runtime to the target Node major."
+    },
+    {
+      "id": "renovate",
+      "title": "Renovate replaces Dependabot",
+      "ring": "adopt",
+      "applies_to": [
+        "root"
+      ],
+      "pr_group": "1-ci-baseline",
+      "fix": "Run migrate-dependabot-to-renovate."
+    },
+    {
+      "id": "lint",
+      "title": "Linting uses oxlint with @workiva/oxlint-config",
+      "ring": "adopt",
+      "radar_ring": "trial",
+      "ring_override": "oxlint is Trial on the radar but Adopt (scored) for FEDX. ESLint is Adopt on the radar and @workiva/eslint-config is still supported, but oxlint is the FEDX target, so ESLint reports as behind, not avoid.",
+      "applies_to": [
+        "root"
+      ],
+      "pr_group": "3-lint",
+      "fix": "Install oxlint and @workiva/oxlint-config; add oxlint.config.ts. @workiva/eslint-config is still supported, so ESLint reports as behind, not avoid."
+    },
+    {
+      "id": "format",
+      "title": "Formatting uses oxfmt",
+      "ring": "adopt",
+      "applies_to": [
+        "root"
+      ],
+      "pr_group": "4-format",
+      "fix": "Run migrate-prettier-to-oxfmt. Prettier is Avoid, so a prettier repo reports avoid here."
+    },
+    {
+      "id": "knip",
+      "title": "knip replaces depcheck",
+      "ring": "adopt",
+      "applies_to": [
+        "root"
+      ],
+      "pr_group": "5-deadcode-hooks",
+      "fix": "Add knip and a `depcheck` script that runs it."
+    },
+    {
+      "id": "husky-lint-staged",
+      "title": "husky + lint-staged pre-commit",
+      "ring": "adopt",
+      "applies_to": [
+        "root"
+      ],
+      "pr_group": "5-deadcode-hooks",
+      "fix": "Add husky and lint-staged; run oxfmt on staged files."
+    },
+    {
+      "id": "standard-scripts",
+      "title": "Standard script names (format, lint, typecheck, test)",
+      "ring": "adopt",
+      "applies_to": [
+        "root"
+      ],
+      "pr_group": "5-deadcode-hooks",
+      "fix": "Add format (oxfmt), lint (oxlint), typecheck (tsc -b), test (vitest run). `test:unit` is accepted."
+    },
+    {
+      "id": "typescript-version",
+      "title": "TypeScript version at or above floor, below v7",
+      "ring": "adopt",
+      "applies_to": [
+        "root"
+      ],
+      "pr_group": "6-typescript",
+      "fix": "Bump typescript to the target major. TypeScript 7, including the radar's early setup that aliases typescript to npm:@typescript/typescript6 and adds @typescript/native, is Avoid: stay on 6."
+    },
+    {
+      "id": "typecheck-tsc-b",
+      "title": "typecheck runs `tsc -b`",
+      "ring": "adopt",
+      "applies_to": [
+        "root"
+      ],
+      "pr_group": "6-typescript",
+      "fix": "Set the typecheck script to `tsc -b`."
+    },
+    {
+      "id": "workiva-tsconfig",
+      "title": "@workiva/tsconfig presets",
+      "ring": "adopt",
+      "applies_to": [
+        "root"
+      ],
+      "pr_group": "6-typescript",
+      "fix": "Extend @workiva/tsconfig presets (ADR 7)."
+    },
+    {
+      "id": "project-references",
+      "title": "TypeScript project references",
+      "ring": "adopt",
+      "applies_to": [
+        "root"
+      ],
+      "pr_group": "6-typescript",
+      "fix": "Adopt @workiva/tsconfig-tools sync-references (ADR 16). Enable eslint typeIntegrity only after this."
+    },
+    {
+      "id": "vite-version",
+      "title": "Vite at or above floor",
+      "ring": "adopt",
+      "applies_to": [
+        "app",
+        "mfe",
+        "tanstack-start"
+      ],
+      "pr_group": "2-toolchain",
+      "fix": "Run migrate-vite7-to-vite8."
+    },
+    {
+      "id": "vitest",
+      "title": "Vitest is the test runner",
+      "ring": "adopt",
+      "applies_to": [
+        "app",
+        "internal",
+        "library",
+        "mfe",
+        "tanstack-start"
+      ],
+      "pr_group": "2-toolchain",
+      "fix": "Replace jest with vitest."
+    },
+    {
+      "id": "tsdown",
+      "title": "tsdown builds libraries",
+      "ring": "adopt",
+      "applies_to": [
+        "library"
+      ],
+      "pr_group": "2-toolchain",
+      "fix": "Replace the library bundler with tsdown (ADR 15)."
+    },
+    {
+      "id": "module-type",
+      "title": "package.json \"type\": \"module\"",
+      "ring": "convention",
+      "source": "reference repo",
+      "applies_to": [
+        "root"
+      ],
+      "pr_group": "2-toolchain",
+      "fix": "Set \"type\": \"module\" at the root (all three reference repos do)."
+    },
+    {
+      "id": "gha-ts",
+      "title": "CI uses Workiva/gha-ts",
+      "ring": "convention",
+      "source": "reference repo",
+      "applies_to": [
+        "root"
+      ],
+      "pr_group": "1-ci-baseline",
+      "fix": "Use Workiva/gha-ts setup-node and the shared checks workflow."
+    },
+    {
+      "id": "security-scanner",
+      "title": "gha-security-scanner workflow",
+      "ring": "convention",
+      "source": "reference repo",
+      "applies_to": [
+        "root"
+      ],
+      "pr_group": "1-ci-baseline",
+      "fix": "Add the gha-security-scanner workflow as in the reference repos."
+    },
+    {
+      "id": "publint",
+      "title": "Published libraries run publint",
+      "ring": "convention",
+      "source": "reference repo",
+      "applies_to": [
+        "library"
+      ],
+      "pr_group": "2-toolchain",
+      "fix": "Add publint to the build or checks."
+    },
+    {
+      "id": "tanstack-routetree-ignore",
+      "title": "Generated routeTree.gen.ts ignored by oxlint",
+      "ring": "convention",
+      "source": "reference repo",
+      "applies_to": [
+        "tanstack-start"
+      ],
+      "pr_group": "3-lint",
+      "fix": "Add ignorePatterns: [\"**/routeTree.gen.ts\"] (or a glob that covers it, such as \"**/*.gen.ts\") to workiva()."
+    },
+    {
+      "id": "avoid-list",
+      "title": "No Avoid-ring tools in use",
+      "ring": "avoid",
+      "applies_to": [
+        "root"
+      ],
+      "pr_group": "2-toolchain",
+      "fix": "Remove each Avoid-ring tool and use its replacement. Each tool is its own row in the PR group that replaces it: biome -> oxlint + oxfmt (3-lint); madge -> oxlint import/no-cycle (file cycles) and TypeScript project references (package cycles), per radar madge.md (3-lint); vite+ -> vite (2-toolchain); dev containers -> local pnpm + devEngines (2-toolchain). Prettier (format check, 4-format) and TypeScript 7 (typescript-version check, 6-typescript) are reported by their own checks."
+    }
+  ],
+  "_comment_rings": "ring \"convention\" = observed in all three Workiva reference repos (reference_mfe_ts, reference_library_ts, reference_app_tanstack_start) but not on the radar. Advisory, never scored."
+}

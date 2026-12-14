@@ -1,0 +1,10 @@
+{
+  "reviewers": [
+    { "skill": "code-review", "model": "sonnet" },
+    { "skill": "skeptic-review", "model": "sonnet" }
+  ],
+  "verifier_model": "opus",
+  "max_candidates": 30,
+  "cross_check": { "tool": "cursor", "model": "auto", "enabled": false },
+  "out_dir": "~/.cache/review-combined"
+}
