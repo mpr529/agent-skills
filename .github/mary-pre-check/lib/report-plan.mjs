@@ -1,4 +1,5 @@
 import { CHECK_NAME } from "./config.mjs";
+import { describeReason } from "./reason-text.mjs";
 import { capSummary, escapeAnnotation, presentField, presentReason, presentTitle, wrapStopCommands } from "../escape.mjs";
 
 export function resolveMode(value) {
@@ -55,6 +56,7 @@ export function summaryText({ plan, findings = [], statusReason = "", spoof = fa
   const lines = [
     plan.title,
     `Reason: ${escapeAnnotation(plan.reason, 64)}`,
+    escapeAnnotation(describeReason(plan.reason), 300),
     "Automated pre-check, not a security review.",
     "The posted check is forgeable until a non-forgeable identity exists.",
   ];
