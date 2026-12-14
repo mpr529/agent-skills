@@ -104,10 +104,10 @@ reads the job's live credential values in memory only from step `env:` (failing
 closed if the set is empty or any value is under 8 characters), matches raw,
 base64 (including `user:token`), URL-encoded, and JSON-escaped forms, checks
 credential-shape patterns (`_auth=`, `_authToken=`, `_password=`,
-`//host/:_authToken`, JWTs, and JFrog `AKCp`/`cmVmdGtu` tokens) plus `.npmrc`
-entries and `$HOME` on every file, and scopes the bare-word `ARTIFACTORY` rule
-to paths outside `node_modules/` plus `.npmrc`, `.yarnrc*`, `.pnpmrc`, and
-`*.env` files at any depth. A match exits 1 and prints
+`//host/:_authToken`, and JFrog `AKCp`/`cmVmdGtu` tokens) plus `.npmrc`
+entries and `$HOME` on every file, and scopes the JWT-shape and bare-word
+`ARTIFACTORY` rules to paths outside `node_modules/` plus `.npmrc`, `.yarnrc*`,
+`.pnpmrc`, and `*.env` files at any depth. A match exits 1 and prints
 `tar_credentials rule=<id> entry=<name>` (without printing the matched bytes or
 surrounding content).
 Both archives contain only `node_modules/` entries. `ask` has no pnpm. It

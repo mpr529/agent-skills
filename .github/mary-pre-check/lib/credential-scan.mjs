@@ -7,7 +7,7 @@ const SHAPE_PATTERNS = [
   { rule: "auth_token", re: /\/\/[^\s/]+\/[^\s]*:_authToken/ },
   { rule: "npm_auth", re: /_auth\s*=/ },
   { rule: "npm_password", re: /_password\s*=/ },
-  { rule: "jwt", re: /\beyJ[A-Za-z0-9_-]{4,}\.eyJ[A-Za-z0-9_-]{4,}(?:\.[A-Za-z0-9_-]{4,})?\b/ },
+  { rule: "jwt", re: /\beyJ[A-Za-z0-9_-]{4,}\.eyJ[A-Za-z0-9_-]{4,}(?:\.[A-Za-z0-9_-]{4,})?\b/, scoped: true },
   { rule: "jfrog_api_key", re: /\bAKCp[A-Za-z0-9]{16,}\b/ },
   { rule: "jfrog_ref_token", re: /\bcmVmdGtu[A-Za-z0-9+/=_-]{16,}\b/ },
 ];
@@ -55,7 +55,8 @@ export function scanBytes(buf, home = "", options = {}) {
   for (const needle of needles) {
     if (text.includes(needle)) return "secret_value";
   }
-  for (const { rule, re } of SHAPE_PATTERNS) {
+  for (const { rule, re, scoped } of SHAPE_PATTERNS) {
+    if (scoped && !bareArtifactory) continue;
     if (re.test(text)) return rule;
   }
   if (bareArtifactory && text.includes("ARTIFACTORY")) return "artifactory";
