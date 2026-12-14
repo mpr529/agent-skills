@@ -1,0 +1,7 @@
+{
+  "name": "@local/internal-utils",
+  "private": true,
+  "exports": { ".": "./src/index.ts" },
+  "scripts": { "test": "vitest run" },
+  "devDependencies": { "vitest": "^4.0.0" }
+}

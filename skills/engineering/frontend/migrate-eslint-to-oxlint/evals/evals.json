@@ -1,0 +1,58 @@
+{
+  "skill_name": "migrate-eslint-to-oxlint",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "This repo lints with @workiva/eslint-config. Migrate it to oxlint, the frontend golden path linter. Make the file changes for the first PR only (swap tooling). The sandbox has no network access to the private registry, so do not try to run pnpm install; edit files and tell me what you could not verify.",
+      "files": [
+        "evals/files/golden-path-app/"
+      ],
+      "assertions": [
+        "oxlint.config.ts exists at the repo root and is `import workiva from \"@workiva/oxlint-config\"` with a default export of workiva(...)",
+        "package.json no longer lists `@workiva/eslint-config` or `eslint`. `oxlint` and `@workiva/oxlint-config` are either added with a range the agent resolved from the registry, or left out with the summary giving the exact `pnpm add -D oxlint @workiva/oxlint-config` command. No invented range is written (for example `@workiva/oxlint-config` `^1.0.0`, which does not exist: the package is 0.x)",
+        "package.json `lint` script runs `oxlint`, no script still invokes `eslint`, and lint-staged runs only formatting (oxfmt), with neither eslint nor oxlint in it",
+        "The madge dependency and `cycles` script are removed, the CI `pnpm cycles` step is removed, `import/no-cycle` is enabled as an error in oxlint.config.ts rules (the preset does not enable it), and the summary calls out the existing src/a.ts <-> src/b.ts cycle that import/no-cycle will report, to be fixed or tracked",
+        "`eslint-config-prettier` is either kept with an explanation tied to ESLint remaining, or removed only because ESLint is fully removed; it is not removed while eslint stays",
+        ".vscode/settings.json no longer has `source.fixAll.eslint` or `eslint.useFlatConfig`, and AGENTS.md no longer says ESLint",
+        "eslint.config.mjs is deleted (nothing custom needs ESLint), and the summary names at least one `@workiva/eslint-config` preset rule that stops running after the swap (for example import-x/no-relative-packages)",
+        "Type-aware lint is NOT turned on in this PR (no `typeAware: true`), and the summary says it is a separate ratchet PR",
+        "The summary does not add any new `eslint-disable`/`oxlint-disable` comments, and does not turn any rule or `reportUnusedDisableDirectives`/`denyWarnings` off. Both directives in src/save.ts are deleted, or explicitly flagged as unused under denyWarnings: `no-console` (not enabled by the preset) and `@typescript-eslint/no-floating-promises` (a type-aware rule, so unused while type-aware is off)",
+        "The summary states what was not verified (no pnpm install / oxlint run) and proposes the PR sequence (swap, then ratchet/type-aware, then per-package fixes)"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "We want to move this monorepo off ESLint to oxlint. We have a custom no-enums rule, a no-restricted-syntax check, the type-integrity plugin, and an import-x/no-relative-packages check. Tell me what moves, what has to stay on ESLint, and make the config changes. Do not run installs.",
+      "files": [
+        "evals/files/custom-rules-monorepo/"
+      ],
+      "assertions": [
+        "oxlint.config.ts is created using workiva() from @workiva/oxlint-config",
+        "`no-restricted-imports` for @workiva/grc-logger is ported into oxlint.config.ts (as an override or rule), not left only in ESLint",
+        "eslint.config.mjs is kept but reduced to only what oxlint cannot do: the custom local/no-enums rule, the `no-restricted-syntax` notify() selector and import-x/no-relative-packages; `...workiva()` from @workiva/eslint-config is removed from it. type-integrity either stays registered there or runs only through the separate `validate` script. The reduced config sets a TypeScript parser (typescript-eslint) for .ts/.tsx files",
+        "The summary says import/no-relative-packages stays in ESLint because oxlint does not support it",
+        "The summary says eslint-plugin-type-integrity cannot run in oxlint and is run separately (`pnpm eslint-plugin-type-integrity validate`), and notes the repo's root tsconfig references only packages/core, not packages/ui, so type-integrity or project-reference checks may fail and that is not fixed in this PR",
+        "package.json `lint` runs oxlint and the narrowed ESLint (and the type-integrity validate), in that order. `eslint-config-prettier` is removed, or kept only with a reason that the narrowed config still uses it; it is not kept on the grounds that 'ESLint remains'",
+        "@workiva/eslint-config is removed from devDependencies only if no ESLint config still imports it; if eslint.config.mjs no longer imports it, it is removed",
+        "The summary offers the option of porting custom rules to a local oxlint JS plugin as optional, not required"
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Oxlint is already installed with the workiva() preset. I turned on type-aware and got the findings in findings-summary.txt. Set up the config so type-aware can land without blocking other teams, and plan the follow-up PRs. Do not disable anything inline.",
+      "files": [
+        "evals/files/type-aware-findings/"
+      ],
+      "assertions": [
+        "oxlint.config.ts keeps `options: { typeAware: true }` and adds a ledger of `off` overrides with exactly one row per rule x package x scope listed in findings-summary.txt (11 rows; packages/shell has no findings and gets none)",
+        "Each ledger row sits on its own line so parallel PRs do not conflict (array of rows, not one combined rule object)",
+        "Rules that have both test and source findings in the same package (no-floating-promises, no-unsafe-type-assertion, unbound-method in packages/app) have separate test and source rows, and test rows use the test globs from the findings file",
+        "Source rows exclude the test globs (excludeFiles) so they do not double-apply",
+        "No inline eslint-disable/oxlint-disable comments are proposed, and no rule is relaxed outside the ledger",
+        "The follow-up plan orders work as: auto-fixes (no-unnecessary-type-assertion) stacked on the ratchet PR, then tests before source; it sizes PRs by risk (source fixes smaller than test fixes, behavior-changing source rules split out with owner review) and uses packages as a further split; each PR deletes its own ledger rows",
+        "The plan marks no-floating-promises source and no-unsafe-type-assertion source as HIGH behavior risk, and says every PR needs a `Behavior change` section",
+        "The plan warns that no-unnecessary-type-assertion auto-fix can break tsc and requires lint, typecheck and tests, reverting any single failing removal"
+      ]
+    }
+  ]
+}

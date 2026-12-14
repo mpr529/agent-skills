@@ -11,19 +11,19 @@ Start from the parsed `results.md` (`results-format.md`).
    - `browser-closed`: the CDP browser went away. Re-run `"$SKILL_DIR/scripts/launch-debug-chrome.sh" "<app url>"`, sign in again, and check the MCP is attached (`browser_tabs`).
    - `app-unreachable`: check the dev servers, restart any you started, and confirm the app URL responds.
 2. Wait for the user to say it's ready, and confirm with `browser_tabs` that the tab is on the app.
-3. Spawn a fresh tester for the **same run directory**. Give it the ids of the `not-run` scenarios, and tell it to keep the finished rows and their screenshots as they are. It tests only those scenarios, updates their rows and the counts, sets `Stopped early` back to `no`, and then writes `qa-comment.md` for the whole run.
+3. Spawn a fresh tester for the **same run directory**. Give it the ids of the `not-run` scenarios, and tell it to keep the finished rows and their screenshots (in video mode, their replay notes in `video/replay-notes.md`) as they are. It tests only those scenarios, updates their rows and the counts, sets `Stopped early` back to `no`, and then writes `qa-comment.md` for the whole run.
 4. If the same interruption happens twice in a row, ask the user whether to keep going or to finish with the remaining scenarios marked `skipped`.
 
 ## Fails on the user's own PR (isAuthor)
 
-Show each finding: title, severity, expected vs actual, and screenshot path. Then ask (AskUserQuestion):
+Show each finding: title, severity, expected vs actual, and screenshot path (a still in `video/stills/` in video mode). Then ask (AskUserQuestion):
 - **Fix all of them:** spawn the fixer.
 - **Fix some:** they name which, then spawn the fixer for those.
 - **Don't fix; write the comment as-is:** go to final outputs. The comment states the failures.
 
 Also ask whether the fixer may make local commits in the worktree, or should leave the changes uncommitted.
 
-The fixer's brief: the worktree path, the PR number and base branch, the `results.md` path, the finding ids to fix, the screenshots folder, and whether it may commit.
+The fixer's brief: the worktree path, the PR number and base branch, the `results.md` path, the finding ids to fix, the screenshots folder (or `video/stills/` in video mode), and whether it may commit.
 
 After the fixer finishes:
 1. Relay its summary.
@@ -47,6 +47,6 @@ Don't offer the fixer. First produce the final outputs (step 11), so the user ha
 - **Draft it.** A short summary, then one inline comment per finding at its suspected `file:line`, each with repro, expected vs actual, and the screenshot file name. A finding whose location is `unknown` goes in the review body, unless you can pin it to a line in the PR's diff yourself; then comment inline there and say the location is your inference.
 - **Suggest the event.** `REQUEST_CHANGES` when any finding is a blocker or major, `COMMENT` for minor-only. The user picks.
 - **Show the full draft, and post only after an explicit yes**, with `gh api repos/<owner>/<repo>/pulls/<N>/reviews` and `event`, `body`, `commit_id` (the tested head SHA) and `comments[]` (`path`, `line`, `side: "RIGHT"`, `body`).
-- The GitHub API can't attach images. Tell the user they can edit the review to drag in the named screenshots.
+- The GitHub API can't attach images. Tell the user they can edit the review to drag in the named screenshots or stills.
 
 `env` items never go in the review as defects. Report them to the user separately.

@@ -67,7 +67,7 @@ plugins:
 
   pr-browser-qa:
     name: PR Browser QA
-    description: Browser QA of front-end pull requests, locally in a signed-in Chrome or in a cloud agent, with network mocks, per-scenario screenshots, a QA comment, and tester and fixer agents.
+    description: Browser QA of front-end pull requests, locally in a signed-in Chrome or in a cloud agent, with network mocks, per-scenario screenshots or an annotated walkthrough video, a QA comment, and tester and fixer agents.
 
     skills:
       - devex/local-development/pr-browser-qa

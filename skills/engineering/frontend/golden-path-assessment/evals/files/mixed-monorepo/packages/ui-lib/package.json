@@ -1,0 +1,9 @@
+{
+  "name": "@workiva/acme-ui-lib",
+  "version": "1.4.0",
+  "type": "module",
+  "exports": { ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" } },
+  "publishConfig": { "registry": "https://workivaeast.jfrog.io/artifactory/api/npm/npm-prod/" },
+  "scripts": { "build": "tsup src/index.ts --dts", "test": "jest" },
+  "devDependencies": { "tsup": "^8.5.0", "jest": "^30.0.0" }
+}
