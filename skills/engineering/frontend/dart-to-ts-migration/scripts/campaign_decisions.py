@@ -7,19 +7,26 @@ so in prose, and prose alone did not hold: an agent that discovered an
 unanswered question mid-draft recorded an assumption and kept going, because a
 conversation leaves no trace the next session can check.
 
-``DECISIONS.md`` is that trace. Each entry is one question that changes the
+``DECISIONS.md`` is that trace. Each entry is one decision that changes the
 plan, with the options, the recommendation, the answer, and who gave it. The
 validator requires every entry to be settled before the campaign may ask a human
-to approve the plan, which is what makes "ask, do not assume" enforceable rather
-than advisory.
+to approve the plan, which is what makes "do not answer your own question"
+enforceable rather than advisory.
+
+The opposite failure is real too: a planner that asks about everything spends
+the person's attention on questions the code could answer. So the agent asks
+only its most valuable architectural questions, up to the campaign's
+``question_limit`` or the contract's ``thresholds.maxArchitecturalQuestions``,
+and records every other decision as an assumption.
+:func:`check_question_limit` counts them.
 
 Four statuses, and the difference between them is who answered:
 
 * ``open`` — nobody did. This stops the plan reaching a human.
 * ``answered`` — a named person did, on a date.
-* ``assumed`` — the agent did, from the code. Only ``draft`` planning mode
-  allows it, and the approval command converts every assumption into a named
-  answer in the approver's own commit.
+* ``assumed`` — the agent did, from the evidence, without asking. Either
+  planning mode allows it, and the approval command converts every assumption
+  into a named answer in the approver's own commit.
 * ``guided`` — the repo's own written guidance did, and the entry cites where.
   Asking a person to re-decide something their team already wrote down is the
   interruption guidance exists to prevent, so these are not asked. They are
@@ -36,11 +43,16 @@ from __future__ import annotations
 import datetime
 import re
 from pathlib import Path
-from typing import Any, Dict, List, NamedTuple, Optional
+from typing import Any, Dict, List, NamedTuple, Optional, Set, Type
 
 FRONTMATTER = re.compile(r"\A---\r?\n(.*?)^---\r?\n", re.MULTILINE | re.DOTALL)
 
 DECISION_FIELDS = {"schema_version", "planning_mode"}
+# ``question_limit`` is this campaign's limit, written at kickoff when the
+# person chose one other than the contract's. ``first_approved`` is written by
+# the approval command and ends the limit. History cannot carry that: a revert
+# keeps the approval commit, and a renamed directory hides it.
+OPTIONAL_DECISION_FIELDS = {"question_limit", "first_approved"}
 DECISION_SECTIONS = {"Decisions", "Still to ask"}
 
 # How the plan gets built. ``unset`` is the shipped default, so a campaign that
@@ -58,6 +70,27 @@ DECIDED_PHASES = {
     "complete",
 }
 
+# Phases in which the architectural question limit applies. The limit covers
+# the conversation that ends at the first plan approval, so later phases, and
+# an amendment after that approval, are not counted.
+QUESTION_PHASES = {"planning", "awaiting-plan-approval"}
+
+# The stop-the-line conditions in playbooks/planning.md, by the name a decision
+# gives in its "Stop the line" field. A person always answers these, so they do
+# not count toward the question limit, and neither guidance nor an assumption
+# may settle one.
+STOP_THE_LINE = (
+    "browser test",
+    "modernization",
+    "source proof",
+    "subsystems",
+    "shared API",
+    "scope",
+    "rule waiver",
+    "guidance conflict",
+    "review blocked",
+)
+
 # "### D1 — open — How we prove the panels still work"
 HEADING = re.compile(
     r"^###[ \t]+(?P<id>[A-Za-z][\w-]*)[ \t]*[-\u2013\u2014][ \t]*"
@@ -71,6 +104,11 @@ FIELD = re.compile(
 # command appends one when it settles an assumption.
 ANSWERED_BY = re.compile(
     r"^(?P<identity>[^,]+),[ \t]*(?P<date>\d{4}-\d{2}-\d{2})[ \t]*(?P<note>.*)$"
+)
+# "Kirk Richardson, 2026-09-18 - not for the streaming case", exactly as the
+# approval command's --reopen writes it.
+REOPENED = re.compile(
+    r"^(?P<identity>.+?),[ \t]*(?P<date>\d{4}-\d{2}-\d{2})[ \t]+-[ \t]+(?P<reason>\S.*)$"
 )
 
 # "`guidance/interop.md`, "Transition to TS", at `a1b2c3d`" — the guidance file
@@ -102,15 +140,41 @@ class Decision(NamedTuple):
     # ``answered_by`` so a caller never has to guess whether it holds a person
     # or a file.
     guidance: Optional[Dict[str, str]] = None
+    # The name from :data:`STOP_THE_LINE`, when this is a stop-the-line question.
+    stop_the_line: Optional[str] = None
+    # Who raised the decision without being asked, such as a person correcting
+    # one of the agent's assumptions.
+    raised_by: Optional[str] = None
+    # Whether the approver sent this decision back with ``--reopen``.
+    reopened: bool = False
 
     @property
     def blocks_approval(self) -> bool:
         """Whether this question stops the plan reaching a human."""
         return self.status == "open"
 
+    @property
+    def counts_toward_limit(self) -> bool:
+        """Whether this is an architectural question the agent chose to ask.
+
+        One decision is one question, however it was phrased. A stop-the-line
+        question had to be asked, and the agent did not choose to ask a
+        decision the person raised or the approver reopened.
+        """
+        return (
+            self.status in ("open", "answered")
+            and self.stop_the_line is None
+            and self.raised_by is None
+            and not self.reopened
+        )
+
 
 def _is_unset(value: str) -> bool:
     return value.strip().strip("`").rstrip(".").lower() in UNSET_VALUES
+
+
+def _person(value: str) -> str:
+    return " ".join(value.strip().strip("`").split()).casefold()
 
 
 def _valid_date(value: Any) -> bool:
@@ -120,17 +184,35 @@ def _valid_date(value: Any) -> bool:
         return False
 
 
-def parse_decisions(body: str, mode: str) -> List[Decision]:
+def _stop_the_line(identifier: str, status: str, value: str) -> Optional[str]:
+    if _is_unset(value):
+        return None
+    wanted = " ".join(value.strip().strip("`").rstrip(".").split()).casefold()
+    names = [name for name in STOP_THE_LINE if name.casefold() == wanted]
+    if not names:
+        raise DecisionError(
+            "decision {0} names {1!r} as a stop-the-line condition. Use one "
+            "of: {2}".format(identifier, value.strip(), ", ".join(STOP_THE_LINE))
+        )
+    if status not in ("open", "answered"):
+        raise DecisionError(
+            "decision {0} is a stop-the-line question, so a person must answer "
+            "it. Mark it open and ask.".format(identifier)
+        )
+    return names[0]
+
+
+def parse_decisions(body: str) -> List[Decision]:
     """Parse the ``## Decisions`` section into structured decisions.
 
     Args:
         body: The document below the frontmatter.
-        mode: The ``planning_mode``, which decides whether ``assumed`` is legal.
 
     Raises:
         DecisionError: A decision has an unknown status, a duplicate
-            identifier, an answer that does not match its status, or an
-            assumption outside ``draft`` mode.
+            identifier, an answer that does not match its status, a
+            stop-the-line marker that is unknown or not answered by a person,
+            or a Raised by or Reopened value that cannot exempt it.
     """
     section = re.search(
         r"^## Decisions[ \t]*$\n(.*?)(?=^## |\Z)", body, re.MULTILINE | re.DOTALL
@@ -201,14 +283,6 @@ def parse_decisions(body: str, mode: str) -> List[Decision]:
             answered_by = {"identity": identity, "date": match.group("date")}
 
         if status == "assumed":
-            if mode != "draft":
-                raise DecisionError(
-                    "decision {0} is assumed, but planning_mode is {1}. Only "
-                    "draft mode lets you answer your own question. Ask the "
-                    "person, or record that they chose draft mode.".format(
-                        identifier, mode
-                    )
-                )
             if not _is_unset(fields.get("answered by", "pending")):
                 raise DecisionError(
                     "decision {0} is assumed, so it must not name a person. Set "
@@ -232,6 +306,31 @@ def parse_decisions(body: str, mode: str) -> List[Decision]:
                 "sha": match.group("sha"),
             }
 
+        # Both fields take a decision out of the question count, so a value
+        # that only looks like one must not: "agent", "n/a", or "no" would
+        # otherwise exempt the question it was written on.
+        raised_by: Optional[str] = fields.get("raised by", "").strip()
+        if _is_unset(raised_by):
+            raised_by = None
+        elif answered_by is None or _person(raised_by) != _person(
+            answered_by["identity"]
+        ):
+            raise DecisionError(
+                "decision {0} is marked Raised by {1!r}. That field records a "
+                "decision a person made without being asked, so the decision "
+                "must be answered, and Answered by must name the same "
+                "person.".format(identifier, raised_by)
+            )
+        reopened = fields.get("reopened", "").strip()
+        if not _is_unset(reopened):
+            match = REOPENED.match(reopened)
+            if not match or not _valid_date(match.group("date")):
+                raise DecisionError(
+                    "decision {0} records Reopened as {1!r}. Only the approval "
+                    "command writes that field, as <name>, <YYYY-MM-DD> - "
+                    "<reason>. Delete it if nobody sent this decision "
+                    "back.".format(identifier, reopened)
+                )
         decisions.append(
             Decision(
                 identifier,
@@ -240,6 +339,9 @@ def parse_decisions(body: str, mode: str) -> List[Decision]:
                 answer,
                 answered_by,
                 guidance,
+                _stop_the_line(identifier, status, fields.get("stop the line", "")),
+                raised_by,
+                not _is_unset(reopened),
             )
         )
     return decisions
@@ -288,29 +390,55 @@ class Decisions(NamedTuple):
         """Questions the repo's own guidance answered, with the citation."""
         return [item for item in self.decisions if item.status == "guided"]
 
+    @property
+    def counted_questions(self) -> List[Decision]:
+        """Architectural questions that count toward the question limit."""
+        return [item for item in self.decisions if item.counts_toward_limit]
 
-def _parse_meta(text: str, path: Path) -> Dict[str, Any]:
+    @property
+    def question_limit(self) -> Optional[int]:
+        """This campaign's own limit, when its kickoff set one."""
+        return self.meta.get("question_limit")
+
+    @property
+    def first_approved(self) -> Optional[str]:
+        """The date the plan was first approved, as the approval command wrote it."""
+        return self.meta.get("first_approved")
+
+
+def parse_meta(
+    text: str,
+    path: Path,
+    required: Set[str],
+    optional: Set[str] = frozenset(),
+    error: Type[Exception] = DecisionError,
+) -> Dict[str, Any]:
+    """Read flat frontmatter that holds the required fields and any optional ones."""
     match = FRONTMATTER.match(text)
     if not match:
-        raise DecisionError("{0}: missing or invalid YAML frontmatter".format(path))
+        raise error("{0}: missing or invalid YAML frontmatter".format(path))
     meta: Dict[str, Any] = {}
     for line in match.group(1).splitlines():
         field = re.fullmatch(r"([a-z_]+):[ \t]*(.*)", line)
         if not field:
-            raise DecisionError("{0}: invalid frontmatter line: {1}".format(path, line))
+            raise error("{0}: invalid frontmatter line: {1}".format(path, line))
         key, value = field.groups()
         if key in meta:
-            raise DecisionError("{0}: duplicate field {1}".format(path, key))
+            raise error("{0}: duplicate field {1}".format(path, key))
         value = value.strip()
         meta[key] = int(value) if value.isdigit() else value
 
-    missing = sorted(DECISION_FIELDS - meta.keys())
-    extra = sorted(meta.keys() - DECISION_FIELDS)
+    missing = sorted(required - meta.keys())
+    extra = sorted(meta.keys() - required - optional)
     if missing:
-        raise DecisionError("{0}: missing fields: {1}".format(path, ", ".join(missing)))
+        raise error("{0}: missing fields: {1}".format(path, ", ".join(missing)))
     if extra:
-        raise DecisionError(
-            "{0}: unsupported fields: {1}".format(path, ", ".join(extra))
+        raise error(
+            "{0}: unsupported fields: {1}. A newer version of this skill may have "
+            "written them. Update the skill at {2}, or run this command from the "
+            "agent's copy.".format(
+                path, ", ".join(extra), Path(__file__).resolve().parents[1]
+            )
         )
     return meta
 
@@ -334,13 +462,27 @@ def read_decisions(campaign: Path) -> Decisions:
     except OSError as error:
         raise DecisionError("{0}: {1}".format(path, error)) from error
 
-    meta = _parse_meta(text, path)
+    meta = parse_meta(text, path, DECISION_FIELDS, OPTIONAL_DECISION_FIELDS)
     if meta["schema_version"] != 2:
         raise DecisionError("{0}: expected schema_version 2".format(path))
     if meta["planning_mode"] not in MODES:
         raise DecisionError(
             "{0}: planning_mode must be one of: {1}".format(
                 path, ", ".join(sorted(MODES))
+            )
+        )
+    if not isinstance(meta.get("question_limit", 0), int):
+        raise DecisionError(
+            "{0}: question_limit is {1!r}. Write the limit the person chose for "
+            "this campaign as a whole number of 0 or more, or delete the line "
+            "to use thresholds.maxArchitecturalQuestions from the campaign "
+            "contract.".format(path, meta["question_limit"])
+        )
+    if "first_approved" in meta and not _valid_date(meta["first_approved"]):
+        raise DecisionError(
+            "{0}: first_approved is {1!r}. The approval command writes the date "
+            "the plan was first approved, as YYYY-MM-DD.".format(
+                path, meta["first_approved"]
             )
         )
 
@@ -352,12 +494,7 @@ def read_decisions(campaign: Path) -> Decisions:
             "{0}: missing sections: {1}".format(path, ", ".join(missing))
         )
 
-    return Decisions(
-        path,
-        meta,
-        parse_decisions(body, str(meta["planning_mode"])),
-        parse_outstanding(body),
-    )
+    return Decisions(path, meta, parse_decisions(body), parse_outstanding(body))
 
 
 def check_settled(decisions: Decisions) -> None:
@@ -388,3 +525,43 @@ def check_settled(decisions: Decisions) -> None:
                 decisions.path, len(decisions.outstanding)
             )
         )
+
+
+def check_question_limit(decisions: Decisions, contract_limit: int) -> None:
+    """Raise when more architectural questions count than the campaign allows.
+
+    The limit is the log's own ``question_limit``, or ``contract_limit`` when
+    the log sets none. It covers the conversation that ends at the first plan
+    approval, so a log with ``first_approved`` is not counted: approval turns
+    assumptions into answers, and an amendment asks only what it needs. The
+    agent runs this before it commits or sends its questions, so an over-long
+    list can still be cut.
+
+    Raises:
+        DecisionError: More decisions count toward the limit than it allows.
+    """
+    if decisions.first_approved is not None:
+        return
+    if decisions.question_limit is None:
+        limit, source = contract_limit, "thresholds.maxArchitecturalQuestions"
+    else:
+        limit, source = decisions.question_limit, "question_limit"
+    counted = decisions.counted_questions
+    if len(counted) <= limit:
+        return
+    raise DecisionError(
+        "{0}: {1} architectural {2} toward the limit of {3} in {4}: {5}. Keep "
+        "the questions that would cost the most if you assumed wrong. Remove "
+        "the others, or record them as assumed, with your reasons, before you "
+        "commit. Do not mark a question you already asked as assumed. Only the "
+        "person can raise the limit. If this plan was approved before plugin "
+        '0.7.0, add first_approved as "From 0.6.0" in reference/overview.md '
+        "says.".format(
+            decisions.path,
+            len(counted),
+            "question counts" if len(counted) == 1 else "questions count",
+            limit,
+            source,
+            ", ".join(item.identifier for item in counted),
+        )
+    )

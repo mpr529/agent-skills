@@ -29,7 +29,8 @@ import re
 from pathlib import Path
 from typing import Any, Dict, List, NamedTuple, Optional
 
-FRONTMATTER = re.compile(r"\A---\r?\n(.*?)^---\r?\n", re.MULTILINE | re.DOTALL)
+from campaign_decisions import FRONTMATTER, parse_meta
+
 BASELINE = re.compile(r"^modernization_baseline_sha:[ \t]*(\S+)[ \t]*$", re.MULTILINE)
 DIGEST = re.compile(r"^[0-9a-f]{64}$")
 
@@ -212,32 +213,6 @@ class Review(NamedTuple):
         return self.digest == digest_of(campaign)
 
 
-def _parse_meta(text: str, path: Path) -> Dict[str, Any]:
-    match = FRONTMATTER.match(text)
-    if not match:
-        raise ReviewError("{0}: missing or invalid YAML frontmatter".format(path))
-    meta: Dict[str, Any] = {}
-    for line in match.group(1).splitlines():
-        field = re.fullmatch(r"([a-z_]+):[ \t]*(.*)", line)
-        if not field:
-            raise ReviewError("{0}: invalid frontmatter line: {1}".format(path, line))
-        key, value = field.groups()
-        if key in meta:
-            raise ReviewError("{0}: duplicate field {1}".format(path, key))
-        value = value.strip()
-        meta[key] = int(value) if value.isdigit() else value
-
-    missing = sorted(REVIEW_FIELDS - meta.keys())
-    extra = sorted(meta.keys() - REVIEW_FIELDS)
-    if missing:
-        raise ReviewError("{0}: missing fields: {1}".format(path, ", ".join(missing)))
-    if extra:
-        raise ReviewError(
-            "{0}: unsupported fields: {1}".format(path, ", ".join(extra))
-        )
-    return meta
-
-
 def read_review(campaign: Path) -> Review:
     """Read and structurally validate ``REVIEW.md``.
 
@@ -255,7 +230,7 @@ def read_review(campaign: Path) -> Review:
     except OSError as error:
         raise ReviewError("{0}: {1}".format(path, error)) from error
 
-    meta = _parse_meta(text, path)
+    meta = parse_meta(text, path, REVIEW_FIELDS, error=ReviewError)
     if meta["schema_version"] != 2:
         raise ReviewError("{0}: expected schema_version 2".format(path))
     if not DIGEST.fullmatch(str(meta["plan_digest"])):

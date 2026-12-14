@@ -10,28 +10,90 @@ on:
 
 permissions:
   contents: read
-  id-token: write
 
 jobs:
   validate:
     name: Validate Agent Skills
+    permissions:
+      contents: read
+      id-token: write
     uses: ./.github/workflows/validate.yaml
+
+  mary-release-guard:
+    name: Mary pre-check release block
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+    runs-on: small-al2023
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Require the trusted push verdict
+        env:
+          TAGGED_SHA: ${{ github.sha }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node .github/mary-pre-check/release-block.mjs
+
   package:
     name: Package Agent Skills
+    needs: mary-release-guard
+    if: always() && (needs.mary-release-guard.result == 'success' || needs.mary-release-guard.result == 'skipped')
+    permissions:
+      contents: read
+      id-token: write
     uses: ./.github/workflows/package.yaml
-  
-  tests:
+
+  plugin-versions:
+    name: Check plugin versions
+    permissions:
+      contents: read
+      id-token: write
     runs-on: small-al2023
+    timeout-minutes: 10
     steps:
-      - uses: Workiva/gha-setup-credentials/python@v3.0.6
+      - uses: Workiva/gha-setup-credentials/python@v3.0.9
+        with:
+          package-manager: pip
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install PyYAML
+        run: pip install pyyaml==6.0.2
+      # A push to master (or a tag) is checked against its first parent, so a PR that
+      # went green against an older base cannot ship a version another PR already used.
+      - name: Validate versions against the previous commit
+        if: github.event_name != 'pull_request'
+        run: make check-plugin-versions BASE=HEAD^
+      - name: Validate versions against the base branch
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: make check-plugin-versions BASE="origin/$BASE_REF"
+
+  tests:
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: small-al2023
+    # A hung test subprocess should not hold a runner.
+    timeout-minutes: 20
+    steps:
+      - uses: Workiva/gha-setup-credentials/python@v3.0.9
         with:
           package-manager: pip
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - name: Install pytest and PyYAML
-        run: pip install pytest==9.1.1 pyyaml==6.0.2
+      - name: Install pytest, pytest-xdist and PyYAML
+        run: pip install pytest==9.1.1 pytest-xdist==3.8.0 pyyaml==6.0.2
       - name: Run tests
         run: |
           # gha-setup-credentials exports these job-wide; only the pip
@@ -40,7 +102,13 @@ jobs:
           rc=0
           for dir in tests/*/; do
             if [ -f "${dir}conftest.py" ]; then
-              python3 -m pytest "$dir" -q || rc=1
+              # Only suites whose conftest.py documents the xdist-safety contract run in
+              # parallel (see tests/guided-review/conftest.py); add an arm to parallelise another.
+              case "$dir" in
+                tests/guided-review/) par="-n 4 --dist worksteal" ;;
+                *) par="" ;;
+              esac
+              python3 -m pytest "$dir" -q $par || rc=1
             else
               python3 -m unittest discover -s "$dir" -v || rc=1
             fi
@@ -48,5 +116,4 @@ jobs:
           exit $rc
       - name: Upload Test Artifacts
         if: always()
-        uses: Workiva/gha-upload-test-reports@v2.0.50
-    
+        uses: Workiva/gha-upload-test-reports@v2.0.54

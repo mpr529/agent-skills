@@ -62,6 +62,8 @@ Departing silently leaves the next reader thinking the convention was followed.
 - Quarantine unrelated repairs and classify changed paths using the plan's six
   scope categories before final handoff.
 - Leave independent adversarial review to `dart-to-ts-migration-reviewer`.
+- Leave campaign state files, the contract, and the approval command to the
+  orchestrator. Report a needed change to them as a blocker.
 - Mark uncertainty explicitly. Do not invent consumers or tests. Use the
   LaunchDarkly flag key from the approved plan. Do not add another flag. Do
   not delete the Dart implementation or the flag checks. Do not add a failure

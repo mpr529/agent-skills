@@ -1,0 +1,14 @@
+{
+  "name": "@workiva/mary-pre-check",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Automated Mary pre-check gate scripts. Not a security review.",
+  "packageManager": "pnpm@11.13.1",
+  "engines": {
+    "node": "^24.0.0"
+  },
+  "dependencies": {
+    "@grok/agent-sdk": "0.7.7"
+  }
+}

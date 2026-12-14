@@ -1,0 +1,14 @@
+{"data": {"repository": {"pullRequest": {"reviewThreads": {
+  "pageInfo": {"hasNextPage": false, "endCursor": null},
+  "nodes": [
+    {"id": "PRRT_kwDOfixture01", "isResolved": false, "isOutdated": false,
+     "path": "retry/client.go", "line": 16, "originalLine": 16, "resolvedBy": null,
+     "comments": {"totalCount": 1, "nodes": [
+       {"author": {"login": "alice-reviewer", "__typename": "User"}, "viewerDidAuthor": false,
+        "body": "Does this retry POSTs too? The title says idempotent requests only."}]}},
+    {"id": "PRRT_kwDOfixture02", "isResolved": false, "isOutdated": false,
+     "path": "retry/client.go", "line": 21, "originalLine": 21, "resolvedBy": null,
+     "comments": {"totalCount": 1, "nodes": [
+       {"author": {"login": "github-actions", "__typename": "Bot"}, "viewerDidAuthor": false,
+        "body": "Coverage for this file dropped by 2%."}]}}
+  ]}}}}}

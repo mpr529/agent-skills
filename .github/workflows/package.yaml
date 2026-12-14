@@ -16,7 +16,7 @@ jobs:
     name: Package and Publish NPM
     runs-on: small-al2023
     steps:
-      - uses: Workiva/gha-setup-credentials/javascript@v3.0.6
+      - uses: Workiva/gha-setup-credentials/javascript@v3.0.9
         with:
           package-manager: pnpm
 
@@ -37,9 +37,9 @@ jobs:
       - name: Pack and verify NPM tarball
         run: pnpm test:pack
 
-      # Upload to Workiva Build / Artifactory — same pattern as intl_tools and
-      # troubleshooting_services_mfe.
-      - name: Store NPM Artifact
-        uses: Workiva/gha-store-artifacts@v2.0.66
-        with:
-          NPM: workiva-agent-skills-*.tgz
+      # # Upload to Workiva Build / Artifactory — same pattern as intl_tools and
+      # # troubleshooting_services_mfe.
+      # - name: Store NPM Artifact
+      #   uses: Workiva/gha-store-artifacts@v2.0.68
+      #   with:
+      #     NPM: workiva-agent-skills-*.tgz

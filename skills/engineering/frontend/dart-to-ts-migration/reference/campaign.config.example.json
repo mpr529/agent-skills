@@ -6,15 +6,16 @@
     "prBase": "master"
   },
   "reviewers": {
-    "planApproval": "your-plan-approver",
-    "blocked": "your-escalation-contact"
+    "planApproval": null,
+    "blocked": null
   },
   "capabilities": {
     "localApplicationRun": false
   },
   "thresholds": {
     "continueMaxAttempts": 3,
-    "planReviewRounds": 3
+    "planReviewRounds": 3,
+    "maxArchitecturalQuestions": 10
   },
   "commands": {
     "setup": "make ready",

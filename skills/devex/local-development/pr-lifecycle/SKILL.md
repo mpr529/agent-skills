@@ -4,7 +4,7 @@ description: Maintains a full numbered audit trail (via ai-sdlc-artifacts servic
 allowed-tools: Bash(git:*), Bash(gh:*), Bash(make:*), Bash(cat:~/.*), Bash(curl:*), Bash(source:~/.*), Bash(mktemp:*), Bash(printf:*), Bash(read:*), Bash(cp:*), Bash(jq:*), Bash(python3:*), Bash(ls:*), Bash(find:*), Bash(grep:*), Bash(date:*), Bash(cut:*), Bash(head:*), Bash(awk:*)
 metadata:
   owner: jeffrudnick-wk
-  version: 2.20.2
+  version: 2.22.2
 ---
 
 # Skill: pr-lifecycle
@@ -22,7 +22,7 @@ Audit artifacts are stored in the **ai-sdlc-artifacts service** (S3/DynamoDB), n
 
 ## Invocation
 
-`/pr-lifecycle` in Claude Code; in other tools invoke the `pr-lifecycle` skill through that tool's skill mechanism (`@pr-lifecycle` or the skill picker in Cursor, etc.). The same goes for every other skill named below (`pr-prepare`, `pr-qa`, `pr-description-sync`): they are shown as `/name` for brevity, and each is invoked via your tool's skill mechanism.
+`/pr-lifecycle` in Claude Code; in other tools invoke the `pr-lifecycle` skill through that tool's skill mechanism (`@pr-lifecycle` or the skill picker in Cursor, etc.). The same goes for every other skill named below (`pr-plan`, `pr-prepare`, `pr-qa`, `pr-description-sync`): they are shown as `/name` for brevity, and each is invoked via your tool's skill mechanism.
 
 Stateful and idempotent — call it as many times as you want, at any point in a PR's life. Each call inspects what already exists in the service and the current git/PR state, then runs every step whose prerequisites are already satisfied, one after another, in the same invocation — the same way `/pr-prepare` runs its entire configured round cycle in one call rather than stopping after each round. It only stops when it hits a step whose prerequisite work genuinely hasn't happened yet (the plan hasn't been discussed, the implementation hasn't been committed) — it does not skip ahead or fabricate a step to keep going. Pending CI or an unresolved `mergeable` is never such a stop: wait it out per "Waiting" below.
 
@@ -72,7 +72,7 @@ Numbers follow run order: `00`–`10` match the 11 steps of the lifecycle. `02` 
 README rows on legacy trails keep their old labels; don't relabel them.
 
 **Verbosity rule:** every artifact must be scannable in under a minute. Apply this as a hard constraint, not a suggestion:
-- Plans (`03-dev-plan`): use the template headings with short bullets, no prose paragraphs — except the one `## Summary` paragraph (≤ 5 sentences) at the top. Each bullet ≤ 15 words. If a decision needs explanation, one sentence max.
+- Plans (`03-dev-plan`): the `pr-plan` format — short bullets, no prose paragraphs except the one `## Summary` paragraph (≤ 5 sentences). Each bullet ≤ 15 words, except the `## Review these first` items: up to 6, each `- [ ] **Dn. …** … *Default: …*` and at most 60 words. Fewer than 3 is fine; never pad.
 - Plan review findings (`03-plan-review-N`): one line per finding — `[SEVERITY] area: what's wrong`. No explaining what was checked, no quoting the plan back.
 - Implementation logs (`04-implement`): one bullet per file — name, then a 5-10 word fragment describing what changed. No narrating the design; the plan document holds that.
 - CI logs (`06-ci`): outcome, SHA, timestamp, and failures only. No step-by-step recounting of what passed.
@@ -83,7 +83,7 @@ Before uploading any artifact, re-read it and cut any line that (a) narrates wha
 
 ## Author attribution
 
-Every artifact this skill writes from model work (`03-dev-plan`, `03-plan-review-N`, and the verifiers inside it) opens, right under the title, with three lines:
+Every artifact this skill writes from model work (`03-dev-plan`, `03-plan-review-N`, and the verifiers inside it) carries three lines. `03-plan-review-N` opens with all three right under the title. `03-dev-plan` (written by `pr-plan`) has `**Model:**` on line 3, right under the title, and `**Reviewer role:**` and `**Usage:**` as its last two lines after a `---` line; plan readers expect the Model line at the top, so nothing goes above it.
 
 ```markdown
 **Model:** {exact model id or name that did the work, e.g. claude-opus-5-5}
@@ -445,6 +445,8 @@ Update README stage (fetch current content, replace the `01 — Ticket` pending 
 
 Runs if `01-ticket` exists but `03-dev-plan` doesn't. Also runs if `03-dev-plan` exists, `plan_review_rounds` is `0`, and `03-plan-approved` doesn't (a trail from before auto-approval existed): write only the auto-approval record.
 
+**pr-plan check (first, before this step writes anything):** whenever this step will draft or revise a plan, run `find_skill_dir pr-plan` (the function from Configuration) and set `PR_PLAN_DIR` to its output. If it prints nothing, or `$PR_PLAN_DIR/scripts/scope_facts.py` is missing, stop before the clarification gate and before any POST, and tell the user: "pr-lifecycle 2.21+ drafts plans with the `pr-plan` skill, which isn't installed. Install it next to pr-lifecycle with `pnpx skills install https://github.com/Workiva/agent-skills/tree/master/skills/devex/local-development/pr-plan` (or install the whole `skills/devex/local-development` folder), then re-run." There is no fallback to an inline template; never write `03-dev-plan` yourself.
+
 ### Clarification gate
 
 Before writing any plan, assess whether the ticket contains enough *external* information for a correct implementation. External information means facts that cannot be discovered by reading the codebase: table schemas and column mappings for data migrations, API contracts or request/response shapes for external service integrations, field-level details about a data source being replaced, or behavioral specs that are genuinely ambiguous. Do **not** flag:
@@ -469,42 +471,15 @@ Tell the user exactly what's needed and stop — do not proceed to plan writing.
 
 **Resume after ticket update:** if `03-clarification-needed` already exists (a prior run flagged it), re-fetch the current ticket from Jira and re-assess. If the gate now passes, proceed to plan writing (leave `03-clarification-needed` in place as a record — it documents what was clarified). If still insufficient, overwrite the stage with remaining questions and stop again.
 
-### Value gate
+### Plan (delegated to `pr-plan`)
 
-Before writing any plan, answer one mandatory question: **does this capability already exist in the codebase?** Search for existing implementations — grep for function names, check adjacent files, look at recent commits touching related areas. Document the answer in a `## Value gate` section at the top of `03-dev-plan`:
+The `pr-plan` skill owns the value gate, drafting, the plan format, the scope facts and the format lint. This step keeps the clarification gate, design review, review rounds and approval, and is the only writer of the `03-dev-plan` stage: pr-plan writes a local file and never POSTs.
 
-```markdown
-## Value gate
-{Does this capability exist? Where? What gap does this PR fill that isn't already covered?}
-```
+Draft: invoke `pr-plan` through your tool's skill mechanism (`/pr-plan` in Claude Code) as `pr-plan draft base={default_branch}`, adding `planner_model={agent_models.planner}` when that key is set. pr-plan runs the value gate (if the capability already exists it stops and says so: stop too), then either documents a plan already worked out in this conversation or runs the planner role (a fresh sub-agent with no session history). It ends with `Plan file: <path>`. Before POSTing, confirm the scope-facts table is the script's own output, in one Bash call that defines `find_skill_dir` (the function from Configuration) first: `python3 "$(find_skill_dir pr-plan)/scripts/scope_facts.py" --plan "<path>" --base {default_branch} --check`. Exit 0: POST that file's content, unchanged, as `03-dev-plan`. Exit 1 (the table was hand-written or edited): POST nothing, re-run pr-plan's Step 3 and Step 4 on the file once, and check again; a second mismatch: POST nothing, relay the message and stop. Exit 2: treat as a pr-plan error (below).
 
-If the capability already exists and this PR would duplicate it, stop and tell the user — don't write a plan for something the codebase already does.
+If pr-plan stops with an error (lint violations it couldn't fix, a bad scope-facts input), POST nothing, relay its message to the user and stop.
 
-### Plan
-
-Once the value gate passes, write the implementation plan. Two cases:
-
-- **Plan already exists in conversation** (e.g. from a plan-mode session or prior design discussion): document it as understood — the current session captures what was already decided. Do not reinvent or second-guess it here; that's what the agentic review rounds are for.
-- **No plan has been discussed yet**: run the **planner** role (a fresh sub-agent; model from `agent_models.planner`, a strong reasoning model by default if you set one) and pass it the full ticket content, the codebase context most relevant to the ticket (key files, recent related commits), and the value gate result. Instruct it to draft an implementation plan covering approach, files to change, key decisions, out-of-scope items, and test plan. The planner must have no access to this session's conversation history — it drafts from the ticket and code only. Incorporate its output as the plan content. The design review gate (below) is then where the engineer reads and refines the planner-drafted plan before agentic critique begins. (No sub-agent facility: do this pass yourself sequentially, reading only the ticket, code and value gate result, not the earlier discussion.)
-
-POST `03-dev-plan`:
-
-```markdown
-# Implementation Plan: {JIRA-KEY or PR title}
-
-**Model:** {drafting model}
-**Reviewer role:** {two sentences per "Author attribution"}
-
-## Summary
-{One paragraph, ≤ 5 sentences, for a reviewer who hasn't read the ticket: the problem and its evidence, what this PR changes, and the main trade-off or caveat.}
-
-## Value gate
-## Approach
-## Files to change
-## Key decisions
-## Out of scope
-## Test plan
-```
+**Revising the plan** (review items 5 and 6 below, and any later human-requested change): never edit the stored plan from memory or from an old temp file. Fetch it first: `PLAN_TMP=$(mktemp -d) && get_artifact 03-dev-plan > "$PLAN_TMP/03-dev-plan.md"` (if that is empty or not a plan, e.g. an error body, stop and tell the user), then invoke `pr-plan revise "$PLAN_TMP/03-dev-plan.md" base={default_branch}` with the findings to address, run the same `--check` (with `find_skill_dir` defined in that call) on the file it prints, and POST it as `03-dev-plan` only when the check exits 0. pr-plan keeps D-numbers stable and regenerates the scope facts. If it stops with errors, POST nothing and relay them. A legacy plan (no `## Review these first`) is converted to the new format by the revise.
 
 **If `plan_review_rounds` in config is `0` (default):** there is no design or approval gate to wait for. POST `03-plan-approved` as an auto-approval record (see the template below, `**Mode:** auto`), add the README rows for plan and approval, run **Last action (Step 3, auto-approval):** `python3 "$SKILL_DIR/refresh-cost.py" --refresh --repo {repo} --pr {pr} --ticket "{TICKET}"`, and fall through to Step 4 in this same invocation (the "advance through every satisfiable step" rule).
 
@@ -519,7 +494,7 @@ you'll be asked for any design input before agentic review rounds begin.
 
 Tell the user to review `03-dev-plan` and re-run when ready.
 
-**On re-run when `03-design-review` stub exists:** present a one-paragraph summary of the plan's approach and key design decisions. Ask the user (use your tool's question prompt if it has one, otherwise a plain message): "Any design changes before agentic review begins?" with options:
+**On re-run when `03-design-review` stub exists:** present a one-paragraph summary of the plan's approach and list its `## Review these first` items (D-number, call, default). Ask the user (use your tool's question prompt if it has one, otherwise a plain message): "Any design changes before agentic review begins?" with options:
 - `Looks good — start review rounds`: overwrite `03-design-review` with a confirmation record and immediately proceed to the agentic review rounds below.
 - `I want to revise the plan first`: stop and tell the user to re-run after revising. On next invocation the stub still exists, so the design review gate fires again — they can keep iterating until they're satisfied, then select "Looks good."
 
@@ -533,13 +508,16 @@ Tell the user to review `03-dev-plan` and re-run when ready.
 
 **If `plan_review_rounds` > 0 and `03-design-review` shows confirmation:** proceed to agentic review rounds below. Each round uses two different roles, ideally on two different models (set via `agent_models`), to eliminate shared blind spots — the same model reviewing its own output is the worst case for confirmation bias. With one model available, the independence rule still applies: separate fresh contexts, no shared reasoning.
 
-1. Determine the current round number `{R}` by counting existing `03-plan-review-*` stages + 1. If `{R}` exceeds `plan_review_rounds` **and** the `03-plan-more-reviews-requested` marker is not active, all rounds are done — proceed to README update and the approval gate. The marker is active only if the stage exists **and** its content says `**Status:** requested` (`get_artifact 03-plan-more-reviews-requested | grep -q '^\*\*Status:\*\* requested'`); a marker saying `deleted` is ignored, since the service cannot delete stages and `list_stages` keeps returning it. While it is active the cap does not apply.
+1. Determine the current round number `{R}` by counting existing `03-plan-review-*` stages + 1. First read the latest review stage's `## Resolution`: if it holds `Drift stop: pending`, do not start a round; re-ask the drift-stop question (item 6) and stop. If it holds `Drift stop: simplify` or `continue` and no later review stage exists, round `{R}` runs even when `{R}` exceeds `plan_review_rounds` (a drift stop grants one extra round, so a simplified plan is always reviewed). Otherwise, if `{R}` exceeds `plan_review_rounds` **and** the `03-plan-more-reviews-requested` marker is not active, all rounds are done — proceed to README update and the approval gate. The marker is active only if the stage exists **and** its content says `**Status:** requested` (`get_artifact 03-plan-more-reviews-requested | grep -q '^\*\*Status:\*\* requested'`); a marker saying `deleted` is ignored, since the service cannot delete stages and `list_stages` keeps returning it. While it is active the cap does not apply.
 
-2. **Run the plan reviewer role** (a fresh sub-agent; model from `agent_models.plan_reviewer`) with the full content of `03-dev-plan` and instruct it to critique the plan across four angles. Prefer a different model from the planner's, so the critic doesn't share the author's blind spots. It must be started fresh (not a fork of this session) — no access to this session's conversation history avoids anchoring bias from the plan's authoring context. (No sub-agent facility: do it yourself in a fresh pass re-reading only `03-dev-plan`.) Collect the agent's structured findings (severity + area + one-line description each):
+2. **Run the plan reviewer role** (a fresh sub-agent; model from `agent_models.plan_reviewer`) with the full content of `03-dev-plan` and instruct it to critique the plan across five angles. Prefer a different model from the planner's, so the critic doesn't share the author's blind spots. It must be started fresh (not a fork of this session) — no access to this session's conversation history avoids anchoring bias from the plan's authoring context. (No sub-agent facility: do it yourself in a fresh pass re-reading only `03-dev-plan`.) Collect the agent's structured findings (severity + area + one-line description each):
    - **Missing edge cases:** inputs or states the plan doesn't account for (e.g. empty collections, concurrent callers, failure mid-migration)
    - **Underspecified interfaces:** places where "write a function to do X" leaves the contract (args, errors, return values, ownership) ambiguous enough that two engineers would implement it differently
    - **Risky assumptions:** things the plan treats as settled that could reasonably be wrong or change (external service behavior, schema guarantee, policy assumption)
    - **Test coverage gaps:** behavior the plan introduces that has no corresponding test plan entry
+   - **Buried decisions:** a call that needs a human (a contract or interface change, user-visible behavior, a deviation from the ticket, something hard to undo) that is missing from `## Review these first`, e.g. settled inside a `[REFERENCE]` section. MED when the buried call changes a contract or user-visible behavior, otherwise LOW. Same one-line findings format.
+
+   **Drift guard (the don't-re-raise rule applies to all five angles; the severity filter does not apply to Buried decisions):** give the critic the one-line `## Resolution` entries of earlier rounds and tell it not to re-raise resolved points, while still checking that each revision did not break something else. Flag as HIGH/MED/LOW only what an implementer would get wrong: failures, misbehavior, ambiguous contracts, untested new behavior. Optional hardening or nice-to-haves go under a separate `## Hardening` heading as `[HARDEN] {D-number, file or rule}: {finding}`. They never count as MED+ and are exempt from the LOW resolution rule. Also give the critic the `## Hardening` lists of earlier rounds and tell it not to re-list them; the approval gate shows each item once, however many rounds raised it. Run one verifier over the whole Hardening list with the question "would an implementer get any of these wrong, causing a failure, misbehavior, ambiguous contract or untested new behavior?"; promote each one it names to MED and send it through step 3 like any other MED, so it gets its own adversarial check. Hardening items are shown to the human at the approval gate.
 
 3. **Adversarially verify each HIGH and MED finding** by running the **adversarial verifier** role (a fresh sub-agent per finding; model from `agent_models.adversarial_verifier`, preferably different from the plan reviewer's). Alternating models between critic and verifier eliminates shared blind spots at each stage. Pass each verifier: the specific finding, the relevant plan section, and the question "Is this a real gap or a false positive? What evidence in the plan supports or refutes it?" Only findings that survive verification go into the review stage as confirmed. LOW findings skip verification and pass through directly (not worth the cost).
 
@@ -549,12 +527,16 @@ Tell the user to review `03-dev-plan` and re-run when ready.
    # Plan Review Round {R}
 
    **Model:** {critic model}
-   **Verifiers:** {verifier model} ×{count} | none — LOWs only
+   **Verifiers:** {verifier model} ×{count, including the Hardening batch verifier} | none — LOWs only
    **Reviewer role:** {two sentences: what this critic focuses on and ignores}
+   **Plan lines:** {`wc -l` of the plan this round reviewed}
 
    ## Findings
-   - [{SEVERITY}] {area or file}: {one-line finding}
+   - [{SEVERITY}] {D-number, file or rule}: {one-line finding}
    - …
+
+   ## Hardening
+   - [HARDEN] {D-number, file or rule}: {finding} (omit the section if none; promoted items move to Findings)
 
    ## Verification
    - [{SEVERITY}] {area}: {verifier result — confirmed / false positive, one line}
@@ -563,13 +545,13 @@ Tell the user to review `03-dev-plan` and re-run when ready.
    {Approved / Needs revision (MED+ findings)}
    ```
 
-   The `## Verification` section lists every HIGH and MED finding with its verifier's result. The orchestrator checking findings itself does not count as verification; if a verifier was not run, say so in the section and treat the round as unverified (it may not be used to reach `Approved`).
+   The `## Verification` section lists every HIGH and MED finding with its verifier's result, plus a `Hardening check:` line (`none promoted` or the promoted items; omit when there is no Hardening section). The orchestrator checking findings itself does not count as verification; if a verifier was not run, say so in the section and treat the round as unverified (it may not be used to reach `Approved`).
 
-   Keep findings tight — one line each, no prose paragraphs. Severity is `HIGH`, `MED`, or `LOW`. `Approved` means no MED+ findings (there may still be LOW findings). `Needs revision` means one or more MED or HIGH findings. If there's nothing to flag, say "No findings — plan is implementation-ready."
+   Keep findings tight — one line each, no prose paragraphs. Severity is `HIGH`, `MED`, or `LOW` (plus the separate `[HARDEN]` list). `Approved` means no MED+ findings (there may still be LOW findings). `Needs revision` means one or more MED or HIGH findings. If there's nothing to flag, say "No findings — plan is implementation-ready."
 
-5. **If verdict is `Approved` (no MED+ findings):** resolve every LOW finding before the gate: update `03-dev-plan` (POST it) and list each change in a `## Resolution` section on the review stage. A LOW may be skipped only with a one-line reason in `## Resolution` (e.g. out of scope, already covered); silently ignoring one is not allowed. Fixing LOWs does not trigger another round (they are low-risk). If the `03-plan-more-reviews-requested` marker is active (item 1), consume it by POSTing the same stage with `# More Review Rounds Requested` / `**Status:** deleted` / timestamp. Then stop the review cycle — an `Approved` round always ends it, including a human-requested extra round — and go to the README update and the human approval gate.
+5. **If verdict is `Approved` (no MED+ findings):** resolve every LOW finding before the gate: update `03-dev-plan` through "Revising the plan" above (fetch, `pr-plan revise`, POST) and list each change in a `## Resolution` section on the review stage. A LOW may be skipped only with a one-line reason in `## Resolution` (e.g. out of scope, already covered); silently ignoring one is not allowed. Fixing LOWs does not trigger another round (they are low-risk). If the `03-plan-more-reviews-requested` marker is active (item 1), consume it by POSTing the same stage with `# More Review Rounds Requested` / `**Status:** deleted` / timestamp. Then stop the review cycle — an `Approved` round always ends it, including a human-requested extra round — and go to the README update and the human approval gate.
 
-6. **If verdict is `Needs revision` (MED+ findings present):** revise `03-dev-plan` (POST overwrite) to address every MED+ finding **and every LOW finding from the same round** (a LOW may be skipped only with a one-line reason in `## Resolution`), then update `03-plan-review-{R}` with a `## Resolution` section before finaling it:
+6. **If verdict is `Needs revision` (MED+ findings present):** revise `03-dev-plan` through "Revising the plan" above (fetch, `pr-plan revise`, POST overwrite) to address every MED+ finding **and every LOW finding from the same round** (a LOW may be skipped only with a one-line reason in `## Resolution`), then update `03-plan-review-{R}` with a `## Resolution` section before finaling it:
 
    ```markdown
    ## Resolution
@@ -581,11 +563,13 @@ Tell the user to review `03-dev-plan` and re-run when ready.
 
    A `## Resolution` section never turns the round's verdict into `Approved`. Only a later round that returns no MED+ findings can.
 
-   Then go back to step 1 with R+1 — the next round critiques the *revised* plan, not the original. A round that resolves a MED+ finding always triggers another round, because the revision itself could introduce new issues. This continues until either a round produces no MED+ findings (early stop, item 5) or `plan_review_rounds` is exhausted (hard cap, unless the more-reviews marker is active, item 1).
+   **Drift check (after each revision, from round 3; starting at round 3 is a choice: a trend needs at least two revisions, and the check is cheap enough to skip earlier):** take `wc -l` of the freshly revised plan and the `**Plan lines:**` of the previous round's review stage (two revisions apart). Note whether this round's MED+ findings and the previous round's name the same D-number, file or rule (a plan section is too coarse a key: the test plan and approach sections collect MEDs by design). Skip any comparison where a stage has no `**Plan lines:**`. A round whose `## Resolution` holds a `Drift stop:` line is the new baseline: skip the check for the revision right after it, and compare only rounds after the stop, so a re-stop needs two further MED+ rounds, or growth over two further revisions, after it (a `continue` never re-stops on the data that caused the stop). If the plan grew by more than 25% over those two rounds (an initial threshold; revisit it with data from real trails), or two consecutive rounds found MED+ on the same key, stop the loop even though MED+ findings are open: this is the one exception to the gate precondition below. Run the check before the round's `## Resolution` POST and put `Drift stop: pending (plan lines {N})` (the revised plan's `wc -l`) in that same POST, so no crash window separates the Resolution from the stop. Then show the human the per-round summary and ask `simplify` or `continue`. On `simplify`, invoke `pr-plan revise` with the word `simplify` and the earlier `## Resolution` entries in the revise instructions (not as an argument); pr-plan prints `Removed:` lines. POST the stage with those lines as `Simplify removed:` (still `pending`) before POSTing the simplified plan; after the plan POST, replace `pending` with `Drift stop: simplify`, so a stored `simplify` always means the revision is done and the next critic is told the list so it does not re-raise the cuts as regressions. On `continue`, replace the line with `Drift stop: continue`. A stage still holding `pending` after a crash is re-asked (item 1), never treated as answered; if it also holds a `Simplify removed:` list, first compare the stored plan's `wc -l` with the `plan lines {N}` on the `pending` line: smaller means the simplified plan was already POSTed, so just set `Drift stop: simplify`; otherwise run the simplify again. Then run the next round either way. Never stop silently or skip rounds on your own; the human decides.
+
+   Then (unless the drift check stopped the loop and the human has not answered yet) go back to step 1 with R+1 — the next round critiques the *revised* plan, not the original. A round that resolves a MED+ finding always triggers another round, because the revision itself could introduce new issues. This continues until either a round produces no MED+ findings (early stop, item 5) or `plan_review_rounds` is exhausted (hard cap, unless the more-reviews marker is active, item 1).
 
 After all `plan_review_rounds` are exhausted (or a round is `Approved` with no MED+ findings — early stop): update the README stage (add a linked row for each `03-plan-review-*` stage). **Last action (plan review):** `python3 "$SKILL_DIR/refresh-cost.py" --refresh --repo {repo} --pr {pr} --ticket "{TICKET}"`.
 
-**Gate precondition (hard rule):** do not run the human approval gate unless the latest `03-plan-review-N` has verdict `Approved` (no MED+ findings, all verified) or `plan_review_rounds` is exhausted. If the latest round has MED+ findings, or its Resolution says another round is required, run the next round. The agent may not judge remaining findings "implementation-level" or "good enough" to skip rounds; only the human can, via the gate's `Approve` choice after the precondition holds.
+**Gate precondition (hard rule):** do not run the human approval gate unless the latest `03-plan-review-N` has verdict `Approved` (no MED+ findings, all verified) or `plan_review_rounds` is exhausted. Exhausted rounds never open the gate while that stage's `## Resolution` holds `Drift stop: pending`, or `simplify`/`continue` with no later review stage: the drift stop's extra round runs first (item 1). If the latest round has MED+ findings, or its Resolution says another round is required, run the next round, except when the drift check above has stopped the loop for the human. The agent may not judge remaining findings "implementation-level" or "good enough" to skip rounds; only the human can, via the gate's `Approve` choice after the precondition holds.
 
 **Human approval gate:** if `plan_review_rounds` > 0 and `03-plan-approved` does not yet exist, POST a stub, add its README row, then stop. **Last action (approval gate), before stopping:** `python3 "$SKILL_DIR/refresh-cost.py" --refresh --repo {repo} --pr {pr} --ticket "{TICKET}"`. The stub block:
 
@@ -598,7 +582,7 @@ via the service browser UI, then re-run `/pr-lifecycle` to approve or reject.
 
 Tell the user exactly which stages to review. Do not proceed to Step 4.
 
-**On re-run when stub exists:** this is the human review moment. Present a one-paragraph summary of the plan's approach, key decisions, and how many review rounds have completed. Ask the user (use your tool's question prompt if it has one, otherwise a plain message): "Approve this plan for implementation?" with three options:
+**On re-run when stub exists:** this is the human review moment. Present a one-paragraph summary of the plan's approach, its `## Review these first` items (D-number, call, default), and how many review rounds have completed, and any `## Hardening` items from the review stages. Ask the user (use your tool's question prompt if it has one, otherwise a plain message): "Approve this plan for implementation?" with three options:
 
 - **`Approve`** — overwrite `03-plan-approved` with the approval record and proceed to Step 4.
 - **`Run more review rounds`** — POST `03-plan-more-reviews-requested`:
@@ -637,17 +621,33 @@ Check whether implementation commits already exist: `MERGE_BASE=$(git merge-base
 - Full contents of `03-dev-plan` (fetched from service)
 - The PR title, Jira key, and branch name
 - The repo's agent instructions (`CLAUDE.md`, `AGENTS.md`, `.cursor/rules`, or equivalent) so the agent understands conventions, test commands, and constraints
-- Instruction to: read the plan carefully, explore the relevant code before writing anything, implement every file listed in `## Files to change`, follow the project's existing patterns (check adjacent files), run `make check` and `make test` (or the repo's own equivalent) and fix any failures, then commit with a conventional message referencing the Jira key (e.g. `feat: PROJ-123 add service auth primitives`)
+- Instruction to: read the plan carefully, explore the relevant code before writing anything, implement every file listed under the `Files to change` heading (`## Files to change`, with or without a tag such as `## [CHECK] Files to change`; legacy plans have no tag), follow the project's existing patterns (check adjacent files), run `make check` and `make test` (or the repo's own equivalent) and fix any failures, then commit with a conventional message referencing the Jira key (e.g. `feat: PROJ-123 add service auth primitives`)
 
 The implementer must **not** short-circuit: it reads the actual code before writing, runs tests before committing, and only commits when tests pass. It commits its own work — do not re-commit it from this skill. If it reports it could not implement cleanly (tests failing, ambiguous plan section, missing information), stop and surface the agent's specific blocker to the user rather than proceeding.
 
-Once the implementer commits (or implementation commits already existed), check the diff again to confirm non-empty. POST `04-implement`:
+Once the implementer commits (or implementation commits already existed), check the diff again to confirm non-empty.
+
+**Scope facts from the real diff.** Fetch the stored plan (never a temp file left from Step 3) and run pr-plan's script against it, in one Bash call. Shell state does not carry between calls, so that call must first set `BASE_URL`, `API_KEY`, `REPO`, `PR_NUMBER` and define `get_artifact` (the Setup helpers above):
+
+```bash
+find_skill_dir() { for b in .claude/skills .cursor/skills .agents/skills "$HOME/.claude/skills" "$HOME/.cursor/skills" "$HOME/.agents/skills"; do [ -d "$b/$1" ] && { echo "$b/$1"; return; }; done; }
+PLAN_TMP=$(mktemp -d) && get_artifact 03-dev-plan > "$PLAN_TMP/03-dev-plan.md" \
+  && { grep -q 'Files to change' "$PLAN_TMP/03-dev-plan.md" || { echo "error: fetching 03-dev-plan returned no plan" >&2; false; }; } \
+  && python3 "$(find_skill_dir pr-plan)/scripts/scope_facts.py" --base {default_branch} --compare "$PLAN_TMP/03-dev-plan.md"
+```
+
+Put its table, verbatim, under `## Scope facts` in `04-implement`. Its last row, `Changed since plan`, names the rows that differ from the plan's own table (`none` when they match; `n/a` for a legacy plan with no scope facts). **Fallback:** if the fetch fails, pr-plan isn't installed, or the script exits non-zero, write `## Scope facts` with one line, `scope facts unavailable: {the error line}`, and carry on. This never blocks Step 4.
+
+POST `04-implement`:
 
 ```markdown
 # Implementation — {JIRA-KEY or PR title}
 
 ## Changes
 {one bullet per file changed, from `git diff --stat {MERGE_BASE} HEAD`, with a one-line description of what changed and why}
+
+## Scope facts
+{scope_facts.py table, or `scope facts unavailable: {error line}`}
 
 ## Verification
 {what was run locally to confirm correctness — make check/test output, manual testing notes}

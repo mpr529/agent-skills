@@ -1,0 +1,27 @@
+{
+  "meta": {
+    "title": "Docs: add contributing guide",
+    "body": "Adds a short contributing guide. No code changes.",
+    "url": "https://github.com/acme/widgets/pull/102",
+    "number": 102,
+    "baseRefName": "main",
+    "headRefOid": "0123456789abcdef0123456789abcdef01234567",
+    "changedFiles": 1,
+    "isCrossRepository": false
+  },
+  "pr_diff": "diff --git a/docs/CONTRIBUTING.md b/docs/CONTRIBUTING.md\nnew file mode 100644\n--- /dev/null\n+++ b/docs/CONTRIBUTING.md\n@@ -0,0 +1,4 @@\n+# Contributing\n+\n+Open an issue before sending a large change.\n+Run the tests before you push.\n",
+  "files": [
+    {
+      "filename": "docs/CONTRIBUTING.md",
+      "status": "added",
+      "additions": 4,
+      "deletions": 0,
+      "changes": 4,
+      "patch": "@@ -0,0 +1,4 @@\n+# Contributing\n+\n+Open an issue before sending a large change.\n+Run the tests before you push."
+    }
+  ],
+  "issue_comments": [],
+  "review_comments": [],
+  "reviews": [],
+  "contents": {}
+}

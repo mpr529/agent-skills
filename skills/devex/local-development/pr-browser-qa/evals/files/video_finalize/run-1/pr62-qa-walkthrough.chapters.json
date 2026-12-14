@@ -1,0 +1,6 @@
+[
+  { "n": 1, "title": "Export CSV button on a report", "mocked": false, "status": "pass", "start": "0:06", "startMs": 6120, "endMs": 15040, "results": [{ "status": "pass", "observed": "\"Export CSV\" is in the report toolbar.", "atMs": 11800, "still": "01-pass-export-csv-button-on-a-report.png" }] },
+  { "n": 2, "title": "Export shows progress", "mocked": true, "status": "pass", "start": "0:15", "startMs": 15040, "endMs": 27310, "results": [{ "status": "pass", "observed": "Progress bar at 40%.", "atMs": 23900, "still": "02-pass-export-shows-progress.png" }] },
+  { "n": 3, "title": "Export already running", "mocked": true, "status": "pass", "start": "0:27", "startMs": 27310, "endMs": 38200, "results": [{ "status": "pass", "observed": "Inline: \"An export of this report is already running.\"", "atMs": 34500, "still": "03-pass-export-already-running.png" }] },
+  { "n": 4, "title": "Export completes", "mocked": true, "status": "pass", "start": "0:38", "startMs": 38200, "endMs": 46900, "results": [{ "status": "pass", "observed": "Toast: \"Export ready. Your download will start shortly.\"", "atMs": 44100, "still": "04-pass-export-completes.png" }] }
+]

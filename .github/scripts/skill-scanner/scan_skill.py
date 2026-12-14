@@ -8,7 +8,10 @@
 # Upstream: https://github.com/getsentry/skills/blob/main/skills/skill-scanner/scripts/scan_skill.py
 # Vendored at upstream commit: 24361e7958f9644d11f1de100654e3b04a509192 (2026-04-19)
 # To update: re-copy the upstream file, keeping this header intact.
-# Workiva fork: IGNORED_DIR_NAMES skips structural scans under eval fixtures.
+# Workiva fork: IGNORED_DIR_NAMES skips structural scans under eval fixtures;
+# scan_extra_files() content-scans files outside SKILL.md, references/ and
+# scripts/ (e.g. agents/, eval-viewer/, assets/); the multi-line shell=True
+# pattern catches keyword arguments split across lines.
 """
 Static analysis scanner for agent skills.
 
@@ -95,6 +98,7 @@ DANGEROUS_SCRIPT_PATTERNS: list[tuple[str, str, str]] = [
     (r"\beval\s*\(", "eval() usage", "high"),
     (r"\bexec\s*\(", "exec() usage", "high"),
     (r"(?i)subprocess.*shell\s*=\s*True", "Shell execution with shell=True", "high"),
+    (r"(?i)^\s*shell\s*=\s*True\b", "Shell execution with shell=True", "high"),
     (r"(?i)os\.(system|popen|exec[lv]p?e?)\s*\(", "OS command execution", "high"),
     (r"(?i)__import__\s*\(", "Dynamic import", "medium"),
     # File system manipulation
@@ -119,7 +123,13 @@ TRUSTED_DOMAINS = {
 
 # Directories excluded from structural scans (eval fixtures often contain
 # sample test files and package.json files that are not part of the skill).
-IGNORED_DIR_NAMES = {"evals"}
+# Files under these directories are not content-scanned either: a clean report
+# does not cover evals/ fixtures.
+IGNORED_DIR_NAMES = {"evals", "__pycache__", "node_modules"}
+
+SCRIPT_SUFFIXES = (".py", ".sh", ".js", ".ts")
+EXTRA_TEXT_SUFFIXES = {".md", ".txt"}
+EXTRA_CODE_SUFFIXES = {".py", ".sh", ".js", ".ts", ".mjs", ".cjs", ".html", ".htm"}
 
 
 def _is_ignored_path(skill_dir: Path, path: Path) -> bool:
@@ -346,7 +356,7 @@ def check_secrets(content: str, filepath: str) -> list[dict[str, Any]]:
     return findings
 
 
-def check_scripts(script_path: Path) -> list[dict[str, Any]]:
+def check_scripts(script_path: Path, location: str | None = None) -> list[dict[str, Any]]:
     """Analyze a script file for dangerous patterns."""
     findings: list[dict[str, Any]] = []
     try:
@@ -354,7 +364,7 @@ def check_scripts(script_path: Path) -> list[dict[str, Any]]:
     except OSError:
         return findings
 
-    relative = script_path.name
+    location = location or f"scripts/{script_path.name}"
     lines = content.split("\n")
 
     for line_num, line in enumerate(lines, 1):
@@ -363,7 +373,7 @@ def check_scripts(script_path: Path) -> list[dict[str, Any]]:
                 findings.append({
                     "type": "Dangerous Code Pattern",
                     "severity": severity,
-                    "location": f"scripts/{relative}:{line_num}",
+                    "location": f"{location}:{line_num}",
                     "description": description,
                     "evidence": line.strip()[:200],
                     "category": "Malicious Code",
@@ -545,6 +555,47 @@ def check_structural_attacks(skill_dir: Path, content: str, frontmatter: dict[st
     return findings
 
 
+def _covered_by_default_scan(skill_dir: Path, path: Path) -> bool:
+    relative = path.relative_to(skill_dir)
+    if relative.parts == ("SKILL.md",):
+        return True
+    if len(relative.parts) == 2 and relative.parts[0] == "references" and path.suffix == ".md":
+        return True
+    if len(relative.parts) == 2 and relative.parts[0] == "scripts" and path.suffix in SCRIPT_SUFFIXES:
+        return True
+    return False
+
+
+def scan_extra_files(skill_dir: Path) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Content-scan files that the upstream scan does not read.
+
+    Agent prompts (agents/*.md), bundled servers and pages (eval-viewer/,
+    assets/) and nested scripts ship with the skill and run or get read by
+    the agent, so they get the same checks as SKILL.md, references and scripts.
+    """
+    findings: list[dict[str, Any]] = []
+    urls: list[dict[str, Any]] = []
+    for path in sorted(_iter_scannable_paths(skill_dir)):
+        if not path.is_file() or path.is_symlink() or _covered_by_default_scan(skill_dir, path):
+            continue
+        suffix = path.suffix.lower()
+        if suffix not in EXTRA_TEXT_SUFFIXES and suffix not in EXTRA_CODE_SUFFIXES:
+            continue
+        try:
+            content = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        rel_path = path.relative_to(skill_dir).as_posix()
+        if suffix in EXTRA_TEXT_SUFFIXES:
+            findings.extend(check_prompt_injection(content, rel_path))
+        else:
+            findings.extend(check_scripts(path, rel_path))
+        findings.extend(check_obfuscation(content, rel_path))
+        findings.extend(check_secrets(content, rel_path))
+        urls.extend(extract_urls(content, rel_path))
+    return findings, urls
+
+
 def compute_description_body_overlap(frontmatter: dict[str, Any] | None, body: str) -> float:
     """Compute keyword overlap between description and body as a heuristic."""
     if not frontmatter or "description" not in frontmatter or frontmatter["description"] is None:
@@ -624,6 +675,11 @@ def scan_skill(skill_dir: Path) -> dict[str, Any]:
                 all_urls.extend(extract_urls(script_content, rel_path))
 
     all_findings.extend(script_findings)
+
+    # 7b. Everything else that ships with the skill (agents/, eval-viewer/, assets/, ...)
+    extra_findings, extra_urls = scan_extra_files(skill_dir)
+    all_findings.extend(extra_findings)
+    all_urls.extend(extra_urls)
 
     # 8. Structural attacks (symlinks, hooks, !command, test files, npm, image metadata)
     all_findings.extend(check_structural_attacks(skill_dir, content, frontmatter))
