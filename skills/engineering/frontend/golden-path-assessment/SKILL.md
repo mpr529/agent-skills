@@ -10,7 +10,7 @@ description: >-
   edit AGENTS.md.
 metadata:
   owner: FEDX
-  version: "0.2.0"
+  version: "1.1.0"
 ---
 
 # Golden Path Assessment

@@ -2,7 +2,7 @@
 
 All notable changes to the `golden-path-assessment` skill. Versions match `metadata.version` in `SKILL.md`.
 
-## 0.2.0 (2026-12-14)
+## 1.1.0 (2026-12-14)
 
 ### Changed
 
