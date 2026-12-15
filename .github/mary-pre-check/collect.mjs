@@ -13,6 +13,10 @@ import {
   MAX_PATCH_BYTES,
   MAX_TOTAL_PATCH_BYTES,
   REPO,
+  WORKER_ACTOR,
+  WORKER_RUN_NAME_RE,
+  WORKER_WORKFLOW_FILE,
+  WORKFLOW_PATH,
 } from "./lib/config.mjs";
 import { isCodeownersFile, isGateFile } from "./lib/gate-files.mjs";
 import { writeCollectOutputs } from "./lib/outputs.mjs";
@@ -28,6 +32,7 @@ const REQUIRED_SCRIPTS = [
   "verdict.mjs",
   "escape.mjs",
   "report.mjs",
+  "dispatch-worker.mjs",
   "bind-tree.mjs",
   "verify-tarballs.mjs",
   "check-sdk.mjs",
@@ -97,10 +102,10 @@ function diffProblem(files) {
   return null;
 }
 
-async function countCalls(github, { pr, branch, now, runId }) {
+async function countCalls(github, { pr, now, runId }) {
   const clock = typeof now === "function" ? now() : now;
   const day = clock.toISOString().slice(0, 10);
-  const listed = await github.listWorkflowRuns({ created: `>=${day}T00:00:00Z` });
+  const listed = await github.listWorkflowRuns({ created: `>=${day}T00:00:00Z`, workflow: WORKER_WORKFLOW_FILE });
   if (!listed?.complete || !Array.isArray(listed.runs)) return { error: "cap_unreadable" };
   let repoCount = 0;
   let prCount = 0;
@@ -114,18 +119,11 @@ async function countCalls(github, { pr, branch, now, runId }) {
     if (!called) continue;
     repoCount += 1;
     if (pr == null) continue;
-    if (run.event === "pull_request_target") {
-      const numbers = Array.isArray(run.pull_requests)
-        ? run.pull_requests.map((item) => item?.number).filter((number) => Number.isInteger(number))
-        : [];
-      // GitHub drops pull_requests once a PR closes; a PR's head branch never changes.
-      if (numbers.length > 0) {
-        if (numbers.includes(pr)) prCount += 1;
-      } else if (!branch || typeof run.head_branch !== "string") {
-        prUnreadable = true;
-      } else if (run.head_branch === branch) {
-        prCount += 1;
-      }
+    const named = WORKER_RUN_NAME_RE.exec(String(run.display_title ?? ""));
+    if (!named) {
+      prUnreadable = true;
+    } else if (named[1] === String(pr)) {
+      prCount += 1;
     }
   }
   if (pr != null && prUnreadable) return { error: "cap_unreadable" };
@@ -213,7 +211,6 @@ export async function evaluateCollect(input, deps) {
     try {
       const caps = await countCalls(deps.github, {
         pr: number,
-        branch: typeof pull.head?.ref === "string" ? pull.head.ref : "",
         now: deps.now ?? new Date(),
         runId: input.runId,
       });
@@ -288,6 +285,71 @@ export async function evaluateCollect(input, deps) {
   return fail("wrong_repo");
 }
 
+export async function evaluateDispatch(input, deps) {
+  const prNumber = String(input.prNumber ?? "");
+  const ctx = { prNumber, baseSha: sha(input.baseSha) ?? "", headSha: sha(input.headSha) ?? "" };
+  if (input.actor !== WORKER_ACTOR || input.ref !== `refs/heads/${BASE_BRANCH}`) return fail("dispatch_mismatch", ctx);
+  if (input.repository !== REPO) return fail("wrong_repo", ctx);
+  if (!ctx.baseSha || !ctx.headSha) return fail("invalid_sha", ctx);
+  if (!/^[0-9]+$/.test(String(input.entryRunId ?? ""))) return fail("dispatch_mismatch", ctx);
+  let entry;
+  try {
+    entry = await deps.github.getWorkflowRun(input.entryRunId);
+  } catch {
+    return fail("api_error", ctx);
+  }
+  if (
+    entry?.path !== WORKFLOW_PATH ||
+    entry.event !== input.entryEvent ||
+    entry.status === "completed" ||
+    entry.head_sha !== ctx.headSha
+  ) {
+    return fail("dispatch_mismatch", ctx);
+  }
+  const collectDeps = { ...deps, debounceMs: 0 };
+  let result;
+  if (input.entryEvent === "pull_request_target") {
+    if (!/^[1-9][0-9]*$/.test(prNumber)) return fail("invalid_pr", ctx);
+    let pull;
+    try {
+      pull = await deps.github.getPullPayload(Number(prNumber));
+    } catch {
+      return fail("api_error", ctx);
+    }
+    if (pull?.state !== "open") return fail("superseded", ctx);
+    result = await evaluateCollect(
+      { eventName: "pull_request_target", repository: input.repository, payload: { pull_request: pull }, sha: "", runId: input.runId, mode: input.mode },
+      collectDeps,
+    );
+  } else if (input.entryEvent === "push") {
+    if (prNumber !== "") return fail("dispatch_mismatch", ctx);
+    result = await evaluateCollect(
+      {
+        eventName: "push",
+        repository: input.repository,
+        payload: { ref: `refs/heads/${BASE_BRANCH}`, before: ctx.baseSha, after: ctx.headSha, forced: false },
+        sha: ctx.headSha,
+        runId: input.runId,
+        mode: input.mode,
+      },
+      collectDeps,
+    );
+  } else {
+    return fail("dispatch_mismatch", ctx);
+  }
+  if (!result.callMary) return result;
+  const gateFiles = input.gateFiles === "true";
+  if (
+    result.prNumber !== prNumber ||
+    result.baseSha !== ctx.baseSha ||
+    result.headSha !== ctx.headSha ||
+    (result.reason === "ready_gate_files") !== gateFiles
+  ) {
+    return fail("dispatch_mismatch", ctx);
+  }
+  return result;
+}
+
 function encodeCollectNotes(notes) {
   if (!Array.isArray(notes) || notes.length === 0) return "";
   const capped = [];
@@ -319,9 +381,35 @@ export function buildDeps({ github } = {}) {
   };
 }
 
+async function mainDispatch(repository) {
+  const { githubFetch } = await import("./lib/github.mjs");
+  const result = await evaluateDispatch(
+    {
+      actor: process.env.GITHUB_ACTOR ?? "",
+      ref: process.env.GITHUB_REF ?? "",
+      repository,
+      runId: process.env.GITHUB_RUN_ID ?? "",
+      mode: process.env.MARY_REVIEW_MODE ?? "",
+      entryRunId: process.env.MARY_ENTRY_RUN_ID ?? "",
+      entryEvent: process.env.MARY_ENTRY_EVENT ?? "",
+      prNumber: process.env.MARY_PR ?? "",
+      baseSha: process.env.MARY_BASE_SHA ?? "",
+      headSha: process.env.MARY_HEAD_SHA ?? "",
+      gateFiles: process.env.MARY_GATE_FILES ?? "",
+    },
+    buildDeps({ github: githubFetch({ token: process.env.GITHUB_TOKEN ?? "", repo: repository }) }),
+  );
+  writeCollectOutputs(toOutputs(result));
+  if (!result.callMary) process.exitCode = 1;
+}
+
 async function main() {
   const eventName = process.env.GITHUB_EVENT_NAME ?? "";
   const repository = process.env.GITHUB_REPOSITORY ?? "";
+  if (eventName === "workflow_dispatch") {
+    await mainDispatch(repository);
+    return;
+  }
   const eventPath = process.env.GITHUB_EVENT_PATH;
   if (!eventPath) {
     writeCollectOutputs(toOutputs(fail("api_error")));

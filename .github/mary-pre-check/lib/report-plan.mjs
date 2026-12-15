@@ -1,46 +1,37 @@
-import { CHECK_NAME } from "./config.mjs";
+import { CHECK_NAME, DETERMINATION_REASONS, GREEN_SEVERITIES, REPO, SEVERITIES, WORKFLOW_PATH } from "./config.mjs";
 import { describeReason } from "./reason-text.mjs";
 import { capSummary, escapeAnnotation, presentField, presentReason, presentTitle, wrapStopCommands } from "../escape.mjs";
 
-export function resolveMode(value) {
-  if (value === "shadow") return { mode: "shadow", known: true };
-  if (value === "enforce") return { mode: "enforce", known: true };
-  return { mode: "enforce", known: false };
+const JOB_DETAILS_RE = new RegExp(`^https://github\\.com/${REPO}/actions/runs/([0-9]+)/job/[0-9]+$`);
+
+export function determination(verdict) {
+  if (!verdict || verdict.withheld !== false) return { determined: false, maxSeverity: "" };
+  if (!DETERMINATION_REASONS.has(verdict.reason)) return { determined: false, maxSeverity: "" };
+  if (verdict.status !== "complete" || !SEVERITIES.includes(verdict.max_severity)) {
+    return { determined: false, maxSeverity: "" };
+  }
+  return { determined: true, maxSeverity: verdict.max_severity };
 }
 
-export function planReport({ mode, reason, outcome, draft = false, spoof = false, gateFilesChanged = false }) {
-  const resolved = resolveMode(mode);
-  const rawReason = resolved.known ? reason : "unknown_mode";
-  const effectiveReason = escapeAnnotation(rawReason, 64);
-  const failing = !resolved.known || spoof || outcome !== "pass" || (rawReason && rawReason !== "pass" && rawReason !== "ready" && rawReason !== "ready_gate_files");
-  if (draft && resolved.known && !spoof) {
-    return {
-      conclusion: "neutral",
-      title: "Draft: not reviewed",
-      exitCode: 0,
-      reason: "draft",
-      shadow: resolved.mode === "shadow",
-    };
-  }
-  if (resolved.mode === "shadow" && resolved.known) {
-    const title = failing ? `SHADOW: would FAIL (${effectiveReason})` : "SHADOW: would pass";
-    return {
-      conclusion: "neutral",
-      title: spoof ? `${title}; duplicate check` : title,
-      exitCode: 0,
-      reason: effectiveReason,
-      shadow: true,
-      gateFilesChanged,
-    };
-  }
-  const title = failing ? `FAIL (${effectiveReason})` : "pass";
+export function planReview({ mode, reason, determined = false, maxSeverity = "", spoof = false }) {
+  let effective = reason || "api_error";
+  if (mode !== "enforce") effective = "unknown_mode";
+  else if (spoof) effective = "spoofed_check";
+  else if (determined && effective === "pass" && !GREEN_SEVERITIES.has(maxSeverity)) effective = "severity_moderate";
+  const green = mode === "enforce" && !spoof && determined && effective === "pass" && GREEN_SEVERITIES.has(maxSeverity);
+  const safeReason = escapeAnnotation(effective, 64);
+  let title;
+  if (green) title = maxSeverity === "none" ? "Green: no findings" : `Green: max severity ${maxSeverity}`;
+  else if (effective === "draft") title = "Red: Draft: not reviewed";
+  else title = `Red (${safeReason})`;
   return {
-    conclusion: failing ? "failure" : "success",
-    title: spoof ? `${title}; duplicate check` : title,
-    exitCode: failing ? 1 : 0,
-    reason: effectiveReason,
-    shadow: false,
-    gateFilesChanged,
+    conclusion: green ? "success" : "failure",
+    exitCode: green ? 0 : 1,
+    green,
+    determined: determined === true && effective !== "unknown_mode" && effective !== "spoofed_check",
+    maxSeverity: determined ? maxSeverity : "",
+    title,
+    reason: safeReason,
   };
 }
 
@@ -52,15 +43,26 @@ export function releaseAnnotation(sha, shadow) {
   return `::error::${text}`;
 }
 
-export function summaryText({ plan, findings = [], statusReason = "", spoof = false, pushAlert = "", collectNotes = [] }) {
+export function summaryText({
+  plan,
+  findings = [],
+  statusReason = "",
+  reportUrl = "",
+  gateFilesChanged = false,
+  spoof = false,
+  pushAlert = "",
+  collectNotes = [],
+}) {
   const lines = [
     plan.title,
+    `${CHECK_NAME}: ${plan.green ? "green" : "red"}`,
+    `Mary's determination: ${plan.determined ? "made" : "not made"}`,
+    `Max severity: ${plan.determined ? escapeAnnotation(plan.maxSeverity, 16) : "not determined"}`,
     `Reason: ${escapeAnnotation(plan.reason, 64)}`,
     escapeAnnotation(describeReason(plan.reason), 300),
-    "Automated pre-check, not a security review.",
-    "The posted check is forgeable until a non-forgeable identity exists.",
+    reportUrl ? `Mary's report: ${reportUrl}` : "Mary's report: none. Mary was not called, or no worker run was started.",
   ];
-  if (plan.gateFilesChanged) lines.push("Gate files changed. Mary was still called.");
+  if (gateFilesChanged) lines.push("Gate files changed. Mary was still called.");
   for (const note of collectNotes ?? []) {
     if (typeof note === "string" && note !== "") {
       lines.push(presentField(escapeAnnotation(note, 200), 220));
@@ -70,15 +72,26 @@ export function summaryText({ plan, findings = [], statusReason = "", spoof = fa
   for (const finding of findings) {
     lines.push(`${presentTitle(finding.severity)}: ${presentTitle(finding.title)}`);
   }
-  if (spoof) lines.push("A same-name check run on this SHA was not posted by this job.");
+  if (spoof) lines.push(`Another check named ${CHECK_NAME} on this commit did not come from this workflow.`);
   if (pushAlert) lines.push(pushAlert);
-  return capSummary(lines.join("\n"));
+  lines.push("Automated pre-check, not a security review.");
+  return capSummary(lines.join("\n\n"));
 }
 
 export function logBlock(value) {
   return wrapStopCommands(value);
 }
 
-export function sameNameSpoofs(runs, { name = CHECK_NAME, ourId }) {
-  return (runs ?? []).filter((run) => run.name === name && String(run.id) !== String(ourId));
+export function sameNameChecks(runs, name = CHECK_NAME) {
+  return (runs ?? []).filter((run) => run?.name === name);
+}
+
+export function checkRunWorkflowRunId(check) {
+  if (check?.app?.slug !== "github-actions") return null;
+  const match = JOB_DETAILS_RE.exec(String(check.details_url ?? ""));
+  return match ? match[1] : null;
+}
+
+export function isTrustedReviewRun(run) {
+  return run?.path === WORKFLOW_PATH && (run.event === "pull_request_target" || run.event === "push");
 }

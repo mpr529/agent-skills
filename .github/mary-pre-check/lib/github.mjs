@@ -1,13 +1,30 @@
 const API = "https://api.github.com";
 
+function headers(token, extra = {}) {
+  return {
+    Authorization: `Bearer ${token}`,
+    Accept: "application/vnd.github+json",
+    "X-GitHub-Api-Version": "2022-11-28",
+    "User-Agent": "mary-pre-check",
+    ...extra,
+  };
+}
+
 async function request(url, token, fetchImpl) {
+  const response = await fetchImpl(url, { headers: headers(token) });
+  if (!response.ok) {
+    const failure = new Error(`github ${response.status}`);
+    failure.code = "api_error";
+    throw failure;
+  }
+  return response;
+}
+
+async function send(method, url, token, fetchImpl, payload) {
   const response = await fetchImpl(url, {
-    headers: {
-      Authorization: `Bearer ${token}`,
-      Accept: "application/vnd.github+json",
-      "X-GitHub-Api-Version": "2022-11-28",
-      "User-Agent": "mary-pre-check",
-    },
+    method,
+    headers: headers(token, { "Content-Type": "application/json" }),
+    body: payload === undefined ? undefined : JSON.stringify(payload),
   });
   if (!response.ok) {
     const failure = new Error(`github ${response.status}`);
@@ -51,6 +68,24 @@ export function githubFetch({ token, repo, fetchImpl = globalThis.fetch }) {
         body: body.body ?? "",
       };
     },
+    async getPullPayload(number) {
+      const response = await request(`${root}/pulls/${number}`, token, fetchImpl);
+      const body = await response.json();
+      return {
+        number: body.number,
+        state: body.state,
+        draft: body.draft === true,
+        user: { login: body.user?.login ?? "" },
+        title: body.title ?? "",
+        body: body.body ?? "",
+        base: { ref: body.base?.ref ?? "", sha: body.base?.sha ?? "" },
+        head: {
+          ref: body.head?.ref ?? "",
+          sha: body.head?.sha ?? "",
+          repo: { full_name: body.head?.repo?.full_name ?? "" },
+        },
+      };
+    },
     async listPullFiles(number) {
       const page = await paginate(`${root}/pulls/${number}/files?per_page=100`, token, fetchImpl);
       return { files: page.items, complete: page.complete };
@@ -79,8 +114,8 @@ export function githubFetch({ token, repo, fetchImpl = globalThis.fetch }) {
       const body = await response.json();
       return { sha: body.object?.sha ?? "" };
     },
-    async listWorkflowRuns({ created }) {
-      const url = `${root}/actions/workflows/mary-pre-check.yml/runs?created=${encodeURIComponent(created)}&per_page=100`;
+    async listWorkflowRuns({ created, workflow }) {
+      const url = `${root}/actions/workflows/${workflow}/runs?created=${encodeURIComponent(created)}&per_page=100`;
       const response = await request(url, token, fetchImpl);
       const body = await response.json();
       const runs = body.workflow_runs ?? [];
@@ -95,51 +130,37 @@ export function githubFetch({ token, repo, fetchImpl = globalThis.fetch }) {
     async getWorkflowRun(id) {
       const response = await request(`${root}/actions/runs/${id}`, token, fetchImpl);
       const body = await response.json();
-      return { id: body.id, path: body.path ?? "" };
+      return {
+        id: body.id,
+        path: body.path ?? "",
+        event: body.event ?? "",
+        status: body.status ?? "",
+        conclusion: body.conclusion ?? null,
+        head_branch: body.head_branch ?? "",
+        head_sha: body.head_sha ?? "",
+        actor: body.actor?.login ?? "",
+        triggering_actor: body.triggering_actor?.login ?? "",
+        html_url: body.html_url ?? "",
+      };
     },
-    async listCheckRuns(sha) {
-      const response = await request(`${root}/commits/${sha}/check-runs?per_page=100`, token, fetchImpl);
+    async dispatchWorkflow(workflow, { ref, inputs }) {
+      const response = await send("POST", `${root}/actions/workflows/${workflow}/dispatches`, token, fetchImpl, {
+        ref,
+        inputs,
+        return_run_details: true,
+      });
+      const body = await response.json();
+      return { runId: body.workflow_run_id ?? null, htmlUrl: body.html_url ?? "" };
+    },
+    async cancelRun(id) {
+      await send("POST", `${root}/actions/runs/${id}/cancel`, token, fetchImpl);
+    },
+    async listCheckRuns(sha, name) {
+      const filter = name ? `&check_name=${encodeURIComponent(name)}&filter=all` : "";
+      const response = await request(`${root}/commits/${sha}/check-runs?per_page=100${filter}`, token, fetchImpl);
       const body = await response.json();
       const runs = body.check_runs ?? [];
       return { check_runs: runs, complete: runs.length === body.total_count };
-    },
-    async createCheckRun(payload) {
-      const response = await fetchImpl(`${root}/check-runs`, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          Accept: "application/vnd.github+json",
-          "X-GitHub-Api-Version": "2022-11-28",
-          "User-Agent": "mary-pre-check",
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(payload),
-      });
-      if (!response.ok) {
-        const failure = new Error(`github ${response.status}`);
-        failure.code = "api_error";
-        throw failure;
-      }
-      return response.json();
-    },
-    async updateCheckRun(id, payload) {
-      const response = await fetchImpl(`${root}/check-runs/${id}`, {
-        method: "PATCH",
-        headers: {
-          Authorization: `Bearer ${token}`,
-          Accept: "application/vnd.github+json",
-          "X-GitHub-Api-Version": "2022-11-28",
-          "User-Agent": "mary-pre-check",
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify(payload),
-      });
-      if (!response.ok) {
-        const failure = new Error(`github ${response.status}`);
-        failure.code = "api_error";
-        throw failure;
-      }
-      return response.json();
     },
     async listPushRuns(sha) {
       const url = `${root}/actions/workflows/mary-pre-check.yml/runs?event=push&head_sha=${sha}&per_page=100`;

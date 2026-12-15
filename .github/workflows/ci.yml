@@ -20,7 +20,7 @@ jobs:
     uses: ./.github/workflows/validate.yaml
 
   mary-release-guard:
-    name: Mary pre-check release block
+    name: Release verdict guard
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
     runs-on: small-al2023
     timeout-minutes: 10

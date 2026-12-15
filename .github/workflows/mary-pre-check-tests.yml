@@ -1,4 +1,4 @@
-name: Mary pre-check tests
+name: Gate script tests
 
 on:
   pull_request:
@@ -22,5 +22,5 @@ jobs:
         with:
           node-version: 24
 
-      - name: Run mary-pre-check tests
+      - name: Run gate script tests
         run: node --test '.github/mary-pre-check/test/**/*.mjs'

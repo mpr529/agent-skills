@@ -10,7 +10,7 @@ import { MAX_CALLS_PER_PR_PER_UTC_DAY, MAX_CALLS_PER_REPO_PER_UTC_DAY } from "..
 import { integrityManifest } from "../lib/lockfile.mjs";
 import { evaluateRelease, failureExit, releaseExit } from "../release-block.mjs";
 import { selectTrustedRun } from "../lib/release-rules.mjs";
-import { sameNameSpoofs } from "../lib/report-plan.mjs";
+import { checkRunWorkflowRunId, isTrustedReviewRun, sameNameChecks } from "../lib/report-plan.mjs";
 import { scanTarArchive } from "../lib/credential-scan.mjs";
 import { extractTar, packFiles } from "../lib/tar.mjs";
 import { checkTarballDir } from "../verify-tarballs.mjs";
@@ -38,15 +38,21 @@ describe("R2", () => {
     assert.throws(() => checkTarballDir(dir, lock), /missing/);
   });
 
-  it("duplicate and spoofed checks are found on re-list", () => {
+  it("same-name checks are traced to the Actions run that owns them", () => {
+    const actions = { slug: "github-actions" };
     const runs = [
-      { id: 10, name: "Mary pre-check (automated, not a security review)", external_id: "999" },
-      { id: 11, name: "Mary pre-check (automated, not a security review)", external_id: "1" },
-      { id: 12, name: "CI", external_id: "1" },
+      { id: 10, name: "Mary Infosec Review", app: actions, details_url: "https://github.com/Workiva/agent-skills/actions/runs/999/job/5" },
+      { id: 11, name: "Mary Infosec Review", app: { slug: "someone-else" }, details_url: "https://github.com/Workiva/agent-skills/actions/runs/1/job/1" },
+      { id: 12, name: "Mary Infosec Review", app: actions, details_url: "https://github.com/Other/repo/actions/runs/3/job/1" },
+      { id: 13, name: "CI", app: actions, details_url: "https://github.com/Workiva/agent-skills/actions/runs/4/job/1" },
     ];
-    const spoofs = sameNameSpoofs(runs, { ourId: 11 });
-    assert.deepEqual(spoofs.map((run) => run.id), [10]);
-    assert.equal(spoofs[0].external_id, "999");
+    const named = sameNameChecks(runs);
+    assert.deepEqual(named.map((run) => run.id), [10, 11, 12]);
+    assert.deepEqual(named.map(checkRunWorkflowRunId), ["999", null, null]);
+    assert.equal(isTrustedReviewRun({ path: ".github/workflows/mary-pre-check.yml", event: "pull_request_target" }), true);
+    assert.equal(isTrustedReviewRun({ path: ".github/workflows/mary-pre-check.yml", event: "push" }), true);
+    assert.equal(isTrustedReviewRun({ path: ".github/workflows/mary-pre-check.yml", event: "pull_request" }), false);
+    assert.equal(isTrustedReviewRun({ path: ".github/workflows/other.yml", event: "pull_request_target" }), false);
   });
 
   it("release block fails closed for every untrusted run shape", async () => {
@@ -86,7 +92,7 @@ describe("R2", () => {
       sha: SHA,
       runs: [{ path: ".github/workflows/mary-pre-check.yml", event: "push", head_branch: "master", head_sha: SHA, status: "completed", created_at: "2", id: "9", conclusion: "success" }],
       readVerdict: async () => ({ outcome: "fail", head_sha: SHA }),
-      checkRuns: [{ name: "Mary pre-check (automated, not a security review)", conclusion: "success", external_id: "forged" }],
+      checkRuns: [{ name: "Mary Infosec Review", conclusion: "success", external_id: "forged" }],
     });
     assert.equal(forged.reason, "verdict_not_pass");
     assert.equal(releaseExit({ ok: false, mode: "shadow" }).exitCode, 0);
