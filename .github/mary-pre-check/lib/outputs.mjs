@@ -25,6 +25,7 @@ const REASONS = new Set([
   "superseded",
   "unknown_mode",
   "missing_scripts",
+  "dispatch_mismatch",
 ]);
 
 export function validateCollectOutputs(values) {

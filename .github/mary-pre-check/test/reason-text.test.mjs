@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 
-import { planReport, summaryText } from "../lib/report-plan.mjs";
+import { planReview, summaryText } from "../lib/report-plan.mjs";
 import { describeReason, REASON_TEXT } from "../lib/reason-text.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
@@ -31,23 +31,26 @@ function reasonCodes(source) {
 
 describe("reason descriptions", () => {
   it("puts a reviewer sentence under the reason code", () => {
-    const plan = planReport({ mode: "shadow", reason: "tripwire", outcome: "fail" });
+    const plan = planReview({ mode: "enforce", reason: "tripwire" });
     const summary = summaryText({ plan });
-    assert.match(summary, /SHADOW: would FAIL \(tripwire\)\nReason: tripwire\nThe diff, title, body/);
+    assert.match(summary, /^Red \(tripwire\)\n\n/);
+    assert.match(summary, /Reason: tripwire\n\nThe diff, title, body/);
     assert.match(summary, /Mary was not called\./);
     assert.match(summary, /Automated pre-check, not a security review\./);
   });
 
-  it("describes a pass and a high verdict", () => {
-    const pass = summaryText({ plan: planReport({ mode: "shadow", reason: "pass", outcome: "pass" }) });
-    assert.match(pass, /Reason: pass\nMary returned a verdict/);
-    const high = summaryText({ plan: planReport({ mode: "enforce", reason: "severity_high", outcome: "fail" }) });
-    assert.match(high, /Reason: severity_high\nMary reported a high finding/);
+  it("describes a pass, a moderate, and a high verdict", () => {
+    const pass = summaryText({ plan: planReview({ mode: "enforce", reason: "pass", determined: true, maxSeverity: "low" }) });
+    assert.match(pass, /Reason: pass\n\nMary returned a verdict/);
+    const moderate = summaryText({ plan: planReview({ mode: "enforce", reason: "pass", determined: true, maxSeverity: "moderate" }) });
+    assert.match(moderate, /Reason: severity_moderate\n\nMary reported a moderate finding/);
+    const high = summaryText({ plan: planReview({ mode: "enforce", reason: "severity_high", determined: true, maxSeverity: "high" }) });
+    assert.match(high, /Reason: severity_high\n\nMary reported a high finding/);
   });
 
   it("still describes a reason that has no entry", () => {
-    const plan = planReport({ mode: "shadow", reason: "brand_new", outcome: "fail" });
-    assert.match(summaryText({ plan }), /Reason: brand_new\nNo description is defined for this reason/);
+    const plan = planReview({ mode: "enforce", reason: "brand_new" });
+    assert.match(summaryText({ plan }), /Reason: brand_new\n\nNo description is defined for this reason/);
     assert.match(describeReason("brand_new"), /failed closed/);
   });
 
@@ -63,7 +66,7 @@ describe("reason descriptions", () => {
   });
 
   it("has a description for every reason the gate can report", () => {
-    const ternary = ["pass", "severity_critical", "severity_high", "ready", "ready_gate_files", "unknown_mode"];
+    const ternary = ["pass", "severity_critical", "severity_high", "severity_moderate", "spoofed_check", "ready", "ready_gate_files", "unknown_mode"];
     const missing = [];
     for (const code of ternary) {
       if (!REASON_TEXT[code]) missing.push(`ternary:${code}`);

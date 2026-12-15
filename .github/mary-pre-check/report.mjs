@@ -2,124 +2,116 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { CHECK_NAME, SPOOF_RELIST_MS } from "./lib/config.mjs";
-import { logBlock, planReport, releaseAnnotation, sameNameSpoofs, summaryText } from "./lib/report-plan.mjs";
+import { CHECK_NAME, DETERMINATION_REASONS, SPOOF_RELIST_MS } from "./lib/config.mjs";
+import {
+  checkRunWorkflowRunId,
+  determination,
+  isTrustedReviewRun,
+  logBlock,
+  planReview,
+  releaseAnnotation,
+  sameNameChecks,
+  summaryText,
+} from "./lib/report-plan.mjs";
 
-const HERE = path.dirname(fileURLToPath(import.meta.url));
+const SHA_RE = /^[0-9a-f]{40}$/;
 
-function failureReason(input) {
-  const needs = input.needs ?? {};
-  if (input.cancelled || needs.ask === "cancelled" || needs.collect === "cancelled") return "cancelled";
-  if (!input.verdict && needs.install === "failure") return "install_error";
-  if (!input.verdict && needs.callMary === true && needs.install === "skipped") return "unexpected_skip";
-  if (!input.verdict && needs.callMary === true && needs.ask === "skipped" && needs.install === "success") {
-    return "unexpected_skip";
+export function failureReason(input) {
+  if (input.cancelled) return "cancelled";
+  if (!input.callMary) return null;
+  const worker = input.worker;
+  if (!worker) return "dispatch_error";
+  if (worker.reason) return worker.reason;
+  if (input.verdict) return null;
+  if (worker.verify !== "success") return "worker_rejected";
+  if (worker.install === "failure") return "install_error";
+  if (worker.install !== "success") return "unexpected_skip";
+  if (worker.ask === "failure") return "cli_exit";
+  if (worker.ask === "cancelled") return "cancelled";
+  if (worker.ask !== "success") return "unexpected_skip";
+  return "missing_verdict";
+}
+
+async function listSpoofs(github, headSha, ownRunId) {
+  const listed = await github.listCheckRuns(headSha, CHECK_NAME);
+  if (!listed?.complete) return null;
+  const spoofs = [];
+  for (const check of sameNameChecks(listed.check_runs)) {
+    const runId = checkRunWorkflowRunId(check);
+    if (runId === null) {
+      spoofs.push(check);
+      continue;
+    }
+    if (runId === String(ownRunId)) continue;
+    const run = await github.getWorkflowRun(runId);
+    if (!isTrustedReviewRun(run)) spoofs.push(check);
   }
-  if (!input.verdict && needs.ask === "failure") return "cli_exit";
-  return null;
+  return spoofs;
+}
+
+export async function findSpoofs(github, headSha, ownRunId, { sleep, relistMs = SPOOF_RELIST_MS }) {
+  try {
+    const first = await listSpoofs(github, headSha, ownRunId);
+    if (first === null) return { error: "api_error" };
+    await sleep(relistMs);
+    const later = await listSpoofs(github, headSha, ownRunId);
+    if (later === null) return { error: "api_error" };
+    return { spoof: first.length > 0 || later.length > 0 };
+  } catch {
+    return { error: "api_error" };
+  }
 }
 
 export async function buildReport(input, deps) {
-  const mode = input.mode ?? "";
   const forced = failureReason(input);
-  let reason = forced ?? input.reason ?? "api_error";
-  let outcome = "fail";
-  let headSha = input.headSha ?? "";
+  let reason = forced ?? input.reason ?? "";
+  if (!forced && !input.verdict && (reason === "ready" || reason === "ready_gate_files")) reason = "api_error";
+  const headSha = input.headSha ?? "";
+  const worker = input.worker ?? null;
+  const verdict = forced ? null : input.verdict ?? null;
   let findings = [];
   let statusReason = "";
-  let maxSeverity = "";
   let gateFilesChanged = input.gateFilesChanged === true;
-  let draft = reason === "draft";
-  const collectNotes = Array.isArray(input.collectNotes) ? input.collectNotes : [];
-  if (input.verdict && !forced) {
-    outcome = input.verdict.outcome === "pass" ? "pass" : "fail";
-    reason = input.verdict.reason ?? reason;
-    headSha = input.verdict.head_sha || headSha;
-    findings = input.verdict.withheld ? [] : input.verdict.findings ?? [];
-    statusReason = input.verdict.withheld ? "" : input.verdict.status_reason ?? "";
-    maxSeverity = input.verdict.max_severity ?? "";
-    gateFilesChanged = input.verdict.gate_files_changed === true || gateFilesChanged;
-    draft = false;
+  let judged = { determined: false, maxSeverity: "" };
+  if (verdict) {
+    reason = typeof verdict.reason === "string" ? verdict.reason : "missing_verdict";
+    findings = verdict.withheld === false && Array.isArray(verdict.findings) ? verdict.findings : [];
+    statusReason = verdict.withheld === false ? verdict.status_reason ?? "" : "";
+    gateFilesChanged = verdict.gate_files_changed === true || gateFilesChanged;
+    judged = determination(verdict);
+    if (!judged.determined && DETERMINATION_REASONS.has(reason)) reason = "invalid_status";
   }
-  if (reason === "cancelled" || reason === "unexpected_skip" || reason === "install_error" || reason === "cli_exit") {
-    outcome = "fail";
+  let spoof = false;
+  if (SHA_RE.test(headSha) && deps.github) {
+    const found = await findSpoofs(deps.github, headSha, input.runId, { sleep: deps.sleep, relistMs: deps.relistMs });
+    if (found.error) {
+      reason = found.error;
+      judged = { determined: false, maxSeverity: "" };
+    } else {
+      spoof = found.spoof;
+    }
   }
-  const writeSummary = (plan, spoof) => {
-    if (!deps.summaryFile) return;
-    fs.appendFileSync(deps.summaryFile, `${summaryText({ plan, findings, statusReason, spoof, collectNotes })}\n`);
-  };
-  if (draft) {
-    const plan = planReport({ mode, reason: "draft", outcome: "fail", draft: true, spoof: false, gateFilesChanged });
-    writeSummary(plan, false);
-    return { exitCode: plan.exitCode, reason: "draft", posted: false };
+  const plan = planReview({ mode: input.mode, reason, determined: judged.determined, maxSeverity: judged.maxSeverity, spoof });
+  const blocking = verdict?.withheld === false && (verdict.max_severity === "high" || verdict.max_severity === "critical");
+  const releaseShadow = input.releaseMode !== "enforce";
+  let pushAlert = "";
+  if (input.eventName === "push" && blocking && SHA_RE.test(headSha)) {
+    deps.writeStdout(`${releaseAnnotation(headSha, releaseShadow)}\n`);
+    pushAlert = releaseShadow ? "Release of this commit would be blocked." : "Release of this commit is blocked.";
   }
-  if (!/^[0-9a-f]{40}$/.test(headSha)) {
-    const plan = planReport({ mode, reason, outcome: "fail", draft: false, spoof: false, gateFilesChanged });
-    writeSummary(plan, false);
-    return { exitCode: plan.exitCode, reason: plan.reason, posted: false };
-  }
-  const before = await deps.github.listCheckRuns(headSha);
-  if (!before.complete) return { exitCode: 1, reason: "api_error" };
-  const preExisting = sameNameSpoofs(before.check_runs, { ourId: "" });
-  const plan = planReport({
-    mode,
-    reason,
-    outcome,
-    draft,
-    spoof: preExisting.length > 0,
+  const summary = summaryText({
+    plan,
+    findings,
+    statusReason,
+    reportUrl: worker?.runUrl ?? "",
     gateFilesChanged,
+    spoof,
+    pushAlert,
+    collectNotes: Array.isArray(input.collectNotes) ? input.collectNotes : [],
   });
-  const summary = summaryText({ plan, findings, statusReason, spoof: preExisting.length > 0, collectNotes });
-  const created = await deps.github.createCheckRun({
-    name: CHECK_NAME,
-    head_sha: headSha,
-    status: "completed",
-    conclusion: plan.conclusion,
-    external_id: String(input.runId),
-    details_url: `https://github.com/Workiva/agent-skills/actions/runs/${input.runId}`,
-    output: { title: plan.title.slice(0, 255), summary },
-  });
-  await deps.sleep(0);
-  const immediate = await deps.github.listCheckRuns(headSha);
-  await deps.sleep(deps.relistMs ?? SPOOF_RELIST_MS);
-  const later = await deps.github.listCheckRuns(headSha);
-  if (!immediate.complete || !later.complete) return { exitCode: 1, reason: "api_error" };
-  const spoofs = [
-    ...sameNameSpoofs(immediate.check_runs, { ourId: created.id }),
-    ...sameNameSpoofs(later.check_runs, { ourId: created.id }),
-  ];
-  const spoof = preExisting.length > 0 || spoofs.length > 0;
-  const finalPlan = spoof
-    ? planReport({ mode, reason: "spoofed_check", outcome: "fail", draft: false, spoof: true, gateFilesChanged })
-    : plan;
-  if (spoof) {
-    const spoofSummary = summaryText({
-      plan: finalPlan,
-      findings,
-      statusReason,
-      spoof: true,
-      collectNotes,
-    });
-    await deps.github.updateCheckRun(created.id, {
-      conclusion: finalPlan.conclusion,
-      output: { title: finalPlan.title.slice(0, 255), summary: spoofSummary },
-    });
-  }
-  const shadow = finalPlan.shadow;
-  const blocking = maxSeverity === "high" || maxSeverity === "critical";
-  if (input.eventName === "push" && blocking && /^[0-9a-f]{40}$/.test(headSha)) {
-    deps.writeStdout(`${releaseAnnotation(headSha, shadow)}\n`);
-  }
-  const alert = input.eventName === "push" && blocking
-    ? (shadow ? "Release of this commit would be blocked." : "Release of this commit is blocked.")
-    : "";
-  if (deps.summaryFile) {
-    fs.appendFileSync(deps.summaryFile, `${summaryText({ plan: finalPlan, findings, statusReason, spoof, pushAlert: alert, collectNotes })}\n`);
-  }
-  if (statusReason || findings.length > 0 || collectNotes.length > 0) {
-    deps.writeStdout(`${logBlock(summaryText({ plan: finalPlan, findings, statusReason, spoof, collectNotes }))}\n`);
-  }
-  return { exitCode: finalPlan.exitCode, reason: finalPlan.reason, checkId: created.id, posted: true };
+  if (deps.summaryFile) fs.appendFileSync(deps.summaryFile, `${summary}\n`);
+  deps.writeStdout(`${logBlock(summary)}\n`);
+  return { exitCode: plan.exitCode, reason: plan.reason, green: plan.green, summary };
 }
 
 function parseCollectNotes(raw) {
@@ -132,27 +124,32 @@ function parseCollectNotes(raw) {
   }
 }
 
+function readJson(file) {
+  if (!file || !fs.existsSync(file)) return null;
+  try {
+    const parsed = JSON.parse(fs.readFileSync(file, "utf8"));
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
 async function main() {
-  const verdictPath = process.env.MARY_VERDICT_PATH ?? "";
-  let verdict = null;
-  if (verdictPath && fs.existsSync(verdictPath)) verdict = JSON.parse(fs.readFileSync(verdictPath, "utf8"));
   const { githubFetch } = await import("./lib/github.mjs");
   const result = await buildReport(
     {
-      mode: process.env.MARY_PRE_CHECK_MODE ?? "",
+      mode: process.env.MARY_REVIEW_MODE ?? "",
+      releaseMode: process.env.MARY_PRE_CHECK_MODE ?? "",
       reason: process.env.MARY_COLLECT_REASON ?? "",
-      headSha: process.env.MARY_HEAD_SHA ?? verdict?.head_sha ?? "",
+      headSha: process.env.MARY_HEAD_SHA ?? "",
       runId: process.env.GITHUB_RUN_ID ?? "",
       eventName: process.env.GITHUB_EVENT_NAME ?? "",
       cancelled: process.env.MARY_CANCELLED === "true",
+      callMary: process.env.MARY_CALL_MARY === "true",
       gateFilesChanged: process.env.MARY_GATE_FILES === "true",
       collectNotes: parseCollectNotes(process.env.MARY_COLLECT_NOTES ?? ""),
-      verdict,
-      needs: {
-        callMary: process.env.MARY_CALL_MARY === "true",
-        install: process.env.MARY_INSTALL_RESULT ?? "",
-        ask: process.env.MARY_ASK_RESULT ?? "",
-      },
+      worker: readJson(process.env.MARY_WORKER_OUT),
+      verdict: readJson(process.env.MARY_VERDICT_PATH),
     },
     {
       github: githubFetch({
