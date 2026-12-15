@@ -14,18 +14,17 @@ Classify the first prompt of a task once, pick the model for that kind of work, 
 ## Steps
 
 1. Read `references/model-table.json`. Its `classes` list gives each work-type class ID with what it is for and not for. Its `fallback` names the class that takes everything else.
-2. Pick one class ID from that list, or `unclassified` when none fits. Write a one-sentence reason with no single quote in it. Never invent a class ID.
-3. Make one call. Pass the user's turn verbatim on stdin, never as an argument. Quote the heredoc delimiter, and pick one that appears on no line of the turn, such as `TURN_8f3a1c`.
+2. Pick one class ID from that list, or `unclassified` when none fits. Never invent a class ID.
+3. Write the user's turn verbatim to one temporary file (for example `/tmp/agent-router-turn.txt`) and a one-sentence reason to a second temporary file (for example `/tmp/agent-router-reason.txt`) using the file-write tool. Never put the turn or reason in a shell command, heredoc, or `--reason` argument.
+4. Make one call passing the class ID and both file paths, then delete both temporary files:
 
 ```bash
-(cd '<skill-dir>/scripts' && python3 -m router route --class '<class-id>' --reason '<why>') <<'<UNIQUE_DELIMITER>'
-<the user's turn, unchanged>
-<UNIQUE_DELIMITER>
+(cd '<skill-dir>/scripts' && python3 -m router route --class '<class-id>' --turn-file '<turn-file>' --reason-file '<reason-file>')
 ```
 
-`<skill-dir>` is this skill's directory. Single quotes keep spaces in the path intact, and a single quote inside the path is written `'\''`. The `cd` into `scripts` is required, because `python3 -m` puts the working directory first on `sys.path`, so a `router.py` at the root of the repo would otherwise run in place of this code. Single-quote every value. Double quotes would run `$(...)` and backticks. If no delimiter is safe, write the turn to a file with `mktemp` using the file-write tool, never `cat <<EOF`, pass it with `< "$f"` after the closing parenthesis, and delete the file after the call.
+`<skill-dir>` is this skill's directory. Single quotes keep spaces in paths intact, and a single quote inside a path is written `'\''`. The `cd` into `scripts` is required, because `python3 -m` puts the working directory first on `sys.path`, so a `router.py` at the root of the repo would otherwise run in place of this code. Single-quote every value; double quotes would run `$(...)` and backticks.
 
-4. Read the JSON the call prints. It holds `model`, `effort`, `fallback`, and `prompt`.
+5. Read the JSON the call prints. It holds `model`, `effort`, `fallback`, and `prompt`.
 - When `model` is a slug, start a subagent with `model` set to that slug, and give it the `prompt` value unchanged as its task. Check the subagent's task card for the model that ran, and tell the user in one line if it differs.
 - When `model` is `inherit`, carry on in this session with the `prompt` value unchanged.
 
@@ -33,7 +32,7 @@ Classify the first prompt of a task once, pick the model for that kind of work, 
 
 - Skip routing and carry on in this session without starting a subagent when the user opts out (for example `/no-route` or `no subagents`).
 - The call checks your class ID against the table. Trust its `work_class` and `model` over your pick.
-- The `prompt` field is the turn as it arrived. A heredoc ends the turn with one newline, and that newline is part of the value.
+- The `prompt` field is the turn byte for byte as read from `--turn-file`.
 - A `fallback` of `unknown_class` means the class ID was not in the table, so the call used `inherit`.
 - If the call exits non-zero, carry on in this session and tell the user in one line that routing failed.
 - Do not copy the table into your reply, and do not route a follow-up turn.

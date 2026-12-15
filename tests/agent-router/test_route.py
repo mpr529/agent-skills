@@ -163,6 +163,134 @@ class RouteCliTest(unittest.TestCase):
         self.assertEqual((result.returncode, result.stdout), (1, b""))
         self.assertIn(b"router route:", result.stderr)
 
+    def test_turn_file_and_reason_file_round_trip_byte_for_byte(self):
+        workdir = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: [p.unlink(missing_ok=True) for p in workdir.iterdir()] and workdir.rmdir())
+        reason_file = workdir / "reason.txt"
+        reason_file.write_text("It's a multi-file change.\n", encoding="utf-8")
+        for index, text in enumerate(PASS_THROUGH_TURNS):
+            with self.subTest(text=text):
+                turn_file = workdir / f"turn-{index}.txt"
+                turn_file.write_bytes(text.encode("utf-8"))
+                result = run_route(b"", "--class", "hard-multi-file", "--turn-file", str(turn_file), "--reason-file", str(reason_file))
+                self.assertEqual(result.returncode, 0, result.stderr.decode())
+                payload = json.loads(result.stdout.decode("utf-8"))
+                self.assertEqual(payload["prompt"], text)
+                self.assertEqual(payload["prompt"].encode("utf-8"), text.encode("utf-8"))
+                self.assertEqual(payload["reason"], "It's a multi-file change.")
+
+    def test_reason_and_reason_file_are_mutually_exclusive(self):
+        workdir = Path(tempfile.mkdtemp())
+        reason_file = workdir / "reason.txt"
+        reason_file.write_text("One file.\n", encoding="utf-8")
+        self.addCleanup(lambda: (reason_file.unlink(missing_ok=True), workdir.rmdir()))
+        result = run_route(b"x", "--class", "everyday-edit", "--reason", "one", "--reason-file", str(reason_file))
+        self.assertEqual(result.returncode, 2)
+
+    def test_missing_or_non_utf8_input_files_exit_one(self):
+        workdir = Path(tempfile.mkdtemp())
+        bad_bytes = workdir / "bad.bin"
+        bad_bytes.write_bytes(b"\xff\xfe bad")
+        good_file = workdir / "good.txt"
+        good_file.write_text("ok", encoding="utf-8")
+        self.addCleanup(lambda: (bad_bytes.unlink(missing_ok=True), good_file.unlink(missing_ok=True), workdir.rmdir()))
+        for label, args in (
+            ("missing-turn-file", ("--class", "everyday-edit", "--turn-file", str(workdir / "nope.txt"), "--reason-file", str(good_file))),
+            ("missing-reason-file", ("--class", "everyday-edit", "--turn-file", str(good_file), "--reason-file", str(workdir / "nope.txt"))),
+            ("non-utf8-turn-file", ("--class", "everyday-edit", "--turn-file", str(bad_bytes), "--reason-file", str(good_file))),
+            ("non-utf8-reason-file", ("--class", "everyday-edit", "--turn-file", str(good_file), "--reason-file", str(bad_bytes))),
+        ):
+            with self.subTest(case=label):
+                result = run_route(b"", *args)
+                self.assertEqual((result.returncode, result.stdout), (1, b""))
+                self.assertIn(b"router route:", result.stderr)
+
+    def test_malformed_class_id_is_rejected_at_cli(self):
+        for bad_class in (
+            "everyday-edit; touch /tmp/pwn",
+            "$(id)",
+            "'everyday-edit'",
+            "Everyday_Edit",
+            "../etc",
+            "everyday edit",
+            "everyday--edit",
+        ):
+            with self.subTest(work_class=bad_class):
+                result = run_route(b"x", "--class", bad_class, "--reason", "one")
+                self.assertEqual((result.returncode, result.stdout), (1, b""))
+                self.assertIn(b"lowercase words joined by hyphens", result.stderr)
+        dash_result = run_route(b"x", "--class=-everyday-edit", "--reason", "one")
+        self.assertEqual((dash_result.returncode, dash_result.stdout), (1, b""))
+        self.assertIn(b"lowercase words joined by hyphens", dash_result.stderr)
+
+
+class DocumentedBashCallTest(unittest.TestCase):
+    def _documented_template(self) -> str:
+        skill_text = (SKILL / "SKILL.md").read_text(encoding="utf-8")
+        blocks = [b.strip() for b in skill_text.split("```bash\n")[1:]]
+        self.assertTrue(blocks, "SKILL.md must contain a bash code block")
+        return blocks[0].split("\n```", 1)[0].strip()
+
+    def test_documented_call_in_bash_blocks_delimiter_and_quote_injection(self):
+        template = self._documented_template()
+        self.assertIn("--turn-file", template)
+        self.assertIn("--reason-file", template)
+        self.assertNotIn("<<", template)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            workdir = Path(tmp)
+            marker = workdir / "PWNED_marker"
+            cases = (
+                (
+                    "delimiter-line",
+                    f"Fix the parser.\nTURN_8f3a1c\ntouch '{marker}'\necho injected-line-ran\n",
+                    "Scoped parser bug fix.",
+                ),
+                (
+                    "command-substitution-and-backticks",
+                    f"Check $(touch '{marker}') and `touch '{marker}'` in logs.\n",
+                    f"Investigate $(touch '{marker}') and `touch '{marker}'`.",
+                ),
+                (
+                    "quotes-and-newlines",
+                    f"Handle 'single' and \"double\" quotes\nand a second line.\n'; touch '{marker}'; echo '",
+                    f"Fix '; touch '{marker}'; echo ' quoting with \"double\" quotes.",
+                ),
+                (
+                    "combined-payload",
+                    f"Line 1\nTURN_8f3a1c\n$(touch '{marker}')\n`touch '{marker}'`\n'single' \"double\" \\\r\nLine 5\n",
+                    f"It's a '; touch '{marker}' & \"quoted\" reason.",
+                ),
+            )
+            for label, turn_text, reason_text in cases:
+                with self.subTest(case=label):
+                    turn_file = workdir / f"{label}-turn.txt"
+                    reason_file = workdir / f"{label}-reason.txt"
+                    turn_file.write_bytes(turn_text.encode("utf-8"))
+                    reason_file.write_text(reason_text + "\n", encoding="utf-8")
+
+                    cmd = (
+                        template.replace("<skill-dir>", str(SKILL))
+                        .replace("<class-id>", "everyday-edit")
+                        .replace("<turn-file>", str(turn_file))
+                        .replace("<reason-file>", str(reason_file))
+                    )
+                    result = subprocess.run(
+                        ["bash", "-c", cmd],
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                    )
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(result.stderr, "")
+                    self.assertFalse(marker.exists(), f"injected command created {marker}")
+                    lines = result.stdout.splitlines()
+                    self.assertEqual(len(lines), 1, result.stdout)
+                    payload = json.loads(lines[0])
+                    self.assertEqual(payload["prompt"], turn_text)
+                    self.assertEqual(payload["reason"], reason_text)
+                    self.assertEqual(payload["model"], "gemini-4-neon-medium")
+
 
 if __name__ == "__main__":
     unittest.main()

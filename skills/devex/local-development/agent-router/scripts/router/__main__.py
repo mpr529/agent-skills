@@ -7,7 +7,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from . import check, load_table, route, score
-from ._table import TableError
+from ._table import TableError, _CLASS_ID
 from ._score import to_tsv
 from .decision import Dispatch, Proposal, RunMeta, Turn
 
@@ -28,14 +28,37 @@ def _dispatch_line(dispatch: Dispatch) -> str:
     return json.dumps(payload, sort_keys=True)
 
 
-def _route(args: argparse.Namespace) -> int:
+def _read_utf8_file(path: Path, label: str) -> str:
     try:
-        text = sys.stdin.buffer.read().decode("utf-8")
+        raw = path.read_bytes()
+    except OSError as exc:
+        raise ValueError(f"cannot read {label} {path}: {exc.strerror}") from exc
+    try:
+        return raw.decode("utf-8")
     except UnicodeDecodeError as exc:
-        print(f"router route: the turn on stdin is not UTF-8: {exc.reason}", file=sys.stderr)
+        raise ValueError(f"{label} {path} is not UTF-8: {exc.reason}") from exc
+
+
+def _route(args: argparse.Namespace) -> int:
+    if not _CLASS_ID.fullmatch(args.work_class):
+        print(
+            f"router route: --class {args.work_class!r} must be lowercase words joined by hyphens",
+            file=sys.stderr,
+        )
         return 1
     try:
-        dispatch = route(Turn(text), Proposal(args.work_class, args.reason), load_table(args.table))
+        if args.turn_file is not None:
+            text = _read_utf8_file(args.turn_file, "--turn-file")
+        else:
+            try:
+                text = sys.stdin.buffer.read().decode("utf-8")
+            except UnicodeDecodeError as exc:
+                raise ValueError(f"the turn on stdin is not UTF-8: {exc.reason}") from exc
+        if args.reason_file is not None:
+            reason = _read_utf8_file(args.reason_file, "--reason-file").rstrip("\r\n")
+        else:
+            reason = args.reason
+        dispatch = route(Turn(text), Proposal(args.work_class, reason), load_table(args.table))
     except (TableError, ValueError) as exc:
         print(f"router route: {exc}", file=sys.stderr)
         return 1
@@ -59,12 +82,15 @@ def _score(args: argparse.Namespace) -> int:
 
 
 def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="python3 -m router")
+    parser = argparse.ArgumentParser(prog="python3 -m router", allow_abbrev=False)
     commands = parser.add_subparsers(dest="command", required=True, metavar="{route,check,score}")
 
-    p = commands.add_parser("route", help="pick the model for one first prompt and forward the prompt unchanged")
+    p = commands.add_parser("route", help="pick the model for one first prompt and forward the prompt unchanged", allow_abbrev=False)
     p.add_argument("--class", dest="work_class", required=True, help="a class ID from the model table, or unclassified")
-    p.add_argument("--reason", required=True, help="one sentence on why the class fits")
+    reason_group = p.add_mutually_exclusive_group(required=True)
+    reason_group.add_argument("--reason", help="one sentence on why the class fits")
+    reason_group.add_argument("--reason-file", type=Path, help="file holding one sentence on why the class fits")
+    p.add_argument("--turn-file", type=Path, help="file holding the user's turn verbatim (defaults to stdin)")
     p.add_argument("--table", type=Path, default=TABLE, help="model table to read")
     p.set_defaults(run=_route)
 

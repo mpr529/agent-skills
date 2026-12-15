@@ -40,7 +40,7 @@ The committed table records the 2026-12-11 Cursor model picks and their fallback
 - `bulk-subagent`: `claude-haiku-5-5-thinking-xhigh`, fallback `claude-haiku-5-5-thinking-max`
 - `long-autonomous`: `claude-opus-5-5-max`
 
-Clearance: AI Enablement signed off on the `gemini-4` and `claude-5.5` families for Cursor on 2026-12-11. The approved AI tooling inventory does not list these families yet.
+Clearance: AI Enablement sign-off for the `gemini-4` and `claude-5.5` families on 2026-12-11 is unverified here (no linked record yet). The approved AI tooling inventory does not list these model versions yet.
 
 ## Command line
 
@@ -49,10 +49,10 @@ Run these from the skill's `scripts` directory.
 ```bash
 cd skills/devex/local-development/agent-router/scripts
 python3 -m router check
-printf '%s' "the user's first prompt" | python3 -m router route --class everyday-edit --reason 'One scoped rename.'
+python3 -m router route --class everyday-edit --turn-file /tmp/turn.txt --reason-file /tmp/reason.txt
 ```
 
-`route` reads the turn from stdin and nowhere else. It prints one JSON line with `work_class`, `model`, `effort`, `fallback`, `reason`, and `prompt`. It exits 1 when stdin is empty, when stdin is not UTF-8, or when the table fails to load.
+`route` reads the turn from `--turn-file` (or stdin when `--turn-file` is omitted) and the reason from `--reason-file` (or `--reason`). Passing both via files keeps untrusted prompt text and agent prose out of shell syntax. It validates `--class` as a lowercase kebab-case class ID, prints one JSON line with `work_class`, `model`, `effort`, `fallback`, `reason`, and `prompt`, and exits 1 when the turn is empty, an input is not UTF-8 or unreadable, `--class` is malformed, or the table fails to load.
 
 `check` reads `references/model-table.json` under `--root`, which defaults to this folder.
 

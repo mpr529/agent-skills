@@ -9,6 +9,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 SKILL_DIR = REPO / "skills" / "devex" / "local-development" / "agent-router"
 SKILL_MD = SKILL_DIR / "SKILL.md"
+README_MD = SKILL_DIR / "README.md"
 RULE_MDC = SKILL_DIR / "assets" / "agent-router.mdc"
 EVALS_JSON = SKILL_DIR / "evals" / "evals.json"
 
@@ -18,7 +19,7 @@ MAX_DESCRIPTION_CHARS = 1024
 REQUIRED_PATHS = ("references/model-table.json", "<skill-dir>/scripts")
 PATH_REF = re.compile(r"`((?:references|scripts|evals)/[\w./-]+?)/?`")
 KEY_LINE = re.compile(r"^([A-Za-z0-9_-]+):[ \t]*(.*)$")
-ROUTE_CALL = re.compile(r"\(cd '<skill-dir>/scripts' && python3 -m router route (?P<args>[^)]*)\) <<'(?P<delimiter>[^']+)'")
+ROUTE_CALL = re.compile(r"\(cd '<skill-dir>/scripts' && python3 -m router route (?P<args>[^)]*)\)")
 
 
 def split_frontmatter(text: str) -> tuple[dict[str, str], str]:
@@ -164,25 +165,31 @@ class RouteCallSafetyTest(unittest.TestCase):
     def test_the_call_cds_into_the_scripts_directory_in_a_subshell(self):
         self.assertIn("(cd '<skill-dir>/scripts' && python3 -m router route", self.text)
 
-    def test_class_and_reason_are_single_quoted(self):
+    def test_class_turn_file_and_reason_file_are_single_quoted(self):
         args = self.calls[0].group("args")
         self.assertRegex(args, r"--class '<class-id>'")
-        self.assertRegex(args, r"--reason '<why>'")
+        self.assertRegex(args, r"--turn-file '<turn-file>'")
+        self.assertRegex(args, r"--reason-file '<reason-file>'")
+        self.assertNotIn("--reason ", args)
         self.assertNotRegex(args, r'"')
 
-    def test_the_heredoc_delimiter_is_quoted_and_is_a_placeholder(self):
-        self.assertEqual(self.calls[0].group("delimiter"), "<UNIQUE_DELIMITER>")
-        self.assertIn("pick one that appears on no line of the turn", self.text)
+    def test_no_heredoc_or_example_delimiter_in_skill_rule_or_readme(self):
+        self.assertNotIn("<<", self.text)
+        rule_text = RULE_MDC.read_text(encoding="utf-8")
+        readme_text = README_MD.read_text(encoding="utf-8")
+        self.assertNotIn("<<", rule_text)
+        for label, content in (("SKILL.md", self.text), ("agent-router.mdc", rule_text), ("README.md", readme_text)):
+            with self.subTest(file=label):
+                self.assertNotIn("TURN_8f3a1c", content)
 
-    def test_the_turn_goes_on_stdin_and_no_turn_flag_exists(self):
-        self.assertNotIn("--turn", self.text)
+    def test_no_raw_turn_flag_exists(self):
+        self.assertNotIn("--turn ", self.text)
         self.assertNotIn("--proposal", self.text)
         self.assertNotIn("--playbook", self.text)
 
-    def test_the_mktemp_fallback_uses_the_file_write_tool_and_cleans_up(self):
-        self.assertIn("mktemp", self.text)
-        self.assertIn("never `cat <<EOF`", self.text)
-        self.assertIn("delete the file after the call", self.text)
+    def test_temp_files_use_file_write_tool_and_are_deleted(self):
+        self.assertIn("file-write tool", self.text)
+        self.assertIn("delete both temporary files", self.text)
 
 
 class ShellRejectsNearMissesTest(unittest.TestCase):

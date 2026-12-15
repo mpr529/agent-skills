@@ -147,7 +147,9 @@ class PublicSurfaceTest(unittest.TestCase):
     def test_route_help_has_no_turn_flag(self):
         result = subprocess.run([sys.executable, "-m", "router", "route", "--help"], cwd=SCRIPTS, capture_output=True, text=True, check=False)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertNotIn("--turn", result.stdout)
+        self.assertNotRegex(result.stdout, r"--turn(?:\s|,|$)")
+        self.assertIn("--turn-file", result.stdout)
+        self.assertIn("--reason-file", result.stdout)
         self.assertIn("--class", result.stdout)
 
     def test_imports_under_isolated_mode_with_stdlib_only(self):
