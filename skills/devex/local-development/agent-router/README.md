@@ -1,95 +1,54 @@
 # Agent router
 
-The agent router picks where a developer's first prompt goes. That can be a skill, a playbook, a subagent, a clarifying question, or no route at all. Deterministic guards read the user's turn first. The agent then proposes one ID from a closed catalog, and the router checks that proposal before anything runs. The agent never invents a route, and only a guard rule can grant unattended work.
+The agent router picks the model for a developer's first prompt. It classifies the kind of work in the prompt into one class from a model table, returns the model that class runs on, and forwards the prompt unchanged. It never picks a skill, a playbook, or a subagent type.
 
-## Install
+The model table is [references/model-table.json](references/model-table.json). It is one per-kind-of-work table: each class lists its candidate models in preference order, and each candidate carries its effort tier, its family, a clearance flag, and a snapshot date. The loader accepts only cleared candidates from approved families, and it refuses `auto` and any slug that does not end in its effort tier. A class the table does not know falls back to `inherit`, which keeps the current model.
 
-Install the skill with the rest of the skills its catalog routes to. The starter catalog in `references/catalog.yaml` names skills from this repository, so installing the whole `skills/devex/local-development` folder covers most of it:
-
-```sh
-pnpx skills install https://github.com/Workiva/agent-skills/tree/master/skills/devex/local-development
-```
-
-To install the router alone:
-
-```sh
-pnpx skills install https://github.com/Workiva/agent-skills/tree/master/skills/devex/local-development/agent-router
-```
-
-In Cursor, copy `assets/agent-router.mdc` to `.cursor/rules/agent-router.mdc` in your repository. Cursor does not load the skill reliably from its description alone, and the rule tells it to run the router before any other skill. The rule reads `.cursor/skills/agent-router/SKILL.md`. If you installed the skill somewhere else, such as `~/.cursor/skills/agent-router`, change that path in your copy of the rule.
-
-In Claude Code, the skill description is the trigger and the agent passes `--tool claude`. The proving eval ran in Cursor only, so Claude Code routing is supported by the code but has not been measured.
-
-The runtime needs Python 3.10 or newer and nothing outside the standard library. PyYAML is needed only to run `build`.
-
-## Make the catalog your team's
-
-The starter catalog is an example, not a policy. Each route the router can pick has to exist where it runs, or the agent will be told to start a skill it cannot find.
-
-1. In `references/catalog.yaml`, delete the routes for skills your team does not install, and add your own. The comment at the top of the file shows the shape of one route. Use `invocation: user-only` with a `command` for a skill that sets `disable-model-invocation`, so the router recommends it instead of starting it.
-2. In `references/guards.yaml`, add a slash rule (`S-<id>`) and a phrase rule (`P-<id>`) for each route you add, and delete the rules for routes you removed. The opt-out, quote-stripping, and mode rules work with any catalog. `allowed_routes` on `M-grant-imperative-auto-mode` lists the only routes that may run unattended. The starter list is `guided-review` and `monitor-ci`, because both are built to loop without a person.
-3. Rebuild and check from the skill's `scripts` directory:
-
-```sh
-cd <skill-dir>/scripts
-python3 -m router build
-python3 -m router check
-```
-
-`build` writes `references/catalog.json` and `references/routes.md`. `check` exits non-zero when either file drifts from a fresh build, or when two routes share so many words in their `intent` and `not_for` text that the agent would confuse them. That fail band starts at 0.25 word overlap. Reword the pair until `check` exits 0, and commit all four files together.
+Owners: `@ryanburgett-wk` and `@Workiva/ai-enablement`, per `.github/CODEOWNERS`.
 
 ## Python
 
-Put `scripts/` on the path and import the package. Callers use the four names in `router.__all__` and the types in `router.decision`. Modules named `_*.py` are internal, and `tests/agent-router/test_public_surface.py` fails if code outside the router package or its tests imports one.
+The runtime is Python 3.10 or newer, standard library only. Put `scripts/` on the path and import the package. The public surface is `router.__all__`: `check`, `load_table`, `route`, and `score`. Modules named `_*.py` are internal, and `tests/agent-router/test_public_surface.py` fails if code outside the router package or its tests imports one.
 
 ```python
-import json
 from pathlib import Path
 
-from router import build, check, route, score
-from router.decision import Proposal, RunMeta, Turn
+from router import check, load_table, route, score
+from router.decision import Proposal, Turn
 
 skill = Path("skills/devex/local-development/agent-router")
-catalog_json, routes_md = build(skill / "references/catalog.yaml", skill / "references/guards.yaml")
 problems = check(skill)
-with open(skill / "references/catalog.json", encoding="utf-8") as f:
-    catalog = json.load(f)
-dispatch = route(Turn("the user's turn, verbatim"), Proposal(route_id="project-intro", reason="new repo tour"), catalog, "cursor")
-row = score(events, catalog, RunMeta(run_id="run-1", tool="cursor"))
+table = load_table(skill / "references/model-table.json")
+dispatch = route(Turn("the user's first prompt"), Proposal("hard-multi-file", "Multi-package move."), table)
+print(dispatch.choice.model, dispatch.prompt)
 ```
 
-`route` returns a `Dispatch`. Its `decision.action` is one of `invoke`, `recommend`, `ask`, or `forward`. Only a guard can set `mode="unattended"`, and only with the `rule_id` of the guard rule that fired. `RouteDecision` checks this when it is constructed and raises `ValueError` otherwise. Only the guard evaluator constructs a `ModeGrant`, and `tests/agent-router/test_guards.py` fails if any other router module does.
+`route` returns a `Dispatch`. Its `choice` holds the class, the model, the effort, and a `fallback` value of `none` or `unknown_class`. Its `prompt` is the turn, byte for byte. `Turn` rejects an empty turn.
 
-`build` returns the text of `catalog.json` and `routes.md`. `check` returns one problem string per committed file that differs from a fresh build, then one per route pair in the collision fail band, so an empty list means the catalog is clean. `score` turns one eval run's event stream into a results row.
+`check` returns one problem string per way the committed table breaks its schema or clearance rules, so an empty list means the table is valid.
 
-Run metadata gets logged, and the user's text must not be. So `RunMeta` has no field for it. It also rejects an `extra` key that spells a prompt name in any case or separator style, such as `prompt`, `userText`, `user-message`, or `raw_prompt`. Any key that is not ASCII is rejected too, which rules out look-alike letters and zero-width characters. `extra` accepts a mapping or `(key, value)` pairs of strings and is stored as a sorted tuple of pairs, so `dict(meta.extra)` gives a mapping back.
+`score` turns one eval run's event stream into a results row. It reads the first completed `router route` tool call and takes the class and model it printed as the observation.
+
+`RunMeta` has no field for the user's text, and it rejects any `extra` key that spells a prompt name, such as `prompt`, `userText`, or `raw_prompt`.
 
 ## Command line
 
-Run these from the root of this repository.
+Run these from the skill's `scripts` directory.
 
 ```bash
-export PYTHONPATH=skills/devex/local-development/agent-router/scripts
-python3 -m router --help
-echo "the user's turn" | python3 -m router route --tool cursor --proposal project-intro --reason 'new repo tour'
-python3 -m router build
+cd skills/devex/local-development/agent-router/scripts
 python3 -m router check
-python3 -m router score --stream raw/run-1.jsonl --run-id run-1 --tool cursor
+printf '%s' "the user's first prompt" | python3 -m router route --class everyday-edit --reason 'One scoped rename.'
 ```
 
-`route` reads the turn from stdin unless you pass `--turn`. `build` and `check` default to this folder, and `--root` points them elsewhere. `route` and `score` read `references/catalog.json` unless you pass `--catalog`.
+`route` reads the turn from stdin and nowhere else. It prints one JSON line with `work_class`, `model`, `effort`, `fallback`, `reason`, and `prompt`. It exits 1 when stdin is empty, when stdin is not UTF-8, or when the table fails to load.
 
-`python3 -I` ignores `PYTHONPATH`. To check that the package needs nothing outside the standard library, add the path inside the interpreter instead:
-
-```bash
-python3 -I -c "import sys; sys.path.insert(0, 'skills/devex/local-development/agent-router/scripts'); import router"
-```
+`check` reads `references/model-table.json` under `--root`, which defaults to this folder.
 
 ## Checks
 
+From the repository root:
+
 ```bash
 python3 -m unittest discover -s tests/agent-router -v
-PYTHONPATH=skills/devex/local-development/agent-router/scripts python3 -m router check
 ```
-
-The tests find the scripts directory on their own. A few test classes cover the eval harness that stays in Workiva/PTAI, and they skip themselves here.

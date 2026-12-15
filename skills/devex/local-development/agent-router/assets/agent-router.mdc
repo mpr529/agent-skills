@@ -1,10 +1,8 @@
 ---
-description: Route the first prompt of a non-trivial task through agent-router before any other skill
+description: Pick the model for the first prompt of a non-trivial task through agent-router before any other skill or subagent
 alwaysApply: true
 ---
 
-Before starting a non-trivial engineering task, code walkthrough, PR or CI workflow, Jira, wiki, or MCP workflow, or playbook request, read `.cursor/skills/agent-router/SKILL.md` and run `router route` first, before reading any other skill or file.
+Before starting a non-trivial engineering task, code walkthrough, PR or CI workflow, Jira, wiki, or MCP workflow, or playbook request, read `.cursor/skills/agent-router/SKILL.md` and run `router route` on the first prompt before reading any other skill or file. Launch the work on the model it returns, and pass the prompt through unchanged.
 
-Also read `.cursor/skills/agent-router/SKILL.md` whenever the user mentions autonomous runs, autopilot, unattended execution, or mode and playbook workflows. That holds when they only ask about one, or tell you not to start one.
-
-Skip the router for simple factual questions, casual chat, and fully specified one-line edits.
+Skip the router when the user opts out (for example `/no-route` or `no subagents`), or for casual chat and fully specified one-line edits.
