@@ -21,14 +21,23 @@ export const SLUG = "mary_infosec";
 export const TEAM = "11975558";
 export const REPO = "Workiva/agent-skills";
 export const BASE_BRANCH = "master";
-export const CHECK_NAME = "Mary pre-check (automated, not a security review)";
+export const CHECK_NAME = "Mary Infosec Review";
 export const WORKFLOW_FILE = "mary-pre-check.yml";
 export const WORKFLOW_PATH = ".github/workflows/mary-pre-check.yml";
+export const WORKER_WORKFLOW_FILE = "mary-pre-check-worker.yml";
+export const WORKER_WORKFLOW_PATH = ".github/workflows/mary-pre-check-worker.yml";
+export const WORKER_ACTOR = "github-actions[bot]";
+export const WORKER_POLL_MS = 15_000;
+export const WORKER_TIMEOUT_MS = 80 * 60 * 1000;
+export const WORKER_RUN_NAME_RE = /^Mary worker pr=([0-9]+|none) head=[0-9a-f]{40} entry=[0-9]+$/;
 export const ARTIFACTORY_REGISTRY = "https://workivaeast.jfrog.io/workivaeast/api/npm/npm-prod/";
 
 export const SEVERITIES = ["none", "info", "low", "moderate", "high", "critical"];
 export const FINDING_SEVERITIES = ["info", "low", "moderate", "high", "critical"];
 export const PASS_SEVERITIES = new Set(["none", "info", "low", "moderate"]);
+// The PR check is stricter than the verdict outcome: moderate passes the release guard but is red here.
+export const GREEN_SEVERITIES = new Set(["none", "info", "low"]);
+export const DETERMINATION_REASONS = new Set(["pass", "severity_high", "severity_critical"]);
 export const TOP_KEYS = [
   "schema",
   "nonce",
@@ -43,4 +52,4 @@ export const TOP_KEYS = [
 ];
 export const FINDING_KEYS = ["id", "severity", "title"];
 
-export const COLLECT_OUTPUT_KEYS = ["call_mary", "reason", "pr_number", "base_sha", "head_sha"];
+export const COLLECT_OUTPUT_KEYS = ["call_mary", "reason", "pr_number", "base_sha", "head_sha", "collect_notes"];

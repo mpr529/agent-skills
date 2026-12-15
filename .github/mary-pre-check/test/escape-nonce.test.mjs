@@ -5,7 +5,7 @@ import { describe, it } from "node:test";
 
 import { askMary, claimNonce, createArgs, eventsArgs, generateNonce, resolveAgentSdkEntry } from "../ask-mary.mjs";
 import { capSummary, presentReason, presentTitle, wrapStopCommands } from "../escape.mjs";
-import { logBlock, summaryText, planReport } from "../lib/report-plan.mjs";
+import { logBlock, summaryText, planReview } from "../lib/report-plan.mjs";
 import { tempDir } from "./helpers.mjs";
 
 const payloads = [
@@ -45,7 +45,7 @@ describe("escaping", () => {
   });
 
   it("summary and check output stay inert and within 4 KB", () => {
-    const plan = planReport({ mode: "shadow", reason: "severity_high", outcome: "fail" });
+    const plan = planReview({ mode: "enforce", reason: "severity_high", determined: true, maxSeverity: "high" });
     const summary = summaryText({
       plan,
       findings: payloads.map((title) => ({ severity: "high", title })),

@@ -3,10 +3,15 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 
+import { readMode } from "../lib/release-rules.mjs";
+
 const root = path.resolve(import.meta.dirname, "../../..");
-const trusted = fs.readFileSync(path.join(root, ".github/workflows/mary-pre-check.yml"), "utf8");
+const entry = fs.readFileSync(path.join(root, ".github/workflows/mary-pre-check.yml"), "utf8");
+const worker = fs.readFileSync(path.join(root, ".github/workflows/mary-pre-check-worker.yml"), "utf8");
 const tests = fs.readFileSync(path.join(root, ".github/workflows/mary-pre-check-tests.yml"), "utf8");
 const ci = fs.readFileSync(path.join(root, ".github/workflows/ci.yml"), "utf8");
+const SECRET = "secrets.MARY_PRE_CHECK_CURSOR_API_KEY";
+const WORKER_GUARD = "github.event_name == 'workflow_dispatch' && github.actor == 'github-actions[bot]' && github.ref == 'refs/heads/master'";
 
 function runBlocks(yaml) {
   const lines = yaml.split("\n");
@@ -43,101 +48,154 @@ function runBlocks(yaml) {
   return blocks;
 }
 
+function jobNames(yaml) {
+  const jobs = yaml.slice(yaml.indexOf("\njobs:"));
+  return [...jobs.matchAll(/^ {2}([a-z][a-z0-9_-]*):\s*$/gm)].map((match) => match[1]);
+}
+
+function job(yaml, name) {
+  const start = yaml.indexOf(`\n  ${name}:`);
+  const rest = yaml.slice(start + 1);
+  const next = rest.search(/\n {2}[a-z]/);
+  return next === -1 ? yaml.slice(start) : yaml.slice(start, start + 1 + next);
+}
+
+function step(yaml, name) {
+  const start = yaml.indexOf(`- name: ${name}`);
+  assert.ok(start >= 0, name);
+  const rest = yaml.slice(start + 1);
+  const next = rest.search(/\n {6}- name: |\n {2}[a-z]/);
+  return yaml.slice(start, next === -1 ? undefined : start + 1 + next);
+}
+
+function count(text, needle) {
+  return text.split(needle).length - 1;
+}
+
 describe("static workflow checks", () => {
   it("ci.yml has no top-level id-token write and the release job permissions are exact", () => {
     const head = ci.slice(0, ci.indexOf("\njobs:"));
     assert.equal(head.includes("id-token:"), false);
-    const job = ci.slice(ci.indexOf("  mary-release-guard:"), ci.indexOf("  package:"));
-    assert.match(job, /permissions:\n\s+actions: read\n\s+contents: read\n/);
-    assert.equal(job.includes("id-token:"), false);
-    assert.equal(job.includes("check-runs"), false);
-    assert.equal(job.includes("checks:"), false);
+    const guard = ci.slice(ci.indexOf("  mary-release-guard:"), ci.indexOf("  package:"));
+    assert.match(guard, /permissions:\n\s+actions: read\n\s+contents: read\n/);
+    assert.equal(guard.includes("id-token:"), false);
+    assert.equal(guard.includes("check-runs"), false);
+    assert.equal(guard.includes("checks:"), false);
   });
 
-  it("report can check out a private repo, every job has runs-on, and ask is ubuntu-24.04", () => {
-    const report = trusted.slice(trusted.indexOf("  report:"));
-    assert.match(report, /permissions:\n\s+contents: read\n\s+checks: write\n/);
-    assert.equal(report.includes("id-token:"), false);
-    assert.equal(report.includes("gha-setup-credentials"), false);
-    assert.equal(report.includes("pnpm"), false);
-    assert.equal(report.includes("setup-node"), false);
-    assert.equal(report.includes("npm install"), false);
-    for (const job of ["collect", "install", "ask", "report"]) {
-      const start = trusted.indexOf(`\n  ${job}:`);
-      const next = trusted.slice(start + 1).search(/\n  [a-z]/);
-      const body = next === -1 ? trusted.slice(start) : trusted.slice(start, start + 1 + next);
-      assert.match(body, /runs-on:/, job);
+  it("no other pull request check reads as a Mary check", () => {
+    const checkNames = (yaml) => [...yaml.matchAll(/^(?:name|    name):\s*(.+)$/gm)].map((match) => match[1]);
+    for (const name of [...checkNames(ci), ...checkNames(tests)]) {
+      assert.equal(/mary|pre-check/i.test(name), false, name);
     }
-    const ask = trusted.slice(trusted.indexOf("  ask:"), trusted.indexOf("  report:"));
+    assert.match(ci, /^ {4}name: Release verdict guard$/m);
+    assert.match(tests, /^name: Gate script tests$/m);
+  });
+
+  it("the entry workflow is one job named Mary Infosec Review with no secrets or installs", () => {
+    assert.match(entry, /^name: Mary Infosec Review$/m);
+    assert.deepEqual(jobNames(entry), ["review"]);
+    const review = job(entry, "review");
+    assert.match(review, /\n {4}name: Mary Infosec Review\n/);
+    assert.match(review, /permissions:\n\s+contents: read\n\s+pull-requests: read\n\s+checks: read\n\s+actions: write\n/);
+    assert.match(review, /runs-on: small-al2023/);
+    for (const banned of ["id-token:", "checks: write", "gha-setup-credentials", "pnpm", "setup-node", "npm install", "secrets.", "environment:"]) {
+      assert.equal(entry.includes(banned), false, banned);
+    }
+    const triggers = entry.slice(entry.indexOf("\non:"), entry.indexOf("\npermissions:"));
+    assert.match(triggers, /pull_request_target:/);
+    assert.match(triggers, /push:/);
+    assert.equal(/\n {2}pull_request:/.test(triggers), false);
+    assert.equal(triggers.includes("workflow_dispatch"), false);
+  });
+
+  it("the entry workflow keeps the release mode in shadow and enforces the review", () => {
+    assert.equal(readMode(entry), "shadow");
+    assert.match(entry, /^ {2}MARY_REVIEW_MODE: enforce$/m);
+    const upload = step(entry, "Upload the verdict for the release guard");
+    assert.match(upload, /if: always\(\) && github\.event_name == 'push'/);
+    assert.match(upload, /name: mary-pre-check-verdict/);
+    assert.match(upload, /retention-days: 90/);
+  });
+
+  it("the worker runs only from a trusted dispatch and keeps the runner split", () => {
+    const triggers = worker.slice(worker.indexOf("\non:"), worker.indexOf("\npermissions:"));
+    assert.deepEqual([...triggers.matchAll(/^ {2}([a-z_]+):/gm)].map((match) => match[1]), ["workflow_dispatch"]);
+    assert.deepEqual(jobNames(worker), ["verify", "install", "ask"]);
+    for (const name of ["verify", "install", "ask"]) {
+      const body = job(worker, name);
+      assert.match(body, /runs-on:/, name);
+      assert.ok(body.includes(WORKER_GUARD), name);
+    }
+    const ask = job(worker, "ask");
     assert.match(ask, /runs-on: ubuntu-24\.04/);
     assert.match(ask, /environment: mary-pre-check/);
     assert.match(ask, /pull-requests: read/);
     assert.equal(ask.includes("id-token:"), false);
+    assert.match(job(worker, "install"), /runs-on: small-al2023/);
+    assert.match(job(worker, "verify"), /permissions:\n\s+contents: read\n\s+pull-requests: read\n\s+actions: read\n/);
+    assert.match(worker, /^run-name: Mary worker pr=\$\{\{ inputs\.pr_number \|\| 'none' \}\} head=\$\{\{ inputs\.head_sha \}\} entry=\$\{\{ inputs\.entry_run_id \}\}$/m);
   });
 
-  it("keeps event values out of run and script blocks", () => {
-    const forbidden = /\$\{\{\s*(github\.event\.|github\.head_ref|github\.event\.pull_request\.|steps\.|needs\.)/;
-    for (const block of [...runBlocks(trusted), ...runBlocks(ci.slice(ci.indexOf("  mary-release-guard:"), ci.indexOf("  package:")))]) {
+  it("keeps event values and dispatch inputs out of run and script blocks", () => {
+    const forbidden = /\$\{\{\s*(github\.event\.|github\.head_ref|inputs\.|steps\.|needs\.)/;
+    const guard = ci.slice(ci.indexOf("  mary-release-guard:"), ci.indexOf("  package:"));
+    for (const block of [...runBlocks(entry), ...runBlocks(worker), ...runBlocks(guard)]) {
       assert.equal(forbidden.test(block), false, block);
     }
   });
 
   it("collect outputs are the only GITHUB_OUTPUT writes", () => {
-    const allowed = new Set(["call_mary", "reason", "pr_number", "base_sha", "head_sha"]);
-    const files = [trusted, ...fs.readdirSync(path.resolve(import.meta.dirname, "..")).filter((name) => name.endsWith(".mjs")).map((name) => fs.readFileSync(path.resolve(import.meta.dirname, "..", name), "utf8"))];
-    const text = files.join("\n");
-    assert.equal(text.includes("GITHUB_ENV"), false);
-    for (const match of trusted.matchAll(/echo "([a-z_]+)=/g)) {
-      assert.ok(allowed.has(match[1]), match[1]);
+    const allowed = new Set(["call_mary", "reason", "pr_number", "base_sha", "head_sha", "collect_notes"]);
+    const dir = path.resolve(import.meta.dirname, "..");
+    const scripts = fs.readdirSync(dir).filter((name) => name.endsWith(".mjs")).map((name) => fs.readFileSync(path.join(dir, name), "utf8"));
+    assert.equal([entry, worker, ...scripts].join("\n").includes("GITHUB_ENV"), false);
+    for (const yaml of [entry, worker]) {
+      for (const match of yaml.matchAll(/echo "([a-z_]+)=/g)) {
+        assert.ok(allowed.has(match[1]), match[1]);
+      }
     }
   });
 
-  it("pins actions, skips caches, and keeps the secret on the Ask step", () => {
-    assert.equal(trusted.replaceAll("package-manager-cache: false", "").includes("cache:"), false);
-    assert.equal(trusted.includes("run-id:"), false);
-    assert.equal(trusted.includes("github-token:"), false);
-    assert.equal(trusted.includes("npx"), false);
-    assert.equal(trusted.includes("registry.npmjs.org"), false);
-    assert.equal(trusted.includes("pull_request:"), false);
-    assert.equal(trusted.includes("head.sha"), false);
-    assert.equal(trusted.includes("head.ref"), false);
-    assert.equal(trusted.includes("refs/pull"), false);
-    assert.equal(trusted.includes("--ignore-scripts"), true);
-    assert.equal(trusted.includes("cancel-in-progress: true"), false);
-    assert.match(trusted, /^permissions:\s*\{\}\s*$/m);
+  it("pins actions, skips caches, and keeps the secret on the worker's Ask step", () => {
+    for (const yaml of [entry, worker]) {
+      assert.equal(yaml.replaceAll("package-manager-cache: false", "").includes("cache:"), false);
+      for (const banned of ["run-id:", "github-token:", "npx", "registry.npmjs.org", "head.sha", "head.ref", "refs/pull", "cancel-in-progress: true"]) {
+        assert.equal(yaml.includes(banned), false, banned);
+      }
+      assert.match(yaml, /^permissions:\s*\{\}\s*$/m);
+      const uses = [...yaml.matchAll(/uses:\s*(\S+)/g)].map((match) => match[1]);
+      assert.ok(uses.length > 0);
+      for (const use of uses) assert.match(use.split("@")[1], /^[0-9a-f]{40}$/, use);
+    }
+    assert.equal(worker.includes("--ignore-scripts"), true);
     assert.match(tests, /^permissions:\s*\{\}\s*$/m);
     assert.equal(tests.includes("id-token:"), false);
     assert.equal(tests.includes("secrets."), false);
     assert.match(tests, /run: node --test '\.github\/mary-pre-check\/test\/\*\*\/\*\.mjs'/);
     assert.equal(tests.includes("node --test .github/mary-pre-check/"), false);
-    const uses = [...trusted.matchAll(/uses:\s*(\S+)/g)].map((match) => match[1]);
-    assert.ok(uses.length > 0);
-    for (const use of uses) {
-      const pin = use.split("@")[1];
-      assert.match(pin, /^[0-9a-f]{40}$/, use);
-    }
-    const ask = trusted.slice(trusted.indexOf("  ask:"), trusted.indexOf("  report:"));
-    const secret = "secrets.MARY_PRE_CHECK_CURSOR_API_KEY";
-    assert.equal(trusted.split(secret).length - 1, 1);
-    assert.equal(ask.includes(secret), true);
-    const askStep = ask.slice(ask.indexOf("- name: Ask Mary"), ask.indexOf("- name: Validate the verdict"));
-    assert.equal(askStep.includes(secret), true);
-    assert.match(ask, /github\.event\.pull_request\.head\.repo\.full_name == github\.repository/);
-    const install = trusted.slice(trusted.indexOf("  install:"), trusted.indexOf("  ask:"));
-    assert.match(install, /github\.event\.pull_request\.head\.repo\.full_name == github\.repository/);
-    assert.equal(install.includes(secret), false);
+
+    assert.equal(count(entry, SECRET) + count(worker, SECRET), 1);
+    const ask = job(worker, "ask");
+    assert.equal(step(ask, "Ask Mary").includes(SECRET), true);
+    assert.equal(job(worker, "install").includes(SECRET), false);
+    assert.equal(job(worker, "verify").includes(SECRET), false);
     assert.ok(ask.indexOf("read-trusted-manifest.mjs") < ask.indexOf("download-artifact@"));
-    assert.match(ask, /retention-days: \$\{\{ github\.event_name == 'push' && 90 \|\| 14 \}\}/);
+    assert.match(ask, /retention-days: \$\{\{ inputs\.event_name == 'push' && 90 \|\| 14 \}\}/);
   });
 
   it("checks out only the trusted sha without credentials", () => {
-    const checkouts = [...trusted.matchAll(/uses: actions\/checkout@([0-9a-f]{40})[\s\S]*?persist-credentials: false/g)];
-    assert.ok(checkouts.length >= 4);
-    assert.equal(trusted.includes("ref: ${{ github.sha }}"), true);
+    for (const [yaml, minimum] of [[entry, 1], [worker, 3]]) {
+      const checkouts = count(yaml, "uses: actions/checkout@");
+      assert.ok(checkouts >= minimum);
+      assert.equal(count(yaml, "ref: ${{ github.sha }}"), checkouts);
+      assert.equal(count(yaml, "persist-credentials: false"), checkouts);
+      assert.equal(count(yaml, "sparse-checkout: .github/mary-pre-check"), checkouts);
+    }
   });
 
   it("ask has no pnpm setup, no pnpm invocation, and no registry access", () => {
-    const ask = trusted.slice(trusted.indexOf("  ask:"), trusted.indexOf("  report:"));
+    const ask = job(worker, "ask");
     assert.equal(ask.includes("pnpm/action-setup"), false);
     assert.equal(ask.includes("registry.npmjs.org"), false);
     assert.equal(ask.includes("registry:"), false);
@@ -150,24 +208,20 @@ describe("static workflow checks", () => {
     assert.ok(ask.indexOf("--extract \"$ARCHIVE\"") < ask.indexOf("bind-tree.mjs"));
     assert.equal(ask.includes("github.workspace"), false);
     assert.match(ask, /MARY_PACKAGE_ROOT: \$\{\{ runner\.temp \}\}\/mary-tree/);
-    assert.equal(trusted.split("package-manager-cache: false").length - 1, 2);
+    assert.equal(count(worker, "package-manager-cache: false"), 2);
   });
 
-  it("puts GITHUB_TOKEN only on Decide, Validate the verdict, and Post the check", () => {
-    assert.equal(trusted.split("GITHUB_TOKEN").length - 1, 3);
-    const ask = trusted.slice(trusted.indexOf("  ask:"), trusted.indexOf("  report:"));
-    const beforeSteps = ask.slice(0, ask.indexOf("\n    steps:"));
-    assert.equal(beforeSteps.includes("GITHUB_TOKEN"), false);
+  it("puts GITHUB_TOKEN only on the steps that call the GitHub API", () => {
     const token = "GITHUB_TOKEN: ${{ github.token }}";
-    const step = (yaml, name) => {
-      const start = yaml.indexOf(`- name: ${name}`);
-      const rest = yaml.slice(start + 1);
-      const next = rest.search(/\n {6}- name: |\n {2}[a-z]/);
-      return yaml.slice(start, next === -1 ? undefined : start + 1 + next);
-    };
-    assert.equal(step(trusted, "Decide whether to call Mary").includes(token), true);
+    assert.equal(count(entry, "GITHUB_TOKEN"), 4);
+    for (const name of ["Decide whether to call Mary", "Run the review worker", "Post the result", "Cancel the review worker if this job was cancelled"]) {
+      assert.equal(step(entry, name).includes(token), true, name);
+    }
+    assert.equal(count(worker, "GITHUB_TOKEN"), 2);
+    assert.equal(step(worker, "Verify the dispatch and re-run collect").includes(token), true);
+    assert.equal(step(worker, "Validate the verdict").includes(token), true);
+    const ask = job(worker, "ask");
+    assert.equal(ask.slice(0, ask.indexOf("\n    steps:")).includes("GITHUB_TOKEN"), false);
     assert.equal(step(ask, "Ask Mary").includes("GITHUB_TOKEN"), false);
-    assert.equal(step(ask, "Validate the verdict").includes(token), true);
-    assert.equal(step(trusted, "Post the check").includes(token), true);
   });
 });

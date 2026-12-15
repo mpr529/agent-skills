@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { evaluateCollect } from "../collect.mjs";
-import { planReport } from "../lib/report-plan.mjs";
+import { planReview } from "../lib/report-plan.mjs";
 import { scanChannels } from "../tripwire.mjs";
 import { BASE, HEAD, REPO, tempDir } from "./helpers.mjs";
 
@@ -73,14 +73,14 @@ describe("fail closed", () => {
       assert.equal(result.callMary, false);
     });
 
-    it(`draft is neutral and never calls Mary (${mode})`, async () => {
+    it(`draft is red and never calls Mary (${mode})`, async () => {
       const result = await decide("pull_request_target", { pull_request: pull({ draft: true }) }, { mode });
       assert.equal(result.reason, "draft");
       assert.equal(result.callMary, false);
-      const plan = planReport({ mode, reason: "draft", outcome: "fail", draft: true });
-      assert.equal(plan.conclusion, "neutral");
-      assert.equal(plan.title, "Draft: not reviewed");
-      assert.equal(plan.exitCode, 0);
+      const plan = planReview({ mode: "enforce", reason: "draft" });
+      assert.equal(plan.conclusion, "failure");
+      assert.equal(plan.title, "Red: Draft: not reviewed");
+      assert.equal(plan.exitCode, 1);
     });
   }
 
@@ -240,78 +240,66 @@ describe("fail closed", () => {
     assert.equal(result.reason, "incomplete_diff");
   });
 
-  it("cap reached", async () => {
-    const runs = Array.from({ length: 6 }, (_, index) => ({
-      id: index + 1,
-      event: "pull_request_target",
-      pull_requests: [{ number: 7 }],
-    }));
+  const asked = async () => ({ complete: true, jobs: [{ name: "ask", status: "completed", conclusion: "success" }] });
+  const workerRun = (id, pr) => ({ id, event: "workflow_dispatch", display_title: `Mary worker pr=${pr} head=${HEAD} entry=${id + 500}` });
+
+  it("cap reached counts this PR's worker runs", async () => {
+    const workflows = [];
+    const runs = Array.from({ length: 6 }, (_, index) => workerRun(index + 1, 7));
     const result = await decide("pull_request_target", { pull_request: pull() }, {}, github({
-      async listWorkflowRuns() {
+      async listWorkflowRuns(query) {
+        workflows.push(query.workflow);
         return { complete: true, runs };
       },
-      async listJobs() {
-        return { complete: true, jobs: [{ name: "ask", status: "completed", conclusion: "success" }] };
-      },
+      listJobs: asked,
     }));
     assert.equal(result.reason, "cap_reached");
+    assert.deepEqual(workflows, ["mary-pre-check-worker.yml"]);
   });
 
-  it("counts a closed PR's earlier calls by head branch when GitHub drops pull_requests", async () => {
-    const runs = Array.from({ length: 6 }, (_, index) => ({
-      id: index + 1,
-      event: "pull_request_target",
-      head_branch: "docs-update",
-      pull_requests: [],
-    }));
+  it("does not count another PR's worker runs against this PR", async () => {
+    const runs = Array.from({ length: 6 }, (_, index) => workerRun(index + 1, 8));
     const result = await decide("pull_request_target", { pull_request: pull() }, {}, github({
       async listWorkflowRuns() {
         return { complete: true, runs };
       },
-      async listJobs() {
-        return { complete: true, jobs: [{ name: "ask", status: "completed", conclusion: "success" }] };
-      },
-    }));
-    assert.equal(result.reason, "cap_reached");
-  });
-
-  it("does not count another closed PR's call against this PR", async () => {
-    const runs = [{ id: 1, event: "pull_request_target", head_branch: "other-branch", pull_requests: [] }];
-    const result = await decide("pull_request_target", { pull_request: pull() }, {}, github({
-      async listWorkflowRuns() {
-        return { complete: true, runs };
-      },
-      async listJobs() {
-        return { complete: true, jobs: [{ name: "ask", status: "completed", conclusion: "success" }] };
-      },
+      listJobs: asked,
     }));
     assert.equal(result.reason, "ready");
     assert.equal(result.callMary, true);
   });
 
-  it("unreadable cap count when a called run has neither PR numbers nor a head branch", async () => {
-    const runs = [{ id: 1, event: "pull_request_target", pull_requests: [] }];
+  it("push worker runs count only toward the repository cap", async () => {
+    const runs = Array.from({ length: 30 }, (_, index) => workerRun(index + 1, "none"));
+    const result = await decide("pull_request_target", { pull_request: pull() }, {}, github({
+      async listWorkflowRuns() {
+        return { complete: true, runs };
+      },
+      listJobs: asked,
+    }));
+    assert.equal(result.reason, "cap_reached");
+  });
+
+  it("does not count a worker run whose ask was skipped", async () => {
+    const runs = Array.from({ length: 6 }, (_, index) => workerRun(index + 1, 7));
     const result = await decide("pull_request_target", { pull_request: pull() }, {}, github({
       async listWorkflowRuns() {
         return { complete: true, runs };
       },
       async listJobs() {
-        return { complete: true, jobs: [{ name: "ask", status: "completed", conclusion: "success" }] };
+        return { complete: true, jobs: [{ name: "ask", status: "completed", conclusion: "skipped" }] };
       },
     }));
-    assert.equal(result.reason, "cap_unreadable");
+    assert.equal(result.reason, "ready");
   });
 
-  it("unreadable cap count when a called run has no PR numbers and this PR has no head ref", async () => {
-    const runs = [{ id: 1, event: "pull_request_target", head_branch: "docs-update", pull_requests: [] }];
-    const noRef = pull({ head: { sha: HEAD, repo: { full_name: REPO } } });
-    const result = await decide("pull_request_target", { pull_request: noRef }, {}, github({
+  it("unreadable cap count when a called worker run has an unrecognised name", async () => {
+    const runs = [{ id: 1, event: "workflow_dispatch", display_title: "Mary review worker" }];
+    const result = await decide("pull_request_target", { pull_request: pull() }, {}, github({
       async listWorkflowRuns() {
         return { complete: true, runs };
       },
-      async listJobs() {
-        return { complete: true, jobs: [{ name: "ask", status: "completed", conclusion: "success" }] };
-      },
+      listJobs: asked,
     }));
     assert.equal(result.reason, "cap_unreadable");
   });
@@ -362,20 +350,15 @@ describe("fail closed", () => {
     assert.equal(result.reason, "missing_scripts");
   });
 
-  it("shadow is neutral for pass and fail, and enforce succeeds only on pass", () => {
-    const passShadow = planReport({ mode: "shadow", reason: "pass", outcome: "pass" });
-    const failShadow = planReport({ mode: "shadow", reason: "severity_high", outcome: "fail" });
-    const passEnforce = planReport({ mode: "enforce", reason: "pass", outcome: "pass" });
-    const failEnforce = planReport({ mode: "enforce", reason: "severity_high", outcome: "fail" });
-    assert.equal(passShadow.conclusion, "neutral");
-    assert.equal(passShadow.exitCode, 0);
-    assert.equal(passShadow.title, "SHADOW: would pass");
-    assert.equal(failShadow.conclusion, "neutral");
-    assert.equal(failShadow.exitCode, 0);
-    assert.match(failShadow.title, /SHADOW: would FAIL \(severity_high\)/);
-    assert.equal(passEnforce.conclusion, "success");
-    assert.equal(passEnforce.exitCode, 0);
-    assert.equal(failEnforce.conclusion, "failure");
-    assert.equal(failEnforce.exitCode, 1);
+  it("the review is never neutral: a shadow or unknown review mode is red", () => {
+    for (const mode of ["shadow", "", undefined, "off"]) {
+      const plan = planReview({ mode, reason: "pass", determined: true, maxSeverity: "none" });
+      assert.equal(plan.conclusion, "failure", String(mode));
+      assert.equal(plan.exitCode, 1);
+      assert.equal(plan.reason, "unknown_mode");
+    }
+    const green = planReview({ mode: "enforce", reason: "pass", determined: true, maxSeverity: "none" });
+    assert.equal(green.conclusion, "success");
+    assert.equal(green.exitCode, 0);
   });
 });

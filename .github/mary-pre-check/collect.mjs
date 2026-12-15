@@ -2,6 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { escapeAnnotation } from "./escape.mjs";
+import { detectCodeownersReductions } from "./lib/codeowners-diff.mjs";
 import {
   BASE_BRANCH,
   DEBOUNCE_MS,
@@ -11,8 +13,12 @@ import {
   MAX_PATCH_BYTES,
   MAX_TOTAL_PATCH_BYTES,
   REPO,
+  WORKER_ACTOR,
+  WORKER_RUN_NAME_RE,
+  WORKER_WORKFLOW_FILE,
+  WORKFLOW_PATH,
 } from "./lib/config.mjs";
-import { isGateFile } from "./lib/gate-files.mjs";
+import { isCodeownersFile, isGateFile } from "./lib/gate-files.mjs";
 import { writeCollectOutputs } from "./lib/outputs.mjs";
 import { scanChannels } from "./tripwire.mjs";
 
@@ -26,6 +32,7 @@ const REQUIRED_SCRIPTS = [
   "verdict.mjs",
   "escape.mjs",
   "report.mjs",
+  "dispatch-worker.mjs",
   "bind-tree.mjs",
   "verify-tarballs.mjs",
   "check-sdk.mjs",
@@ -41,10 +48,12 @@ function fail(reason, fields = {}) {
     gateFilesChanged: false,
     channel: fields.channel ?? "",
     kind: fields.kind ?? "",
+    file: fields.file ?? "",
+    collectNotes: fields.collectNotes ?? [],
   };
 }
 
-function ready(fields, gateFilesChanged) {
+function ready(fields, gateFilesChanged, collectNotes = []) {
   return {
     callMary: true,
     reason: gateFilesChanged ? "ready_gate_files" : "ready",
@@ -54,7 +63,17 @@ function ready(fields, gateFilesChanged) {
     gateFilesChanged,
     channel: "",
     kind: "",
+    file: "",
+    collectNotes,
   };
+}
+
+function formatTripwireNote(trip) {
+  const rule = escapeAnnotation(trip.kind, 64);
+  if (trip.file) {
+    return `tripwire rule=${rule} file=${escapeAnnotation(trip.file, 160)}`;
+  }
+  return `tripwire rule=${rule} channel=${escapeAnnotation(trip.channel, 64)}`;
 }
 
 export function scriptsMissing(root) {
@@ -83,10 +102,10 @@ function diffProblem(files) {
   return null;
 }
 
-async function countCalls(github, { pr, branch, now, runId }) {
+async function countCalls(github, { pr, now, runId }) {
   const clock = typeof now === "function" ? now() : now;
   const day = clock.toISOString().slice(0, 10);
-  const listed = await github.listWorkflowRuns({ created: `>=${day}T00:00:00Z` });
+  const listed = await github.listWorkflowRuns({ created: `>=${day}T00:00:00Z`, workflow: WORKER_WORKFLOW_FILE });
   if (!listed?.complete || !Array.isArray(listed.runs)) return { error: "cap_unreadable" };
   let repoCount = 0;
   let prCount = 0;
@@ -100,18 +119,11 @@ async function countCalls(github, { pr, branch, now, runId }) {
     if (!called) continue;
     repoCount += 1;
     if (pr == null) continue;
-    if (run.event === "pull_request_target") {
-      const numbers = Array.isArray(run.pull_requests)
-        ? run.pull_requests.map((item) => item?.number).filter((number) => Number.isInteger(number))
-        : [];
-      // GitHub drops pull_requests once a PR closes; a PR's head branch never changes.
-      if (numbers.length > 0) {
-        if (numbers.includes(pr)) prCount += 1;
-      } else if (!branch || typeof run.head_branch !== "string") {
-        prUnreadable = true;
-      } else if (run.head_branch === branch) {
-        prCount += 1;
-      }
+    const named = WORKER_RUN_NAME_RE.exec(String(run.display_title ?? ""));
+    if (!named) {
+      prUnreadable = true;
+    } else if (named[1] === String(pr)) {
+      prCount += 1;
     }
   }
   if (pr != null && prUnreadable) return { error: "cap_unreadable" };
@@ -139,103 +151,215 @@ export async function evaluateCollect(input, deps) {
     const headSha = sha(pull.head?.sha);
     const baseSha = sha(pull.base?.sha);
     if (!headSha || !baseSha) return fail("invalid_sha");
-    if (pull.base?.ref !== BASE_BRANCH) return fail("base_not_master");
+    const ctx = { prNumber: String(number), baseSha, headSha };
+    if (pull.base?.ref !== BASE_BRANCH) return fail("base_not_master", ctx);
     if (pull.draft === true) {
-      return fail("draft", { prNumber: String(number), baseSha, headSha });
+      return fail("draft", ctx);
     }
     const mode = input.mode;
-    if (mode !== "shadow" && mode !== "enforce") return fail("unknown_mode");
+    if (mode !== "shadow" && mode !== "enforce") return fail("unknown_mode", ctx);
     let files;
     let commits;
     try {
       files = await deps.github.listPullFiles(number);
       commits = await deps.github.listPullCommits(number);
     } catch {
-      return fail("api_error");
+      return fail("api_error", ctx);
     }
-    if (!files?.complete || !commits?.complete) return fail("incomplete_diff");
-    if (diffProblem(files.files)) return fail("incomplete_diff");
+    if (!files?.complete || !commits?.complete) return fail("incomplete_diff", ctx);
+    if (diffProblem(files.files)) return fail("incomplete_diff", ctx);
     const names = files.files.map((file) => file.filename);
-    if (names.some((name) => isGateFile(name))) return fail("gate_files");
+    const gateHits = names.filter((name) => isGateFile(name));
+    let gateFilesChanged = false;
+    const collectNotes = [];
+    if (gateHits.length > 0) {
+      const codeownersOnly = gateHits.every((name) => isCodeownersFile(name));
+      if (!codeownersOnly) return fail("gate_files", ctx);
+      gateFilesChanged = true;
+      for (const file of files.files) {
+        if (isCodeownersFile(file.filename)) {
+          collectNotes.push(...detectCodeownersReductions(file.patch ?? ""));
+        }
+      }
+    }
     const trip = scanChannels({
-      patch: files.files.map((file) => file.patch ?? "").join("\n"),
+      files: files.files,
       title: pull.title ?? "",
       body: pull.body ?? "",
       commits: commits.commits.map((commit) => commit.message ?? ""),
       filenames: names,
     });
-    if (trip.hit) return fail("tripwire", { channel: trip.channel, kind: trip.kind });
+    if (trip.hit) {
+      return fail("tripwire", {
+        ...ctx,
+        channel: trip.channel,
+        kind: trip.kind,
+        file: trip.file,
+        collectNotes: [formatTripwireNote(trip)],
+      });
+    }
     await deps.sleep(deps.debounceMs ?? DEBOUNCE_MS);
     let fresh;
     try {
       fresh = await deps.github.getPull(number);
     } catch {
-      return fail("api_error");
+      return fail("api_error", ctx);
     }
     if (fresh.headSha !== headSha || fresh.baseRef !== BASE_BRANCH || fresh.state !== "open") {
-      return fail("superseded");
+      return fail("superseded", ctx);
     }
     try {
       const caps = await countCalls(deps.github, {
         pr: number,
-        branch: typeof pull.head?.ref === "string" ? pull.head.ref : "",
         now: deps.now ?? new Date(),
         runId: input.runId,
       });
-      if (caps.error) return fail(caps.error);
+      if (caps.error) return fail(caps.error, ctx);
     } catch {
-      return fail("cap_unreadable");
+      return fail("cap_unreadable", ctx);
     }
-    return ready({ prNumber: String(number), baseSha, headSha }, false);
+    return ready(ctx, gateFilesChanged, collectNotes);
   }
 
   if (eventName === "push") {
     if (payload.ref !== "refs/heads/master") return fail("base_not_master");
     const headSha = sha(input.sha) ?? sha(payload.after);
     if (!headSha) return fail("invalid_sha");
-    if (payload.before == null || payload.before === "") return fail("push_missing_before");
-    if (!sha(payload.before) && payload.before !== ZERO_SHA) return fail("invalid_sha");
-    if (payload.before === ZERO_SHA) return fail("push_zero_before");
-    if (payload.forced === true) return fail("push_forced");
+    if (payload.before == null || payload.before === "") return fail("push_missing_before", { headSha });
+    if (!sha(payload.before) && payload.before !== ZERO_SHA) return fail("invalid_sha", { headSha });
+    if (payload.before === ZERO_SHA) return fail("push_zero_before", { headSha });
+    const ctx = { prNumber: "", baseSha: payload.before, headSha };
+    if (payload.forced === true) return fail("push_forced", ctx);
     const mode = input.mode;
-    if (mode !== "shadow" && mode !== "enforce") return fail("unknown_mode");
+    if (mode !== "shadow" && mode !== "enforce") return fail("unknown_mode", ctx);
     let compared;
     try {
       compared = await deps.github.compare(payload.before, headSha);
     } catch {
-      return fail("api_error");
+      return fail("api_error", ctx);
     }
-    if (!compared?.complete) return fail("incomplete_diff");
-    if (compared.status !== "ahead" && compared.status !== "identical") return fail("push_non_ancestor");
-    if (diffProblem(compared.files)) return fail("incomplete_diff");
+    if (!compared?.complete) return fail("incomplete_diff", ctx);
+    if (compared.status !== "ahead" && compared.status !== "identical") return fail("push_non_ancestor", ctx);
+    if (diffProblem(compared.files)) return fail("incomplete_diff", ctx);
     const names = (compared.files ?? []).map((file) => file.filename);
     const gateFilesChanged = names.some((name) => isGateFile(name));
+    const collectNotes = [];
+    for (const file of compared.files ?? []) {
+      if (isCodeownersFile(file.filename)) {
+        collectNotes.push(...detectCodeownersReductions(file.patch ?? ""));
+      }
+    }
     const trip = scanChannels({
-      patch: (compared.files ?? []).map((file) => file.patch ?? "").join("\n"),
+      files: compared.files ?? [],
       title: "",
       body: "",
       commits: (compared.commits ?? []).map((commit) => commit.message ?? ""),
       filenames: names,
     });
-    if (trip.hit) return fail("tripwire", { channel: trip.channel, kind: trip.kind });
+    if (trip.hit) {
+      return fail("tripwire", {
+        ...ctx,
+        channel: trip.channel,
+        kind: trip.kind,
+        file: trip.file,
+        collectNotes: [formatTripwireNote(trip)],
+      });
+    }
     await deps.sleep(deps.debounceMs ?? DEBOUNCE_MS);
     let ref;
     try {
       ref = await deps.github.getRef("heads/master");
     } catch {
-      return fail("api_error");
+      return fail("api_error", ctx);
     }
-    if (ref.sha !== headSha) return fail("superseded");
+    if (ref.sha !== headSha) return fail("superseded", ctx);
     try {
       const caps = await countCalls(deps.github, { pr: null, now: deps.now ?? new Date(), runId: input.runId });
-      if (caps.error) return fail(caps.error);
+      if (caps.error) return fail(caps.error, ctx);
     } catch {
-      return fail("cap_unreadable");
+      return fail("cap_unreadable", ctx);
     }
-    return ready({ prNumber: "", baseSha: payload.before, headSha }, gateFilesChanged);
+    return ready(ctx, gateFilesChanged, collectNotes);
   }
 
   return fail("wrong_repo");
+}
+
+export async function evaluateDispatch(input, deps) {
+  const prNumber = String(input.prNumber ?? "");
+  const ctx = { prNumber, baseSha: sha(input.baseSha) ?? "", headSha: sha(input.headSha) ?? "" };
+  if (input.actor !== WORKER_ACTOR || input.ref !== `refs/heads/${BASE_BRANCH}`) return fail("dispatch_mismatch", ctx);
+  if (input.repository !== REPO) return fail("wrong_repo", ctx);
+  if (!ctx.baseSha || !ctx.headSha) return fail("invalid_sha", ctx);
+  if (!/^[0-9]+$/.test(String(input.entryRunId ?? ""))) return fail("dispatch_mismatch", ctx);
+  let entry;
+  try {
+    entry = await deps.github.getWorkflowRun(input.entryRunId);
+  } catch {
+    return fail("api_error", ctx);
+  }
+  if (
+    entry?.path !== WORKFLOW_PATH ||
+    entry.event !== input.entryEvent ||
+    entry.status === "completed" ||
+    entry.head_sha !== ctx.headSha
+  ) {
+    return fail("dispatch_mismatch", ctx);
+  }
+  const collectDeps = { ...deps, debounceMs: 0 };
+  let result;
+  if (input.entryEvent === "pull_request_target") {
+    if (!/^[1-9][0-9]*$/.test(prNumber)) return fail("invalid_pr", ctx);
+    let pull;
+    try {
+      pull = await deps.github.getPullPayload(Number(prNumber));
+    } catch {
+      return fail("api_error", ctx);
+    }
+    if (pull?.state !== "open") return fail("superseded", ctx);
+    result = await evaluateCollect(
+      { eventName: "pull_request_target", repository: input.repository, payload: { pull_request: pull }, sha: "", runId: input.runId, mode: input.mode },
+      collectDeps,
+    );
+  } else if (input.entryEvent === "push") {
+    if (prNumber !== "") return fail("dispatch_mismatch", ctx);
+    result = await evaluateCollect(
+      {
+        eventName: "push",
+        repository: input.repository,
+        payload: { ref: `refs/heads/${BASE_BRANCH}`, before: ctx.baseSha, after: ctx.headSha, forced: false },
+        sha: ctx.headSha,
+        runId: input.runId,
+        mode: input.mode,
+      },
+      collectDeps,
+    );
+  } else {
+    return fail("dispatch_mismatch", ctx);
+  }
+  if (!result.callMary) return result;
+  const gateFiles = input.gateFiles === "true";
+  if (
+    result.prNumber !== prNumber ||
+    result.baseSha !== ctx.baseSha ||
+    result.headSha !== ctx.headSha ||
+    (result.reason === "ready_gate_files") !== gateFiles
+  ) {
+    return fail("dispatch_mismatch", ctx);
+  }
+  return result;
+}
+
+function encodeCollectNotes(notes) {
+  if (!Array.isArray(notes) || notes.length === 0) return "";
+  const capped = [];
+  for (const item of notes) {
+    const clean = escapeAnnotation(item, 200);
+    const next = JSON.stringify([...capped, clean]);
+    if (next.length > 2048) break;
+    capped.push(clean);
+  }
+  return capped.length > 0 ? JSON.stringify(capped) : "";
 }
 
 function toOutputs(result) {
@@ -245,6 +369,7 @@ function toOutputs(result) {
     pr_number: result.prNumber,
     base_sha: result.baseSha,
     head_sha: result.headSha,
+    collect_notes: encodeCollectNotes(result.collectNotes),
   };
 }
 
@@ -256,9 +381,35 @@ export function buildDeps({ github } = {}) {
   };
 }
 
+async function mainDispatch(repository) {
+  const { githubFetch } = await import("./lib/github.mjs");
+  const result = await evaluateDispatch(
+    {
+      actor: process.env.GITHUB_ACTOR ?? "",
+      ref: process.env.GITHUB_REF ?? "",
+      repository,
+      runId: process.env.GITHUB_RUN_ID ?? "",
+      mode: process.env.MARY_REVIEW_MODE ?? "",
+      entryRunId: process.env.MARY_ENTRY_RUN_ID ?? "",
+      entryEvent: process.env.MARY_ENTRY_EVENT ?? "",
+      prNumber: process.env.MARY_PR ?? "",
+      baseSha: process.env.MARY_BASE_SHA ?? "",
+      headSha: process.env.MARY_HEAD_SHA ?? "",
+      gateFiles: process.env.MARY_GATE_FILES ?? "",
+    },
+    buildDeps({ github: githubFetch({ token: process.env.GITHUB_TOKEN ?? "", repo: repository }) }),
+  );
+  writeCollectOutputs(toOutputs(result));
+  if (!result.callMary) process.exitCode = 1;
+}
+
 async function main() {
   const eventName = process.env.GITHUB_EVENT_NAME ?? "";
   const repository = process.env.GITHUB_REPOSITORY ?? "";
+  if (eventName === "workflow_dispatch") {
+    await mainDispatch(repository);
+    return;
+  }
   const eventPath = process.env.GITHUB_EVENT_PATH;
   if (!eventPath) {
     writeCollectOutputs(toOutputs(fail("api_error")));
@@ -285,7 +436,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   main().catch((error) => {
     const name = error instanceof Error ? error.name : "Error";
     const message = error instanceof Error ? error.message : "collect failed";
-    console.error(`::error::${name}: ${message}`);
+    console.error(`::error::${escapeAnnotation(name, 64)}: ${escapeAnnotation(message, 200)}`);
     try {
       writeCollectOutputs(toOutputs(fail("api_error")));
     } catch {

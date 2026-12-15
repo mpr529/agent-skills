@@ -25,6 +25,7 @@ const REASONS = new Set([
   "superseded",
   "unknown_mode",
   "missing_scripts",
+  "dispatch_mismatch",
 ]);
 
 export function validateCollectOutputs(values) {
@@ -49,6 +50,9 @@ export function validateCollectOutputs(values) {
     if (values[key] !== "" && !/^[0-9a-f]{40}$/.test(values[key])) {
       throw new Error(`${key} is not 40-hex`);
     }
+  }
+  if (typeof values.collect_notes !== "string" || values.collect_notes.length > 2048) {
+    throw new Error("collect_notes must be a string up to 2048 chars");
   }
   return values;
 }
