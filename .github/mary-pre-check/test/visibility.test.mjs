@@ -96,7 +96,7 @@ describe("credential scan rule ids and entry reporting", () => {
   const cases = [
     {
       rule: "auth_token",
-      entry: "node_modules/pkg/auth.txt",
+      entry: "node_modules/pkg/.pnpmrc",
       content: "//registry.example/:_authToken=SECRET_TOKEN_VALUE_98765",
       secret: "SECRET_TOKEN_VALUE_98765",
     },
