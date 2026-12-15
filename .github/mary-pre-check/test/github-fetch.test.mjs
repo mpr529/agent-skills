@@ -44,11 +44,11 @@ describe("githubFetch listJobs", () => {
 });
 
 describe("collect daily cap over the real client", () => {
-  it("calls Mary when an earlier run that day skipped ask", async () => {
+  it("calls Mary when an earlier worker run that day skipped ask", async () => {
     const routes = {
-      "/actions/workflows/mary-pre-check.yml/runs": {
+      "/actions/workflows/mary-pre-check-worker.yml/runs": {
         total_count: 1,
-        workflow_runs: [{ id: 41, event: "push", head_branch: "master", pull_requests: [] }],
+        workflow_runs: [{ id: 41, event: "workflow_dispatch", display_title: `Mary worker pr=7 head=${HEAD} entry=40` }],
       },
       "/actions/runs/41/jobs": {
         total_count: 2,
