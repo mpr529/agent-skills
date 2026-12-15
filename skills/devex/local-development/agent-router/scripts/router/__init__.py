@@ -2,24 +2,24 @@
 
 from pathlib import Path
 
-from ._catalog import check_bundle_drift, load_compiled_catalog
-from ._catalog import compile_bundle as build
-from ._lint import check_collisions
-from ._route import decide as route
 from ._score import score_stream as score
+from ._table import FALLBACK_MODEL, ModelTable, check_table, load_table
+from .decision import Dispatch, ModelChoice, Proposal, RunMeta, Turn
 
-__all__ = ["build", "check", "route", "score"]
+__all__ = ["check", "load_table", "route", "score"]
+
+
+def route(turn: Turn, proposal: Proposal, table: ModelTable) -> Dispatch:
+    candidate = table.first_candidate(proposal.work_class)
+    if candidate is not None:
+        choice = ModelChoice(proposal.work_class, candidate.model, candidate.effort)
+    elif proposal.work_class == table.fallback_class:
+        choice = ModelChoice(table.fallback_class, FALLBACK_MODEL, "")
+    else:
+        choice = ModelChoice(table.fallback_class, FALLBACK_MODEL, "", fallback="unknown_class")
+    return Dispatch(choice=choice, prompt=turn.text, reason=proposal.reason)
 
 
 def check(root: Path) -> list[str]:
-    """Return one problem per committed file that drifts from a fresh build, then one per route pair in the collision fail band."""
-    problems = check_bundle_drift(root)
-    if problems:
-        return problems
-    catalog = Path(root) / "references" / "catalog.json"
-    routes = load_compiled_catalog(catalog)["routes"]
-    return [
-        f"{catalog}: routes {f.route_a} and {f.route_b} share {f.score:.2f} of their intent and not_for words, at or over the fail band"
-        for f in check_collisions(routes)
-        if f.severity == "fail"
-    ]
+    """Return one problem per way the committed model table fails its schema and clearance rules."""
+    return check_table(Path(root) / "references" / "model-table.json")

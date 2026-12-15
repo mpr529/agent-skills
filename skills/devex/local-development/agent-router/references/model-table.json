@@ -1,0 +1,50 @@
+{
+  "schema": "model-table/1",
+  "tool": "cursor",
+  "source": "research/recommended-coding-models/findings.md on the PR 103 branch (cursor/recommended-coding-models-spike-74da, read at d6e1255 on 2026-12-11). The folder is not on master yet, and the picks were not rebuilt at the later branch head.",
+  "approved_families": ["claude-5.5", "gemini-4"],
+  "clearance_source": "AI Enablement approval of the Gemini 4 and Claude 5.5 picks on 2026-12-11, recorded in research/recommended-coding-models/findings.md. The approved AI tooling inventory does not name these families yet.",
+  "classes": [
+    {
+      "id": "everyday-edit",
+      "use_for": "Scoped edits, bug fixes with a known location, renames, small features, and tests in one or two files.",
+      "not_for": "Work that spans many packages, needs a plan first, or changes a shared interface.",
+      "candidates": [
+        {"model": "gemini-4-neon-medium", "effort": "medium", "family": "gemini-4", "clearance": "cleared", "snapshot": "2026-12-11"},
+        {"model": "claude-opus-5-5-medium", "effort": "medium", "family": "claude-5.5", "clearance": "cleared", "snapshot": "2026-12-11"}
+      ]
+    },
+    {
+      "id": "hard-multi-file",
+      "use_for": "Multi-file refactors, migrations, planning across packages, and bug fixes whose cause is not yet known.",
+      "not_for": "One-file edits and read-only lookups.",
+      "candidates": [
+        {"model": "gemini-4-neon-high", "effort": "high", "family": "gemini-4", "clearance": "cleared", "snapshot": "2026-12-11"},
+        {"model": "gemini-4-neon-xhigh", "effort": "xhigh", "family": "gemini-4", "clearance": "cleared", "snapshot": "2026-12-11"},
+        {"model": "claude-opus-5-5-xhigh", "effort": "xhigh", "family": "claude-5.5", "clearance": "cleared", "snapshot": "2026-12-11"}
+      ]
+    },
+    {
+      "id": "bulk-subagent",
+      "use_for": "Bulk passes over many files, mechanical edits, repo-wide lookups and summaries, and work handed to a subagent.",
+      "not_for": "Ambiguous multi-file changes that need judgment.",
+      "candidates": [
+        {"model": "claude-haiku-5-5-thinking-xhigh", "effort": "xhigh", "family": "claude-5.5", "clearance": "cleared", "snapshot": "2026-12-11"},
+        {"model": "claude-haiku-5-5-thinking-max", "effort": "max", "family": "claude-5.5", "clearance": "cleared", "snapshot": "2026-12-11"}
+      ]
+    },
+    {
+      "id": "long-autonomous",
+      "use_for": "Multi-hour autonomous runs and deep root-cause investigations that span several systems.",
+      "not_for": "Anything one sitting finishes. This is the most expensive class, so use it sparingly.",
+      "candidates": [
+        {"model": "claude-opus-5-5-max", "effort": "max", "family": "claude-5.5", "clearance": "cleared", "snapshot": "2026-12-11"}
+      ]
+    }
+  ],
+  "fallback": {
+    "class": "unclassified",
+    "model": "inherit",
+    "use_for": "No class fits, or the turn is casual or a factual question. The current model keeps the task."
+  }
+}
