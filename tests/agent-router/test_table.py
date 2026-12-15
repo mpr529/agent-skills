@@ -86,7 +86,13 @@ class ValidateTest(unittest.TestCase):
         self.assertProblem(self.edit_candidate(model="default", effort="medium"), "not a pinnable model slug")
 
     def test_model_must_end_in_its_effort_tier(self):
-        self.assertProblem(self.edit_candidate(effort="high"), "must end in -high")
+        for label, changes in (
+            ("wrong-tier", {"effort": "high"}),
+            ("xhigh-labelled-high", {"model": "gemini-4-neon-xhigh", "effort": "high"}),
+            ("tier-in-middle", {"model": "gemini-4-high-medium", "effort": "high"}),
+        ):
+            with self.subTest(case=label):
+                self.assertProblem(self.edit_candidate(**changes), "must end in -high")
 
     def test_unknown_effort_is_refused(self):
         self.assertProblem(self.edit_candidate(effort="ultra"), "effort 'ultra'")

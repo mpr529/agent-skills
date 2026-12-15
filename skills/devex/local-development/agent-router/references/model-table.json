@@ -1,9 +1,9 @@
 {
   "schema": "model-table/1",
   "tool": "cursor",
-  "source": "research/recommended-coding-models/findings.md on the PR 103 branch (cursor/recommended-coding-models-spike-74da, read at d6e1255 on 2026-12-11). The folder is not on master yet, and the picks were not rebuilt at the later branch head.",
+  "source": "skills/devex/local-development/agent-router/README.md#model-picks-and-clearance (2026-12-11 Cursor picks).",
   "approved_families": ["claude-5.5", "gemini-4"],
-  "clearance_source": "AI Enablement approval of the Gemini 4 and Claude 5.5 picks on 2026-12-11, recorded in research/recommended-coding-models/findings.md. The approved AI tooling inventory does not name these families yet.",
+  "clearance_source": "AI Enablement sign-off for the gemini-4 and claude-5.5 families on 2026-12-11, recorded in skills/devex/local-development/agent-router/README.md#model-picks-and-clearance.",
   "classes": [
     {
       "id": "everyday-edit",

@@ -29,7 +29,18 @@ print(dispatch.choice.model, dispatch.prompt)
 
 `score` turns one eval run's event stream into a results row. It reads the first completed `router route` tool call and takes the class and model it printed as the observation.
 
-`RunMeta` has no field for the user's text, and it rejects any `extra` key that spells a prompt name, such as `prompt`, `userText`, or `raw_prompt`.
+`RunMeta` has no field for the user's text, and it rejects non-ASCII `extra` keys and keys whose ASCII words match its `PROMPT_BEARING_KEYS` list (`prompt`, `prompts`, `usertext`, `userprompt`, `usermessage`, `message`, `messages`). That check is a key-name guard, not a general content filter; `to_tsv` writes only the fixed `COLUMNS` list.
+
+## Model picks and clearance
+
+The committed table records the 2026-12-11 Cursor model picks and their fallback order:
+
+- `everyday-edit`: `gemini-4-neon-medium`, fallback `claude-opus-5-5-medium`
+- `hard-multi-file`: `gemini-4-neon-high`, fallbacks `gemini-4-neon-xhigh` and `claude-opus-5-5-xhigh`
+- `bulk-subagent`: `claude-haiku-5-5-thinking-xhigh`, fallback `claude-haiku-5-5-thinking-max`
+- `long-autonomous`: `claude-opus-5-5-max`
+
+Clearance: AI Enablement signed off on the `gemini-4` and `claude-5.5` families for Cursor on 2026-12-11. The approved AI tooling inventory does not list these families yet.
 
 ## Command line
 

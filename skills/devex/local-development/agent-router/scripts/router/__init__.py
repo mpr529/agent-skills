@@ -4,7 +4,7 @@ from pathlib import Path
 
 from ._score import score_stream as score
 from ._table import FALLBACK_MODEL, ModelTable, check_table, load_table
-from .decision import Dispatch, ModelChoice, Proposal, RunMeta, Turn
+from .decision import Dispatch, ModelChoice, Proposal, Turn
 
 __all__ = ["check", "load_table", "route", "score"]
 

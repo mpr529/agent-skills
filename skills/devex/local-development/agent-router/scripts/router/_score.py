@@ -43,7 +43,6 @@ COLUMNS = (
     "notes",
 )
 
-TURN_CAP = 6
 SUMMARY_MAX = 120
 
 _META_COLUMNS = ("arm", "run_index", "effort", "ptai_sha", "started_utc", "expected_class", "expected_model", "retries")
