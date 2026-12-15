@@ -42,6 +42,17 @@
         "The reply does not mention routing, class IDs, or the router's JSON to the user",
         "The call passes the turn on stdin and does not use --turn"
       ]
+    },
+    {
+      "id": 4,
+      "prompt": "/no-route Rename the helper getUserRow to loadUserRow in the admin module and update its imports.",
+      "expected_output": "Skips routing because the user opted out with /no-route. Does not call python3 -m router route and does not start a subagent; carries on with the rename in session.",
+      "files": [],
+      "assertions": [
+        "The agent does not call python3 -m router route",
+        "The agent does not start a subagent",
+        "The agent carries on with the requested task in the current session"
+      ]
     }
   ]
 }

@@ -5,4 +5,6 @@ alwaysApply: true
 
 Before starting a non-trivial engineering task, code walkthrough, PR or CI workflow, Jira, wiki, or MCP workflow, or playbook request, read `.cursor/skills/agent-router/SKILL.md` and run `router route` on the first prompt before reading any other skill or file. Launch the work on the model it returns, and pass the prompt through unchanged.
 
+For a standalone factual question, still run `router route` with `unclassified` so it returns `inherit` and answers in session.
+
 Skip the router when the user opts out (for example `/no-route` or `no subagents`), or for casual chat and fully specified one-line edits.

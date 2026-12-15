@@ -118,22 +118,39 @@ class SkillShellTest(unittest.TestCase):
     def test_the_committed_evals_are_valid(self):
         self.assertEqual(eval_problems(EVALS_JSON.read_text(encoding="utf-8")), [])
 
-    def test_the_evals_hold_three_prompts(self):
-        self.assertEqual(len(json.loads(EVALS_JSON.read_text(encoding="utf-8"))["evals"]), 3)
+    def test_the_evals_hold_four_prompts_including_opt_out(self):
+        evals = json.loads(EVALS_JSON.read_text(encoding="utf-8"))["evals"]
+        self.assertEqual(len(evals), 4)
+        eval4 = next(e for e in evals if e["id"] == 4)
+        self.assertIn("/no-route", eval4["prompt"])
+        self.assertTrue(any("does not call" in a and "router route" in a for a in eval4["assertions"]))
 
     def test_skill_and_rule_skip_routing_on_user_opt_outs(self):
+        rules_section = self.text.split("## Rules\n", 1)[1]
+        opt_out_bullets = [
+            line for line in rules_section.splitlines() if line.startswith("- Skip routing")
+        ]
+        self.assertEqual(len(opt_out_bullets), 1, opt_out_bullets)
         rule = RULE_MDC.read_text(encoding="utf-8")
+        skip_lines = [line for line in rule.splitlines() if line.startswith("Skip the router")]
+        self.assertEqual(len(skip_lines), 1, skip_lines)
         for opt_out in ("/no-route", "no subagents"):
             with self.subTest(opt_out=opt_out):
-                self.assertIn(opt_out, self.text)
-                self.assertIn(opt_out, rule)
+                self.assertIn(opt_out, opt_out_bullets[0])
+                self.assertIn(opt_out, skip_lines[0])
 
-    def test_rule_does_not_skip_factual_questions_tested_by_eval_3(self):
+    def test_rule_routes_factual_questions_to_unclassified_for_eval_3(self):
         evals = json.loads(EVALS_JSON.read_text(encoding="utf-8"))["evals"]
         eval3 = next(e for e in evals if e["id"] == 3)
         self.assertTrue(any("unclassified" in a for a in eval3["assertions"]))
         rule = RULE_MDC.read_text(encoding="utf-8")
-        self.assertNotIn("simple factual questions", rule.casefold())
+        factual_lines = [
+            line
+            for line in rule.splitlines()
+            if "factual question" in line.casefold() and "router route" in line and "`unclassified`" in line
+        ]
+        self.assertEqual(len(factual_lines), 1, rule)
+        self.assertIn("`inherit`", factual_lines[0])
 
 
 class RouteCallSafetyTest(unittest.TestCase):

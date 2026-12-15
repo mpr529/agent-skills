@@ -3,6 +3,7 @@ name: agent-router
 description: Picks the model for the first prompt of a new task by the kind of work it is, then passes the prompt through unchanged. Use at the start of a non-trivial task, before choosing a model or starting a subagent. Not for follow-up turns inside a task that is already routed, and not when the user opts out with /no-route or "no subagents".
 metadata:
   owner: ryanburgett-wk
+  backup_owner: "@Workiva/ai-enablement"
   version: "1.0.0"
 ---
 
@@ -25,7 +26,7 @@ Classify the first prompt of a task once, pick the model for that kind of work, 
 `<skill-dir>` is this skill's directory. Single quotes keep spaces in the path intact, and a single quote inside the path is written `'\''`. The `cd` into `scripts` is required, because `python3 -m` puts the working directory first on `sys.path`, so a `router.py` at the root of the repo would otherwise run in place of this code. Single-quote every value. Double quotes would run `$(...)` and backticks. If no delimiter is safe, write the turn to a file with `mktemp` using the file-write tool, never `cat <<EOF`, pass it with `< "$f"` after the closing parenthesis, and delete the file after the call.
 
 4. Read the JSON the call prints. It holds `model`, `effort`, `fallback`, and `prompt`.
-- When `model` is a slug, start a subagent with `model` set to that slug, and give it the `prompt` value unchanged as its task.
+- When `model` is a slug, start a subagent with `model` set to that slug, and give it the `prompt` value unchanged as its task. Check the subagent's task card for the model that ran, and tell the user in one line if it differs.
 - When `model` is `inherit`, carry on in this session with the `prompt` value unchanged.
 
 ## Rules
