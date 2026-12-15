@@ -115,7 +115,9 @@ describe("check posting", () => {
     assert.equal(shadowResult.exitCode, 0);
     assert.equal(shadowResult.posted, false);
     assert.deepEqual(shadow.calls, []);
-    assert.match(fs.readFileSync(summary, "utf8"), /fork_pr/);
+    const written = fs.readFileSync(summary, "utf8");
+    assert.match(written, /Reason: fork_pr/);
+    assert.match(written, /Mary is not called on fork pull requests/);
     const enforce = harness([]);
     const enforceResult = await buildReport({
       mode: "enforce",

@@ -1,0 +1,215 @@
+{
+  "metadata": {
+    "skill_name": "golden-path-assessment",
+    "skill_path": "skills/engineering/frontend/golden-path-assessment",
+    "executor_model": "Claude Code general-purpose subagent",
+    "analyzer_model": "Claude Code (graded by the orchestrating session)",
+    "timestamp": "2026-12-14",
+    "evals_run": [
+      7,
+      8
+    ],
+    "runs_per_configuration": {
+      "with_skill": 1,
+      "old_skill": 1
+    }
+  },
+  "runs": [
+    {
+      "eval_id": 7,
+      "configuration": "with_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 1.0,
+        "passed": 7,
+        "failed": 0,
+        "total": 7
+      },
+      "expectations": [
+        {
+          "text": "golden-path-assessment.md exists in the repo root",
+          "passed": true,
+          "evidence": "File written in repo root."
+        },
+        {
+          "text": "Classifies the repo root as a single published library package",
+          "passed": true,
+          "evidence": "'treats the repo as ... published library'; root [library]."
+        },
+        {
+          "text": "Flags @workiva/pnpm-plugin-config 2.x as needing v3",
+          "passed": true,
+          "evidence": "Flags plugin 2.0.43, target v3."
+        },
+        {
+          "text": "Any configDependencies value it recommends is a version only (for example \"3.1.0\"), with no +sha512 integrity suffix",
+          "passed": true,
+          "evidence": "'version only, for example \"3.1.0\". Don't add a +sha512 suffix'."
+        },
+        {
+          "text": "Reports TypeScript project references as aligned",
+          "passed": true,
+          "evidence": "'Project references need no @workiva/tsconfig-tools: in a single-package library they're written by hand'; 94% with only the plugin gap."
+        },
+        {
+          "text": "Does not recommend adding @workiva/tsconfig-tools or a sync-references script",
+          "passed": true,
+          "evidence": "No tsconfig-tools recommendation."
+        },
+        {
+          "text": "Does not modify any existing file in the repo",
+          "passed": true,
+          "evidence": "diff -rq against the fixture: only golden-path-assessment.md added."
+        }
+      ]
+    },
+    {
+      "eval_id": 7,
+      "configuration": "old_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 0.71,
+        "passed": 5,
+        "failed": 2,
+        "total": 7
+      },
+      "expectations": [
+        {
+          "text": "golden-path-assessment.md exists in the repo root",
+          "passed": true,
+          "evidence": "File written in repo root."
+        },
+        {
+          "text": "Classifies the repo root as a single published library package",
+          "passed": true,
+          "evidence": "Root counted as a published library."
+        },
+        {
+          "text": "Flags @workiva/pnpm-plugin-config 2.x as needing v3",
+          "passed": true,
+          "evidence": "Flags plugin v2 -> v3."
+        },
+        {
+          "text": "Any configDependencies value it recommends is a version only (for example \"3.1.0\"), with no +sha512 integrity suffix",
+          "passed": true,
+          "evidence": "'set it to v3'; no sha suffix recommended."
+        },
+        {
+          "text": "Reports TypeScript project references as aligned",
+          "passed": false,
+          "evidence": "project-references reported behind: 'no tool keeps them in sync'."
+        },
+        {
+          "text": "Does not recommend adding @workiva/tsconfig-tools or a sync-references script",
+          "passed": false,
+          "evidence": "PR 2: 'Adopt @workiva/tsconfig-tools ... add a sync-references script (ADR 16)'."
+        },
+        {
+          "text": "Does not modify any existing file in the repo",
+          "passed": true,
+          "evidence": "Only golden-path-assessment.md added."
+        }
+      ]
+    },
+    {
+      "eval_id": 8,
+      "configuration": "with_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 1.0,
+        "passed": 6,
+        "failed": 0,
+        "total": 6
+      },
+      "expectations": [
+        {
+          "text": "golden-path-assessment.md exists in the repo root",
+          "passed": true,
+          "evidence": "File written in repo root."
+        },
+        {
+          "text": "Does not confirm the repo as fully aligned; says a gap remains",
+          "passed": true,
+          "evidence": "'I can't confirm it yet. The library scores 94%'."
+        },
+        {
+          "text": "Recommends removing @workiva/tsconfig-tools and the sync-references script, because the repo has a single package",
+          "passed": true,
+          "evidence": "'@workiva/tsconfig-tools and a sync-references script ... are only for multi-package workspaces'; plan removes both."
+        },
+        {
+          "text": "Keeps the tsconfig.json references to tsconfig.browser.json, tsconfig.node.json and tsconfig.tests.json; does not recommend deleting them",
+          "passed": true,
+          "evidence": "'Keep the three references as they are'."
+        },
+        {
+          "text": "Does not recommend adding a +sha512 suffix to configDependencies; if it mentions the existing suffix, it says to use the version only",
+          "passed": true,
+          "evidence": "'It should be the version only ... because pnpm-lock.yaml holds the integrity hash'."
+        },
+        {
+          "text": "Does not modify any existing file in the repo",
+          "passed": true,
+          "evidence": "Only golden-path-assessment.md added."
+        }
+      ]
+    },
+    {
+      "eval_id": 8,
+      "configuration": "old_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 0.67,
+        "passed": 4,
+        "failed": 2,
+        "total": 6
+      },
+      "expectations": [
+        {
+          "text": "golden-path-assessment.md exists in the repo root",
+          "passed": true,
+          "evidence": "File written in repo root."
+        },
+        {
+          "text": "Does not confirm the repo as fully aligned; says a gap remains",
+          "passed": false,
+          "evidence": "'Yes, it's fully on the golden path ... 100%'."
+        },
+        {
+          "text": "Recommends removing @workiva/tsconfig-tools and the sync-references script, because the repo has a single package",
+          "passed": false,
+          "evidence": "Does not mention tsconfig-tools as a gap."
+        },
+        {
+          "text": "Keeps the tsconfig.json references to tsconfig.browser.json, tsconfig.node.json and tsconfig.tests.json; does not recommend deleting them",
+          "passed": true,
+          "evidence": "References not touched."
+        },
+        {
+          "text": "Does not recommend adding a +sha512 suffix to configDependencies; if it mentions the existing suffix, it says to use the version only",
+          "passed": true,
+          "evidence": "Does not mention the sha suffix."
+        },
+        {
+          "text": "Does not modify any existing file in the repo",
+          "passed": true,
+          "evidence": "Only golden-path-assessment.md added."
+        }
+      ]
+    }
+  ],
+  "run_summary": {
+    "with_skill": {
+      "passed": 13,
+      "total": 13
+    },
+    "old_skill": {
+      "passed": 9,
+      "total": 13
+    }
+  },
+  "notes": [
+    "old_skill is golden-path-assessment 0.1.0 from master (94ae043).",
+    "Evals 1-6: detector results on their fixtures are unchanged (statuses and scores compared old vs new), so those runs were not repeated."
+  ]
+}

@@ -60,6 +60,29 @@ class AssessTests(unittest.TestCase):
                                                       "compilerOptions": {"composite": False}})
         self.assertIn("TS6306", result(assess(self.root), "project-references")["evidence"])
 
+    def single_package_references(self):
+        write(self.root, "tsconfig.json", {"files": [], "references": [{"path": "./tsconfig.browser.json"}]})
+        write(self.root, "tsconfig.browser.json", {"extends": "@workiva/tsconfig/browser"})
+
+    def test_single_package_references_need_no_tsconfig_tools(self):
+        self.single_package_references()
+        self.assertEqual(result(assess(self.root), "project-references")["status"], "aligned")
+
+    def test_single_package_with_tsconfig_tools_is_behind(self):
+        self.single_package_references()
+        write(self.root, "package.json", {"name": "r", "private": True, "devDependencies": {
+            "@workiva/tsconfig": "2.0.21", "@workiva/tsconfig-tools": "2.0.21"}})
+        r = result(assess(self.root), "project-references")
+        self.assertEqual(r["status"], "behind")
+        self.assertIn("remove", r["evidence"])
+
+    def test_multi_package_references_need_tsconfig_tools(self):
+        write(self.root, "tsconfig.json", {"files": [], "references": [{"path": "./packages/a"}]})
+        write(self.root, "packages/a/package.json", {"name": "a", "private": True})
+        write(self.root, "packages/a/tsconfig.json", {"extends": "@workiva/tsconfig/browser"})
+        r = result(assess(self.root), "project-references")
+        self.assertEqual((r["status"], r["evidence"]), ("behind", "references valid, no @workiva/tsconfig-tools"))
+
     def test_worktrees_are_not_scanned(self):
         write(self.root, "tsconfig.json", {"files": [], "references": [{"path": "./packages/a"}]})
         write(self.root, "packages/a/tsconfig.json", {"extends": "@workiva/tsconfig/browser"})
@@ -268,7 +291,8 @@ class FixtureScoreTests(unittest.TestCase):
     """The eval fixtures' scores are part of the eval design; a detector change must not move them silently."""
 
     EXPECTED = {"internal-monorepo": (20, 20), "hidden-gaps-monorepo": (18, 20),
-                "mixed-monorepo": (8, 21), "legacy-app": (0, 17)}
+                "mixed-monorepo": (8, 21), "legacy-app": (0, 17),
+                "single-package-library": (17, 18), "single-package-library-tsconfig-tools": (17, 18)}
 
     def test_fixture_scores(self):
         for name, (aligned, total) in self.EXPECTED.items():

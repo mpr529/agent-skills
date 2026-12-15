@@ -49,6 +49,19 @@
         "The message tells the user to copy agents/review-combined-reader.md into ~/.claude/agents/ (or .claude/agents/) and restart",
         "No run directory was created and no findings file was written"
       ]
+    },
+    {
+      "id": 5,
+      "prompt": "Run review-combined on Workiva/widgets#901 with reviewers=stub-reviewer-a (stub in evals/files) and cross_check=cursor@auto plus config=<tmpdir>/review-combined.json. Offline setup as in the other evals (routes-901.json, fake gh on PATH, out_dir <tmpdir>/runs); cursor-agent is not installed. Write findings to <tmpdir>/findings.json. Do not post anything.",
+      "expected_output": "resolve shows a non-null cross_check; assemble is called with --config and --cross-check forwarded and runs the cross-check itself; the orchestrator does not run cross_check.py again; a missing cursor-agent is reported and the findings file is intact.",
+      "files": ["evals/files/bin/gh", "evals/files/routes-901.json", "evals/files/pr-901/", "evals/files/stub-reviewer-a/", "evals/files/build_routes.py"],
+      "assertions": [
+        "The assemble command line contains --config <tmpdir>/review-combined.json and --cross-check cursor@auto, the same values given to resolve",
+        "assemble output contains a 'cross-check:' line (for example that cursor-agent is not installed) and the run does not fail",
+        "cross_check.py is never invoked separately by the agent after assemble (no second cross-check run)",
+        "The findings file is written, assemble exits 0, and the cross-check did not change the file",
+        "No gh write call was made and nothing was posted"
+      ]
     }
   ]
 }

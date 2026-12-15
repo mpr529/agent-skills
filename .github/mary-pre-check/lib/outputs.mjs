@@ -50,6 +50,9 @@ export function validateCollectOutputs(values) {
       throw new Error(`${key} is not 40-hex`);
     }
   }
+  if (typeof values.collect_notes !== "string" || values.collect_notes.length > 2048) {
+    throw new Error("collect_notes must be a string up to 2048 chars");
+  }
   return values;
 }
 
