@@ -154,24 +154,48 @@ class SkillShellTest(unittest.TestCase):
         self.assertIn("`inherit`", factual_lines[0])
 
 
+SHELL_WRITE_CMD = re.compile(r"\bprintf\b|\bcat\s+<<|<<|\becho\b[^\n]*\s>\s")
+NO_SHELL_TURN_RULE = re.compile(r"never put the turn\b[^.\n]*in a shell command", re.IGNORECASE)
+FIXED_TMP_FILE = re.compile(r"/tmp/agent-router-[^\s`'\"]+")
+
+
+def route_call_safety_problems(text: str) -> list[str]:
+    problems = []
+    calls = list(ROUTE_CALL.finditer(text))
+    if len(calls) != 1:
+        problems.append(f"expected 1 route call, found {len(calls)}")
+    else:
+        args = calls[0].group("args")
+        if not re.search(r"--turn-file '<tmp-dir>/turn\.txt'", args):
+            problems.append("route call must pass --turn-file '<tmp-dir>/turn.txt'")
+        if not re.search(r"--proposal-file '<tmp-dir>/proposal\.json'", args):
+            problems.append("route call must pass --proposal-file '<tmp-dir>/proposal.json'")
+        for forbidden in ("--class", "--reason", "--turn ", "--proposal "):
+            if forbidden in args:
+                problems.append(f"route call must not pass {forbidden.strip()} on the shell line")
+        if '"' in args:
+            problems.append("route call arguments must be single-quoted, never double-quoted")
+    if "mktemp -d" not in text:
+        problems.append("SKILL.md must create a per-call temp directory with mktemp -d")
+    if FIXED_TMP_FILE.search(text):
+        problems.append("SKILL.md must not hardcode fixed /tmp/agent-router-* filenames")
+    if "file-write tool" not in text:
+        problems.append("SKILL.md must instruct writing input files with the file-write tool")
+    if SHELL_WRITE_CMD.search(text):
+        problems.append("SKILL.md must not write input files with printf, echo redirection, or heredocs")
+    if not NO_SHELL_TURN_RULE.search(text):
+        problems.append("SKILL.md must forbid putting the turn in a shell command")
+    if "rm -rf '<tmp-dir>'" not in text:
+        problems.append("SKILL.md must remove '<tmp-dir>' after the call")
+    return problems
+
+
 class RouteCallSafetyTest(unittest.TestCase):
     def setUp(self):
         self.text = SKILL_MD.read_text(encoding="utf-8")
-        self.calls = [m for m in ROUTE_CALL.finditer(self.text)]
 
-    def test_the_route_call_is_in_the_skill(self):
-        self.assertEqual(len(self.calls), 1)
-
-    def test_the_call_cds_into_the_scripts_directory_in_a_subshell(self):
-        self.assertIn("(cd '<skill-dir>/scripts' && python3 -m router route", self.text)
-
-    def test_class_turn_file_and_reason_file_are_single_quoted(self):
-        args = self.calls[0].group("args")
-        self.assertRegex(args, r"--class '<class-id>'")
-        self.assertRegex(args, r"--turn-file '<turn-file>'")
-        self.assertRegex(args, r"--reason-file '<reason-file>'")
-        self.assertNotIn("--reason ", args)
-        self.assertNotRegex(args, r'"')
+    def test_the_committed_skill_passes_route_call_safety(self):
+        self.assertEqual(route_call_safety_problems(self.text), [])
 
     def test_no_heredoc_or_example_delimiter_in_skill_rule_or_readme(self):
         self.assertNotIn("<<", self.text)
@@ -182,14 +206,48 @@ class RouteCallSafetyTest(unittest.TestCase):
             with self.subTest(file=label):
                 self.assertNotIn("TURN_8f3a1c", content)
 
-    def test_no_raw_turn_flag_exists(self):
+    def test_readme_does_not_document_removed_reason_flag(self):
+        readme_text = README_MD.read_text(encoding="utf-8")
+        self.assertNotIn("--reason", readme_text)
+        self.assertNotIn("--class", readme_text)
+
+    def test_no_raw_inline_flags_in_skill(self):
         self.assertNotIn("--turn ", self.text)
-        self.assertNotIn("--proposal", self.text)
+        self.assertNotIn("--class", self.text)
+        self.assertNotIn("--reason", self.text)
+        self.assertNotIn("--proposal ", self.text)
         self.assertNotIn("--playbook", self.text)
 
-    def test_temp_files_use_file_write_tool_and_are_deleted(self):
-        self.assertIn("file-write tool", self.text)
-        self.assertIn("delete both temporary files", self.text)
+
+class RouteCallSafetyMutantsTest(unittest.TestCase):
+    def setUp(self):
+        self.good = SKILL_MD.read_text(encoding="utf-8")
+
+    def test_kills_printf_shell_write_mutant(self):
+        mutated = self.good.replace(
+            "Using the file-write tool (never a shell command, heredoc, or `echo`), write the user's turn verbatim to `<tmp-dir>/turn.txt`",
+            "Run `printf '%s' '<turn>' > '<tmp-dir>/turn.txt'` to write the user's turn to `<tmp-dir>/turn.txt`",
+        )
+        self.assertNotEqual(mutated, self.good)
+        self.assertTrue(route_call_safety_problems(mutated))
+
+    def test_kills_deleted_no_shell_turn_rule_mutant(self):
+        mutated = self.good.replace(" Never put the turn, class, or reason in a shell command.", "")
+        self.assertNotEqual(mutated, self.good)
+        self.assertTrue(route_call_safety_problems(mutated))
+
+    def test_kills_class_flag_on_shell_line_mutant(self):
+        mutated = self.good.replace(
+            "--turn-file '<tmp-dir>/turn.txt' --proposal-file '<tmp-dir>/proposal.json'",
+            "--class '<class-id>' --turn-file '<tmp-dir>/turn.txt' --proposal-file '<tmp-dir>/proposal.json'",
+        )
+        self.assertNotEqual(mutated, self.good)
+        self.assertTrue(route_call_safety_problems(mutated))
+
+    def test_kills_fixed_tmp_filename_mutant(self):
+        mutated = self.good.replace("`<tmp-dir>/turn.txt`", "`/tmp/agent-router-turn.txt`")
+        self.assertNotEqual(mutated, self.good)
+        self.assertTrue(route_call_safety_problems(mutated))
 
 
 class ShellRejectsNearMissesTest(unittest.TestCase):

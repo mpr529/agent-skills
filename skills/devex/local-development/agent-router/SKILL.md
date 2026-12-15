@@ -15,17 +15,18 @@ Classify the first prompt of a task once, pick the model for that kind of work, 
 
 1. Read `references/model-table.json`. Its `classes` list gives each work-type class ID with what it is for and not for. Its `fallback` names the class that takes everything else.
 2. Pick one class ID from that list, or `unclassified` when none fits. Never invent a class ID.
-3. Write the user's turn verbatim to one temporary file (for example `/tmp/agent-router-turn.txt`) and a one-sentence reason to a second temporary file (for example `/tmp/agent-router-reason.txt`) using the file-write tool. Never put the turn or reason in a shell command, heredoc, or `--reason` argument.
-4. Make one call passing the class ID and both file paths, then delete both temporary files:
+3. Run `mktemp -d` to create a private temporary directory (`<tmp-dir>`) for this call.
+4. Using the file-write tool (never a shell command, heredoc, or `echo`), write the user's turn verbatim to `<tmp-dir>/turn.txt` and write `{"class": "<class-id>", "reason": "<one-sentence reason>"}` to `<tmp-dir>/proposal.json`. Never put the turn, class, or reason in a shell command.
+5. Make one call passing both file paths, then delete `<tmp-dir>` (`rm -rf '<tmp-dir>'`):
 
 ```bash
-(cd '<skill-dir>/scripts' && python3 -m router route --class '<class-id>' --turn-file '<turn-file>' --reason-file '<reason-file>')
+(cd '<skill-dir>/scripts' && python3 -m router route --turn-file '<tmp-dir>/turn.txt' --proposal-file '<tmp-dir>/proposal.json')
 ```
 
 `<skill-dir>` is this skill's directory. Single quotes keep spaces in paths intact, and a single quote inside a path is written `'\''`. The `cd` into `scripts` is required, because `python3 -m` puts the working directory first on `sys.path`, so a `router.py` at the root of the repo would otherwise run in place of this code. Single-quote every value; double quotes would run `$(...)` and backticks.
 
-5. Read the JSON the call prints. It holds `model`, `effort`, `fallback`, and `prompt`.
-- When `model` is a slug, start a subagent with `model` set to that slug, and give it the `prompt` value unchanged as its task. Check the subagent's task card for the model that ran, and tell the user in one line if it differs.
+6. Read the JSON the call prints. It holds `model`, `effort`, `fallback`, and `prompt`.
+- When `model` is a slug, start a subagent with `model` set to that slug, and give it the `prompt` value unchanged as its task. Check the subagent's task card for the model that ran, and tell the user in one line if it differs (a personal Anthropic or Google API key in Cursor pins subagents to the parent model, and a personal Google key also hides Gemini models from the subagent list).
 - When `model` is `inherit`, carry on in this session with the `prompt` value unchanged.
 
 ## Rules

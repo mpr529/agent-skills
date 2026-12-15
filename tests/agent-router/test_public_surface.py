@@ -144,13 +144,14 @@ class PublicSurfaceTest(unittest.TestCase):
         for command in ("route", "check", "score"):
             self.assertRegex(result.stdout, rf"\n\s+{command}\s")
 
-    def test_route_help_has_no_turn_flag(self):
+    def test_route_help_has_no_inline_text_flags(self):
         result = subprocess.run([sys.executable, "-m", "router", "route", "--help"], cwd=SCRIPTS, capture_output=True, text=True, check=False)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotRegex(result.stdout, r"--turn(?:\s|,|$)")
+        self.assertNotRegex(result.stdout, r"--reason(?:\s|,|$)")
+        self.assertNotRegex(result.stdout, r"--class(?:\s|,|$)")
         self.assertIn("--turn-file", result.stdout)
-        self.assertIn("--reason-file", result.stdout)
-        self.assertIn("--class", result.stdout)
+        self.assertIn("--proposal-file", result.stdout)
 
     def test_imports_under_isolated_mode_with_stdlib_only(self):
         code = f"import sys; sys.path.insert(0, {str(SCRIPTS)!r}); import router, router.decision, router.__main__"

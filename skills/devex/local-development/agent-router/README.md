@@ -42,6 +42,8 @@ The committed table records the 2026-12-11 Cursor model picks and their fallback
 
 Clearance: AI Enablement sign-off for the `gemini-4` and `claude-5.5` families on 2026-12-11 is unverified here (no linked record yet). The approved AI tooling inventory does not list these model versions yet.
 
+Cursor note: while a personal Anthropic or Google API key is enabled in Cursor, subagents silently keep the parent model, and a personal Google key also removes Gemini models from the Task tool list. Turn personal API keys off for sessions that need per-subagent models.
+
 ## Command line
 
 Run these from the skill's `scripts` directory.
@@ -49,10 +51,10 @@ Run these from the skill's `scripts` directory.
 ```bash
 cd skills/devex/local-development/agent-router/scripts
 python3 -m router check
-python3 -m router route --class everyday-edit --turn-file /tmp/turn.txt --reason-file /tmp/reason.txt
+python3 -m router route --turn-file "$tmp/turn.txt" --proposal-file "$tmp/proposal.json"
 ```
 
-`route` reads the turn from `--turn-file` (or stdin when `--turn-file` is omitted) and the reason from `--reason-file` (or `--reason`). Passing both via files keeps untrusted prompt text and agent prose out of shell syntax. It validates `--class` as a lowercase kebab-case class ID, prints one JSON line with `work_class`, `model`, `effort`, `fallback`, `reason`, and `prompt`, and exits 1 when the turn is empty, an input is not UTF-8 or unreadable, `--class` is malformed, or the table fails to load.
+`route` requires `--turn-file` (the user's turn, verbatim) and `--proposal-file` (a JSON object with exact keys `class` and `reason`). Passing all model-chosen and user-supplied text via files keeps untrusted content out of shell syntax. It validates `class` as a lowercase kebab-case class ID, prints one JSON line with `work_class`, `model`, `effort`, `fallback`, `reason`, and `prompt`, and exits 1 when the turn is empty, an input is not UTF-8 or unreadable, the proposal JSON or `class` is malformed, or the table fails to load.
 
 `check` reads `references/model-table.json` under `--root`, which defaults to this folder.
 

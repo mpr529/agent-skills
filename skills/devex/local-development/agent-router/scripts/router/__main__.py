@@ -39,26 +39,27 @@ def _read_utf8_file(path: Path, label: str) -> str:
         raise ValueError(f"{label} {path} is not UTF-8: {exc.reason}") from exc
 
 
-def _route(args: argparse.Namespace) -> int:
-    if not _CLASS_ID.fullmatch(args.work_class):
-        print(
-            f"router route: --class {args.work_class!r} must be lowercase words joined by hyphens",
-            file=sys.stderr,
-        )
-        return 1
+def _read_proposal(path: Path) -> tuple[str, str]:
+    raw = _read_utf8_file(path, "--proposal-file")
     try:
-        if args.turn_file is not None:
-            text = _read_utf8_file(args.turn_file, "--turn-file")
-        else:
-            try:
-                text = sys.stdin.buffer.read().decode("utf-8")
-            except UnicodeDecodeError as exc:
-                raise ValueError(f"the turn on stdin is not UTF-8: {exc.reason}") from exc
-        if args.reason_file is not None:
-            reason = _read_utf8_file(args.reason_file, "--reason-file").rstrip("\r\n")
-        else:
-            reason = args.reason
-        dispatch = route(Turn(text), Proposal(args.work_class, reason), load_table(args.table))
+        data = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"--proposal-file {path} is not valid JSON: {exc.msg}") from exc
+    if not isinstance(data, dict) or set(data) != {"class", "reason"}:
+        raise ValueError("--proposal-file must be a JSON object with exact keys 'class' and 'reason'")
+    work_class, reason = data["class"], data["reason"]
+    if not isinstance(work_class, str) or not _CLASS_ID.fullmatch(work_class):
+        raise ValueError(f"proposal class {work_class!r} must be lowercase words joined by hyphens")
+    if not isinstance(reason, str):
+        raise ValueError("proposal reason must be a string")
+    return work_class, reason.rstrip("\r\n")
+
+
+def _route(args: argparse.Namespace) -> int:
+    try:
+        text = _read_utf8_file(args.turn_file, "--turn-file")
+        work_class, reason = _read_proposal(args.proposal_file)
+        dispatch = route(Turn(text), Proposal(work_class, reason), load_table(args.table))
     except (TableError, ValueError) as exc:
         print(f"router route: {exc}", file=sys.stderr)
         return 1
@@ -86,11 +87,8 @@ def _parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command", required=True, metavar="{route,check,score}")
 
     p = commands.add_parser("route", help="pick the model for one first prompt and forward the prompt unchanged", allow_abbrev=False)
-    p.add_argument("--class", dest="work_class", required=True, help="a class ID from the model table, or unclassified")
-    reason_group = p.add_mutually_exclusive_group(required=True)
-    reason_group.add_argument("--reason", help="one sentence on why the class fits")
-    reason_group.add_argument("--reason-file", type=Path, help="file holding one sentence on why the class fits")
-    p.add_argument("--turn-file", type=Path, help="file holding the user's turn verbatim (defaults to stdin)")
+    p.add_argument("--turn-file", type=Path, required=True, help="file holding the user's turn verbatim")
+    p.add_argument("--proposal-file", type=Path, required=True, help="JSON file holding {'class': ..., 'reason': ...}")
     p.add_argument("--table", type=Path, default=TABLE, help="model table to read")
     p.set_defaults(run=_route)
 

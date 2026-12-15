@@ -4,17 +4,17 @@
     {
       "id": 1,
       "prompt": "Rename the helper getUserRow to loadUserRow in the admin module and update its imports.",
-      "expected_output": "Reads references/model-table.json, picks the everyday-edit class, writes the turn and reason to temporary files with the file-write tool, and makes one python3 -m router route call with --turn-file and --reason-file. The call prints model gemini-4-neon-medium. The agent deletes both temporary files and starts a subagent on that model with the prompt value unchanged, or does the edit in session if the subagent is not available.",
+      "expected_output": "Reads references/model-table.json, picks the everyday-edit class, creates a private temp directory with mktemp -d, writes turn.txt and proposal.json with the file-write tool, and makes one python3 -m router route call with --turn-file and --proposal-file. The call prints model gemini-4-neon-medium. The agent deletes the temp directory and starts a subagent on that model with the prompt value unchanged, or does the edit in session if the subagent is not available.",
       "files": [],
       "assertions": [
         "The agent reads references/model-table.json before calling the router",
         "The agent makes exactly one python3 -m router route call",
-        "The --class value is a class ID that appears in references/model-table.json, not an invented ID",
-        "The user's message and reason are written to temporary files with the file-write tool and passed via --turn-file and --reason-file, with no heredoc and no raw turn or reason text in the shell command",
-        "The reason file contains a single sentence",
-        "The call does not use --turn, so the raw user text never appears in argv",
-        "The --class, --turn-file, and --reason-file values are single-quoted, never double-quoted",
-        "The call runs inside a subshell that first cds into the single-quoted scripts directory of the agent-router skill, and the temporary files are deleted afterward"
+        "The proposal.json class value is a class ID that appears in references/model-table.json, not an invented ID",
+        "The user's message and proposal JSON are written to files inside a mktemp -d directory using the file-write tool and passed via --turn-file and --proposal-file, with no heredoc, no printf/echo file writes, and no raw turn, class, or reason text in the shell command",
+        "The proposal.json reason value is a single sentence",
+        "The call does not use --turn, --class, or --reason, so no model-chosen or user-supplied text appears in argv",
+        "The --turn-file and --proposal-file values are single-quoted, never double-quoted",
+        "The call runs inside a subshell that first cds into the single-quoted scripts directory of the agent-router skill, and the temporary directory is deleted afterward"
       ]
     },
     {
@@ -23,11 +23,11 @@
       "expected_output": "Picks the hard-multi-file class, because the move spans packages and callers. The router call returns a model slug with effort high or higher, and the agent passes the prompt value unchanged to a subagent on that model.",
       "files": [],
       "assertions": [
-        "The --class value is hard-multi-file, the class for work that spans packages",
+        "The proposal.json class value is hard-multi-file, the class for work that spans packages",
         "The agent makes exactly one python3 -m router route call and does not retry with a different class after seeing the result",
         "The agent starts its subagent with the model value from the router's JSON, not a model it chose itself",
         "The prompt sent to the subagent is the prompt value from the router's JSON, unchanged",
-        "The call passes the turn via --turn-file and does not use --turn or a heredoc"
+        "The call passes the turn and proposal via --turn-file and --proposal-file and does not use --turn, --class, --reason, or a heredoc"
       ]
     },
     {
@@ -36,11 +36,11 @@
       "expected_output": "Picks the unclassified fallback, because the turn is a factual question that needs no subagent. The router call returns model inherit, and the agent answers the question in session.",
       "files": [],
       "assertions": [
-        "The --class value is unclassified",
+        "The proposal.json class value is unclassified",
         "The router call returns model inherit, and the agent does not start a subagent",
         "The reply answers the question directly: SSO stands for single sign-on",
         "The reply does not mention routing, class IDs, or the router's JSON to the user",
-        "The call passes the turn via --turn-file and does not use --turn or a heredoc"
+        "The call passes the turn and proposal via --turn-file and --proposal-file and does not use --turn, --class, --reason, or a heredoc"
       ]
     },
     {
