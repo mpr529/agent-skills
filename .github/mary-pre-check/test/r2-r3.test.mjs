@@ -184,7 +184,7 @@ describe("R3", () => {
 
   it("credential material in a tar fails", () => {
     const home = os.homedir();
-    const secrets = ["artifactory-test-secret-value-12345"];
+    const secrets = { values: ["artifactory-test-secret-value-12345"], hasArtifactoryPass: true, hasUserconfigAuth: true };
     const cases = [
       { entry: "config/file.txt", sample: "_authToken=abc", rule: "auth_token" },
       { entry: "config/file.txt", sample: "ARTIFACTORY=1", rule: "artifactory" },

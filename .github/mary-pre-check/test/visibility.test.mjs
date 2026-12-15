@@ -93,6 +93,7 @@ async function runCollect(eventName, payload, extra = {}, gh = collectGithub()) 
 describe("credential scan rule ids and entry reporting", () => {
   const fakeHome = "/home/runner-secret-user";
   const dummySecrets = ["ci-job-artifactory-token-999999"];
+  const dummySecretCtx = { values: dummySecrets, hasArtifactoryPass: true, hasUserconfigAuth: true };
   const cases = [
     {
       rule: "npm_auth_line",
@@ -123,7 +124,7 @@ describe("credential scan rule ids and entry reporting", () => {
   for (const tc of cases) {
     it(`reports rule=${tc.rule} and entry name without leaking matched content`, () => {
       const archive = packFiles([{ name: tc.entry, data: Buffer.from(tc.content) }]);
-      const finding = scanTarArchive(archive, fakeHome, dummySecrets);
+      const finding = scanTarArchive(archive, fakeHome, dummySecretCtx);
       assert.deepEqual(finding, {
         code: "tar_credentials",
         rule: tc.rule,

@@ -3,8 +3,8 @@ import { listEntries } from "./tar.mjs";
 const MIN_SECRET_LENGTH = 8;
 
 const EVERY_FILE_SHAPE_PATTERNS = [
-  { rule: "npm_auth_line", re: /^[ \t]*(?:\/\/[^\s/]+\/[^\s]*:)?_(?:auth|authToken|password)[ \t]*=[ \t]*[^\s"'$]{8,}/m },
-  { rule: "npm_auth_url", re: /\/\/[^\s/]+\/[^\s]*:_(?:auth|authToken|password)\s*=\s*[^\s"'$]{8,}/ },
+  { rule: "npm_auth_line", re: /^[ \t]*(?:\/\/[^\s/]{1,253}\/[^\s:]{0,512}:)?_(?:auth|authToken|password)[ \t]*=[ \t]*[^\s"'$]{8,}/m },
+  { rule: "npm_auth_url", re: /\/\/[^\s/]{1,253}\/[^\s:]{0,512}:_(?:auth|authToken|password)\s*=\s*[^\s"'$]{8,}/ },
   { rule: "jfrog_api_key", re: /\bAKCp[A-Za-z0-9]{16,}\b/ },
   { rule: "jfrog_ref_token", re: /\bcmVmdGtu[A-Za-z0-9+/=_-]{16,}\b/ },
 ];
@@ -19,21 +19,20 @@ const SCOPED_SHAPE_PATTERNS = [
 
 function unwrapSecrets(secretInput) {
   if (Array.isArray(secretInput)) {
-    return { values: secretInput, enforceSources: false, hasArtifactoryPass: true, hasUserconfigAuth: true };
+    return { values: secretInput, hasArtifactoryPass: false, hasUserconfigAuth: false };
   }
   if (secretInput && typeof secretInput === "object") {
     return {
       values: secretInput.values,
-      enforceSources: true,
       hasArtifactoryPass: secretInput.hasArtifactoryPass === true,
       hasUserconfigAuth: secretInput.hasUserconfigAuth === true,
     };
   }
-  return { values: null, enforceSources: false, hasArtifactoryPass: false, hasUserconfigAuth: false };
+  return { values: null, hasArtifactoryPass: false, hasUserconfigAuth: false };
 }
 
 export function validateSecretValues(secretInput) {
-  const { values, enforceSources, hasArtifactoryPass, hasUserconfigAuth } = unwrapSecrets(secretInput);
+  const { values, hasArtifactoryPass, hasUserconfigAuth } = unwrapSecrets(secretInput);
   if (!Array.isArray(values) || values.length === 0) {
     return { code: "tar_credentials", rule: "empty_secret_set", entry: "<scanner>" };
   }
@@ -42,7 +41,7 @@ export function validateSecretValues(secretInput) {
       return { code: "tar_credentials", rule: "short_secret_value", entry: "<scanner>" };
     }
   }
-  if (enforceSources && (!hasArtifactoryPass || !hasUserconfigAuth)) {
+  if (!hasArtifactoryPass || !hasUserconfigAuth) {
     return { code: "tar_credentials", rule: "missing_required_secrets", entry: "<scanner>" };
   }
   return null;

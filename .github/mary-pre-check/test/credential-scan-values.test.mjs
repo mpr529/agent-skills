@@ -5,7 +5,7 @@ import path from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { scanTarArchive } from "../lib/credential-scan.mjs";
+import { scanBytes, scanTarArchive, validateSecretValues } from "../lib/credential-scan.mjs";
 import { packFiles } from "../lib/tar.mjs";
 import { collectScanSecretContext, collectScanSecrets } from "../verify-tarballs.mjs";
 import { tempDir } from "./helpers.mjs";
@@ -15,6 +15,10 @@ const VERIFY_TARBALLS_PATH = path.resolve(HERE, "../verify-tarballs.mjs");
 const OCTOKIT_FIXTURE = fs.readFileSync(
   path.join(HERE, "fixtures/octokit-openapi-types-25.1.0-excerpt.d.ts"),
 );
+
+function testSecretCtx(values) {
+  return { values, hasArtifactoryPass: true, hasUserconfigAuth: true };
+}
 
 describe("credential scan Option 1+ (real secret values + scoped bare ARTIFACTORY)", () => {
   const fakeHome = "/home/runner-opt1";
@@ -27,7 +31,7 @@ describe("credential scan Option 1+ (real secret values + scoped bare ARTIFACTOR
   it("passes @octokit/openapi-types@25.1.0 types.d.ts excerpt containing bare ARTIFACTORY", () => {
     const entry = "node_modules/.pnpm/@octokit+openapi-types@25.1.0/node_modules/@octokit/openapi-types/types.d.ts";
     const archive = packFiles([{ name: entry, data: OCTOKIT_FIXTURE }]);
-    assert.equal(scanTarArchive(archive, fakeHome, [user, pass, `${user}:${pass}`]), null);
+    assert.equal(scanTarArchive(archive, fakeHome, testSecretCtx([user, pass, `${user}:${pass}`])), null);
   });
 
   it("catches planted secret value as raw in a deep .d.ts without printing matched bytes", () => {
@@ -84,7 +88,7 @@ describe("credential scan Option 1+ (real secret values + scoped bare ARTIFACTOR
     ];
     for (const tc of cases) {
       const archive = packFiles([{ name: tc.entry, data: Buffer.from(tc.data) }]);
-      const finding = scanTarArchive(archive, fakeHome, [user, pass, `${user}:${pass}`]);
+      const finding = scanTarArchive(archive, fakeHome, testSecretCtx([user, pass, `${user}:${pass}`]));
       assert.deepEqual(finding, { code: "tar_credentials", rule: tc.expectedRule, entry: tc.entry }, tc.label);
     }
   });
@@ -110,49 +114,101 @@ describe("credential scan Option 1+ (real secret values + scoped bare ARTIFACTOR
 
   it("fails closed when any secret value is under 8 characters", () => {
     const archive = packFiles([{ name: "node_modules/pkg/index.js", data: Buffer.from("export const ok = 1;\n") }]);
-    assert.deepEqual(scanTarArchive(archive, fakeHome, ["valid-long-secret-1234", "short77"]), {
+    assert.deepEqual(scanTarArchive(archive, fakeHome, testSecretCtx(["valid-long-secret-1234", "short77"])), {
       code: "tar_credentials",
       rule: "short_secret_value",
       entry: "<scanner>",
     });
   });
 
-  it("enforces R2 required secret sources (M295-1): id-token only fails, PRO_PASS without userconfig auth fails, both present passes", () => {
+  it("enforces secret sources by default on bare array inputs (M296-4)", () => {
+    const cleanArchive = packFiles([{ name: "node_modules/pkg/index.js", data: Buffer.from("export const ok = 1;\n") }]);
+    assert.deepEqual(validateSecretValues(["unrelated-ci-secret-12345"]), {
+      code: "tar_credentials",
+      rule: "missing_required_secrets",
+      entry: "<scanner>",
+    });
+    assert.deepEqual(scanTarArchive(cleanArchive, fakeHome, ["unrelated-ci-secret-12345"]), {
+      code: "tar_credentials",
+      rule: "missing_required_secrets",
+      entry: "<scanner>",
+    });
+  });
+
+  it("enforces R2 required secret sources (M295-1 & M296-1): empty/unset PASS, missing/unreadable userconfig, template-only value, and id-token-only all fail closed", () => {
     const cleanArchive = packFiles([{ name: "node_modules/pkg/index.js", data: Buffer.from("export const ok = 1;\n") }]);
     const dir = tempDir();
     const emptyNpmrc = path.join(dir, "empty-npmrc");
     const authNpmrc = path.join(dir, "auth-npmrc");
+    const templateNpmrc = path.join(dir, "template-npmrc");
+    const unreadableNpmrc = path.join(dir, "unreadable-npmrc");
+    const missingNpmrc = path.join(dir, "does-not-exist-npmrc");
     fs.writeFileSync(emptyNpmrc, "registry=https://example.invalid/\n");
     fs.writeFileSync(authNpmrc, "//example.invalid/:_authToken=npmrc-token-987654321\n");
+    fs.writeFileSync(templateNpmrc, "//example.invalid/:_authToken=${NPM_TOKEN}\n_auth=${NPM_AUTH}\n");
+    fs.writeFileSync(unreadableNpmrc, "//example.invalid/:_authToken=npmrc-token-987654321\n");
+    fs.chmodSync(unreadableNpmrc, 0o000);
 
-    const idTokenOnly = collectScanSecretContext({
-      ACTIONS_ID_TOKEN_REQUEST_TOKEN: "oidc-request-token-123456",
-    });
-    assert.deepEqual(scanTarArchive(cleanArchive, fakeHome, idTokenOnly), {
-      code: "tar_credentials",
-      rule: "missing_required_secrets",
-      entry: "<scanner>",
-    });
+    try {
+      const failCases = [
+        {
+          label: "id-token only",
+          env: { ACTIONS_ID_TOKEN_REQUEST_TOKEN: "oidc-request-token-123456" },
+        },
+        {
+          label: "PRO_PASS without userconfig auth",
+          env: { ARTIFACTORY_PRO_PASS: pass, NPM_CONFIG_USERCONFIG: emptyNpmrc },
+        },
+        {
+          label: "PRO_PASS empty string",
+          env: { ARTIFACTORY_PRO_PASS: "", NPM_CONFIG_USERCONFIG: authNpmrc },
+        },
+        {
+          label: "PRO_PASS unset",
+          env: { NPM_CONFIG_USERCONFIG: authNpmrc },
+        },
+        {
+          label: "userconfig missing",
+          env: { ARTIFACTORY_PRO_PASS: pass, NPM_CONFIG_USERCONFIG: missingNpmrc },
+        },
+        {
+          label: "userconfig unreadable",
+          env: { ARTIFACTORY_PRO_PASS: pass, NPM_CONFIG_USERCONFIG: unreadableNpmrc },
+        },
+        {
+          label: "template-only userconfig value",
+          env: { ARTIFACTORY_PRO_PASS: pass, NPM_CONFIG_USERCONFIG: templateNpmrc },
+        },
+      ];
+      for (const tc of failCases) {
+        const ctx = collectScanSecretContext(tc.env);
+        assert.deepEqual(
+          scanTarArchive(cleanArchive, fakeHome, ctx),
+          { code: "tar_credentials", rule: "missing_required_secrets", entry: "<scanner>" },
+          tc.label,
+        );
+      }
 
-    const passWithoutUserconfigAuth = collectScanSecretContext({
-      ARTIFACTORY_PRO_PASS: pass,
-      NPM_CONFIG_USERCONFIG: emptyNpmrc,
-    });
-    assert.deepEqual(scanTarArchive(cleanArchive, fakeHome, passWithoutUserconfigAuth), {
-      code: "tar_credentials",
-      rule: "missing_required_secrets",
-      entry: "<scanner>",
-    });
+      const templateCtx = collectScanSecretContext({
+        ARTIFACTORY_PRO_PASS: pass,
+        NPM_CONFIG_USERCONFIG: templateNpmrc,
+      });
+      assert.equal(templateCtx.hasUserconfigAuth, false);
+      assert.equal(templateCtx.values.includes("${NPM_TOKEN}"), false);
+      assert.equal(templateCtx.values.includes("${NPM_AUTH}"), false);
 
-    const bothPresent = collectScanSecretContext({
-      ARTIFACTORY_PRO_PASS: pass,
-      NPM_CONFIG_USERCONFIG: authNpmrc,
-    });
-    assert.equal(scanTarArchive(cleanArchive, fakeHome, bothPresent), null);
+      const bothPresent = collectScanSecretContext({
+        ARTIFACTORY_PRO_PASS: pass,
+        NPM_CONFIG_USERCONFIG: authNpmrc,
+      });
+      assert.equal(scanTarArchive(cleanArchive, fakeHome, bothPresent), null);
+    } finally {
+      fs.chmodSync(unreadableNpmrc, 0o600);
+    }
   });
 
   it("applies M295-2 anchored/URL-prefixed/JFrog rules on every file and keeps loose/JWT rules scoped", () => {
-    const secrets = ["unrelated-ci-secret-12345"];
+    const secrets = testSecretCtx(["unrelated-ci-secret-12345"]);
     const nmDistEntry = "node_modules/example/dist/index.js";
     const nonNmEntry = "config/settings.txt";
     const nmNpmrc = "node_modules/somepkg/.npmrc";
@@ -177,6 +233,7 @@ describe("credential scan Option 1+ (real secret values + scoped bare ARTIFACTOR
     const everyFileHits = [
       { rule: "npm_auth_line", sample: "_auth=YWJjZGVmZ2hpamts\n" },
       { rule: "npm_auth_line", sample: "  _authToken = tok_1234567890\n" },
+      { rule: "npm_auth_line", sample: "//workivaeast.jfrog.io/artifactory/:_authToken=tok_1234567890\n" },
       { rule: "npm_auth_url", sample: "note: //workivaeast.jfrog.io/artifactory/:_authToken=tok_1234567890\n" },
       { rule: "jfrog_api_key", sample: `AKCp${"A1b2C3d4".repeat(9)}` },
       { rule: "jfrog_ref_token", sample: `cmVmdGtu${"OjAxOjIx".repeat(7)}` },
@@ -216,17 +273,26 @@ describe("credential scan Option 1+ (real secret values + scoped bare ARTIFACTOR
 
     // (d) real R1 credential value in raw and base64 _auth form inside a node_modules dist file still fails via secret_value
     assert.deepEqual(
-      scanTarArchive(packFiles([{ name: nmDistEntry, data: Buffer.from(`const s = ${JSON.stringify(pass)};\n`) }]), fakeHome, [user, pass, `${user}:${pass}`]),
+      scanTarArchive(packFiles([{ name: nmDistEntry, data: Buffer.from(`const s = ${JSON.stringify(pass)};\n`) }]), fakeHome, testSecretCtx([user, pass, `${user}:${pass}`])),
       { code: "tar_credentials", rule: "secret_value", entry: nmDistEntry },
     );
     assert.deepEqual(
-      scanTarArchive(packFiles([{ name: nmDistEntry, data: Buffer.from(`const h = "Basic ${userPassB64}";\n`) }]), fakeHome, [user, pass, `${user}:${pass}`]),
+      scanTarArchive(packFiles([{ name: nmDistEntry, data: Buffer.from(`const h = "Basic ${userPassB64}";\n`) }]), fakeHome, testSecretCtx([user, pass, `${user}:${pass}`])),
       { code: "tar_credentials", rule: "secret_value", entry: nmDistEntry },
     );
   });
 
+  it("scans a 400 KB adversarial '//a/' repeated input in under 2 seconds (M296-2 ReDoS guard)", () => {
+    const adversarial = Buffer.from("//a/".repeat(100_000));
+    const start = performance.now();
+    const hit = scanBytes(adversarial, fakeHome, { needles: ["unrelated-ci-secret-12345"], bareArtifactory: false });
+    const elapsedMs = performance.now() - start;
+    assert.equal(hit, null);
+    assert.ok(elapsedMs < 2000, `adversarial scan took ${elapsedMs.toFixed(1)}ms (expected < 2000ms)`);
+  });
+
   it("keeps bare-word ARTIFACTORY outside node_modules and in rc/env files inside node_modules", () => {
-    const secrets = ["unrelated-ci-secret-12345"];
+    const secrets = testSecretCtx(["unrelated-ci-secret-12345"]);
     for (const entry of [
       "config/settings.txt",
       "node_modules/pkg/.yarnrc.yml",

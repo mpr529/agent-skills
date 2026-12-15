@@ -153,15 +153,21 @@ export function collectScanSecretContext(env = process.env) {
   for (const configPath of [npmUserconfig, env.PNPM_CONFIG_USERCONFIG]) {
     if (!configPath || !fs.existsSync(configPath)) continue;
     const isNpmUserconfig = configPath === npmUserconfig;
-    const text = fs.readFileSync(configPath, "utf8");
+    let text;
+    try {
+      text = fs.readFileSync(configPath, "utf8");
+    } catch {
+      continue;
+    }
     for (const line of text.split(/\r?\n/)) {
       const trimmed = line.trim();
       if (trimmed === "" || trimmed.startsWith("#") || !trimmed.includes("=")) continue;
       const eq = trimmed.indexOf("=");
       const key = trimmed.slice(0, eq).trim();
       const val = trimmed.slice(eq + 1).trim().replace(/^['"]|['"]$/g, "");
+      if (!val || val.includes("${")) continue;
       if (key.endsWith(":_auth") || key === "_auth") {
-        if (isNpmUserconfig && val) hasUserconfigAuth = true;
+        if (isNpmUserconfig) hasUserconfigAuth = true;
         add(val);
         try {
           const decoded = Buffer.from(val, "base64").toString("utf8");
@@ -174,7 +180,7 @@ export function collectScanSecretContext(env = process.env) {
           // Raw _auth value is still scanned.
         }
       } else if (key.endsWith(":_authToken") || key === "_authToken") {
-        if (isNpmUserconfig && val) hasUserconfigAuth = true;
+        if (isNpmUserconfig) hasUserconfigAuth = true;
         add(val);
       } else if (key.endsWith(":_password") || key === "_password") {
         add(val);
