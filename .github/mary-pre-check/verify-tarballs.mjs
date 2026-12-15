@@ -128,7 +128,7 @@ export function formatScanFinding(finding) {
   return escapeAnnotation(finding.code ?? "bad_tar", 64);
 }
 
-export function collectScanSecrets(env = process.env) {
+export function collectScanSecretContext(env = process.env) {
   const values = [];
   const seen = new Set();
   const add = (val) => {
@@ -140,14 +140,19 @@ export function collectScanSecrets(env = process.env) {
 
   const user = env.ARTIFACTORY_PRO_USER ?? "";
   const pass = env.ARTIFACTORY_PRO_PASS ?? "";
+  const hasArtifactoryPass = typeof pass === "string" && pass.trim().length > 0;
+  let hasUserconfigAuth = false;
+
   add(user);
   add(pass);
   if (user && pass) add(`${user}:${pass}`);
   add(env.ACTIONS_ID_TOKEN_REQUEST_TOKEN ?? "");
   add(env.GITHUB_TOKEN ?? "");
 
-  for (const configPath of [env.NPM_CONFIG_USERCONFIG, env.PNPM_CONFIG_USERCONFIG]) {
+  const npmUserconfig = env.NPM_CONFIG_USERCONFIG;
+  for (const configPath of [npmUserconfig, env.PNPM_CONFIG_USERCONFIG]) {
     if (!configPath || !fs.existsSync(configPath)) continue;
+    const isNpmUserconfig = configPath === npmUserconfig;
     const text = fs.readFileSync(configPath, "utf8");
     for (const line of text.split(/\r?\n/)) {
       const trimmed = line.trim();
@@ -156,6 +161,7 @@ export function collectScanSecrets(env = process.env) {
       const key = trimmed.slice(0, eq).trim();
       const val = trimmed.slice(eq + 1).trim().replace(/^['"]|['"]$/g, "");
       if (key.endsWith(":_auth") || key === "_auth") {
+        if (isNpmUserconfig && val) hasUserconfigAuth = true;
         add(val);
         try {
           const decoded = Buffer.from(val, "base64").toString("utf8");
@@ -167,15 +173,19 @@ export function collectScanSecrets(env = process.env) {
         } catch {
           // Raw _auth value is still scanned.
         }
-      } else if (
-        key.endsWith(":_authToken") || key === "_authToken" ||
-        key.endsWith(":_password") || key === "_password"
-      ) {
+      } else if (key.endsWith(":_authToken") || key === "_authToken") {
+        if (isNpmUserconfig && val) hasUserconfigAuth = true;
+        add(val);
+      } else if (key.endsWith(":_password") || key === "_password") {
         add(val);
       }
     }
   }
-  return values;
+  return { values, hasArtifactoryPass, hasUserconfigAuth };
+}
+
+export function collectScanSecrets(env = process.env) {
+  return collectScanSecretContext(env).values;
 }
 
 async function main() {
@@ -192,8 +202,8 @@ async function main() {
   }
   const scanFlag = args.indexOf("--scan-tar");
   if (scanFlag !== -1) {
-    const secretValues = collectScanSecrets(process.env);
-    const finding = scanTarArchive(fs.readFileSync(args[scanFlag + 1]), process.env.HOME ?? "", secretValues);
+    const secretContext = collectScanSecretContext(process.env);
+    const finding = scanTarArchive(fs.readFileSync(args[scanFlag + 1]), process.env.HOME ?? "", secretContext);
     if (finding) {
       process.stderr.write(`${formatScanFinding(finding)}\n`);
       process.exitCode = 1;

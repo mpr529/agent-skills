@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 
 import { scanTarArchive } from "../lib/credential-scan.mjs";
 import { packFiles } from "../lib/tar.mjs";
-import { collectScanSecrets } from "../verify-tarballs.mjs";
+import { collectScanSecretContext, collectScanSecrets } from "../verify-tarballs.mjs";
 import { tempDir } from "./helpers.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -35,7 +35,9 @@ describe("credential scan Option 1+ (real secret values + scoped bare ARTIFACTOR
     const archive = packFiles([{ name: entry, data: Buffer.from(`// leaked: ${pass}\n`) }]);
     const dir = tempDir();
     const tarPath = path.join(dir, "raw.tar");
+    const npmrcPath = path.join(dir, "user-npmrc");
     fs.writeFileSync(tarPath, archive);
+    fs.writeFileSync(npmrcPath, `//example.invalid/:_authToken=npmrc-token-987654321\n`);
 
     const run = spawnSync(process.execPath, [VERIFY_TARBALLS_PATH, "--scan-tar", tarPath], {
       env: {
@@ -43,6 +45,7 @@ describe("credential scan Option 1+ (real secret values + scoped bare ARTIFACTOR
         PATH: process.env.PATH,
         ARTIFACTORY_PRO_USER: user,
         ARTIFACTORY_PRO_PASS: pass,
+        NPM_CONFIG_USERCONFIG: npmrcPath,
       },
       encoding: "utf8",
     });
@@ -114,38 +117,91 @@ describe("credential scan Option 1+ (real secret values + scoped bare ARTIFACTOR
     });
   });
 
-  it("scopes all R3 credential-shape patterns outside node_modules and to rc/env files inside node_modules", () => {
+  it("enforces R2 required secret sources (M295-1): id-token only fails, PRO_PASS without userconfig auth fails, both present passes", () => {
+    const cleanArchive = packFiles([{ name: "node_modules/pkg/index.js", data: Buffer.from("export const ok = 1;\n") }]);
+    const dir = tempDir();
+    const emptyNpmrc = path.join(dir, "empty-npmrc");
+    const authNpmrc = path.join(dir, "auth-npmrc");
+    fs.writeFileSync(emptyNpmrc, "registry=https://example.invalid/\n");
+    fs.writeFileSync(authNpmrc, "//example.invalid/:_authToken=npmrc-token-987654321\n");
+
+    const idTokenOnly = collectScanSecretContext({
+      ACTIONS_ID_TOKEN_REQUEST_TOKEN: "oidc-request-token-123456",
+    });
+    assert.deepEqual(scanTarArchive(cleanArchive, fakeHome, idTokenOnly), {
+      code: "tar_credentials",
+      rule: "missing_required_secrets",
+      entry: "<scanner>",
+    });
+
+    const passWithoutUserconfigAuth = collectScanSecretContext({
+      ARTIFACTORY_PRO_PASS: pass,
+      NPM_CONFIG_USERCONFIG: emptyNpmrc,
+    });
+    assert.deepEqual(scanTarArchive(cleanArchive, fakeHome, passWithoutUserconfigAuth), {
+      code: "tar_credentials",
+      rule: "missing_required_secrets",
+      entry: "<scanner>",
+    });
+
+    const bothPresent = collectScanSecretContext({
+      ARTIFACTORY_PRO_PASS: pass,
+      NPM_CONFIG_USERCONFIG: authNpmrc,
+    });
+    assert.equal(scanTarArchive(cleanArchive, fakeHome, bothPresent), null);
+  });
+
+  it("applies M295-2 anchored/URL-prefixed/JFrog rules on every file and keeps loose/JWT rules scoped", () => {
     const secrets = ["unrelated-ci-secret-12345"];
-    const shapes = [
-      { rule: "npm_auth", sample: "_auth=YWJjZGVmZ2hpamts" },
-      { rule: "auth_token", sample: "_authToken=tok_1234567890" },
-      { rule: "auth_token", sample: "//workivaeast.jfrog.io/artifactory/:_authToken" },
-      { rule: "npm_password", sample: "_password=c2VjcmV0" },
-      { rule: "jwt", sample: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJzeW50aGV0aWMtdGVzdCJ9.synthetic_sig_value_01" },
-      { rule: "jfrog_api_key", sample: `AKCp${"A1b2C3d4".repeat(9)}` },
-      { rule: "jfrog_ref_token", sample: `cmVmdGtu${"OjAxOjIx".repeat(7)}` },
-    ];
     const nmDistEntry = "node_modules/example/dist/index.js";
     const nonNmEntry = "config/settings.txt";
     const nmNpmrc = "node_modules/somepkg/.npmrc";
     const nmEnv = "node_modules/somepkg/local.env";
 
-    for (const tc of shapes) {
-      // (a) does not fail at a node_modules/.../dist/*.js path
+    // (a) hono basic-auth line, JWT fixture, and ${NPM_TOKEN} templates pass inside node_modules
+    const benignInNodeModules = [
+      "var require_utils_basic_auth = __commonJS({ 'src/basic-auth.ts'(exports) {} });\n",
+      'const sampleJwt = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJzeW50aGV0aWMtdGVzdCJ9.synthetic_sig_value_01";\n',
+      "_authToken=${NPM_TOKEN}\n",
+      "//workivaeast.jfrog.io/artifactory/api/npm/npm-prod/:_authToken=${NPM_TOKEN}\n",
+    ];
+    for (const sample of benignInNodeModules) {
       assert.equal(
-        scanTarArchive(packFiles([{ name: nmDistEntry, data: Buffer.from(tc.sample) }]), fakeHome, secrets),
+        scanTarArchive(packFiles([{ name: nmDistEntry, data: Buffer.from(sample) }]), fakeHome, secrets),
         null,
-        `node_modules dist should pass for ${tc.rule}`,
+        `expected pass in node_modules for: ${sample.trim()}`,
       );
+    }
 
-      // (b) still fails outside node_modules
+    // Every-file anchored/URL/JFrog rules fail inside node_modules
+    const everyFileHits = [
+      { rule: "npm_auth_line", sample: "_auth=YWJjZGVmZ2hpamts\n" },
+      { rule: "npm_auth_line", sample: "  _authToken = tok_1234567890\n" },
+      { rule: "npm_auth_url", sample: "note: //workivaeast.jfrog.io/artifactory/:_authToken=tok_1234567890\n" },
+      { rule: "jfrog_api_key", sample: `AKCp${"A1b2C3d4".repeat(9)}` },
+      { rule: "jfrog_ref_token", sample: `cmVmdGtu${"OjAxOjIx".repeat(7)}` },
+    ];
+    for (const tc of everyFileHits) {
+      assert.deepEqual(
+        scanTarArchive(packFiles([{ name: nmDistEntry, data: Buffer.from(tc.sample) }]), fakeHome, secrets),
+        { code: "tar_credentials", rule: tc.rule, entry: nmDistEntry },
+        `every-file rule ${tc.rule} should fail in node_modules`,
+      );
+    }
+
+    // (b) and (c) scoped loose/JWT rules still fail outside node_modules and in node_modules rc/env files
+    const scopedShapes = [
+      { rule: "npm_auth", sample: "var require_utils_basic_auth = 1;\n" },
+      { rule: "auth_token", sample: "const x_authToken = 'short';\n" },
+      { rule: "npm_password", sample: "const user_password = 'short';\n" },
+      { rule: "jwt", sample: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJzeW50aGV0aWMtdGVzdCJ9.synthetic_sig_value_01" },
+    ];
+    for (const tc of scopedShapes) {
       assert.deepEqual(
         scanTarArchive(packFiles([{ name: nonNmEntry, data: Buffer.from(tc.sample) }]), fakeHome, secrets),
         { code: "tar_credentials", rule: tc.rule, entry: nonNmEntry },
         `outside node_modules should fail for ${tc.rule}`,
       );
-
-      // (c) still fails in node_modules/somepkg/.npmrc and a *.env file under node_modules
       assert.deepEqual(
         scanTarArchive(packFiles([{ name: nmNpmrc, data: Buffer.from(tc.sample) }]), fakeHome, secrets),
         { code: "tar_credentials", rule: "npmrc_entry", entry: nmNpmrc },
