@@ -9,6 +9,9 @@ import { DEADLINE_MS, POLL_MS, evaluate, parseRequiredChecks } from "../evaluate
 const SHA = "0123456789abcdef0123456789abcdef01234567";
 const MARY = "Mary Infosec Review";
 const MARY_URL = "https://github.com/Workiva/agent-skills/runs/1";
+const MARY_WORKFLOW = ".github/workflows/mary-pre-check.yml";
+const RUN_ID = 50;
+const SUITE_ID = 7;
 
 function input(overrides = {}) {
   return {
@@ -32,31 +35,58 @@ function jsonResponse(body, options = {}) {
 
 function checkRun(conclusion, overrides = {}) {
   const status = overrides.status ?? "completed";
-  return {
+  const id = overrides.id ?? 100;
+  const runId = overrides.runId ?? RUN_ID;
+  const suite = overrides.suite ?? SUITE_ID;
+  const body = {
+    id,
     name: overrides.name ?? MARY,
     status,
     conclusion: Object.hasOwn(overrides, "conclusion") ? overrides.conclusion : status === "completed" ? conclusion : null,
     html_url: overrides.html_url ?? MARY_URL,
+    app: { slug: overrides.app ?? "github-actions" },
+    check_suite: { id: suite },
+  };
+  if (overrides.details_url !== null) {
+    body.details_url = overrides.details_url
+      ?? `https://github.com/Workiva/agent-skills/actions/runs/${runId}/job/${id}`;
+  }
+  return body;
+}
+
+function workflowRun(overrides = {}) {
+  return {
+    id: overrides.id ?? RUN_ID,
+    path: overrides.path ?? MARY_WORKFLOW,
+    event: overrides.event ?? "pull_request_target",
+    status: overrides.status ?? "completed",
+    head_sha: overrides.head_sha ?? SHA,
+    check_suite_id: overrides.check_suite_id ?? SUITE_ID,
   };
 }
 
 function routes(handler) {
   return async (url, init) => {
     const href = String(url);
-    if (href.includes("/actions/runs")) throw new Error(`unexpected ${href}`);
+    if (href.includes("/actions/runs")) {
+      if (!handler.workflowRuns) throw new Error(`unexpected ${href}`);
+      return handler.workflowRuns(href, init);
+    }
     if (href.includes("/check-runs")) return handler.checkRuns(href, init);
     if (href.includes("/status")) return handler.statuses(href, init);
     throw new Error(`unexpected ${href}`);
   };
 }
 
-function snapshot({ checkRuns = [checkRun("success")], statuses = [], checkTotal, statusTotal, checkHeaders } = {}) {
+function snapshot({ checkRuns = [checkRun("success")], statuses = [], workflowRuns, checkTotal, statusTotal, runTotal, checkHeaders } = {}) {
+  const runs = workflowRuns ?? (checkRuns.length > 0 ? [workflowRun()] : []);
   return routes({
     checkRuns: () => jsonResponse(
       { total_count: checkTotal ?? checkRuns.length, check_runs: checkRuns },
       { headers: checkHeaders },
     ),
     statuses: () => jsonResponse({ total_count: statusTotal ?? statuses.length, statuses, state: "pending" }),
+    workflowRuns: () => jsonResponse({ total_count: runTotal ?? runs.length, workflow_runs: runs }),
   });
 }
 
@@ -150,7 +180,9 @@ describe("evaluate", () => {
     assert.equal(calls[0].url.searchParams.get("filter"), "latest");
     assert.equal(calls[0].url.searchParams.get("per_page"), "100");
     assert.ok(calls[0].url.pathname.includes(`/${SHA}/check-runs`));
-    assert.equal(calls.some((call) => String(call.url).includes("/actions/runs")), false);
+    const runsCall = calls.find((call) => call.url.pathname.endsWith("/actions/runs"));
+    assert.ok(runsCall);
+    assert.equal(runsCall.url.searchParams.get("head_sha"), SHA);
     assert.match(rowFor(result.summary, MARY), /success/);
     assert.ok(result.summary.includes(MARY_URL));
 
@@ -351,6 +383,7 @@ describe("evaluate", () => {
           );
         }
         if (href === page2) return jsonResponse({ total_count: 2, check_runs: [checkRun("success")] });
+        if (href.includes("/actions/runs")) return jsonResponse({ total_count: 1, workflow_runs: [workflowRun()] });
         if (href.includes("/status")) return jsonResponse({ total_count: 0, statuses: [], state: "success" });
         throw new Error(`unexpected ${href}`);
       },
@@ -416,6 +449,7 @@ describe("evaluate", () => {
           if (attempts < 3) return new Response("no", { status: 502 });
           return jsonResponse({ total_count: 1, check_runs: [checkRun("success")] });
         }
+        if (href.includes("/actions/runs")) return jsonResponse({ total_count: 1, workflow_runs: [workflowRun()] });
         return jsonResponse({ total_count: 0, statuses: [], state: "success" });
       },
     });
@@ -505,5 +539,127 @@ describe("evaluate", () => {
     assert.equal(result.ok, true);
     assert.match(rowFor(result.summary, MARY), /success/);
     assert.equal(result.summary.includes("| merge-gate "), false);
+  });
+
+  it("lets a newer pull_request_target run replace an older Mary failure on the same SHA", async () => {
+    const result = await decide({}, {
+      fetchImpl: snapshot({
+        checkRuns: [
+          checkRun("failure", { id: 1, runId: 40, suite: 4, html_url: "https://github.com/Workiva/agent-skills/runs/40" }),
+          checkRun("success", { id: 2, runId: 80, suite: 8, html_url: "https://github.com/Workiva/agent-skills/runs/80" }),
+        ],
+        workflowRuns: [
+          workflowRun({ id: 40, check_suite_id: 4 }),
+          workflowRun({ id: 80, check_suite_id: 8 }),
+        ],
+      }),
+    });
+    assert.equal(result.ok, true);
+    const line = rowFor(result.summary, MARY);
+    assert.match(line, /success/);
+    assert.equal(line.includes("failure"), false);
+    assert.equal(line.includes("/runs/40"), false);
+  });
+
+  it("waits for a newer Mary run that has not finished, and does not keep the older failure", async () => {
+    let nowMs = 0;
+    const sleeps = [];
+    const result = await decide({}, {
+      now: () => nowMs,
+      sleep: async (ms) => {
+        sleeps.push(ms);
+        nowMs = DEADLINE_MS;
+      },
+      fetchImpl: snapshot({
+        checkRuns: [
+          checkRun("failure", { id: 1, runId: 40, suite: 4, html_url: "https://github.com/Workiva/agent-skills/runs/40" }),
+        ],
+        workflowRuns: [
+          workflowRun({ id: 40, check_suite_id: 4, status: "completed" }),
+          workflowRun({ id: 80, check_suite_id: 8, status: "queued" }),
+        ],
+      }),
+    });
+    assert.equal(result.ok, false);
+    assert.deepEqual(sleeps, [POLL_MS]);
+    assert.match(result.summary, /deadline/);
+    const line = rowFor(result.summary, MARY);
+    assert.match(line, /queued/);
+    assert.equal(line.includes("failure"), false);
+  });
+
+  it("keeps waiting while Mary's workflow is queued and no check run exists", async () => {
+    let nowMs = 0;
+    const sleeps = [];
+    const result = await decide({}, {
+      now: () => nowMs,
+      sleep: async (ms) => {
+        sleeps.push(ms);
+        nowMs = DEADLINE_MS;
+      },
+      fetchImpl: snapshot({
+        checkRuns: [],
+        workflowRuns: [workflowRun({ status: "queued" })],
+      }),
+    });
+    assert.equal(result.ok, false);
+    assert.deepEqual(sleeps, [POLL_MS]);
+    assert.match(result.summary, /deadline/);
+    assert.equal(result.summary.includes("Every required check passed."), false);
+  });
+
+  it("fails immediately when a completed check named Mary comes from another workflow", async () => {
+    const result = await decide({}, {
+      fetchImpl: snapshot({
+        checkRuns: [
+          checkRun("success", { id: 3, runId: 90, suite: 9, html_url: "https://github.com/Workiva/agent-skills/runs/90" }),
+        ],
+        workflowRuns: [
+          workflowRun({ id: 90, check_suite_id: 9, path: ".github/workflows/fake.yml", event: "pull_request" }),
+          workflowRun({ id: 80, check_suite_id: 8, status: "queued" }),
+        ],
+      }),
+    });
+    assert.equal(result.ok, false);
+    assert.match(result.summary, /does not accept/);
+    assert.match(rowFor(result.summary, MARY), /success/);
+    assert.equal(result.summary.includes("Every required check passed."), false);
+  });
+
+  it("does not accept a success that only copies Mary's details URL", async () => {
+    const result = await decide({}, {
+      fetchImpl: snapshot({
+        checkRuns: [
+          checkRun("success", {
+            id: 5,
+            suite: 99,
+            runId: RUN_ID,
+            html_url: "https://github.com/Workiva/agent-skills/runs/99",
+          }),
+        ],
+        workflowRuns: [workflowRun()],
+      }),
+    });
+    assert.equal(result.ok, false);
+    assert.match(result.summary, /does not accept/);
+  });
+
+  it("lets a newer run of another required check replace an older failure from the same workflow", async () => {
+    const result = await decide({ requiredChecks: '["tests"]' }, {
+      fetchImpl: snapshot({
+        checkRuns: [
+          checkRun("failure", { name: "tests", id: 1, runId: 40, suite: 4, html_url: "https://github.com/Workiva/agent-skills/runs/40" }),
+          checkRun("success", { name: "tests", id: 2, runId: 80, suite: 8, html_url: "https://github.com/Workiva/agent-skills/runs/80" }),
+        ],
+        workflowRuns: [
+          workflowRun({ id: 40, check_suite_id: 4, path: ".github/workflows/ci.yml", event: "pull_request" }),
+          workflowRun({ id: 80, check_suite_id: 8, path: ".github/workflows/ci.yml", event: "pull_request" }),
+        ],
+      }),
+    });
+    assert.equal(result.ok, true);
+    const line = rowFor(result.summary, "tests");
+    assert.match(line, /success/);
+    assert.equal(line.includes("failure"), false);
   });
 });

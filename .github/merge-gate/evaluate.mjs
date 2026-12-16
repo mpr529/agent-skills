@@ -15,6 +15,10 @@ const MAX_CHECKS = 20;
 const MAX_PAGES = 20;
 const SHA_RE = /^[0-9a-f]{40}$/;
 const CELL_MAX = 300;
+const MARY_CHECK = "Mary Infosec Review";
+const MARY_WORKFLOW = ".github/workflows/mary-pre-check.yml";
+const MARY_EVENT = "pull_request_target";
+const DETAILS_RE = /^https:\/\/github\.com\/Workiva\/agent-skills\/actions\/runs\/([0-9]+)\/job\/[0-9]+$/;
 
 export function sanitizeSummary(value) {
   const text = String(value ?? "")
@@ -115,8 +119,12 @@ function statusUrl(sha) {
   return `${API}/repos/${REPO}/commits/${sha}/status?per_page=100`;
 }
 
+function runsUrl(sha) {
+  return `${API}/repos/${REPO}/actions/runs?head_sha=${sha}&per_page=100`;
+}
+
 function apiReason(code) {
-  if (code === "short_page") return "A check or status page was short of total_count.";
+  if (code === "short_page") return "A check, status, or workflow-run page was short of total_count.";
   return "The GitHub API still returned an error after 3 attempts.";
 }
 
@@ -156,11 +164,17 @@ function nextLink(response, sha) {
   } catch {
     throw problem("api_error");
   }
-  const prefix = `/repos/${REPO}/commits/${sha}/`;
-  if (parsed.origin !== API || parsed.username || parsed.password || !parsed.pathname.startsWith(prefix)) {
+  if (parsed.origin !== API || parsed.username || parsed.password || !allowedNext(parsed, sha)) {
     throw problem("api_error");
   }
   return parsed.href;
+}
+
+function allowedNext(parsed, sha) {
+  if (parsed.pathname.startsWith(`/repos/${REPO}/commits/${sha}/`)) return true;
+  const runsPath = parsed.pathname === `/repos/${REPO}/actions/runs`
+    || /^\/repositories\/\d+\/actions\/runs$/.test(parsed.pathname);
+  return runsPath && parsed.searchParams.get("head_sha") === sha;
 }
 
 async function listCollection(firstUrl, key, sha, token, fetchImpl) {
@@ -204,7 +218,8 @@ async function loadWithAttempts(sha, token, fetchImpl) {
   return withAttempts(async () => {
     const checkRuns = await listCollection(checksUrl(sha), "check_runs", sha, token, fetchImpl);
     const statuses = await listCollection(statusUrl(sha), "statuses", sha, token, fetchImpl);
-    return { checkRuns, statuses };
+    const workflowRuns = await listCollection(runsUrl(sha), "workflow_runs", sha, token, fetchImpl);
+    return { checkRuns, statuses, workflowRuns };
   });
 }
 
@@ -247,45 +262,213 @@ function observeStatus(item) {
   };
 }
 
-// Every latest run of a name counts. filter=latest already drops older attempts,
-// and a green run must not hide a red one that is still in the latest set.
-// A commit status cannot satisfy the name. A success status is only a companion
-// to check runs. Any other concluded state fails, and pending keeps waiting.
-function judge(checks, allow, checkRuns, statuses) {
+// filter=latest keeps the newest attempt inside one check suite. A later workflow
+// run on the same SHA gets its own suite, so an older failure stays in the list.
+// For each path and event, only the newest workflow run counts. Mary Infosec
+// Review counts only from mary-pre-check.yml on pull_request_target. Any other
+// completed check of that name fails the gate. A success commit status does not
+// satisfy a name. Any other concluded status fails, and pending keeps waiting.
+function indexWorkflows(workflowRuns, headSha) {
+  const byId = new Map();
+  const runs = [];
+  for (const run of workflowRuns) {
+    if (!run || typeof run !== "object" || Array.isArray(run)) continue;
+    if (run.head_sha !== headSha) continue;
+    if (!Number.isInteger(run.id) || run.id <= 0) continue;
+    if (!Number.isInteger(run.check_suite_id) || run.check_suite_id <= 0) continue;
+    if (typeof run.path !== "string" || run.path === "") continue;
+    if (typeof run.event !== "string" || run.event === "") continue;
+    if (typeof run.status !== "string" || run.status === "") continue;
+    if (byId.has(run.id)) continue;
+    byId.set(run.id, run);
+    runs.push(run);
+  }
+  return { byId, runs };
+}
+
+function bindRun(run, byId, headSha) {
+  if (typeof run?.head_sha === "string" && run.head_sha !== "" && run.head_sha !== headSha) return null;
+  if (run?.app?.slug !== "github-actions") return null;
+  const details = typeof run?.details_url === "string" ? run.details_url : "";
+  const match = DETAILS_RE.exec(details);
+  if (!match) return null;
+  const workflow = byId.get(Number(match[1]));
+  if (!workflow) return null;
+  const suiteId = run?.check_suite?.id;
+  if (!Number.isInteger(suiteId) || suiteId !== workflow.check_suite_id) return null;
+  return workflow;
+}
+
+function newestWorkflow(runs) {
+  let newest = null;
+  for (const run of runs) {
+    if (!newest || run.id > newest.id) newest = run;
+  }
+  return newest;
+}
+
+function withAllowed(observed, allow) {
+  return { ...observed, allowed: observed.finished && allow.has(observed.conclusion) };
+}
+
+function judgeSuite(checkRuns, allow) {
+  if (checkRuns.length === 0) return { state: "unfinished", observations: [] };
+  const observations = [];
+  let unfinished = false;
+  let disallowed = false;
+  for (const run of checkRuns) {
+    const observed = observeRun(run);
+    observations.push(withAllowed(observed, allow));
+    if (!observed.finished) unfinished = true;
+    else if (!allow.has(observed.conclusion)) disallowed = true;
+  }
+  if (unfinished) return { state: "unfinished", observations };
+  if (disallowed) return { state: "disallowed", observations };
+  return { state: "ok", observations };
+}
+
+function decideProducer(workflows, boundRuns, allow) {
+  const newest = newestWorkflow(workflows);
+  if (!newest) return { state: "missing", observations: [] };
+  const onNewest = boundRuns.filter((run) => run?.check_suite?.id === newest.check_suite_id);
+  if (newest.status !== "completed") {
+    const observations = onNewest.length > 0
+      ? onNewest.map((run) => ({ ...observeRun(run), allowed: false }))
+      : [{ status: newest.status, conclusion: "", link: "", finished: false, allowed: false }];
+    return { state: "unfinished", observations };
+  }
+  return judgeSuite(onNewest, allow);
+}
+
+function judgeUnboundApps(runs, allow) {
+  const bySlug = new Map();
+  const lone = [];
+  for (const run of runs) {
+    const slug = run?.app?.slug;
+    const id = run?.id;
+    if (typeof slug !== "string" || slug === "" || !Number.isInteger(id)) {
+      lone.push(run);
+      continue;
+    }
+    const current = bySlug.get(slug);
+    if (!current || id > current.id) bySlug.set(slug, run);
+  }
+  return judgeSuite([...bySlug.values(), ...lone], allow);
+}
+
+function judgeMaryForeign(runs) {
+  const observations = [];
+  let unfinished = false;
+  let blocked = false;
+  for (const run of runs) {
+    const observed = observeRun(run);
+    observations.push({ ...observed, allowed: false });
+    if (!observed.finished) unfinished = true;
+    else blocked = true;
+  }
+  return { unfinished, blocked, observations };
+}
+
+function partitionRuns(namedRuns, byId, headSha) {
+  const bound = [];
+  const unbound = [];
+  for (const run of namedRuns) {
+    const workflow = bindRun(run, byId, headSha);
+    if (workflow) bound.push({ run, workflow });
+    else unbound.push(run);
+  }
+  return { bound, unbound };
+}
+
+function applyStatus(name, statuses, verdict) {
+  for (const item of statuses) {
+    if (item?.context !== name) continue;
+    const observed = observeStatus(item);
+    verdict.observations.push({
+      status: observed.status,
+      conclusion: observed.conclusion,
+      link: observed.link,
+      finished: observed.finished,
+      allowed: observed.finished && observed.statusOk,
+    });
+    if (!observed.finished) verdict.unfinished = true;
+    else if (!observed.statusOk) verdict.disallowed = true;
+  }
+}
+
+function judgeName(name, allow, checkRuns, statuses, indexed) {
+  const named = checkRuns.filter((run) => run?.name === name);
+  const { bound, unbound } = partitionRuns(named, indexed.byId, indexed.headSha);
+  const verdict = { missing: false, unfinished: false, disallowed: false, blocked: false, observations: [] };
+  if (name === MARY_CHECK) {
+    const trustedWorkflows = indexed.runs.filter((run) => run.path === MARY_WORKFLOW && run.event === MARY_EVENT);
+    const trustedRuns = bound
+      .filter((item) => item.workflow.path === MARY_WORKFLOW && item.workflow.event === MARY_EVENT)
+      .map((item) => item.run);
+    const trusted = decideProducer(trustedWorkflows, trustedRuns, allow);
+    if (trusted.state === "missing") verdict.missing = true;
+    if (trusted.state === "unfinished") verdict.unfinished = true;
+    if (trusted.state === "disallowed") verdict.disallowed = true;
+    verdict.observations.push(...trusted.observations);
+    const foreignRuns = [
+      ...bound
+        .filter((item) => item.workflow.path !== MARY_WORKFLOW || item.workflow.event !== MARY_EVENT)
+        .map((item) => item.run),
+      ...unbound,
+    ];
+    const foreign = judgeMaryForeign(foreignRuns);
+    if (foreign.unfinished) verdict.unfinished = true;
+    if (foreign.blocked) verdict.blocked = true;
+    verdict.observations.push(...foreign.observations);
+  } else {
+    const groups = new Map();
+    for (const item of bound) {
+      const key = `${item.workflow.path}\0${item.workflow.event}`;
+      const list = groups.get(key) ?? [];
+      list.push(item.run);
+      groups.set(key, list);
+    }
+    if (groups.size === 0 && unbound.length === 0) verdict.missing = true;
+    for (const [key, runs] of groups) {
+      const split = key.indexOf("\0");
+      const workflowPath = key.slice(0, split);
+      const event = key.slice(split + 1);
+      const related = indexed.runs.filter((run) => run.path === workflowPath && run.event === event);
+      const decision = decideProducer(related, runs, allow);
+      if (decision.state === "missing" || decision.state === "unfinished") verdict.unfinished = true;
+      if (decision.state === "disallowed") verdict.disallowed = true;
+      verdict.observations.push(...decision.observations);
+    }
+    if (unbound.length > 0) {
+      const decision = judgeUnboundApps(unbound, allow);
+      if (decision.state === "unfinished") verdict.unfinished = true;
+      if (decision.state === "disallowed") verdict.disallowed = true;
+      verdict.observations.push(...decision.observations);
+    }
+  }
+  applyStatus(name, statuses, verdict);
+  const display = verdict.missing
+    ? [{ status: "missing", conclusion: "", link: "" }, ...verdict.observations]
+    : verdict.observations;
+  return { ...verdict, line: row(name, display) };
+}
+
+function judge(checks, allow, checkRuns, statuses, workflowRuns, headSha) {
+  const indexed = { ...indexWorkflows(workflowRuns, headSha), headSha };
   const rows = [];
   let missing = false;
   let unfinished = false;
   let disallowed = false;
+  let blocked = false;
   for (const name of checks) {
-    const observations = [];
-    let sawRun = false;
-    for (const run of checkRuns) {
-      if (run?.name !== name) continue;
-      sawRun = true;
-      const observed = observeRun(run);
-      observations.push({
-        ...observed,
-        allowed: observed.finished && allow.has(observed.conclusion),
-      });
-    }
-    for (const item of statuses) {
-      if (item?.context !== name) continue;
-      const observed = observeStatus(item);
-      observations.push({
-        status: observed.status,
-        conclusion: observed.conclusion,
-        link: observed.link,
-        finished: observed.finished,
-        allowed: observed.finished && observed.statusOk,
-      });
-    }
-    if (!sawRun) missing = true;
-    if (observations.some((item) => !item.finished)) unfinished = true;
-    if (observations.some((item) => item.finished && !item.allowed)) disallowed = true;
-    const display = !sawRun ? [{ status: "missing", conclusion: "", link: "" }, ...observations] : observations;
-    rows.push(row(name, display));
+    const verdict = judgeName(name, allow, checkRuns, statuses, indexed);
+    if (verdict.missing) missing = true;
+    if (verdict.unfinished) unfinished = true;
+    if (verdict.disallowed) disallowed = true;
+    if (verdict.blocked) blocked = true;
+    rows.push(verdict.line);
   }
-  return { missing, unfinished, disallowed, rows };
+  return { missing, unfinished, disallowed, blocked, rows };
 }
 
 function render(ok, reason, rows) {
@@ -334,7 +517,17 @@ export async function evaluate(input, deps = {}) {
     if (!loaded.ok) {
       return report(false, apiReason(loaded.code), placeholderRows(parsed.checks, loaded.code), writeSummary);
     }
-    const judgment = judge(parsed.checks, allow, loaded.value.checkRuns, loaded.value.statuses);
+    const judgment = judge(
+      parsed.checks,
+      allow,
+      loaded.value.checkRuns,
+      loaded.value.statuses,
+      loaded.value.workflowRuns,
+      input.headSha,
+    );
+    if (judgment.blocked) {
+      return report(false, "A required name was also reported by a check this gate does not accept.", judgment.rows, writeSummary);
+    }
     if (!judgment.unfinished && judgment.disallowed) {
       return report(false, "A required check finished with a conclusion the gate does not allow.", judgment.rows, writeSummary);
     }

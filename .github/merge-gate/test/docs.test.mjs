@@ -24,7 +24,9 @@ describe("merge-gate docs", () => {
     assert.ok(
       contributing.includes("Require the status check named `merge-gate` on `master`, and leave it the only repository-level required check."),
     );
-    assert.equal(contributing.includes("actions: read"), false);
+    assert.ok(contributing.includes("actions: read"));
+    assert.ok(contributing.includes("Anyone with write access"));
+    assert.ok(contributing.includes(".github/workflows/mary-pre-check.yml"));
     assert.equal(contributing.includes("organization ruleset"), false);
     assert.equal(contributing.includes("organization owner"), false);
   });
