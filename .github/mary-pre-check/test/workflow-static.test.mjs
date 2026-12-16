@@ -193,7 +193,10 @@ describe("static workflow checks", () => {
       assert.ok(checkouts >= minimum);
       assert.equal(count(yaml, "ref: ${{ github.sha }}"), checkouts);
       assert.equal(count(yaml, "persist-credentials: false"), checkouts);
-      assert.equal(count(yaml, "sparse-checkout: .github/mary-pre-check"), checkouts);
+      assert.equal(count(yaml, "sparse-checkout: |"), checkouts);
+      assert.equal(count(yaml, "sparse-checkout-cone-mode: false"), checkouts);
+      assert.equal(count(yaml, "\n            /.github/mary-pre-check\n"), checkouts);
+      assert.equal(count(yaml, "\n            /.github/CODEOWNERS\n"), checkouts);
     }
   });
 

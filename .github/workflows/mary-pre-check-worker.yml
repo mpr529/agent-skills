@@ -58,7 +58,10 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-          sparse-checkout: .github/mary-pre-check
+          sparse-checkout: |
+            /.github/mary-pre-check
+            /.github/CODEOWNERS
+          sparse-checkout-cone-mode: false
 
       - name: Verify the dispatch and re-run collect
         id: decide
@@ -87,7 +90,10 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-          sparse-checkout: .github/mary-pre-check
+          sparse-checkout: |
+            /.github/mary-pre-check
+            /.github/CODEOWNERS
+          sparse-checkout-cone-mode: false
 
       - name: Set up Artifactory credentials
         uses: Workiva/gha-setup-credentials/javascript@f9afbd92b4b8dd332236ab00efa860f8c1b32327 # v3.0.9
@@ -183,7 +189,10 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-          sparse-checkout: .github/mary-pre-check
+          sparse-checkout: |
+            /.github/mary-pre-check
+            /.github/CODEOWNERS
+          sparse-checkout-cone-mode: false
 
       - name: Set up Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0

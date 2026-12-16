@@ -18,6 +18,7 @@ import {
   WORKER_WORKFLOW_FILE,
   WORKFLOW_PATH,
 } from "./lib/config.mjs";
+import { ownedByAiEnablement } from "./lib/codeowners-match.mjs";
 import { isCodeownersFile, isGateFile } from "./lib/gate-files.mjs";
 import { writeCollectOutputs } from "./lib/outputs.mjs";
 import { scanChannels } from "./tripwire.mjs";
@@ -66,6 +67,15 @@ function ready(fields, gateFilesChanged, collectNotes = []) {
     file: "",
     collectNotes,
   };
+}
+
+function loadCodeowners(deps, root) {
+  if (Object.hasOwn(deps, "codeownersText")) return deps.codeownersText;
+  try {
+    return fs.readFileSync(path.resolve(root, "../CODEOWNERS"), "utf8");
+  } catch {
+    return null;
+  }
 }
 
 function formatTripwireNote(trip) {
@@ -174,7 +184,14 @@ export async function evaluateCollect(input, deps) {
     const collectNotes = [];
     if (gateHits.length > 0) {
       const codeownersOnly = gateHits.every((name) => isCodeownersFile(name));
-      if (!codeownersOnly) return fail("gate_files", ctx);
+      if (!codeownersOnly) {
+        // Neutral only when every gate path is owned on the raw name. Otherwise fail closed.
+        const text = loadCodeowners(deps, root);
+        if (typeof text !== "string" || !gateHits.every((name) => ownedByAiEnablement(text, name))) {
+          return fail("invalid_path", ctx);
+        }
+        return fail("gate_files", ctx);
+      }
       gateFilesChanged = true;
       for (const file of files.files) {
         if (isCodeownersFile(file.filename)) {

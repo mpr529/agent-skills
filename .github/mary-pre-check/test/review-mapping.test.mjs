@@ -38,7 +38,7 @@ function quietGithub() {
       return { complete: true, check_runs: [] };
     },
     async getWorkflowRun() {
-      throw new Error("unexpected");
+      return { check_suite_id: "1", path: ".github/workflows/mary-pre-check.yml", event: "pull_request_target" };
     },
     async listJobs(runId) {
       return {

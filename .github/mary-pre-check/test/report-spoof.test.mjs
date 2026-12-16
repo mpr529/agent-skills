@@ -6,17 +6,21 @@ import { buildReport } from "../report.mjs";
 
 const SHA = "b".repeat(40);
 const ACTIONS = { slug: "github-actions" };
+const OWN_SUITE = 77;
 
 function job(runId) {
   return `https://github.com/Workiva/agent-skills/actions/runs/${runId}/job/1`;
 }
 
-function check(id, runId, app = ACTIONS) {
-  return { id, name: CHECK_NAME, app, details_url: job(runId) };
+function check({ id, suite = OWN_SUITE, app = ACTIONS, detailsRun = "99" }) {
+  const body = { id, name: CHECK_NAME, app, details_url: job(detailsRun) };
+  if (suite != null) body.check_suite = { id: suite };
+  return body;
 }
 
-function harness(listings, runs = {}) {
+function harness(listings, { suite = OWN_SUITE, failRun = false } = {}) {
   const calls = [];
+  const posted = [];
   let listed = 0;
   const github = {
     async listCheckRuns(sha, name) {
@@ -27,16 +31,17 @@ function harness(listings, runs = {}) {
     },
     async getWorkflowRun(id) {
       calls.push(`run:${id}`);
-      const info = runs[id];
-      if (!info) throw new Error("missing run");
-      return info;
+      if (failRun || String(id) !== "99") throw new Error("missing run");
+      return { id: 99, check_suite_id: suite, path: WORKFLOW_PATH, event: "pull_request_target" };
     },
     async listJobs(runId) {
       return { complete: true, jobs: [{ id: 7, html_url: `https://github.com/Workiva/agent-skills/actions/runs/${runId}/job/7` }] };
     },
-    async createCheckRun() {},
+    async createCheckRun(body) {
+      posted.push(body);
+    },
   };
-  return { calls, github };
+  return { calls, github, posted };
 }
 
 function complete(checkRuns) {
@@ -62,30 +67,40 @@ function deps(github) {
 }
 
 describe("same-name check detection", () => {
-  it("this job's own check is not a spoof", async () => {
-    const { calls, github } = harness([complete([check(1, "99")])]);
+  it("this run's check suite is not a spoof even when details_url names another run", async () => {
+    const { calls, github, posted } = harness([complete([check({ id: 1, suite: OWN_SUITE, detailsRun: "50" })])]);
     const result = await buildReport(input(), deps(github));
     assert.equal(result.green, true);
     assert.equal(result.exitCode, 0);
+    assert.equal(posted[0].conclusion, "success");
     assert.equal(calls.includes(`list:${CHECK_NAME}`), true);
-    assert.equal(calls.some((call) => call.startsWith("run:")), false);
+    assert.deepEqual(calls.filter((call) => call.startsWith("run:")), ["run:99"]);
   });
 
-  it("an earlier run of this workflow on pull_request_target or push is not a spoof", async () => {
-    const { calls, github } = harness([complete([check(1, "99"), check(2, "42"), check(3, "43")])], {
-      42: { path: WORKFLOW_PATH, event: "pull_request_target" },
-      43: { path: WORKFLOW_PATH, event: "push" },
-    });
+  it("a check whose details_url names this run but whose check suite does not is a spoof", async () => {
+    const { calls, github, posted } = harness([complete([check({ id: 2, suite: 88, detailsRun: "99" })])]);
     const result = await buildReport(input(), deps(github));
-    assert.equal(result.green, true);
-    assert.equal(calls.includes("run:42"), true);
-    assert.equal(calls.includes("run:43"), true);
+    assert.equal(result.green, false);
+    assert.equal(result.exitCode, 1);
+    assert.equal(result.reason, "spoofed_check");
+    assert.equal(posted[0].conclusion, "failure");
+    assert.match(result.summary, /did not come from this workflow/);
+    assert.deepEqual(calls.filter((call) => call.startsWith("run:")), ["run:99"]);
+  });
+
+  it("an earlier run of this workflow is a spoof", async () => {
+    const { github, posted } = harness([complete([
+      check({ id: 1, suite: OWN_SUITE }),
+      check({ id: 2, suite: 42 }),
+      check({ id: 3, suite: 43 }),
+    ])]);
+    const result = await buildReport(input(), deps(github));
+    assert.equal(result.reason, "spoofed_check");
+    assert.equal(posted[0].conclusion, "failure");
   });
 
   it("a branch copy of this workflow running on pull_request is a spoof", async () => {
-    const { github } = harness([complete([check(1, "99"), check(2, "50")])], {
-      50: { path: WORKFLOW_PATH, event: "pull_request" },
-    });
+    const { github } = harness([complete([check({ id: 1, suite: OWN_SUITE }), check({ id: 2, suite: 50 })])]);
     const result = await buildReport(input(), deps(github));
     assert.equal(result.green, false);
     assert.equal(result.reason, "spoofed_check");
@@ -93,31 +108,36 @@ describe("same-name check detection", () => {
   });
 
   it("another workflow's job with this name is a spoof", async () => {
-    const { github } = harness([complete([check(2, "51")])], {
-      51: { path: ".github/workflows/sneaky.yml", event: "pull_request_target" },
-    });
+    const { github } = harness([complete([check({ id: 2, suite: 51 })])]);
     const result = await buildReport(input(), deps(github));
     assert.equal(result.reason, "spoofed_check");
   });
 
-  it("a check posted by another app is a spoof without a run lookup", async () => {
-    const { calls, github } = harness([complete([check(2, "99", { slug: "someone-else" })])]);
+  it("a check posted by another app is a spoof", async () => {
+    const { calls, github } = harness([complete([check({ id: 2, suite: 12, app: { slug: "someone-else" }, detailsRun: "99" })])]);
     const result = await buildReport(input(), deps(github));
     assert.equal(result.reason, "spoofed_check");
-    assert.equal(calls.some((call) => call.startsWith("run:")), false);
+    assert.deepEqual(calls.filter((call) => call.startsWith("run:")), ["run:99"]);
   });
 
   it("a spoof that appears only on the re-list is still red", async () => {
-    const { github } = harness([complete([check(1, "99")]), complete([check(1, "99"), check(2, "52", { slug: "x" })])]);
+    const { github } = harness([
+      complete([check({ id: 1, suite: OWN_SUITE })]),
+      complete([check({ id: 1, suite: OWN_SUITE }), check({ id: 2, suite: 52, app: { slug: "x" } })]),
+    ]);
     const result = await buildReport(input(), deps(github));
     assert.equal(result.reason, "spoofed_check");
   });
 
-  it("an incomplete check list or a failed run lookup is red", async () => {
+  it("an incomplete check list, a failed run lookup, or a missing check suite is red", async () => {
     const incomplete = harness([{ complete: false, check_runs: [] }]);
     assert.equal((await buildReport(input(), deps(incomplete.github))).reason, "api_error");
-    const lookup = harness([complete([check(2, "404")])]);
+    const lookup = harness([complete([])], { failRun: true });
     assert.equal((await buildReport(input(), deps(lookup.github))).reason, "api_error");
+    const missingSuite = harness([complete([check({ id: 1, suite: OWN_SUITE })])], { suite: null });
+    const missed = await buildReport(input(), deps(missingSuite.github));
+    assert.equal(missed.reason, "api_error");
+    assert.equal(missingSuite.posted[0].conclusion, "failure");
   });
 
   it("an empty head sha skips the API and stays red", async () => {

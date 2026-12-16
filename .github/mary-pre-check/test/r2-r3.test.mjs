@@ -10,7 +10,7 @@ import { MAX_CALLS_PER_PR_PER_UTC_DAY, MAX_CALLS_PER_REPO_PER_UTC_DAY } from "..
 import { integrityManifest } from "../lib/lockfile.mjs";
 import { evaluateRelease, failureExit, releaseExit } from "../release-block.mjs";
 import { selectTrustedRun } from "../lib/release-rules.mjs";
-import { checkRunWorkflowRunId, isTrustedReviewRun, sameNameChecks } from "../lib/report-plan.mjs";
+import { checkRunWorkflowRunId, isTrustedReviewRun, sameCheckSuite, sameNameChecks } from "../lib/report-plan.mjs";
 import { scanTarArchive } from "../lib/credential-scan.mjs";
 import { extractTar, packFiles } from "../lib/tar.mjs";
 import { checkTarballDir } from "../verify-tarballs.mjs";
@@ -38,7 +38,7 @@ describe("R2", () => {
     assert.throws(() => checkTarballDir(dir, lock), /missing/);
   });
 
-  it("same-name checks are traced to the Actions run that owns them", () => {
+  it("a job URL does not identify a same-name check; the check suite does", () => {
     const actions = { slug: "github-actions" };
     const runs = [
       { id: 10, name: "Mary Infosec Review", app: actions, details_url: "https://github.com/Workiva/agent-skills/actions/runs/999/job/5" },
@@ -49,6 +49,10 @@ describe("R2", () => {
     const named = sameNameChecks(runs);
     assert.deepEqual(named.map((run) => run.id), [10, 11, 12]);
     assert.deepEqual(named.map(checkRunWorkflowRunId), ["999", null, null]);
+    const jobUrl = "https://github.com/Workiva/agent-skills/actions/runs/999/job/5";
+    assert.equal(sameCheckSuite({ details_url: jobUrl, check_suite: { id: 5 } }, 5), true);
+    assert.equal(sameCheckSuite({ details_url: jobUrl, check_suite: { id: 8 } }, 5), false);
+    assert.equal(sameCheckSuite({ details_url: jobUrl, check_suite: { id: "5" } }, "5"), true);
     assert.equal(isTrustedReviewRun({ path: ".github/workflows/mary-pre-check.yml", event: "pull_request_target" }), true);
     assert.equal(isTrustedReviewRun({ path: ".github/workflows/mary-pre-check.yml", event: "push" }), true);
     assert.equal(isTrustedReviewRun({ path: ".github/workflows/mary-pre-check.yml", event: "pull_request" }), false);

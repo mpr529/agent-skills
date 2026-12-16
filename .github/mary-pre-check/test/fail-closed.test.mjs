@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { evaluateCollect } from "../collect.mjs";
-import { isGateFile } from "../lib/gate-files.mjs";
+import { ownedByAiEnablement } from "../lib/codeowners-match.mjs";
+import { isGateFile, normalizeRepoPath } from "../lib/gate-files.mjs";
 import { planReview } from "../lib/report-plan.mjs";
 import { scanChannels } from "../tripwire.mjs";
 import { BASE, HEAD, REPO, tempDir } from "./helpers.mjs";
@@ -432,5 +433,79 @@ describe("fail closed", () => {
     assert.equal(plan.conclusion, "neutral");
     assert.equal(plan.exitCode, 0);
     assert.equal(plan.title, "Deferred: changes Mary's own gate, needs code-owner review");
+  });
+
+  it("a backslash path and an unowned skill stay on the Mary path", async () => {
+    for (const filePath of ["foo\\.npmrc", "\\", "../outside.txt", "./.github/workflows/ci.yml", "foo/../.github/workflows/ci.yml"]) {
+      assert.equal(normalizeRepoPath(filePath), null, filePath);
+      assert.equal(isGateFile(filePath), false, filePath);
+    }
+    const files = [
+      { filename: "foo\\.npmrc", patch: "+x", additions: 1, deletions: 0 },
+      { filename: "\\", patch: "+x", additions: 1, deletions: 0 },
+      { filename: "skills/not-owned/SKILL.md", patch: "+x", additions: 1, deletions: 0 },
+    ];
+    const result = await decide("pull_request_target", { pull_request: pull() }, {}, github({
+      async listPullFiles() {
+        return { complete: true, files };
+      },
+    }));
+    assert.equal(result.callMary, true);
+    assert.equal(result.reason, "ready");
+    const plan = planReview({ mode: "enforce", reason: result.reason });
+    assert.equal(plan.conclusion, "failure");
+    assert.notEqual(plan.conclusion, "neutral");
+  });
+
+  it("a gate file that CODEOWNERS does not assign to AI-Enablement is invalid_path", async () => {
+    const result = await evaluateCollect(
+      { eventName: "pull_request_target", repository: REPO, payload: { pull_request: pull() }, sha: HEAD, runId: "99", mode: "enforce" },
+      {
+        github: github({
+          async listPullFiles() {
+            return {
+              complete: true,
+              files: [{ filename: ".github/workflows/mary-pre-check.yml", patch: "+x", additions: 1, deletions: 0 }],
+            };
+          },
+        }),
+        sleep: async () => {},
+        debounceMs: 0,
+        now: () => new Date("2026-12-12T00:00:00Z"),
+        codeownersText: "/skills/x/ @someone\n",
+      },
+    );
+    assert.equal(result.callMary, false);
+    assert.equal(result.reason, "invalid_path");
+    assert.equal(ownedByAiEnablement("/skills/x/ @someone\n", ".github/workflows/mary-pre-check.yml"), false);
+    const plan = planReview({ mode: "enforce", reason: result.reason });
+    assert.equal(plan.conclusion, "failure");
+    assert.equal(plan.exitCode, 1);
+    assert.notEqual(plan.conclusion, "neutral");
+  });
+
+  it("a missing CODEOWNERS file does not defer a gate-file pull request", async () => {
+    const result = await evaluateCollect(
+      { eventName: "pull_request_target", repository: REPO, payload: { pull_request: pull() }, sha: HEAD, runId: "99", mode: "enforce" },
+      {
+        github: github({
+          async listPullFiles() {
+            return {
+              complete: true,
+              files: [{ filename: ".github/workflows/mary-pre-check.yml", patch: "+x", additions: 1, deletions: 0 }],
+            };
+          },
+        }),
+        sleep: async () => {},
+        debounceMs: 0,
+        now: () => new Date("2026-12-12T00:00:00Z"),
+        codeownersText: null,
+      },
+    );
+    assert.equal(result.callMary, false);
+    assert.equal(result.reason, "invalid_path");
+    const plan = planReview({ mode: "enforce", reason: result.reason });
+    assert.equal(plan.conclusion, "failure");
+    assert.equal(plan.exitCode, 1);
   });
 });

@@ -4,14 +4,14 @@ import { fileURLToPath } from "node:url";
 
 import { CHECK_NAME, DETERMINATION_REASONS, SPOOF_RELIST_MS } from "./lib/config.mjs";
 import {
-  checkRunWorkflowRunId,
+  checkSuiteId,
   DEFERRED_GATE_SUMMARY,
   determination,
-  isTrustedReviewRun,
   logBlock,
   planReview,
   releaseAnnotation,
   reviewJobDetailsUrl,
+  sameCheckSuite,
   sameNameChecks,
   summaryText,
 } from "./lib/report-plan.mjs";
@@ -35,29 +35,25 @@ export function failureReason(input) {
   return "missing_verdict";
 }
 
-async function listSpoofs(github, headSha, ownRunId) {
+async function listSpoofs(github, headSha, ownSuiteId) {
   const listed = await github.listCheckRuns(headSha, CHECK_NAME);
   if (!listed?.complete) return null;
   const spoofs = [];
   for (const check of sameNameChecks(listed.check_runs)) {
-    const runId = checkRunWorkflowRunId(check);
-    if (runId === null) {
-      spoofs.push(check);
-      continue;
-    }
-    if (runId === String(ownRunId)) continue;
-    const run = await github.getWorkflowRun(runId);
-    if (!isTrustedReviewRun(run)) spoofs.push(check);
+    if (!sameCheckSuite(check, ownSuiteId)) spoofs.push(check);
   }
   return spoofs;
 }
 
 export async function findSpoofs(github, headSha, ownRunId, { sleep, relistMs = SPOOF_RELIST_MS }) {
   try {
-    const first = await listSpoofs(github, headSha, ownRunId);
+    const own = await github.getWorkflowRun(ownRunId);
+    const ownSuiteId = checkSuiteId(own?.check_suite_id);
+    if (ownSuiteId === null) return { error: "api_error" };
+    const first = await listSpoofs(github, headSha, ownSuiteId);
     if (first === null) return { error: "api_error" };
     await sleep(relistMs);
-    const later = await listSpoofs(github, headSha, ownRunId);
+    const later = await listSpoofs(github, headSha, ownSuiteId);
     if (later === null) return { error: "api_error" };
     return { spoof: first.length > 0 || later.length > 0 };
   } catch {

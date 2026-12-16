@@ -44,6 +44,30 @@ describe("githubFetch listJobs", () => {
   });
 });
 
+describe("githubFetch getWorkflowRun", () => {
+  it("returns the check suite id", async () => {
+    const fromField = await client({
+      id: 9,
+      path: ".github/workflows/mary-pre-check.yml",
+      event: "pull_request_target",
+      status: "in_progress",
+      conclusion: null,
+      head_branch: "master",
+      head_sha: HEAD,
+      actor: { login: "github-actions[bot]" },
+      triggering_actor: { login: "octocat" },
+      html_url: "https://github.com/Workiva/agent-skills/actions/runs/9",
+      check_suite_id: 4242,
+    }).getWorkflowRun(9);
+    assert.equal(fromField.check_suite_id, "4242");
+    assert.equal(fromField.path, ".github/workflows/mary-pre-check.yml");
+    const fromObject = await client({ check_suite: { id: 7 } }).getWorkflowRun(9);
+    assert.equal(fromObject.check_suite_id, "7");
+    const missing = await client({ id: 9 }).getWorkflowRun(9);
+    assert.equal(missing.check_suite_id, null);
+  });
+});
+
 describe("githubFetch createCheckRun", () => {
   it("posts the fixed check name to /check-runs", async () => {
     let seen;

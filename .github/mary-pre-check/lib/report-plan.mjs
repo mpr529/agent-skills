@@ -88,7 +88,7 @@ export function summaryText({
   for (const finding of findings) {
     lines.push(`${presentTitle(finding.severity)}: ${presentTitle(finding.title)}`);
   }
-  if (spoof) lines.push(`Another check named ${CHECK_NAME} on this commit did not come from this workflow.`);
+  if (spoof) lines.push(`Another check named ${CHECK_NAME} on this commit did not come from this workflow's check suite.`);
   if (pushAlert) lines.push(pushAlert);
   lines.push("Automated pre-check, not a security review.");
   return capSummary(lines.join("\n\n"));
@@ -102,10 +102,24 @@ export function sameNameChecks(runs, name = CHECK_NAME) {
   return (runs ?? []).filter((run) => run?.name === name);
 }
 
+// Parses a job URL. Spoof detection does not use this: the caller chooses details_url.
 export function checkRunWorkflowRunId(check) {
   if (check?.app?.slug !== "github-actions") return null;
   const match = JOB_DETAILS_RE.exec(String(check.details_url ?? ""));
   return match ? match[1] : null;
+}
+
+export function checkSuiteId(value) {
+  const raw = value && typeof value === "object" ? value.id : value;
+  if (typeof raw === "number" && Number.isInteger(raw) && raw > 0) return String(raw);
+  if (typeof raw === "string" && /^[1-9][0-9]*$/.test(raw)) return raw;
+  return null;
+}
+
+export function sameCheckSuite(check, suiteId) {
+  const want = checkSuiteId(suiteId);
+  const got = checkSuiteId(check?.check_suite);
+  return want !== null && got === want;
 }
 
 export function reviewJobDetailsUrl(jobs, runId) {

@@ -36,6 +36,12 @@ async function send(method, url, token, fetchImpl, payload) {
   return response;
 }
 
+function suiteId(value) {
+  if (typeof value === "number" && Number.isInteger(value) && value > 0) return String(value);
+  if (typeof value === "string" && /^[1-9][0-9]*$/.test(value)) return value;
+  return null;
+}
+
 async function paginate(url, token, fetchImpl) {
   const items = [];
   let next = url;
@@ -143,6 +149,7 @@ export function githubFetch({ token, repo, fetchImpl = globalThis.fetch }) {
         actor: body.actor?.login ?? "",
         triggering_actor: body.triggering_actor?.login ?? "",
         html_url: body.html_url ?? "",
+        check_suite_id: suiteId(body.check_suite_id) ?? suiteId(body.check_suite?.id),
       };
     },
     async dispatchWorkflow(workflow, { ref, inputs }) {

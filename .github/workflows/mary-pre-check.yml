@@ -46,7 +46,10 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-          sparse-checkout: .github/mary-pre-check
+          sparse-checkout: |
+            /.github/mary-pre-check
+            /.github/CODEOWNERS
+          sparse-checkout-cone-mode: false
 
       - name: Decide whether to call Mary
         id: decide
