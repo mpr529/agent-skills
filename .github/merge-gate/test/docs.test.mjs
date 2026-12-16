@@ -20,6 +20,14 @@ describe("merge-gate docs", () => {
     assert.ok(contributing.includes("pull_request_target"));
     assert.ok(contributing.includes("github.sha"));
     assert.ok(contributing.includes("audit log"));
+    assert.ok(contributing.includes("organization ruleset"));
+    assert.ok(contributing.includes(".github/workflows/merge-gate.yml"));
+    assert.ok(contributing.includes("actions: read"));
+    assert.ok(contributing.includes("organization owner"));
+    assert.equal(
+      contributing.includes("Require the status check named `merge-gate` on `master`, and leave it the only repository-level required check."),
+      false,
+    );
   });
 
   it("points README at CONTRIBUTING and mentions merge-gate", () => {

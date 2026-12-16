@@ -55,9 +55,9 @@ If the plugin your skill belongs to declares a `version:` in [`marketplace.yaml`
 
 ## CI Checks to Have Green Before Merging
 
-As of Dec 12, 2026, branch protection on `master` has **no required status checks** and **no required reviews** (inferred from current PR behavior; not confirmed by a repository admin). GitHub will not block a merge if repository checks are failing, so ensuring CI is clean before merging is a contributor responsibility. This stays true until a repository admin finishes the steps below. This section will change if an admin adds rulesets (for example, required code-owner review on sensitive paths or making `scan` a required check).
+As of Dec 12, 2026, branch protection on `master` has **no required status checks** and **no required reviews** (inferred from current PR behavior; not confirmed by a repository admin). GitHub will not block a merge if repository checks are failing, so ensuring CI is clean before merging is a contributor responsibility. This stays true until an organization owner finishes the ruleset step under [Merge Gate](#merge-gate). This section will change if an admin adds rulesets (for example, required code-owner review on sensitive paths or making `scan` a required check).
 
-The only check enforced at the organization level is `semgrep` (an org required workflow; inferred, not confirmed by a repository admin), which must pass. Organization rules such as `semgrep` stay in place when `merge-gate` is the repository required check.
+The only check enforced at the organization level today is `semgrep` (an org required workflow; inferred, not confirmed by a repository admin), which must pass. That organization rule stays in place. The merge gate is a separate organization ruleset that requires the workflow file `.github/workflows/merge-gate.yml`. It is not a repository required status check named `merge-gate`.
 
 In addition to `semgrep`, make sure each of the following recommended checks is green before merging (none of these are technically required by branch protection):
 
@@ -72,11 +72,13 @@ In addition to `semgrep`, make sure each of the following recommended checks is 
 
 ### Merge Gate
 
-`merge-gate` is the stable status check a repository admin can require on `master`. GitHub branch protection and rulesets cannot read an Actions variable, so this one job reads the list of checks to enforce. The job name must stay `merge-gate`, and it must be the only repository-level required check. GitHub says to "make sure that job names are unique across all workflows" because "Using the same job name in multiple workflows can cause ambiguous status check results and block pull requests from being merged" ([source](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches)).
+The job name `merge-gate` is not the security boundary. GitHub's ruleset troubleshooting says "Required status checks do not take workflow, matrix, or event trigger types into account" ([source](https://docs.github.com/en/enterprise-cloud@latest/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/troubleshooting-rules#troubleshooting-required-status-checks)). Branch protection says to "make sure that job names are unique across all workflows" because "Using the same job name in multiple workflows can cause ambiguous status check results and block pull requests from being merged" ([source](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches)). A pull request can add another job with this name. Do not require that name as the only control.
 
-The copy that judges a pull request is the one on the default branch. The workflow's only trigger is `pull_request_target`. For that event, `github.sha` is the "Last commit on default branch", and the workflow "runs in the context of the default branch of the base repository, rather than in the context of the merge commit" ([source](https://docs.github.com/en/actions/using-workflows/events-that-trigger-workflows#pull_request_target)). The job checks out that commit and runs `.github/merge-gate/evaluate.mjs` from it. A pull request that edits the workflow or the script does not change its own gate result. The job uses the default `GITHUB_TOKEN` with read access only.
+The copy that judges a pull request is the one on the default branch. The workflow's only trigger is `pull_request_target`. For that event, `github.sha` is the "Last commit on default branch", and the workflow "runs in the context of the default branch of the base repository, rather than in the context of the merge commit" ([source](https://docs.github.com/en/actions/using-workflows/events-that-trigger-workflows#pull_request_target)). The job checks out that commit and runs `.github/merge-gate/evaluate.mjs` from it. A pull request that edits the workflow or the script does not change its own gate result. The job uses the default `GITHUB_TOKEN` with read access only: `contents: read`, `checks: read`, `statuses: read`, `pull-requests: read`, and `actions: read`. There is no write scope. `actions: read` is the Actions permission for listing workflow runs ([source](https://docs.github.com/en/rest/actions/workflow-runs#list-workflow-runs-for-a-repository)). The job uses it to read the workflow path and event for every check run named `merge-gate`.
 
-The job reads the Actions repository variable `REQUIRED_CHECKS`. GitHub's variables documentation says "To create secrets or variables on GitHub for an organization repository, you must have `write` access." ([source](https://docs.github.com/en/actions/learn-github-actions/variables#creating-configuration-variables-for-a-repository)). An edit to this variable is the audited control for loosening the gate. Review the repository audit log for that change. GitHub records it as `repo.update_actions_variable` ([source](https://docs.github.com/en/organizations/keeping-your-organization-secure/managing-security-settings-for-your-organization/audit-log-events-for-your-organization)).
+The job fails when the head commit has another check run named `merge-gate` that is not a job of `.github/workflows/merge-gate.yml` on `pull_request_target`. It follows the check suite id on that check run to the workflow run. It does not read `details_url`, because a check run can set that field. A commit status whose context is `merge-gate` fails the same way. GitHub's status-check rule says "Any person or integration with write permissions to a repository can set the state of any status check in the repository" ([source](https://docs.github.com/en/enterprise-cloud@latest/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets#require-status-checks-to-pass-before-merging)). Failing this job does not close a window where a required status check of the same name is already green. The organization ruleset below is the control that waits for this file.
+
+The job reads the Actions repository variable `REQUIRED_CHECKS`. GitHub's variables documentation says "To create secrets or variables on GitHub for an organization repository, you must have `write` access." ([source](https://docs.github.com/en/actions/learn-github-actions/variables#creating-configuration-variables-for-a-repository)). A repository admin sets this variable. An edit is the audited control for loosening the gate. Review the repository audit log for that change. GitHub records it as `repo.update_actions_variable` ([source](https://docs.github.com/en/organizations/keeping-your-organization-secure/managing-security-settings-for-your-organization/audit-log-events-for-your-organization)).
 
 Unset, empty, and unparseable values fail closed.
 
@@ -86,7 +88,7 @@ A value whose trim starts with `{` is an object with `checks` (that same array) 
 
 Any other value is a newline list. Trim each line, drop blank lines, and apply the same limits. That form allows `success` only.
 
-`success` is always allowed. `skipped`, `failure`, `cancelled`, `timed_out`, `action_required`, and `stale` always fail. The name `merge-gate` fails in every form.
+`success` is always allowed. `skipped`, `failure`, `cancelled`, `timed_out`, `action_required`, and `stale` always fail. Any other conclusion fails. The name `merge-gate` fails in every form.
 
 The initial value is the file [`.github/merge-gate/REQUIRED_CHECKS.example`](.github/merge-gate/REQUIRED_CHECKS.example):
 
@@ -100,21 +102,27 @@ Admins who need `neutral` for a later name use the object form. That form is not
 {"checks": ["Mary Infosec Review"], "allow": ["neutral"]}
 ```
 
-The job waits until each named check has finished. It passes only when every latest check run of that name, and any commit status with that context, has an allowed result. A missing check, a disallowed conclusion, or a check that is still running when the deadline passes fails the job. The job limit is 100 minutes. A later re-run of a named check does not move a gate that is already green. Re-run `merge-gate` to evaluate again.
+A required name passes only when at least one latest check run with that exact name exists and every one of those runs has an allowed conclusion. A commit status with that context cannot satisfy the name. A concluded status other than `success` fails the gate. A `pending` status waits until the deadline. A name that is only a commit status, with no check run, fails closed until this gate is changed to accept it.
 
-A repository admin enables the gate in this order.
+The job waits until each named check has finished. A missing check, a disallowed conclusion, or a check that is still running when the deadline passes fails the job. The job limit is 100 minutes. A later re-run of a named check does not move a gate that is already green. Re-run `merge-gate` to evaluate again.
+
+An organization owner enables the gate in this order. Creating the organization ruleset is an organization owner action. Setting the variable is a repository admin action.
 
 1. Merge this workflow to `master`.
 2. Set `REQUIRED_CHECKS` from [`.github/merge-gate/REQUIRED_CHECKS.example`](.github/merge-gate/REQUIRED_CHECKS.example).
-3. Require the status check named `merge-gate` on `master`, and leave it the only repository-level required check.
+3. Add an organization ruleset for `Workiva/agent-skills`, targeting `master`, that requires the workflow file `.github/workflows/merge-gate.yml` from this repository at `refs/heads/master`. GitHub's rule says "When you add this rule to a ruleset, in your organization settings, you specify the source repository and the workflow you want to enforce" ([source](https://docs.github.com/en/enterprise-cloud@latest/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets#require-workflows-to-pass-before-merging)). Leave organization rules such as `semgrep` in place. Do not add a repository required status check named `merge-gate` as the control. Repository branch protection and repository rulesets match that name only, so they cannot pin the file.
 
-Requiring the check before the variable is set blocks every pull request, because an unset variable fails closed. The workflow does not call the branch protection API.
+Requiring the workflow before the variable is set blocks every pull request, because an unset variable fails closed. The workflow does not call the branch protection API or the rulesets API.
+
+Ruleset workflows ignore event filters. GitHub says "Any filters you specify for the supported events are ignored" and "The workflow is only triggered, and is always triggered, by the default activity types of the supported events." For `pull_request_target` those types are `opened`, `synchronize`, and `reopened`. "Ruleset workflows do not run on events triggered by the `GITHUB_TOKEN`" ([source](https://docs.github.com/en/enterprise-cloud@latest/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/troubleshooting-rules#supported-ruleset-workflow-events)). This workflow also listens for `ready_for_review` so the repository run refreshes when a draft becomes ready. If the organization ruleset does not treat that run as the required workflow, push a commit or close and reopen the pull request.
+
+GitHub says "Verify that your ruleset workflow does not use the `cancel-in-progress` concurrency setting" ([source](https://docs.github.com/en/enterprise-cloud@latest/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/troubleshooting-rules#concurrency)). This workflow does not cancel an in-progress run. A new push starts a run for the new head SHA. The previous head's run keeps its runner until its poll ends.
 
 #### Outage bypass
 
 A named check is broken, or Mary is red on a gate-file or Dependabot pull request. A repository admin removes that name from `REQUIRED_CHECKS`, merges, then restores the previous value.
 
-The gate itself is red because the variable is missing or the workflow on `master` is wrong. A repository admin removes the `merge-gate` required check, merges a fix to `master`, sets the variable, and adds the required check back. Editing the workflow on the open pull request leaves the running gate unchanged.
+The gate itself is red because the variable is missing or the workflow on `master` is wrong. An organization owner disables the required-workflow rule, a repository admin merges a fix to `master` and sets the variable, and the organization owner enables the rule again. Editing the workflow on the open pull request leaves the running gate unchanged.
 
 ## Sensitive Paths
 
@@ -135,6 +143,7 @@ For changes outside the [Sensitive Paths](#sensitive-paths) block, contributors 
 
 - Required evals are committed and results are shown in the PR (for skill changes)
 - `semgrep` and the recommended repository CI checks above are green
+- If the merge-gate organization ruleset is active, that required workflow has passed
 - Any security gate findings have been resolved or reviewed
 
 No human reviewer approval is required outside the sensitive paths block.

@@ -39,15 +39,16 @@ describe("merge-gate workflow", () => {
     assert.equal(gate.includes("if:"), false);
     assert.match(gate, /runs-on: small-al2023/);
     assert.match(gate, /timeout-minutes: 100/);
-    assert.match(gate, /group: merge-gate-\$\{\{ github\.event\.pull_request\.number \}\}/);
-    assert.match(gate, /cancel-in-progress: true/);
+    assert.match(gate, /group: merge-gate-\$\{\{ github\.event\.pull_request\.number \}\}-\$\{\{ github\.event\.pull_request\.head\.sha \}\}/);
+    assert.match(gate, /cancel-in-progress: false/);
+    assert.equal(gate.includes("cancel-in-progress: true"), false);
   });
 
-  it("locks the job token to the four read scopes", () => {
+  it("locks the job token to the five read scopes", () => {
     assert.match(gate, /^permissions:\s*\{\}\s*$/m);
     assert.match(
       gate,
-      / {4}permissions:\n {6}contents: read\n {6}checks: read\n {6}statuses: read\n {6}pull-requests: read\n/,
+      / {4}permissions:\n {6}contents: read\n {6}checks: read\n {6}statuses: read\n {6}pull-requests: read\n {6}actions: read\n/,
     );
     assert.equal(gate.includes("id-token"), false);
     assert.equal(gate.includes("secrets."), false);
@@ -67,6 +68,9 @@ describe("merge-gate workflow", () => {
     assert.match(gate, /MERGE_GATE_EVENT_NAME: \$\{\{ github\.event_name \|\| '' \}\}/);
     assert.match(gate, /REQUIRED_CHECKS: \$\{\{ vars\.REQUIRED_CHECKS \}\}/);
     assert.equal(script.includes("github.event"), false);
+    assert.match(script, /check_suite_id=/);
+    assert.match(script, /\.github\/workflows\/merge-gate\.yml/);
+    assert.equal(script.includes("details_url"), false);
   });
 });
 
