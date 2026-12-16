@@ -1,4 +1,4 @@
-import { CHECK_NAME, DETERMINATION_REASONS, GREEN_SEVERITIES, REPO, SEVERITIES, WORKFLOW_PATH } from "./config.mjs";
+import { BASE_BRANCH, CHECK_NAME, DETERMINATION_REASONS, GREEN_SEVERITIES, REPO, SEVERITIES, WORKFLOW_PATH } from "./config.mjs";
 import { describeReason } from "./reason-text.mjs";
 import { capSummary, escapeAnnotation, presentField, presentReason, presentTitle, wrapStopCommands } from "../escape.mjs";
 
@@ -88,7 +88,7 @@ export function summaryText({
   for (const finding of findings) {
     lines.push(`${presentTitle(finding.severity)}: ${presentTitle(finding.title)}`);
   }
-  if (spoof) lines.push(`Another check named ${CHECK_NAME} on this commit did not come from a pull_request_target or push run of this workflow.`);
+  if (spoof) lines.push(`Another check named ${CHECK_NAME} on this commit did not come from a pull_request_target run of this workflow, or from a push run of this workflow on ${BASE_BRANCH}.`);
   if (pushAlert) lines.push(pushAlert);
   lines.push("Automated pre-check, not a security review.");
   return capSummary(lines.join("\n\n"));
@@ -142,6 +142,10 @@ export function reviewJobDetailsUrl(jobs, runId) {
   return "";
 }
 
+// pull_request_target runs the default-branch workflow for any head branch.
+// A push runs the workflow file in the pushed commit, so only master is trusted.
 export function isTrustedReviewRun(run) {
-  return run?.path === WORKFLOW_PATH && (run.event === "pull_request_target" || run.event === "push");
+  if (run?.path !== WORKFLOW_PATH) return false;
+  if (run.event === "pull_request_target") return true;
+  return run.event === "push" && run.head_branch === BASE_BRANCH;
 }

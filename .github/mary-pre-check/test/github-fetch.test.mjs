@@ -81,6 +81,7 @@ describe("githubFetch listRunsForHead", () => {
               id: 9,
               path: ".github/workflows/mary-pre-check.yml",
               event: "pull_request_target",
+              head_branch: "feature",
               head_sha: HEAD,
               check_suite_id: 77,
             }],
@@ -91,6 +92,7 @@ describe("githubFetch listRunsForHead", () => {
               id: 8,
               path: ".github/workflows/mary-pre-check.yml",
               event: "push",
+              head_branch: "master",
               head_sha: HEAD,
               check_suite: { id: 78 },
             }],
@@ -103,6 +105,7 @@ describe("githubFetch listRunsForHead", () => {
     const result = await githubFetch({ token: "test-token", repo: REPO, fetchImpl }).listRunsForHead(HEAD);
     assert.equal(result.complete, true);
     assert.deepEqual(result.runs.map((run) => run.check_suite_id), ["77", "78"]);
+    assert.deepEqual(result.runs.map((run) => run.head_branch), ["feature", "master"]);
     assert.match(seen[0], new RegExp(`/actions/workflows/mary-pre-check.yml/runs\\?head_sha=${HEAD}&per_page=100`));
     assert.equal(seen.length, 2);
   });
@@ -115,6 +118,7 @@ describe("githubFetch listRunsForHead", () => {
     const result = await githubFetch({ token: "test-token", repo: REPO, fetchImpl }).listRunsForHead(HEAD);
     assert.equal(result.complete, false);
     assert.equal(result.runs.length, 1);
+    assert.equal(result.runs[0].head_branch, "");
   });
 
   it("is incomplete when workflow_runs is missing or the next link leaves GitHub", async () => {

@@ -54,9 +54,13 @@ describe("R2", () => {
     assert.equal(sameCheckSuite({ details_url: jobUrl, check_suite: { id: 8 } }, 5), false);
     assert.equal(sameCheckSuite({ details_url: jobUrl, check_suite: { id: "5" } }, "5"), true);
     assert.equal(isTrustedReviewRun({ path: ".github/workflows/mary-pre-check.yml", event: "pull_request_target" }), true);
-    assert.equal(isTrustedReviewRun({ path: ".github/workflows/mary-pre-check.yml", event: "push" }), true);
-    assert.equal(isTrustedReviewRun({ path: ".github/workflows/mary-pre-check.yml", event: "pull_request" }), false);
-    assert.equal(isTrustedReviewRun({ path: ".github/workflows/other.yml", event: "pull_request_target" }), false);
+    assert.equal(isTrustedReviewRun({ path: ".github/workflows/mary-pre-check.yml", event: "pull_request_target", head_branch: "topic" }), true);
+    assert.equal(isTrustedReviewRun({ path: ".github/workflows/mary-pre-check.yml", event: "push", head_branch: "master" }), true);
+    assert.equal(isTrustedReviewRun({ path: ".github/workflows/mary-pre-check.yml", event: "push" }), false);
+    assert.equal(isTrustedReviewRun({ path: ".github/workflows/mary-pre-check.yml", event: "push", head_branch: "" }), false);
+    assert.equal(isTrustedReviewRun({ path: ".github/workflows/mary-pre-check.yml", event: "push", head_branch: "topic" }), false);
+    assert.equal(isTrustedReviewRun({ path: ".github/workflows/mary-pre-check.yml", event: "pull_request", head_branch: "master" }), false);
+    assert.equal(isTrustedReviewRun({ path: ".github/workflows/other.yml", event: "push", head_branch: "master" }), false);
   });
 
   it("release block fails closed for every untrusted run shape", async () => {

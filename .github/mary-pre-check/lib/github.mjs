@@ -194,6 +194,7 @@ export function githubFetch({ token, repo, fetchImpl = globalThis.fetch }) {
             id: run.id,
             path: run.path ?? "",
             event: run.event ?? "",
+            head_branch: run.head_branch ?? "",
             head_sha: run.head_sha ?? "",
             check_suite_id: suiteId(run.check_suite_id) ?? suiteId(run.check_suite?.id),
           });
