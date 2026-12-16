@@ -1,0 +1,40 @@
+name: merge-gate
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions: {}
+
+concurrency:
+  group: merge-gate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  merge-gate:
+    name: merge-gate
+    # The required check is this job name. This job always runs, because a skipped required job is reported as success.
+    runs-on: small-al2023
+    timeout-minutes: 100
+    permissions:
+      contents: read
+      checks: read
+      statuses: read
+      pull-requests: read
+    steps:
+      - name: Check out the trusted gate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: .github/merge-gate
+
+      - name: Evaluate required checks
+        env:
+          MERGE_GATE_HEAD_SHA: ${{ github.event.pull_request.head.sha || '' }}
+          MERGE_GATE_BASE_REF: ${{ github.event.pull_request.base.ref || '' }}
+          MERGE_GATE_HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name || '' }}
+          MERGE_GATE_EVENT_NAME: ${{ github.event_name || '' }}
+          REQUIRED_CHECKS: ${{ vars.REQUIRED_CHECKS }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node .github/merge-gate/evaluate.mjs

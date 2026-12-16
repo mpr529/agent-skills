@@ -118,6 +118,8 @@ Do NOT add:
 
 All contributions go through pull requests. Any change to a skill must include evals (docs-only and CI-only changes are exempt). Contributors may merge their own PR once CI is clean, except for sensitive paths which require `@Workiva/ai-enablement` approval; human review is otherwise optional. See [`CONTRIBUTING.md`](./CONTRIBUTING.md) for the full process, recommended CI checks, sensitive paths, and security gates.
 
+The `merge-gate` status check is how this repository can require other checks before merging to `master`. `REQUIRED_CHECKS`, who can edit it, and the outage bypass are documented in [`CONTRIBUTING.md`](./CONTRIBUTING.md#merge-gate).
+
 ---
 
 ## Published package contents

@@ -1,0 +1,29 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { describe, it } from "node:test";
+
+const root = path.resolve(import.meta.dirname, "../../..");
+const contributing = fs.readFileSync(path.join(root, "CONTRIBUTING.md"), "utf8");
+const readme = fs.readFileSync(path.join(root, "README.md"), "utf8");
+const example = fs.readFileSync(path.join(root, ".github/merge-gate/REQUIRED_CHECKS.example"), "utf8").trim();
+
+describe("merge-gate docs", () => {
+  it("documents the variable, the example file, the repository admin steps, and the bypass", () => {
+    assert.ok(contributing.includes("REQUIRED_CHECKS"));
+    assert.ok(contributing.includes(".github/merge-gate/REQUIRED_CHECKS.example"));
+    assert.ok(contributing.includes("repository admin"));
+    assert.ok(contributing.includes("bypass"));
+    assert.ok(contributing.includes(example));
+    assert.ok(contributing.includes('{"checks": ["Mary Infosec Review"], "allow": ["neutral"]}'));
+    assert.ok(contributing.includes("newline"));
+    assert.ok(contributing.includes("pull_request_target"));
+    assert.ok(contributing.includes("github.sha"));
+    assert.ok(contributing.includes("audit log"));
+  });
+
+  it("points README at CONTRIBUTING and mentions merge-gate", () => {
+    assert.match(readme, /CONTRIBUTING\.md#merge-gate/);
+    assert.ok(readme.includes("merge-gate"));
+  });
+});
