@@ -2,24 +2,47 @@ import { listEntries } from "./tar.mjs";
 
 const MIN_SECRET_LENGTH = 8;
 
-const SHAPE_PATTERNS = [
+const EVERY_FILE_SHAPE_PATTERNS = [
+  { rule: "npm_auth_line", re: /^[ \t]*(?:\/\/[^\s/]{1,253}\/[^\s:]{0,512}:)?_(?:auth|authToken|password)[ \t]*=[ \t]*[^\s"'$]{8,}/m },
+  { rule: "npm_auth_url", re: /\/\/[^\s/]{1,253}\/[^\s:]{0,512}:_(?:auth|authToken|password)\s*=\s*[^\s"'$]{8,}/ },
+  { rule: "jfrog_api_key", re: /\bAKCp[A-Za-z0-9]{16,}\b/ },
+  { rule: "jfrog_ref_token", re: /\bcmVmdGtu[A-Za-z0-9+/=_-]{16,}\b/ },
+];
+
+const SCOPED_SHAPE_PATTERNS = [
   { rule: "auth_token", re: /_authToken\s*=/ },
   { rule: "auth_token", re: /\/\/[^\s/]+\/[^\s]*:_authToken/ },
   { rule: "npm_auth", re: /_auth\s*=/ },
   { rule: "npm_password", re: /_password\s*=/ },
   { rule: "jwt", re: /\beyJ[A-Za-z0-9_-]{4,}\.eyJ[A-Za-z0-9_-]{4,}(?:\.[A-Za-z0-9_-]{4,})?\b/ },
-  { rule: "jfrog_api_key", re: /\bAKCp[A-Za-z0-9]{16,}\b/ },
-  { rule: "jfrog_ref_token", re: /\bcmVmdGtu[A-Za-z0-9+/=_-]{16,}\b/ },
 ];
 
-export function validateSecretValues(secretValues) {
-  if (!Array.isArray(secretValues) || secretValues.length === 0) {
+function unwrapSecrets(secretInput) {
+  if (Array.isArray(secretInput)) {
+    return { values: secretInput, hasArtifactoryPass: false, hasUserconfigAuth: false };
+  }
+  if (secretInput && typeof secretInput === "object") {
+    return {
+      values: secretInput.values,
+      hasArtifactoryPass: secretInput.hasArtifactoryPass === true,
+      hasUserconfigAuth: secretInput.hasUserconfigAuth === true,
+    };
+  }
+  return { values: null, hasArtifactoryPass: false, hasUserconfigAuth: false };
+}
+
+export function validateSecretValues(secretInput) {
+  const { values, hasArtifactoryPass, hasUserconfigAuth } = unwrapSecrets(secretInput);
+  if (!Array.isArray(values) || values.length === 0) {
     return { code: "tar_credentials", rule: "empty_secret_set", entry: "<scanner>" };
   }
-  for (const value of secretValues) {
+  for (const value of values) {
     if (typeof value !== "string" || value.length < MIN_SECRET_LENGTH) {
       return { code: "tar_credentials", rule: "short_secret_value", entry: "<scanner>" };
     }
+  }
+  if (!hasArtifactoryPass || !hasUserconfigAuth) {
+    return { code: "tar_credentials", rule: "missing_required_secrets", entry: "<scanner>" };
   }
   return null;
 }
@@ -55,8 +78,11 @@ export function scanBytes(buf, home = "", options = {}) {
   for (const needle of needles) {
     if (text.includes(needle)) return "secret_value";
   }
+  for (const { rule, re } of EVERY_FILE_SHAPE_PATTERNS) {
+    if (re.test(text)) return rule;
+  }
   if (bareArtifactory) {
-    for (const { rule, re } of SHAPE_PATTERNS) {
+    for (const { rule, re } of SCOPED_SHAPE_PATTERNS) {
       if (re.test(text)) return rule;
     }
     if (text.includes("ARTIFACTORY")) return "artifactory";
@@ -65,10 +91,11 @@ export function scanBytes(buf, home = "", options = {}) {
   return null;
 }
 
-export function scanTarArchive(buf, home = "", secretValues = []) {
-  const invalid = validateSecretValues(secretValues);
+export function scanTarArchive(buf, home = "", secretInput = []) {
+  const invalid = validateSecretValues(secretInput);
   if (invalid) return invalid;
-  const needles = buildSecretNeedles(secretValues);
+  const { values } = unwrapSecrets(secretInput);
+  const needles = buildSecretNeedles(values);
 
   let entries;
   try {

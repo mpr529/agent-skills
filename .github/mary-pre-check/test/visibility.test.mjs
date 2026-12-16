@@ -95,9 +95,10 @@ async function runCollect(eventName, payload, extra = {}, gh = collectGithub()) 
 describe("credential scan rule ids and entry reporting", () => {
   const fakeHome = "/home/runner-secret-user";
   const dummySecrets = ["ci-job-artifactory-token-999999"];
+  const dummySecretCtx = { values: dummySecrets, hasArtifactoryPass: true, hasUserconfigAuth: true };
   const cases = [
     {
-      rule: "auth_token",
+      rule: "npm_auth_line",
       entry: "node_modules/pkg/.pnpmrc",
       content: "//registry.example/:_authToken=SECRET_TOKEN_VALUE_98765",
       secret: "SECRET_TOKEN_VALUE_98765",
@@ -125,7 +126,7 @@ describe("credential scan rule ids and entry reporting", () => {
   for (const tc of cases) {
     it(`reports rule=${tc.rule} and entry name without leaking matched content`, () => {
       const archive = packFiles([{ name: tc.entry, data: Buffer.from(tc.content) }]);
-      const finding = scanTarArchive(archive, fakeHome, dummySecrets);
+      const finding = scanTarArchive(archive, fakeHome, dummySecretCtx);
       assert.deepEqual(finding, {
         code: "tar_credentials",
         rule: tc.rule,
@@ -140,9 +141,11 @@ describe("credential scan rule ids and entry reporting", () => {
 
       const dir = tempDir();
       const tarPath = path.join(dir, `${tc.rule}.tar`);
+      const npmrcPath = path.join(dir, "user-npmrc");
       fs.writeFileSync(tarPath, archive);
+      fs.writeFileSync(npmrcPath, "//example.invalid/:_authToken=ci-userconfig-token-888888\n");
       const run = spawnSync(process.execPath, [VERIFY_TARBALLS_PATH, "--scan-tar", tarPath], {
-        env: { ...process.env, HOME: fakeHome, ARTIFACTORY_PRO_PASS: dummySecrets[0] },
+        env: { ...process.env, HOME: fakeHome, ARTIFACTORY_PRO_PASS: dummySecrets[0], NPM_CONFIG_USERCONFIG: npmrcPath },
         encoding: "utf8",
       });
       assert.equal(run.status, 1);
@@ -175,9 +178,11 @@ describe("credential scan rule ids and entry reporting", () => {
     const archive = packFiles([{ name: evilEntry, data: Buffer.from(secret) }]);
     const dir = tempDir();
     const tarPath = path.join(dir, "evil.tar");
+    const npmrcPath = path.join(dir, "user-npmrc");
     fs.writeFileSync(tarPath, archive);
+    fs.writeFileSync(npmrcPath, "//example.invalid/:_authToken=ci-userconfig-token-888888\n");
     const run = spawnSync(process.execPath, [VERIFY_TARBALLS_PATH, "--scan-tar", tarPath], {
-      env: { ...process.env, HOME: fakeHome, ARTIFACTORY_PRO_PASS: dummySecrets[0] },
+      env: { ...process.env, HOME: fakeHome, ARTIFACTORY_PRO_PASS: dummySecrets[0], NPM_CONFIG_USERCONFIG: npmrcPath },
       encoding: "utf8",
     });
     assert.equal(run.status, 1);
