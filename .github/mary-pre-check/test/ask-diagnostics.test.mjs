@@ -1,0 +1,211 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { describe, it } from "node:test";
+
+import { askMary, sanitizeCliDetail } from "../ask-mary.mjs";
+import { readCliErrorCode } from "../lib/cli-shape.mjs";
+import { tempDir } from "./helpers.mjs";
+
+function fakeChild({ stdout = "", stderr = "", exitCode = 0, error = null }) {
+  return {
+    stdout: { on(event, fn) { if (event === "data" && stdout) fn(Buffer.from(stdout)); } },
+    stderr: { on(event, fn) { if (event === "data" && stderr) fn(Buffer.from(stderr)); } },
+    on(event, fn) {
+      if (error && event === "error") fn(error);
+      if (!error && event === "close") fn(exitCode);
+    },
+  };
+}
+
+describe("ask-mary CLI diagnostics", () => {
+  it("redacts Bearer values, key=value secrets, long base64/hex runs, and CURSOR_API_KEY", () => {
+    const fakeEnvKey = "cursor-fake-env-key-987654";
+    const fakeBearer = "fake_bearer_val_1234567890abcdef";
+    const fakeBase64 = "c3VwZXItc2VjcmV0LXZhbHVlLTEyMzQ1Njc4OTA=";
+    const fakeHex = "a1b2c3d4e5f60718293a4b5c6d7e8f90";
+    const prev = process.env.CURSOR_API_KEY;
+    process.env.CURSOR_API_KEY = fakeEnvKey;
+    try {
+      const detail = sanitizeCliDetail({
+        call: "session create",
+        exitCode: 1,
+        errorCode: "failed",
+        stderr: `\n\nError: Bearer ${fakeBearer} api_key=my_secret_val ${fakeBase64} ${fakeHex} ${fakeEnvKey}\nsecond line with stack trace`,
+      });
+      assert.match(detail, /^detail: call=session create exit=1 error_code=failed stderr=/);
+      assert.equal(detail.includes(fakeEnvKey), false);
+      assert.equal(detail.includes(fakeBearer), false);
+      assert.equal(detail.includes("my_secret_val"), false);
+      assert.equal(detail.includes(fakeBase64), false);
+      assert.equal(detail.includes(fakeHex), false);
+      assert.equal(detail.includes("second line"), false);
+      assert.equal(detail.includes("[REDACTED]"), true);
+    } finally {
+      if (prev === undefined) delete process.env.CURSOR_API_KEY;
+      else process.env.CURSOR_API_KEY = prev;
+    }
+  });
+
+  it("caps the detail line at 300 characters and neutralizes workflow commands", () => {
+    const longStderr = `::error:: ${"word ".repeat(120)}`;
+    const detail = sanitizeCliDetail({
+      call: "session get poll",
+      exitCode: 2,
+      stderr: longStderr,
+    });
+    assert.ok(detail.length <= 300, `expected <= 300, got ${detail.length}`);
+    assert.equal(detail.endsWith("..."), true);
+    assert.equal(detail.includes("::"), false);
+  });
+
+  it("identifies session create failure with error.code and first non-empty stderr line", async () => {
+    const dir = tempDir();
+    const fakeKey = "cur_secret_create_key_123456";
+    const result = await askMary({
+      apiKey: fakeKey,
+      nonceFile: path.join(dir, "nonce"),
+      messageFile: path.join(dir, "message.json"),
+      replyFile: path.join(dir, "reply.txt"),
+      pr: 287,
+      baseSha: "a".repeat(40),
+      headSha: "b".repeat(40),
+      entry: path.join(dir, "entry.js"),
+      spawnImpl() {
+        return fakeChild({
+          exitCode: 1,
+          stdout: JSON.stringify({ error: { code: "upstream_503", message: "Service unavailable" } }),
+          stderr: `\n  HTTP 503 with key=${fakeKey}\nmore stderr that must not appear\n`,
+        });
+      },
+    });
+    assert.equal(result.ok, false);
+    assert.equal(result.reason, "cli_exit");
+    assert.ok(result.detail);
+    assert.equal(result.detail.includes("call=session create"), true);
+    assert.equal(result.detail.includes("exit=1"), true);
+    assert.equal(result.detail.includes("error_code=upstream_503"), true);
+    assert.equal(result.detail.includes(fakeKey), false);
+    assert.equal(result.detail.includes("more stderr"), false);
+  });
+
+  it("identifies session get poll failure separately from session create", async () => {
+    const dir = tempDir();
+    const fakeToken = "ghp_1234567890abcdef1234567890abcdef";
+    const result = await askMary({
+      apiKey: "test-api-key-value",
+      nonceFile: path.join(dir, "nonce"),
+      messageFile: path.join(dir, "message.json"),
+      replyFile: path.join(dir, "reply.txt"),
+      pr: 287,
+      baseSha: "a".repeat(40),
+      headSha: "b".repeat(40),
+      entry: path.join(dir, "entry.js"),
+      spawnImpl(_exe, args) {
+        if (args[2] === "create") {
+          return fakeChild({
+            exitCode: 0,
+            stdout: JSON.stringify({
+              deliveryId: "del_1",
+              workflowId: "wf_1",
+              sessionMode: "event",
+              sessionId: "ses_1",
+            }),
+          });
+        }
+        return fakeChild({
+          exitCode: 1,
+          stdout: "",
+          stderr: `Error: socket hang up token=${fakeToken}\nstack line 2`,
+        });
+      },
+    });
+    assert.equal(result.ok, false);
+    assert.equal(result.reason, "cli_exit");
+    assert.ok(result.detail);
+    assert.equal(result.detail.includes("call=session get poll"), true);
+    assert.equal(result.detail.includes("exit=1"), true);
+    assert.equal(result.detail.includes(fakeToken), false);
+    assert.equal(result.detail.includes("stack line 2"), false);
+  });
+
+  it("captures spawn error.code when process fails to start", async () => {
+    const dir = tempDir();
+    const err = Object.assign(new Error("spawn ENOENT"), { code: "ENOENT" });
+    const result = await askMary({
+      apiKey: "test-api-key-value",
+      nonceFile: path.join(dir, "nonce"),
+      messageFile: path.join(dir, "message.json"),
+      replyFile: path.join(dir, "reply.txt"),
+      pr: 7,
+      baseSha: "a".repeat(40),
+      headSha: "b".repeat(40),
+      entry: path.join(dir, "entry.js"),
+      spawnImpl() {
+        return fakeChild({ error: err });
+      },
+    });
+    assert.equal(result.ok, false);
+    assert.equal(result.reason, "cli_exit");
+    assert.equal(result.detail.includes("call=session create"), true);
+    assert.equal(result.detail.includes("error_code=ENOENT"), true);
+  });
+
+  it("reads error.code from CLI JSON stdout", () => {
+    assert.equal(readCliErrorCode(JSON.stringify({ error: { code: "rate_limited" } })), "rate_limited");
+    assert.equal(readCliErrorCode("not json"), "");
+    assert.equal(readCliErrorCode(JSON.stringify({ ok: true })), "");
+  });
+
+  it("main prints reason then sanitized detail and keeps MARY_STATUS_FILE to reason only", () => {
+    const dir = tempDir();
+    const sdkDir = path.join(dir, "node_modules", "@grok", "agent-sdk");
+    const binFile = path.join(sdkDir, "entry.mjs");
+    fs.mkdirSync(sdkDir, { recursive: true });
+    fs.writeFileSync(path.join(sdkDir, "package.json"), JSON.stringify({ bin: { "agent-sdk": "./entry.mjs" } }));
+    fs.writeFileSync(
+      binFile,
+      [
+        'process.stderr.write("\\nAuth failed for " + process.env.CURSOR_API_KEY + "\\nsecond line\\n");',
+        'process.stdout.write(JSON.stringify({ error: { code: "e_fail", message: "bad" } }));',
+        "process.exit(1);",
+      ].join("\n"),
+    );
+    const statusFile = path.join(dir, "status");
+    const apiKey = "super-secret-cursor-key-42";
+    const script = path.resolve(import.meta.dirname, "../ask-mary.mjs");
+    let stdout = "";
+    let exitCode = 0;
+    try {
+      execFileSync(process.execPath, [script], {
+        env: {
+          ...process.env,
+          CURSOR_API_KEY: apiKey,
+          MARY_PACKAGE_ROOT: dir,
+          MARY_NONCE_FILE: path.join(dir, "nonce"),
+          MARY_MESSAGE_FILE: path.join(dir, "message.json"),
+          MARY_REPLY_FILE: path.join(dir, "reply.txt"),
+          MARY_SESSION_FILE: path.join(dir, "session"),
+          MARY_STATUS_FILE: statusFile,
+          MARY_PR: "287",
+          MARY_BASE_SHA: "a".repeat(40),
+          MARY_HEAD_SHA: "b".repeat(40),
+        },
+        encoding: "utf8",
+      });
+    } catch (err) {
+      exitCode = err.status;
+      stdout = String(err.stdout ?? "");
+    }
+    assert.equal(exitCode, 1);
+    assert.equal(fs.readFileSync(statusFile, "utf8"), "cli_exit\n");
+    const lines = stdout.trim().split("\n");
+    assert.equal(lines.length, 2);
+    assert.equal(lines[0], "cli_exit");
+    assert.match(lines[1], /^detail: call=session create exit=1 error_code=e_fail stderr=Auth failed for \[REDACTED\]$/);
+    assert.equal(stdout.includes(apiKey), false);
+    assert.equal(stdout.includes("Gate review:"), false);
+    assert.equal(stdout.includes("second line"), false);
+  });
+});

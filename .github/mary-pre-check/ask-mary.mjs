@@ -5,10 +5,88 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { DELIVERY_TIMEOUT_MS, REPO, SLUG, TEAM, TURN_POLL_MS, TURN_TIMEOUT_MS } from "./lib/config.mjs";
-import { readCreateResult, readEventsResult } from "./lib/cli-shape.mjs";
+import { readCliErrorCode, readCreateResult, readEventsResult } from "./lib/cli-shape.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const usedNonces = new Set();
+const MAX_DETAIL_LENGTH = 300;
+const ANSI_ESCAPE = /\x1b\[[0-9;]*[A-Za-z]/g;
+const BEARER_OR_BASIC = /\b(Bearer|Basic)\s+[^\s"',;]+/gi;
+const KEY_VALUE_SECRET = /(?:\b[A-Za-z0-9_.-]*(?:token|secret|password|passwd|api[_-]?key|apikey|auth(?:orization)?|credential|cookie|private[_-]?key)[A-Za-z0-9_.-]*|\bkey)["']?\s*([=:])\s*(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s,;}"']+)/gi;
+const JWT_TOKEN = /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g;
+const PREFIXED_TOKEN = /\b(?:ghp|gho|ghu|ghs|ghr|github_pat|xox[abp]|sk|pk|rk|cur|AKIA|ASIA|AKCp)[_-]?[A-Za-z0-9_-]{16,}\b/g;
+const LONG_TOKEN_CANDIDATE = /(?<![A-Za-z0-9+/=_-])[A-Za-z0-9+/_-]{24,}={0,2}(?![A-Za-z0-9+/=_-])/g;
+
+function firstNonEmptyLine(text) {
+  for (const line of String(text ?? "").split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (trimmed !== "") return trimmed;
+  }
+  return "";
+}
+
+function redactLongToken(match) {
+  if (match.startsWith("/")) return match;
+  if (/^[0-9a-fA-F]{24,}$/.test(match)) return "[REDACTED]";
+  if (match.includes("/")) {
+    const hasUpper = /[A-Z]/.test(match);
+    const hasLower = /[a-z]/.test(match);
+    const hasDigit = /[0-9]/.test(match);
+    const hasBase64Punct = /[+=]/.test(match);
+    if ((hasUpper && hasLower && hasDigit) || (hasBase64Punct && (hasUpper || hasDigit))) {
+      return "[REDACTED]";
+    }
+    return match;
+  }
+  const hasLetter = /[A-Za-z]/.test(match);
+  const hasDigit = /[0-9]/.test(match);
+  const hasUpper = /[A-Z]/.test(match);
+  const hasLower = /[a-z]/.test(match);
+  if ((hasLetter && hasDigit) || (hasUpper && hasLower && match.length >= 28) || match.endsWith("=")) {
+    return "[REDACTED]";
+  }
+  return match;
+}
+
+function sanitizeText(value, secrets) {
+  let out = String(value ?? "")
+    .replace(ANSI_ESCAPE, "")
+    .replace(/[\r\n\t]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  for (const secret of secrets) {
+    if (secret) out = out.replaceAll(secret, "[REDACTED]");
+  }
+  out = out.replace(BEARER_OR_BASIC, "$1 [REDACTED]");
+  out = out.replace(KEY_VALUE_SECRET, (match, sep) => {
+    const idx = match.indexOf(sep);
+    return `${match.slice(0, idx + 1)}[REDACTED]`;
+  });
+  out = out.replace(JWT_TOKEN, "[REDACTED]");
+  out = out.replace(PREFIXED_TOKEN, "[REDACTED]");
+  out = out.replace(LONG_TOKEN_CANDIDATE, redactLongToken);
+  out = out.replaceAll("::", ":\u200b:");
+  return out;
+}
+
+export function sanitizeCliDetail({ call, exitCode, errorCode = "", stderr = "", apiKey = "" }) {
+  const secrets = [];
+  if (typeof apiKey === "string" && apiKey.length > 0) secrets.push(apiKey);
+  const envKey = process.env.CURSOR_API_KEY;
+  if (typeof envKey === "string" && envKey.length > 0 && envKey !== apiKey) secrets.push(envKey);
+
+  const label = call === "session get poll" ? "session get poll" : "session create";
+  const codeText = sanitizeText(errorCode, secrets);
+  const stderrLine = sanitizeText(firstNonEmptyLine(stderr), secrets);
+  const parts = [`call=${label}`, `exit=${exitCode}`];
+  if (codeText !== "") parts.push(`error_code=${codeText}`);
+  if (stderrLine !== "") parts.push(`stderr=${stderrLine}`);
+  const line = `detail: ${parts.join(" ")}`;
+  if (line.length > MAX_DETAIL_LENGTH) {
+    return `${line.slice(0, MAX_DETAIL_LENGTH - 3)}...`;
+  }
+  return line;
+}
 
 export function generateNonce() {
   return randomBytes(32).toString("hex");
@@ -82,12 +160,18 @@ function runProcess(spawnImpl, args, env) {
     const stderr = [];
     child.stdout?.on("data", (chunk) => stdout.push(chunk));
     child.stderr?.on("data", (chunk) => stderr.push(chunk));
-    child.on("error", () => resolve({ exitCode: 1, stdout: "", stderr: "" }));
+    child.on("error", (err) => resolve({
+      exitCode: 1,
+      stdout: "",
+      stderr: typeof err?.message === "string" ? err.message : "",
+      errorCode: typeof err?.code === "string" ? err.code : "",
+    }));
     child.on("close", (code) => {
       resolve({
         exitCode: code ?? 1,
         stdout: Buffer.concat(stdout).toString("utf8"),
         stderr: Buffer.concat(stderr).toString("utf8"),
+        errorCode: "",
       });
     });
   });
@@ -114,7 +198,19 @@ export async function askMary(options) {
   const created = await runProcess(spawnImpl, createArgs(entry, messageFile), env);
   fs.rmSync(messageFile, { force: true });
   const create = readCreateResult(created.stdout, created.exitCode);
-  if (!create.ok) return { ok: false, reason: create.reason };
+  if (!create.ok) {
+    return {
+      ok: false,
+      reason: create.reason,
+      detail: sanitizeCliDetail({
+        call: "session create",
+        exitCode: created.exitCode,
+        errorCode: readCliErrorCode(created.stdout) || created.errorCode,
+        stderr: created.stderr,
+        apiKey: key,
+      }),
+    };
+  }
   if (options.sessionFile) fs.writeFileSync(options.sessionFile, `${create.sessionId}\n`, { mode: 0o600 });
   const clock = options.clock ?? { now: () => Date.now() };
   const deadline = clock.now() + (options.turnTimeoutMs ?? TURN_TIMEOUT_MS);
@@ -124,7 +220,19 @@ export async function askMary(options) {
     const events = await runProcess(spawnImpl, eventsArgs(entry, create.sessionId), env);
     saw = readEventsResult(events.stdout, events.exitCode);
     if (saw.ok) break;
-    if (saw.reason !== "no_final_message") return { ok: false, reason: saw.reason };
+    if (saw.reason !== "no_final_message") {
+      return {
+        ok: false,
+        reason: saw.reason,
+        detail: sanitizeCliDetail({
+          call: "session get poll",
+          exitCode: events.exitCode,
+          errorCode: readCliErrorCode(events.stdout) || events.errorCode,
+          stderr: events.stderr,
+          apiKey: key,
+        }),
+      };
+    }
     if (clock.now() >= deadline) return { ok: false, reason: "timeout" };
     await sleep(options.pollMs ?? TURN_POLL_MS);
   }
@@ -147,6 +255,7 @@ async function main() {
   if (!result.ok) {
     if (process.env.MARY_STATUS_FILE) fs.writeFileSync(process.env.MARY_STATUS_FILE, `${result.reason}\n`, { mode: 0o600 });
     process.stdout.write(`${result.reason}\n`);
+    if (result.detail) process.stdout.write(`${result.detail}\n`);
     process.exitCode = 1;
   }
 }
