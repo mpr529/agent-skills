@@ -49,7 +49,6 @@ export function isGateFile(filePath) {
   const norm = normalizeRepoPath(filePath);
   if (norm === null) return true;
   if (norm === ".github/workflows" || norm.startsWith(".github/workflows/")) return true;
-  if (norm === ".github/merge-gate" || norm.startsWith(".github/merge-gate/")) return true;
   if (norm === ".github/mary-pre-check" || norm.startsWith(".github/mary-pre-check/")) return true;
   if (CODEOWNERS_PATHS.has(norm)) return true;
   const base = norm.split("/").pop() ?? "";

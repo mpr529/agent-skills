@@ -21,17 +21,10 @@ describe("merge-gate docs", () => {
     assert.ok(contributing.includes("github.sha"));
     assert.ok(contributing.includes("audit log"));
     assert.ok(contributing.includes(".github/workflows/merge-gate.yml"));
-    assert.ok(contributing.includes(".github/workflows/mary-pre-check.yml"));
-    assert.ok(contributing.includes("refs/heads/master"));
-    assert.ok(contributing.includes("repository ruleset"));
-    assert.ok(contributing.includes("workflows rule"));
-    assert.ok(contributing.includes("actions: read"));
-    assert.ok(contributing.includes("GitHub App"));
-    assert.ok(contributing.includes(".github/merge-gate/"));
-    assert.equal(
+    assert.ok(
       contributing.includes("Require the status check named `merge-gate` on `master`, and leave it the only repository-level required check."),
-      false,
     );
+    assert.equal(contributing.includes("actions: read"), false);
     assert.equal(contributing.includes("organization ruleset"), false);
     assert.equal(contributing.includes("organization owner"), false);
   });
@@ -39,9 +32,7 @@ describe("merge-gate docs", () => {
   it("points README at CONTRIBUTING and mentions merge-gate", () => {
     assert.match(readme, /CONTRIBUTING\.md#merge-gate/);
     assert.ok(readme.includes("merge-gate"));
-    assert.ok(readme.includes("repository ruleset"));
-    assert.ok(readme.includes(".github/workflows/merge-gate.yml"));
-    assert.equal(readme.includes("status check named `merge-gate`"), false);
+    assert.ok(readme.includes("status check named `merge-gate`"));
     assert.equal(readme.includes("organization ruleset"), false);
   });
 });

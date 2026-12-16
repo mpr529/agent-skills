@@ -22,7 +22,6 @@ jobs:
       checks: read
       statuses: read
       pull-requests: read
-      actions: read
     steps:
       - name: Check out the trusted gate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -37,7 +36,6 @@ jobs:
           MERGE_GATE_BASE_REF: ${{ github.event.pull_request.base.ref || '' }}
           MERGE_GATE_HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name || '' }}
           MERGE_GATE_EVENT_NAME: ${{ github.event_name || '' }}
-          MERGE_GATE_PULL_NUMBER: ${{ github.event.pull_request.number || '' }}
           REQUIRED_CHECKS: ${{ vars.REQUIRED_CHECKS }}
           GITHUB_TOKEN: ${{ github.token }}
         run: node .github/merge-gate/evaluate.mjs
