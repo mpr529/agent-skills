@@ -107,6 +107,38 @@ describe("ask-mary CLI diagnostics", () => {
     assert.ok(elapsedMs < 200, `expected < 200 ms, got ${elapsedMs.toFixed(1)} ms`);
   });
 
+  it("redacts scheme-less user:pass@host when password contains = or (", () => {
+    const padDetail = sanitizeCliDetail({
+      call: "session create",
+      exitCode: 1,
+      stderr: "proxy user:abc==@host.invalid failed",
+    });
+    assert.equal(padDetail.includes("abc=="), false);
+    assert.equal(padDetail.includes("user:"), false);
+    assert.equal(padDetail.includes("proxy [REDACTED]@host.invalid failed"), true);
+
+    const parenDetail = sanitizeCliDetail({
+      call: "session get poll",
+      exitCode: 1,
+      stderr: "proxy user:p(ss@host.invalid failed",
+    });
+    assert.equal(parenDetail.includes("p(ss"), false);
+    assert.equal(parenDetail.includes("user:"), false);
+    assert.equal(parenDetail.includes("proxy [REDACTED]@host.invalid failed"), true);
+  });
+
+  it("drops a key-shaped secret straddling the 2048-character cut boundary with no surviving fragment", () => {
+    const prefix = "err " + " ".repeat(2036);
+    const straddlingSecret = "api_key=my_straddle_secret_value_987654321";
+    const stderr = `${prefix}${straddlingSecret}`;
+    assert.ok(prefix.length < 2048);
+    assert.ok(stderr.length > 2048);
+    const detail = sanitizeCliDetail({ call: "session create", exitCode: 1, stderr });
+    assert.equal(detail.includes("my_straddle"), false);
+    assert.equal(detail.includes("api_key="), false);
+    assert.equal(detail.includes("stderr=err"), true);
+  });
+
   it("redacts secrets inside the first 2 KB even when stderr exceeds 2 KB", () => {
     const fakeKey = "cur_fake_9a8b7c6d5e4f3a2b1c0d";
     const fakeSig = "fakeSigValue123456";

@@ -13,8 +13,54 @@ const MAX_DETAIL_LENGTH = 300;
 const MAX_PRE_SANITIZE_LENGTH = 2048;
 const ANSI_ESCAPE = /\x1b\[[0-9;]*[A-Za-z]/g;
 const URL_CREDENTIALS = /(\b[a-z][a-z0-9+.-]*:\/\/)([^/\s@:]+:[^/\s@]+)@/gi;
-const BARE_URL_CREDENTIALS = /(^|[\s"'(=])([^/\s@:'"(=]+:[^/\s@'"(=]+)@(?=[A-Za-z0-9.-]+)/g;
 const BEARER_OR_BASIC = /\b(Bearer|Basic)\s+[^\s"',;]+/gi;
+
+function truncateFailClosed(text) {
+  if (text.length <= MAX_PRE_SANITIZE_LENGTH) return text;
+  const cut = text.slice(0, MAX_PRE_SANITIZE_LENGTH);
+  let end = cut.length;
+  while (end > 0 && !/\s/.test(cut[end - 1])) end -= 1;
+  return cut.slice(0, end).trimEnd();
+}
+
+function redactBareUrlCredentials(text) {
+  let out = "";
+  let pos = 0;
+  let prevAt = -1;
+  for (;;) {
+    const at = text.indexOf("@", prevAt + 1);
+    if (at === -1) {
+      out += text.slice(pos);
+      break;
+    }
+    const nextChar = text[at + 1] ?? "";
+    if (!/[A-Za-z0-9.-]/.test(nextChar)) {
+      prevAt = at;
+      continue;
+    }
+    let start = at;
+    while (start > prevAt + 1) {
+      const ch = text[start - 1];
+      if (/[\s/"']/.test(ch)) break;
+      start -= 1;
+    }
+    const segment = text.slice(start, at);
+    const colon = segment.indexOf(":");
+    if (colon > 0 && colon < segment.length - 1) {
+      const beforeColon = segment.slice(0, colon);
+      const delim = Math.max(beforeColon.lastIndexOf("="), beforeColon.lastIndexOf("("));
+      const userStart = delim === -1 ? 0 : delim + 1;
+      if (userStart < colon) {
+        const replaceStart = start + userStart;
+        out += text.slice(pos, replaceStart);
+        out += "[REDACTED]@";
+        pos = at + 1;
+      }
+    }
+    prevAt = at;
+  }
+  return out;
+}
 const KEY_VALUE_TOKEN = /(?<![A-Za-z0-9_.-])([A-Za-z0-9_.-]+)(["']?\s*(?:=|:(?!\/\/))\s*)("[^"\r\n]*"|'[^'\r\n]*'|[^\s,;}"'&#]+)/g;
 const SECRET_KEY_RE = /(?:token|secret|password|passwd|api[_-]?key|apikey|auth(?:orization)?|credential|cookie|private[_-]?key|signature|jwt)|(?:^|[.-])(?:key|sig|code)$/i;
 
@@ -53,7 +99,7 @@ function firstNonEmptyLine(text) {
     let end = raw.indexOf("\n", start);
     if (end === -1) end = raw.length;
     const line = raw.slice(start, end).trim();
-    if (line !== "") return line.slice(0, MAX_PRE_SANITIZE_LENGTH);
+    if (line !== "") return truncateFailClosed(line);
     start = end + 1;
   }
   return "";
@@ -112,10 +158,7 @@ function redactLongToken(match) {
 }
 
 function sanitizeText(value, secrets) {
-  let out = String(value ?? "");
-  if (out.length > MAX_PRE_SANITIZE_LENGTH) {
-    out = out.slice(0, MAX_PRE_SANITIZE_LENGTH);
-  }
+  let out = truncateFailClosed(String(value ?? ""));
   out = out
     .replace(ANSI_ESCAPE, "")
     .replace(/[\r\n\t]+/g, " ")
@@ -128,7 +171,7 @@ function sanitizeText(value, secrets) {
   }
   if (out.includes("@")) {
     out = out.replace(URL_CREDENTIALS, "$1[REDACTED]@");
-    out = out.replace(BARE_URL_CREDENTIALS, "$1[REDACTED]@");
+    out = redactBareUrlCredentials(out);
   }
   out = out.replace(BEARER_OR_BASIC, "$1 [REDACTED]");
   out = redactKeyValueSecrets(out);
