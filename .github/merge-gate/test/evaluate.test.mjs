@@ -4,11 +4,14 @@ import os from "node:os";
 import path from "node:path";
 import { describe, it } from "node:test";
 
-import { DEADLINE_MS, POLL_MS, evaluate, parseRequiredChecks } from "../evaluate.mjs";
+import { DEADLINE_MS, POLL_MS, TRUSTED_PRODUCERS, evaluate, isMergeGateDiffPath, isTrustedWorkflowPath, parseRequiredChecks } from "../evaluate.mjs";
+import { isGateFile } from "../../mary-pre-check/lib/gate-files.mjs";
 
 const SHA = "0123456789abcdef0123456789abcdef01234567";
 const MARY = "Mary Infosec Review";
 const MARY_URL = "https://github.com/Workiva/agent-skills/runs/1";
+const MARY_WORKFLOW = ".github/workflows/mary-pre-check.yml";
+const PR = "7";
 
 function input(overrides = {}) {
   return {
@@ -17,6 +20,7 @@ function input(overrides = {}) {
     baseRef: "master",
     headSha: SHA,
     headRepository: "Workiva/agent-skills",
+    pullNumber: PR,
     requiredChecks: `["${MARY}"]`,
     token: "test-token",
     ...overrides,
@@ -32,31 +36,68 @@ function jsonResponse(body, options = {}) {
 
 function checkRun(conclusion, overrides = {}) {
   const status = overrides.status ?? "completed";
+  const runId = overrides.runId ?? "100";
+  const jobId = overrides.jobId ?? "200";
   return {
     name: overrides.name ?? MARY,
     status,
     conclusion: Object.hasOwn(overrides, "conclusion") ? overrides.conclusion : status === "completed" ? conclusion : null,
     html_url: overrides.html_url ?? MARY_URL,
+    details_url: Object.hasOwn(overrides, "details_url")
+      ? overrides.details_url
+      : `https://github.com/Workiva/agent-skills/actions/runs/${runId}/job/${jobId}`,
+    app: Object.hasOwn(overrides, "app") ? overrides.app : { slug: "github-actions" },
+  };
+}
+
+function pullBody(overrides = {}) {
+  return {
+    number: Number(PR),
+    base: { ref: "master" },
+    head: { sha: SHA, repo: { full_name: "Workiva/agent-skills" } },
+    ...overrides,
+  };
+}
+
+function trustedRun(overrides = {}) {
+  return {
+    path: MARY_WORKFLOW,
+    event: "pull_request_target",
+    head_sha: SHA,
+    ...overrides,
   };
 }
 
 function routes(handler) {
   return async (url, init) => {
     const href = String(url);
-    if (href.includes("/actions/runs")) throw new Error(`unexpected ${href}`);
+    if (href.includes(`/pulls/${PR}/files`)) {
+      return handler.files ? handler.files(href, init) : jsonResponse([{ filename: "README.md" }]);
+    }
+    if (href.includes(`/pulls/${PR}`)) {
+      return handler.pull ? handler.pull(href, init) : jsonResponse(pullBody());
+    }
+    if (href.includes("/actions/runs/")) {
+      if (handler.run) return handler.run(href, init);
+      const id = /\/actions\/runs\/([0-9]+)/.exec(href)?.[1] ?? "";
+      const extra = handler.runFor ? handler.runFor(id) : null;
+      return jsonResponse(trustedRun(extra ?? {}));
+    }
     if (href.includes("/check-runs")) return handler.checkRuns(href, init);
     if (href.includes("/status")) return handler.statuses(href, init);
     throw new Error(`unexpected ${href}`);
   };
 }
 
-function snapshot({ checkRuns = [checkRun("success")], statuses = [], checkTotal, statusTotal, checkHeaders } = {}) {
+function snapshot({ checkRuns = [checkRun("success")], statuses = [], checkTotal, statusTotal, checkHeaders, runFor, files } = {}) {
   return routes({
     checkRuns: () => jsonResponse(
       { total_count: checkTotal ?? checkRuns.length, check_runs: checkRuns },
       { headers: checkHeaders },
     ),
     statuses: () => jsonResponse({ total_count: statusTotal ?? statuses.length, statuses, state: "pending" }),
+    runFor,
+    files,
   });
 }
 
@@ -141,17 +182,23 @@ describe("evaluate", () => {
     const calls = [];
     const result = await decide({}, {
       fetchImpl: async (url, init) => {
-        calls.push({ url: new URL(String(url)), authorization: init.headers.Authorization });
+        calls.push({ url: new URL(String(url)), authorization: init.headers.Authorization, redirect: init.redirect });
         return snapshot()(url, init);
       },
     });
     assert.equal(result.ok, true);
-    assert.equal(calls[0].authorization, "Bearer test-token");
-    assert.equal(calls[0].url.searchParams.get("filter"), "latest");
-    assert.equal(calls[0].url.searchParams.get("per_page"), "100");
-    assert.ok(calls[0].url.pathname.includes(`/${SHA}/check-runs`));
-    assert.equal(calls.some((call) => String(call.url).includes("/actions/runs")), false);
+    const checks = calls.find((call) => call.url.pathname.includes("/check-runs"));
+    assert.equal(checks.authorization, "Bearer test-token");
+    assert.equal(checks.url.searchParams.get("filter"), "latest");
+    assert.equal(checks.url.searchParams.get("per_page"), "100");
+    assert.ok(checks.url.pathname.includes(`/${SHA}/check-runs`));
+    const runCall = calls.find((call) => call.url.pathname.includes("/actions/runs/"));
+    assert.ok(runCall);
+    assert.equal(runCall.authorization, "Bearer test-token");
+    assert.match(runCall.url.pathname, /\/actions\/runs\/100$/);
+    assert.equal(calls.every((call) => call.authorization === "Bearer test-token" && call.redirect === "error"), true);
     assert.match(rowFor(result.summary, MARY), /success/);
+    assert.equal(rowFor(result.summary, MARY).includes("untrusted"), false);
     assert.ok(result.summary.includes(MARY_URL));
 
     const newline = await decide({ requiredChecks: `\n${MARY}\n\n` }, { fetchImpl: snapshot() });
@@ -352,6 +399,9 @@ describe("evaluate", () => {
         }
         if (href === page2) return jsonResponse({ total_count: 2, check_runs: [checkRun("success")] });
         if (href.includes("/status")) return jsonResponse({ total_count: 0, statuses: [], state: "success" });
+        if (href.includes(`/pulls/${PR}/files`)) return jsonResponse([{ filename: "README.md" }]);
+        if (href.includes(`/pulls/${PR}`)) return jsonResponse(pullBody());
+        if (href.includes("/actions/runs/")) return jsonResponse(trustedRun());
         throw new Error(`unexpected ${href}`);
       },
     });
@@ -381,6 +431,8 @@ describe("evaluate", () => {
         const href = String(url);
         seen.push(href);
         assert.equal(href.includes("evil.example"), false);
+        if (href.includes(`/pulls/${PR}/files`)) return jsonResponse([{ filename: "README.md" }]);
+        if (href.includes(`/pulls/${PR}`)) return jsonResponse(pullBody());
         if (href.includes("/check-runs")) {
           return jsonResponse(
             { total_count: 2, check_runs: [checkRun("success")] },
@@ -391,7 +443,8 @@ describe("evaluate", () => {
       },
     });
     assert.equal(result.ok, false);
-    assert.equal(seen.length, 3);
+    assert.equal(seen.filter((href) => href.includes("/check-runs")).length, 3);
+    assert.equal(seen.some((href) => href.includes("evil.example")), false);
     assert.match(result.summary, /3 attempts/);
   });
 
@@ -411,12 +464,16 @@ describe("evaluate", () => {
     const passed = await decide({}, {
       fetchImpl: async (url) => {
         const href = String(url);
+        if (href.includes(`/pulls/${PR}/files`)) return jsonResponse([{ filename: "README.md" }]);
+        if (href.includes(`/pulls/${PR}`)) return jsonResponse(pullBody());
+        if (href.includes("/actions/runs/")) return jsonResponse(trustedRun());
         if (href.includes("/check-runs")) {
           attempts += 1;
           if (attempts < 3) return new Response("no", { status: 502 });
           return jsonResponse({ total_count: 1, check_runs: [checkRun("success")] });
         }
-        return jsonResponse({ total_count: 0, statuses: [], state: "success" });
+        if (href.includes("/status")) return jsonResponse({ total_count: 0, statuses: [], state: "success" });
+        throw new Error(`unexpected ${href}`);
       },
     });
     assert.equal(passed.ok, true);
@@ -431,6 +488,10 @@ describe("evaluate", () => {
       { baseRef: "main", summary: /not master/ },
       { repository: "workiva/agent-skills", summary: /not Workiva\/agent-skills/ },
       { eventName: "pull_request", summary: /pull_request_target/ },
+      { pullNumber: "", summary: /positive integer/ },
+      { pullNumber: "0", summary: /positive integer/ },
+      { pullNumber: "01", summary: /positive integer/ },
+      { pullNumber: "7 ", summary: /positive integer/ },
     ];
     for (const { summary, ...overrides } of cases) {
       let called = false;
@@ -505,5 +566,271 @@ describe("evaluate", () => {
     assert.equal(result.ok, true);
     assert.match(rowFor(result.summary, MARY), /success/);
     assert.equal(result.summary.includes("| merge-gate "), false);
+  });
+
+  it("does not let a lone pull_request job satisfy Mary while the trusted run is missing", async () => {
+    const cases = [
+      { path: ".github/workflows/evil.yml", event: "pull_request" },
+      { path: MARY_WORKFLOW, event: "pull_request" },
+      { path: MARY_WORKFLOW, event: "push" },
+      { path: `${MARY_WORKFLOW}@refs/heads/feature`, event: "pull_request_target" },
+      { path: MARY_WORKFLOW, event: "pull_request_target", head_sha: "b".repeat(40) },
+    ];
+    for (const workflow of cases) {
+      let nowMs = 0;
+      const sleeps = [];
+      const result = await decide({}, {
+        now: () => nowMs,
+        sleep: async (ms) => {
+          sleeps.push(ms);
+          nowMs = DEADLINE_MS;
+        },
+        fetchImpl: snapshot({
+          checkRuns: [checkRun("success", { runId: "9", html_url: "https://github.com/Workiva/agent-skills/runs/9" })],
+          runFor: () => workflow,
+        }),
+      });
+      assert.equal(result.ok, false, JSON.stringify(workflow));
+      assert.deepEqual(sleeps, [POLL_MS]);
+      assert.match(result.summary, /deadline/);
+      assert.match(rowFor(result.summary, MARY), /missing/);
+      assert.match(rowFor(result.summary, MARY), /success/);
+      assert.match(rowFor(result.summary, MARY), /untrusted/);
+      assert.equal(result.summary.includes("Every required check passed."), false);
+    }
+  });
+
+  it("passes once the trusted Mary run appears after an untrusted success", async () => {
+    let nowMs = 0;
+    let polls = 0;
+    const sleeps = [];
+    const result = await decide({}, {
+      now: () => nowMs,
+      sleep: async (ms) => {
+        sleeps.push(ms);
+        nowMs += ms;
+      },
+      fetchImpl: async (url) => {
+        const href = String(url);
+        if (href.includes(`/pulls/${PR}/files`)) return jsonResponse([{ filename: "README.md" }]);
+        if (href.includes(`/pulls/${PR}`)) return jsonResponse(pullBody());
+        if (href.includes("/status")) return jsonResponse({ total_count: 0, statuses: [] });
+        if (href.includes("/actions/runs/9")) return jsonResponse(trustedRun({ path: ".github/workflows/evil.yml", event: "pull_request" }));
+        if (href.includes("/actions/runs/100")) return jsonResponse(trustedRun());
+        if (href.includes("/check-runs")) {
+          polls += 1;
+          const runs = [checkRun("success", { runId: "9", html_url: "https://github.com/Workiva/agent-skills/runs/9" })];
+          if (polls >= 2) runs.push(checkRun("success", { runId: "100" }));
+          return jsonResponse({ total_count: runs.length, check_runs: runs });
+        }
+        throw new Error(`unexpected ${href}`);
+      },
+    });
+    assert.equal(result.ok, true);
+    assert.equal(polls, 2);
+    assert.deepEqual(sleeps, [POLL_MS]);
+    assert.match(rowFor(result.summary, MARY), /success/);
+  });
+
+  it("keeps waiting while the trusted Mary run is in progress even if another job succeeded", async () => {
+    let nowMs = 0;
+    const sleeps = [];
+    const result = await decide({}, {
+      now: () => nowMs,
+      sleep: async (ms) => {
+        sleeps.push(ms);
+        nowMs = DEADLINE_MS;
+      },
+      fetchImpl: snapshot({
+        checkRuns: [
+          checkRun(null, { status: "in_progress", runId: "100", html_url: "https://github.com/Workiva/agent-skills/runs/100" }),
+          checkRun("success", { runId: "9", html_url: "https://github.com/Workiva/agent-skills/runs/9" }),
+        ],
+        runFor: (id) => (id === "100" ? {} : { path: ".github/workflows/evil.yml", event: "pull_request" }),
+      }),
+    });
+    assert.equal(result.ok, false);
+    assert.deepEqual(sleeps, [POLL_MS]);
+    assert.match(result.summary, /deadline/);
+    assert.equal(result.summary.includes("Every required check passed."), false);
+  });
+
+  it("accepts the master ref suffixes on Mary's workflow path and rejects a job URL it did not build", async () => {
+    for (const path of [
+      MARY_WORKFLOW,
+      `${MARY_WORKFLOW}@master`,
+      `${MARY_WORKFLOW}@refs/heads/master`,
+      `Workiva/agent-skills/${MARY_WORKFLOW}@refs/heads/master`,
+    ]) {
+      const result = await decide({}, {
+        fetchImpl: snapshot({ runFor: () => ({ path }) }),
+      });
+      assert.equal(result.ok, true, path);
+    }
+
+    const seen = [];
+    let nowMs = 0;
+    const foreign = await decide({}, {
+      now: () => nowMs,
+      sleep: async (ms) => {
+        nowMs = DEADLINE_MS;
+        return ms;
+      },
+      fetchImpl: async (url) => {
+        const href = String(url);
+        seen.push(href);
+        assert.equal(href.includes("evil.example"), false);
+        if (href.includes(`/pulls/${PR}/files`)) return jsonResponse([{ filename: "README.md" }]);
+        if (href.includes(`/pulls/${PR}`)) return jsonResponse(pullBody());
+        if (href.includes("/status")) return jsonResponse({ total_count: 0, statuses: [] });
+        if (href.includes("/check-runs")) {
+          return jsonResponse({
+            total_count: 1,
+            check_runs: [checkRun("success", {
+              details_url: "https://evil.example/actions/runs/9/job/1",
+              app: { slug: "github-actions" },
+            })],
+          });
+        }
+        throw new Error(`unexpected ${href}`);
+      },
+    });
+    assert.equal(foreign.ok, false);
+    assert.equal(seen.some((href) => href.includes("/actions/runs/")), false);
+    assert.match(foreign.summary, /deadline/);
+
+    let otherNow = 0;
+    const otherApp = await decide({}, {
+      now: () => otherNow,
+      sleep: async () => {
+        otherNow = DEADLINE_MS;
+      },
+      fetchImpl: snapshot({
+        checkRuns: [checkRun("success", { app: { slug: "someone-else" } })],
+      }),
+    });
+    assert.equal(otherApp.ok, false);
+    assert.match(otherApp.summary, /deadline/);
+  });
+
+  it("fails when the workflow run lookup still errors after 3 attempts", async () => {
+    let runs = 0;
+    const result = await decide({}, {
+      fetchImpl: async (url) => {
+        const href = String(url);
+        if (href.includes(`/pulls/${PR}/files`)) return jsonResponse([{ filename: "README.md" }]);
+        if (href.includes(`/pulls/${PR}`)) return jsonResponse(pullBody());
+        if (href.includes("/check-runs")) return jsonResponse({ total_count: 1, check_runs: [checkRun("success")] });
+        if (href.includes("/status")) return jsonResponse({ total_count: 0, statuses: [] });
+        if (href.includes("/actions/runs/")) {
+          runs += 1;
+          return new Response("no", { status: 502 });
+        }
+        throw new Error(`unexpected ${href}`);
+      },
+    });
+    assert.equal(result.ok, false);
+    assert.equal(runs, 3);
+    assert.match(result.summary, /3 attempts/);
+  });
+
+  it("fails a red extra run of Mary's name and still fails closed on a gate-file diff", async () => {
+    const extraRed = await decide({}, {
+      fetchImpl: snapshot({
+        checkRuns: [
+          checkRun("success", { runId: "100" }),
+          checkRun("failure", { runId: "9", html_url: "https://github.com/Workiva/agent-skills/runs/9" }),
+        ],
+        runFor: (id) => (id === "100" ? {} : { path: ".github/workflows/evil.yml", event: "pull_request" }),
+      }),
+    });
+    assert.equal(extraRed.ok, false);
+    assert.match(extraRed.summary, /does not allow/);
+    const line = rowFor(extraRed.summary, MARY);
+    assert.match(line, /success/);
+    assert.match(line, /failure/);
+
+    for (const filename of [
+      ".github/merge-gate/evaluate.mjs",
+      ".github/workflows/merge-gate.yml",
+      "foo/../.github/merge-gate/evaluate.mjs",
+      "../outside",
+    ]) {
+      const seen = [];
+      const result = await decide({}, {
+        fetchImpl: async (url) => {
+          const href = String(url);
+          seen.push(href);
+          if (href.includes(`/pulls/${PR}/files`)) return jsonResponse([{ filename }]);
+          if (href.includes(`/pulls/${PR}`)) return jsonResponse(pullBody());
+          throw new Error(`unexpected ${href}`);
+        },
+      });
+      assert.equal(result.ok, false, filename);
+      assert.match(result.summary, /merge-gate/);
+      assert.equal(seen.some((href) => href.includes("/check-runs")), false);
+    }
+
+    const renamed = await decide({}, {
+      fetchImpl: snapshot({
+        files: () => jsonResponse([{
+          filename: "skills/moved.mjs",
+          previous_filename: ".github/merge-gate/evaluate.mjs",
+        }]),
+      }),
+    });
+    assert.equal(renamed.ok, false);
+    assert.match(renamed.summary, /\.github\/merge-gate\/evaluate\.mjs/);
+  });
+
+  it("fails closed when the pull request API disagrees with the event", async () => {
+    const cases = [
+      { pull: pullBody({ head: { sha: "b".repeat(40), repo: { full_name: "Workiva/agent-skills" } } }), summary: /does not match the head SHA/ },
+      { pull: pullBody({ base: { ref: "develop" } }), summary: /not master/ },
+      { pull: pullBody({ head: { sha: SHA, repo: { full_name: "other/agent-skills" } } }), summary: /fork/ },
+    ];
+    for (const { pull, summary } of cases) {
+      const seen = [];
+      const result = await decide({}, {
+        fetchImpl: async (url) => {
+          const href = String(url);
+          seen.push(href);
+          if (href.includes(`/pulls/${PR}`) && !href.includes("/files")) return jsonResponse(pull);
+          throw new Error(`unexpected ${href}`);
+        },
+      });
+      assert.equal(result.ok, false);
+      assert.match(result.summary, summary);
+      assert.equal(seen.some((href) => href.includes("/check-runs")), false);
+    }
+  });
+
+  it("pins Mary to mary-pre-check on pull_request_target and treats merge-gate paths as gate files", () => {
+    assert.deepEqual(TRUSTED_PRODUCERS[MARY], { path: MARY_WORKFLOW, event: "pull_request_target" });
+    for (const path of [
+      MARY_WORKFLOW,
+      `${MARY_WORKFLOW}@master`,
+      `${MARY_WORKFLOW}@refs/heads/master`,
+      `Workiva/agent-skills/${MARY_WORKFLOW}`,
+    ]) {
+      assert.equal(isTrustedWorkflowPath(path, MARY_WORKFLOW), true, path);
+    }
+    for (const path of [
+      ".github/workflows/evil.yml",
+      `${MARY_WORKFLOW}@refs/heads/feature`,
+      `${MARY_WORKFLOW}@`,
+      `other/agent-skills/${MARY_WORKFLOW}`,
+      `${MARY_WORKFLOW}@master@evil`,
+    ]) {
+      assert.equal(isTrustedWorkflowPath(path, MARY_WORKFLOW), false, path);
+    }
+    for (const file of [".github/merge-gate/evaluate.mjs", "foo/../.github/merge-gate/evaluate.mjs", ".github/workflows/merge-gate.yml"]) {
+      assert.equal(isMergeGateDiffPath(file), true, file);
+      assert.equal(isGateFile(file), true, file);
+    }
+    assert.equal(isMergeGateDiffPath(".github/workflows/ci.yml"), false);
+    assert.equal(isGateFile(".github/workflows/ci.yml"), true);
+    assert.equal(isMergeGateDiffPath("skills/example/SKILL.md"), false);
+    assert.equal(isGateFile("skills/example/SKILL.md"), false);
   });
 });

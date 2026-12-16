@@ -118,7 +118,7 @@ Do NOT add:
 
 All contributions go through pull requests. Any change to a skill must include evals (docs-only and CI-only changes are exempt). Contributors may merge their own PR once CI is clean, except for sensitive paths which require `@Workiva/ai-enablement` approval; human review is otherwise optional. See [`CONTRIBUTING.md`](./CONTRIBUTING.md) for the full process, recommended CI checks, sensitive paths, and security gates.
 
-The `merge-gate` workflow is how this repository can require other checks before merging to `master`. A repository admin requires the status check named `merge-gate` on `master` and leaves it the only repository-level required check. `REQUIRED_CHECKS`, who can edit it, and the outage bypass are documented in [`CONTRIBUTING.md`](./CONTRIBUTING.md#merge-gate).
+The `merge-gate` workflow is how this repository can require other checks before merging to `master`. A repository admin enables it with a repository ruleset workflows rule for `.github/workflows/merge-gate.yml` on `refs/heads/master`, not with a required status check that matches only the job name. `REQUIRED_CHECKS`, who can edit it, and the outage bypass are documented in [`CONTRIBUTING.md`](./CONTRIBUTING.md#merge-gate).
 
 ---
 

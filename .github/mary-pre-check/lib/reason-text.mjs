@@ -27,7 +27,7 @@ export const REASON_TEXT = {
   findings_mismatch: "max_severity does not match the highest finding severity.",
   fork_pr: "A fork opened this pull request. Mary is not called on fork pull requests.",
   gate_block_count: "The reply does not contain exactly one gate JSON block.",
-  gate_files: "This pull request changes gate files, such as workflows, mary-pre-check, root or .github package manifests, npmrc, or lockfiles. It needs AI-Enablement approval. Mary was not called, so this check stays red.",
+  gate_files: "This pull request changes gate files, such as workflows, merge-gate, mary-pre-check, root or .github package manifests, npmrc, or lockfiles. It needs AI-Enablement approval. Mary was not called, so this check stays red.",
   head_moved: "The pull request head moved before the verdict was accepted.",
   head_sha_mismatch: "The verdict head SHA does not match this run.",
   http_402: "The Mary call was rejected with HTTP 402.",

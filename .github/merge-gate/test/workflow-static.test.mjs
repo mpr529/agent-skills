@@ -45,19 +45,19 @@ describe("merge-gate workflow", () => {
     assert.equal(gate.includes("cancel-in-progress: false"), false);
   });
 
-  it("locks the job token to the four read scopes", () => {
+  it("locks the job token to the five read scopes", () => {
     assert.match(gate, /^permissions:\s*\{\}\s*$/m);
     assert.match(
       gate,
-      / {4}permissions:\n {6}contents: read\n {6}checks: read\n {6}statuses: read\n {6}pull-requests: read\n/,
+      / {4}permissions:\n {6}contents: read\n {6}checks: read\n {6}statuses: read\n {6}pull-requests: read\n {6}actions: read\n/,
     );
-    assert.equal(gate.includes("actions: read"), false);
     assert.equal(gate.includes("id-token"), false);
     assert.equal(gate.includes("secrets."), false);
     assert.equal(gate.includes(": write"), false);
     assert.equal(gate.includes("protection"), false);
     assert.equal(script.includes("protection"), false);
     assert.equal(script.includes("/branches/"), false);
+    assert.equal(script.includes("ruleset"), false);
   });
 
   it("keeps event fields out of the run script", () => {
@@ -68,11 +68,13 @@ describe("merge-gate workflow", () => {
     assert.match(gate, /MERGE_GATE_BASE_REF: \$\{\{ github\.event\.pull_request\.base\.ref \|\| '' \}\}/);
     assert.match(gate, /MERGE_GATE_HEAD_REPOSITORY: \$\{\{ github\.event\.pull_request\.head\.repo\.full_name \|\| '' \}\}/);
     assert.match(gate, /MERGE_GATE_EVENT_NAME: \$\{\{ github\.event_name \|\| '' \}\}/);
+    assert.match(gate, /MERGE_GATE_PULL_NUMBER: \$\{\{ github\.event\.pull_request\.number \|\| '' \}\}/);
     assert.match(gate, /REQUIRED_CHECKS: \$\{\{ vars\.REQUIRED_CHECKS \}\}/);
     assert.equal(script.includes("github.event"), false);
     assert.equal(script.includes("check_suite_id"), false);
-    assert.equal(script.includes("/actions/runs"), false);
-    assert.equal(script.includes("details_url"), false);
+    assert.match(script, /\/actions\/runs\/\$\{id\}/);
+    assert.match(script, /details_url/);
+    assert.match(script, /\.github\/workflows\/mary-pre-check\.yml/);
   });
 });
 

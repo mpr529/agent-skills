@@ -591,6 +591,8 @@ describe("CODEOWNERS and nested-manifest gating", () => {
 
   for (const gated of [
     "package.json",
+    ".github/merge-gate/evaluate.mjs",
+    "foo/../.github/merge-gate/evaluate.mjs",
     ".github/mary-pre-check/package.json",
     "pnpm-workspace.yaml",
     ".github/mary-pre-check/pnpm-workspace.yaml",

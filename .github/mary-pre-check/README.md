@@ -21,8 +21,12 @@ the same name. The review job flags any other `Mary Infosec Review` check on
 the head commit that did not come from this workflow on `pull_request_target`
 or `push`, and goes red. The check must not be made required until a
 non-forgeable identity exists (a dedicated GitHub App, or an organization
-ruleset that requires this workflow). The release job does not trust check
-runs. It reads this workflow's own `push` run and that run's `verdict.json`.
+ruleset that requires this workflow). `merge-gate` counts this name only for a
+run of this workflow on `pull_request_target`, and the repository ruleset for
+that gate has to require the workflow file rather than the job name. See
+[CONTRIBUTING.md](../../CONTRIBUTING.md#merge-gate). The release job does not
+trust check runs. It reads this workflow's own `push` run and that run's
+`verdict.json`.
 
 ## Workflows and jobs
 
@@ -92,7 +96,7 @@ release would be blocked.
 | Draft, or converted to draft | No call. Red `Draft: not reviewed`. Runs again on `ready_for_review`. |
 | Bad SHA, non-numeric PR, repo other than `Workiva/agent-skills`, base other than `master` | Fail. |
 | Push with a missing or zero `before`, `forced: true`, or a `before` that is not an ancestor | Fail. |
-| Pull request changes gate files (`.github/workflows/**`, `.github/mary-pre-check/**`, root or `.github/**` `package.json`/`pnpm-workspace.yaml`, or `.npmrc`/lockfiles/`.pnpmfile.cjs`/`pubspec.yaml`/`pubspec.lock` at any depth) | Fail. Always red, including pull requests that change this gate. Needs AI-Enablement approval. The check is not required, so a reviewer can merge past it. |
+| Pull request changes gate files (`.github/workflows/**`, `.github/merge-gate/**`, `.github/mary-pre-check/**`, root or `.github/**` `package.json`/`pnpm-workspace.yaml`, or `.npmrc`/lockfiles/`.pnpmfile.cjs`/`pubspec.yaml`/`pubspec.lock` at any depth) | Fail. Always red, including pull requests that change this gate. Needs AI-Enablement approval. The check is not required, so a reviewer can merge past it. |
 | Pull request's only gate-file changes are honored `CODEOWNERS` paths (`CODEOWNERS`, `.github/CODEOWNERS`, `docs/CODEOWNERS`) | Calls Mary with `ready_gate_files`. `collect` deterministically flags any removed or narrowed owner lines (`CODEOWNERS ownership reduced: <pattern>`) in the check summary. |
 | Push to `master` changes those files | Flagged on the summary and in `verdict.json`, and Mary is still called. A release commit that bumps `package.json` gets its own verdict. Nothing is inherited from a parent commit. |
 | Tripwire (injection marker, HTML comment, reviewer-directed text, planted `mary-gate` JSON or `Gate review:` line, including zero-width and homoglyph variants) in the diff, title, body, commit messages, or file names | Fail. Benign look-alikes are listed in the tests. |
