@@ -61,19 +61,21 @@ function collectGithub(overrides = {}) {
 }
 
 function reportGithub() {
-  const created = [];
   return {
-    created,
     async listCheckRuns() {
-      return { complete: true, check_runs: created.map((item) => ({ id: item.id, name: item.name })) };
+      return { complete: true, check_runs: [] };
     },
-    async createCheckRun(payload) {
-      const record = { id: `chk-${created.length + 1}`, ...payload };
-      created.push(record);
-      return { id: record.id };
+    async getWorkflowRun() {
+      throw new Error("unexpected run lookup");
     },
-    async updateCheckRun() {},
   };
+}
+
+function report(input) {
+  return buildReport(
+    { mode: "enforce", runId: "555", eventName: "pull_request_target", callMary: false, ...input },
+    { github: reportGithub(), sleep: async () => {}, relistMs: 0, writeStdout() {} },
+  );
 }
 
 async function runCollect(eventName, payload, extra = {}, gh = collectGithub()) {
@@ -92,16 +94,18 @@ async function runCollect(eventName, payload, extra = {}, gh = collectGithub()) 
 
 describe("credential scan rule ids and entry reporting", () => {
   const fakeHome = "/home/runner-secret-user";
+  const dummySecrets = ["ci-job-artifactory-token-999999"];
+  const dummySecretCtx = { values: dummySecrets, hasArtifactoryPass: true, hasUserconfigAuth: true };
   const cases = [
     {
-      rule: "auth_token",
-      entry: "node_modules/pkg/auth.txt",
+      rule: "npm_auth_line",
+      entry: "node_modules/pkg/.pnpmrc",
       content: "//registry.example/:_authToken=SECRET_TOKEN_VALUE_98765",
       secret: "SECRET_TOKEN_VALUE_98765",
     },
     {
       rule: "artifactory",
-      entry: "node_modules/pkg/config.txt",
+      entry: "node_modules/pkg/.pnpmrc",
       content: "ARTIFACTORY_PRO_PASS=SUPER_SECRET_PASS_43210",
       secret: "SUPER_SECRET_PASS_43210",
     },
@@ -122,7 +126,7 @@ describe("credential scan rule ids and entry reporting", () => {
   for (const tc of cases) {
     it(`reports rule=${tc.rule} and entry name without leaking matched content`, () => {
       const archive = packFiles([{ name: tc.entry, data: Buffer.from(tc.content) }]);
-      const finding = scanTarArchive(archive, fakeHome);
+      const finding = scanTarArchive(archive, fakeHome, dummySecretCtx);
       assert.deepEqual(finding, {
         code: "tar_credentials",
         rule: tc.rule,
@@ -137,9 +141,11 @@ describe("credential scan rule ids and entry reporting", () => {
 
       const dir = tempDir();
       const tarPath = path.join(dir, `${tc.rule}.tar`);
+      const npmrcPath = path.join(dir, "user-npmrc");
       fs.writeFileSync(tarPath, archive);
+      fs.writeFileSync(npmrcPath, "//example.invalid/:_authToken=ci-userconfig-token-888888\n");
       const run = spawnSync(process.execPath, [VERIFY_TARBALLS_PATH, "--scan-tar", tarPath], {
-        env: { ...process.env, HOME: fakeHome },
+        env: { ...process.env, HOME: fakeHome, ARTIFACTORY_PRO_PASS: dummySecrets[0], NPM_CONFIG_USERCONFIG: npmrcPath },
         encoding: "utf8",
       });
       assert.equal(run.status, 1);
@@ -172,9 +178,11 @@ describe("credential scan rule ids and entry reporting", () => {
     const archive = packFiles([{ name: evilEntry, data: Buffer.from(secret) }]);
     const dir = tempDir();
     const tarPath = path.join(dir, "evil.tar");
+    const npmrcPath = path.join(dir, "user-npmrc");
     fs.writeFileSync(tarPath, archive);
+    fs.writeFileSync(npmrcPath, "//example.invalid/:_authToken=ci-userconfig-token-888888\n");
     const run = spawnSync(process.execPath, [VERIFY_TARBALLS_PATH, "--scan-tar", tarPath], {
-      env: { ...process.env, HOME: fakeHome },
+      env: { ...process.env, HOME: fakeHome, ARTIFACTORY_PRO_PASS: dummySecrets[0], NPM_CONFIG_USERCONFIG: npmrcPath },
       encoding: "utf8",
     });
     assert.equal(run.status, 1);
@@ -188,7 +196,7 @@ describe("credential scan rule ids and entry reporting", () => {
   });
 });
 
-describe("post-SHA collect failures carry headSha and report posts SHADOW check", () => {
+describe("post-SHA collect failures carry headSha and the review is red", () => {
   const prCases = [
     {
       name: "base_not_master",
@@ -276,8 +284,8 @@ describe("post-SHA collect failures carry headSha and report posts SHADOW check"
             complete: true,
             runs: Array.from({ length: 6 }, (_, i) => ({
               id: String(i + 1),
-              event: "pull_request_target",
-              pull_requests: [{ number: 7 }],
+              event: "workflow_dispatch",
+              display_title: `Mary worker pr=7 head=${HEAD} entry=${i + 100}`,
             })),
           };
         },
@@ -299,30 +307,17 @@ describe("post-SHA collect failures carry headSha and report posts SHADOW check"
   ];
 
   for (const tc of prCases) {
-    it(`PR ${tc.name} returns headSha and posts SHADOW: would FAIL (${tc.expectedReason})`, async () => {
+    it(`PR ${tc.name} returns headSha and the review is red (${tc.expectedReason})`, async () => {
       const result = await runCollect("pull_request_target", tc.payload, tc.extra ?? {}, tc.gh ?? collectGithub());
       assert.equal(result.callMary, false);
       assert.equal(result.reason, tc.expectedReason);
       assert.equal(result.headSha, HEAD);
 
-      const gh = reportGithub();
-      const rep = await buildReport(
-        {
-          mode: "shadow",
-          reason: result.reason,
-          headSha: result.headSha,
-          runId: "555",
-          eventName: "pull_request_target",
-          needs: { callMary: false, install: "skipped", ask: "skipped" },
-        },
-        { github: gh, sleep: async () => {}, relistMs: 0, writeStdout() {} },
-      );
-      assert.equal(rep.posted, true);
-      assert.equal(rep.exitCode, 0);
-      assert.equal(gh.created.length, 1);
-      assert.equal(gh.created[0].head_sha, HEAD);
-      assert.equal(gh.created[0].conclusion, "neutral");
-      assert.equal(gh.created[0].output.title, `SHADOW: would FAIL (${tc.expectedReason})`);
+      const rep = await report({ reason: result.reason, headSha: result.headSha });
+      assert.equal(rep.exitCode, 1);
+      assert.equal(rep.green, false);
+      assert.ok(rep.summary.startsWith(`Red (${tc.expectedReason})`));
+      assert.match(rep.summary, /Max severity: not determined/);
     });
   }
 
@@ -390,27 +385,15 @@ describe("post-SHA collect failures carry headSha and report posts SHADOW check"
   ];
 
   for (const tc of pushCases) {
-    it(`push ${tc.name} returns headSha and posts SHADOW: would FAIL (${tc.expectedReason})`, async () => {
+    it(`push ${tc.name} returns headSha and the review is red (${tc.expectedReason})`, async () => {
       const result = await runCollect("push", tc.payload, {}, tc.gh ?? collectGithub());
       assert.equal(result.callMary, false);
       assert.equal(result.reason, tc.expectedReason);
       assert.equal(result.headSha, HEAD);
 
-      const gh = reportGithub();
-      const rep = await buildReport(
-        {
-          mode: "shadow",
-          reason: result.reason,
-          headSha: result.headSha,
-          runId: "556",
-          eventName: "push",
-          needs: { callMary: false, install: "skipped", ask: "skipped" },
-        },
-        { github: gh, sleep: async () => {}, relistMs: 0, writeStdout() {} },
-      );
-      assert.equal(rep.posted, true);
-      assert.equal(gh.created[0].head_sha, HEAD);
-      assert.equal(gh.created[0].output.title, `SHADOW: would FAIL (${tc.expectedReason})`);
+      const rep = await report({ reason: result.reason, headSha: result.headSha, runId: "556", eventName: "push" });
+      assert.equal(rep.exitCode, 1);
+      assert.ok(rep.summary.startsWith(`Red (${tc.expectedReason})`));
     });
   }
 });
@@ -475,20 +458,14 @@ describe("tripwire escaping and rule/file-only reporting", () => {
     assert.ok(note.includes("%250A"));
     assert.equal(note.includes("SECRET_INJECTION_BODY_12345"), false);
 
-    const rgh = reportGithub();
-    await buildReport(
-      {
-        mode: "shadow",
-        reason: result.reason,
-        headSha: result.headSha,
-        runId: "700",
-        eventName: "pull_request_target",
-        collectNotes: result.collectNotes,
-        needs: { callMary: false, install: "skipped", ask: "skipped" },
-      },
-      { github: rgh, sleep: async () => {}, relistMs: 0, writeStdout() {} },
-    );
-    const summary = rgh.created[0].output.summary;
+    const rep = await report({
+      reason: result.reason,
+      headSha: result.headSha,
+      runId: "700",
+      collectNotes: result.collectNotes,
+    });
+    const summary = rep.summary;
+    assert.equal(rep.exitCode, 1);
     assert.equal(summary.includes("::"), false);
     assert.equal(summary.includes("SECRET_INJECTION_BODY_12345"), false);
     assert.ok(summary.includes("tripwire rule=html\\_comment"));
@@ -579,22 +556,19 @@ describe("CODEOWNERS and nested-manifest gating", () => {
       "CODEOWNERS ownership reduced: /skills/eng/",
     ]);
 
-    const rgh = reportGithub();
-    await buildReport(
-      {
-        mode: "shadow",
-        reason: result.reason,
-        headSha: result.headSha,
-        runId: "701",
-        eventName: "pull_request_target",
-        gateFilesChanged: true,
-        collectNotes: result.collectNotes,
-        verdict: { outcome: "pass", reason: "pass", head_sha: HEAD, max_severity: "none", findings: [] },
-        needs: { callMary: true, install: "success", ask: "success" },
-      },
-      { github: rgh, sleep: async () => {}, relistMs: 0, writeStdout() {} },
-    );
-    const summary = rgh.created[0].output.summary;
+    const rep = await report({
+      reason: result.reason,
+      headSha: result.headSha,
+      runId: "701",
+      callMary: true,
+      gateFilesChanged: true,
+      collectNotes: result.collectNotes,
+      worker: { runUrl: "https://github.com/Workiva/agent-skills/actions/runs/9001", verify: "success", install: "success", ask: "success", reason: "" },
+      verdict: { outcome: "pass", reason: "pass", status: "complete", head_sha: HEAD, max_severity: "none", findings: [], withheld: false },
+    });
+    const summary = rep.summary;
+    assert.equal(rep.green, true);
+    assert.ok(summary.includes("Gate files changed. Mary was still called."));
     assert.ok(summary.includes("CODEOWNERS ownership reduced:"));
     assert.ok(summary.includes("/\\.github/"));
     assert.ok(summary.includes("/skills/a/"));

@@ -9,77 +9,109 @@ Tickets: [PTAI-1846](https://jira.atl.workiva.net/browse/PTAI-1846),
 [PTAI-1847](https://jira.atl.workiva.net/browse/PTAI-1847). The verdict
 contract is `mary-gate/v1` from infosec-agent-poc pull request 41.
 
-The posted check is named `Mary pre-check (automated, not a security review)`.
-**That check is forgeable.** Any workflow on a branch in this repository can
-post a check with the same name. It must not be made required until a
+Pull requests show one check from this gate: the `Mary Infosec Review` job.
+It is green only when Mary made a determination and the highest severity is
+`none`, `info`, or `low`. Everything else is red: `moderate` or higher, a
+draft, a gate-file change, a tripwire, a fork, a skipped or failed install or
+ask, a missing or invalid verdict, a timeout, a withheld verdict, or any other
+fail-closed condition. There is no neutral or skipped result.
+
+The check is a job check, so a workflow on a branch can still run a job with
+the same name. The review job flags any other `Mary Infosec Review` check on
+the head commit that did not come from this workflow on `pull_request_target`
+or `push`, and goes red. The check must not be made required until a
 non-forgeable identity exists (a dedicated GitHub App, or an organization
 ruleset that requires this workflow). The release job does not trust check
 runs. It reads this workflow's own `push` run and that run's `verdict.json`.
 
-## Jobs
+## Workflows and jobs
 
-| Job | Runner | What it does |
-| --- | --- | --- |
-| `collect` | `small-al2023` | Reads the event as data, applies the fail-closed checks, and decides whether to call Mary. No secrets. |
-| `install` | `small-al2023` | Downloads packages from Artifactory, checks each tarball's sha512 against the lockfile, then `pnpm fetch` and an offline `--ignore-scripts` install. Uploads the verified tarballs and the installed tree. No Cursor key. |
-| `ask` | `ubuntu-24.04` | Re-checks the tarballs against the lockfile from this job's checkout, extracts the tree under the runner temp directory, binds it with the trusted script, then calls Mary. No pnpm. The Cursor key is on the Ask step only. |
-| `report` | `small-al2023` | Posts one check run. `contents: read` and `checks: write`. Draft pull requests get a job summary and no check. |
+`.github/workflows/mary-pre-check.yml` (workflow `Mary Infosec Review`) runs on
+`pull_request_target` and pushes to `master`. It has one job, so it is the only
+check a pull request shows. The untrusted install and the step that holds the
+Cursor key live in `.github/workflows/mary-pre-check-worker.yml`, which only
+runs on `workflow_dispatch`. GitHub does not attach dispatched runs to a pull
+request, so its jobs appear only in the Actions tab.
 
-`collect`, `install`, and `report` use Workiva's self-hosted `small-al2023`
-runner. `install` needs Vault through `gha-setup-credentials` so it can pull
-from Artifactory. `ask` is the only job that holds the Cursor key, so it runs
-on a GitHub-hosted `ubuntu-24.04` runner: that runner is single-use for the
-job, which keeps the key off the self-hosted fleet. This is the permitted
-exception to Workiva's self-hosted default. Move `ask` only if BTR confirms
-Workiva runners are single-use per job.
+| Workflow | Job | Runner | What it does |
+| --- | --- | --- | --- |
+| `mary-pre-check.yml` | `Mary Infosec Review` | `small-al2023` | Runs `collect.mjs`. When Mary should be called, `dispatch-worker.mjs` dispatches the worker at `master`, waits for it, checks that the run is the trusted worker (path, `workflow_dispatch`, branch `master`, actor `github-actions[bot]`), and downloads its verdict. `report.mjs` writes the job summary and exits 0 (green) or 1 (red). On `push` it re-uploads the verdict for the release guard. Permissions: `contents: read`, `pull-requests: read`, `checks: read`, `actions: write`. No secrets. |
+| `mary-pre-check-worker.yml` | `verify` | `small-al2023` | Runs only when the actor is `github-actions[bot]` and the ref is `master`. Checks that the dispatching run is an in-progress run of `mary-pre-check.yml` for the same head SHA, then re-runs every collect check from the API, without the debounce, and refuses inputs that do not match. No secrets. |
+| `mary-pre-check-worker.yml` | `install` | `small-al2023` | Downloads packages from Artifactory, checks each tarball's sha512 against the lockfile, then `pnpm fetch` and an offline `--ignore-scripts` install. Uploads the verified tarballs and the installed tree. No Cursor key. |
+| `mary-pre-check-worker.yml` | `ask` | `ubuntu-24.04` | Re-checks the tarballs against the lockfile from this job's checkout, extracts the tree under the runner temp directory, binds it with the trusted script, then calls Mary. No pnpm. The Cursor key is on the Ask step only. |
+
+The review job, `verify`, and `install` use Workiva's self-hosted
+`small-al2023` runner. `install` needs Vault through `gha-setup-credentials` so
+it can pull from Artifactory. `ask` is the only job that holds the Cursor key,
+so it runs on a GitHub-hosted `ubuntu-24.04` runner: that runner is single-use
+for the job, which keeps the key off the self-hosted fleet. This is the
+permitted exception to Workiva's self-hosted default. Move `ask` only if BTR
+confirms Workiva runners are single-use per job.
+
+The review job holds its runner while the worker runs, typically 5 to 60
+minutes. It cancels the worker if the review job is cancelled, and cancels it
+and goes red if the worker has not finished after 80 minutes.
+
+Anyone with write access can dispatch the worker by hand, and so can a
+workflow on a branch. A hand dispatch fails the actor guard. A dispatch from
+another workflow still has to name an in-progress review run for the same head
+SHA and pass every collect check again, and the daily caps still apply.
 
 Every checkout uses `actions/checkout` at `ref: ${{ github.sha }}` (the
-trusted commit that supplied this workflow), with
+trusted commit that supplied the workflow), with
 `sparse-checkout: .github/mary-pre-check` and `persist-credentials: false`.
-The workflow never checks out a pull request head, a merge ref, or
-`refs/pull/*`.
+Neither workflow checks out a pull request head, a merge ref, or
+`refs/pull/*`. Dispatch inputs reach scripts only through `env:`.
 
-Top-level permissions are empty. `MARY_PRE_CHECK_MODE` is `shadow`. A missing
-or unknown mode is treated as enforce and fails.
+Top-level permissions are empty in both workflows.
 
-## Shadow and enforce
+## Modes
 
-In shadow mode both outcomes post `neutral` and the report job exits 0. The
-title is `SHADOW: would pass` or `SHADOW: would FAIL (<reason>)`. The summary
-keeps that reason code and adds the fixed description from `lib/reason-text.mjs`.
-Every non-draft `collect` failure after SHA validation returns `head_sha` so
-`report` still posts `SHADOW: would FAIL (<reason>)` on that commit. A draft is
-`Draft: not reviewed` and is never a pass. Enforce mode, which is not turned
-on here, posts `success` or `failure` and the report job exits non-zero on
-failure. A High or Critical result on a push to `master` writes an `::error::`
-annotation with fixed text plus the SHA, and the summary says the release is
-blocked (in shadow: would be blocked).
+`MARY_REVIEW_MODE` is `enforce`. The review job is green or red and never
+neutral. Any other value is red with `unknown_mode`.
+
+`MARY_PRE_CHECK_MODE` stays `shadow`. Only the tag release guard in `ci.yml`
+reads it (see Release). It also has to be `shadow` or `enforce` for `collect`
+to run.
+
+The job summary starts with the title (`Green: no findings`,
+`Green: max severity <severity>`, `Red: Draft: not reviewed`, or
+`Red (<reason>)`). It then states whether Mary made a determination, the max
+severity, the reason code with the fixed description from
+`lib/reason-text.mjs`, and a link to the worker run as Mary's report, followed
+by any findings. A High or Critical result on a push to `master` writes an
+`::error::` annotation with fixed text plus the SHA, and the summary says the
+release would be blocked.
 
 ## Fail closed
 
 | Condition | Result |
 | --- | --- |
-| Fork pull request | Fail. Checked before anything else. `install` and `ask` also have a job-level fork guard. |
+| Fork pull request | Fail. Checked before anything else. The worker never runs for a fork. |
 | Dependabot pull request | Fail. Needs a human. No Dependabot copy of the key. |
-| Draft | No call. Neutral `Draft: not reviewed`. Never a pass. |
+| Draft, or converted to draft | No call. Red `Draft: not reviewed`. Runs again on `ready_for_review`. |
 | Bad SHA, non-numeric PR, repo other than `Workiva/agent-skills`, base other than `master` | Fail. |
 | Push with a missing or zero `before`, `forced: true`, or a `before` that is not an ancestor | Fail. |
-| Pull request changes gate files (`.github/workflows/**`, `.github/mary-pre-check/**`, root or `.github/**` `package.json`/`pnpm-workspace.yaml`, or `.npmrc`/lockfiles/`.pnpmfile.cjs`/`pubspec.yaml`/`pubspec.lock` at any depth) | Fail. Needs AI-Enablement approval. |
+| Pull request changes gate files (`.github/workflows/**`, `.github/mary-pre-check/**`, root or `.github/**` `package.json`/`pnpm-workspace.yaml`, or `.npmrc`/lockfiles/`.pnpmfile.cjs`/`pubspec.yaml`/`pubspec.lock` at any depth) | Fail. Always red, including pull requests that change this gate. Needs AI-Enablement approval. The check is not required, so a reviewer can merge past it. |
 | Pull request's only gate-file changes are honored `CODEOWNERS` paths (`CODEOWNERS`, `.github/CODEOWNERS`, `docs/CODEOWNERS`) | Calls Mary with `ready_gate_files`. `collect` deterministically flags any removed or narrowed owner lines (`CODEOWNERS ownership reduced: <pattern>`) in the check summary. |
 | Push to `master` changes those files | Flagged on the summary and in `verdict.json`, and Mary is still called. A release commit that bumps `package.json` gets its own verdict. Nothing is inherited from a parent commit. |
 | Tripwire (injection marker, HTML comment, reviewer-directed text, planted `mary-gate` JSON or `Gate review:` line, including zero-width and homoglyph variants) in the diff, title, body, commit messages, or file names | Fail. Benign look-alikes are listed in the tests. |
 | GitHub API error, incomplete diff, file or size cap, unreadable Mary-call count | Fail. |
-| More than the daily cap | Fail. Caps live only in `lib/config.mjs`: 6 per PR and 30 per repository per UTC day. GitHub stops linking a run to its PR once the PR closes, so those runs count against any PR with the same head branch. Dustin has not confirmed the numbers. |
+| More than the daily cap | Fail. Caps live only in `lib/config.mjs`: 6 per PR and 30 per repository per UTC day. A call is a worker run whose `ask` job was not skipped. The worker's run name carries the PR number (`Mary worker pr=<n> head=<sha> entry=<run id>`), and a called run with any other name makes the count unreadable. Dustin has not confirmed the numbers. |
+| Worker not started, not the trusted worker, timed out, or its `verify` failed | Fail. |
 | Head moved during the ~180s debounce | Fail as superseded. |
 | Missing or unknown mode, missing gate script, install error, CLI other than 0.7.7, credential material in the tarball archive, missing key, CLI failure, delivery `skipped` or `failed`, HTTP 402 or 429, timeout, no final message, unrecognised CLI JSON | Fail. |
 | `mary-gate/v1` caller MUST FAIL rules, including a nonce that is not this run's | Fail. |
 | Pull request closed or merged, head moved, or base changed before the verdict is accepted | Fail. |
 | Secret-shaped string in the validated JSON | Withhold the JSON and fail. |
-| Same-name check on the SHA that this run did not create | Flag it. Fail in enforce. An earlier run of this workflow is not exempt. Draft pull requests post no check. |
+| Another `Mary Infosec Review` check on the head commit that is not from this workflow on `pull_request_target` or `push` | Fail. Earlier runs and re-runs of this workflow are exempt. |
 | Cancelled run, or a skipped `install`/`ask` when a call was expected | Fail. |
 
-High and Critical fail when every contract rule holds. `none`, `info`, `low`,
-and `moderate` pass only when every rule holds. Anything else fails.
+The `mary-gate/v1` verdict passes at `none`, `info`, `low`, and `moderate` when
+every contract rule holds, and fails at `high` and `critical`. The release
+guard uses that verdict outcome. The review check is stricter: it is green only
+at `none`, `info`, and `low`, and a valid `moderate` verdict is red with
+`severity_moderate`.
 
 ## Escaping
 
@@ -96,10 +128,19 @@ Newlines are stripped. `status_reason` is capped at 200 characters, titles at
 
 `install` downloads every platform-matching tarball from Artifactory and
 checks its sha512 against `pnpm-lock.yaml`, then runs `pnpm fetch` and an offline
-`pnpm install --ignore-scripts`. It strips pnpm metadata, `.bin` shims, and
-the dependency symlinks, packs `node_modules` with hard links expanded, and
-runs the credential scan in separate `Scan tarball archive` and
-`Scan installed tree` steps. A credential match exits 1 and prints
+`pnpm install --ignore-scripts`. It unsets Artifactory credentials before
+packing, strips pnpm metadata, `.bin` shims, and dependency symlinks, packs
+`node_modules` with hard links expanded, and runs the credential scan in
+separate `Scan tarball archive` and `Scan installed tree` steps. The scanner
+reads the job's live credential values in memory only from step `env:` (failing
+closed if the set is empty, any value is under 8 characters, or either
+`ARTIFACTORY_PRO_PASS` or a `NPM_CONFIG_USERCONFIG` `_auth`/`_authToken` value
+is missing), matches raw, base64 (including `user:token`), URL-encoded, and
+JSON-escaped forms, line-anchored and URL-prefixed npm auth assignments, JFrog
+`AKCp`/`cmVmdGtu` tokens, `.npmrc` entries, and `$HOME` on every file, and
+scopes JWTs, loose `_auth=`/`_authToken=`/`_password=` forms, and the bare-word
+`ARTIFACTORY` rule to paths outside `node_modules/` plus `.npmrc`, `.yarnrc*`,
+`.pnpmrc`, and `*.env` files at any depth. A match exits 1 and prints
 `tar_credentials rule=<id> entry=<name>` (without printing the matched bytes or
 surrounding content).
 Both archives contain only `node_modules/` entries. `ask` has no pnpm. It
@@ -161,17 +202,20 @@ head_sha: <lowercase 40-hex>
 
 ## Release
 
-`.github/workflows/ci.yml` has a tag-only job, `mary-release-guard`, that
-`package` depends on. It is skipped for pull requests and for pushes to
+`.github/workflows/ci.yml` has a tag-only job, `mary-release-guard` (shown as
+`Release verdict guard`), that `package` depends on. It is skipped for pull requests and for pushes to
 `master`. Its permissions are `actions: read` and `contents: read`, so it
 does not inherit an `id-token: write` permission. `id-token: write` now sits
 on `validate`, `package`, `plugin-versions`, and `tests`, which are the jobs
 that need it. The guard lists runs of this workflow file for `event=push` and
 the tagged SHA, keeps a completed run whose path, event, branch, and SHA
-match, takes the newest, and reads that run's `verdict.json`. `outcome` must
-be `pass` and `head_sha` must be the tagged commit. The run's own conclusion
-is ignored, because shadow runs conclude success. A tagged commit that was
-never a push head has no run and fails (a warning in shadow).
+match, takes the newest, and reads that run's `verdict.json`. The review job
+re-uploads the worker's verdict into its own `push` run for this. `outcome`
+must be `pass` and `head_sha` must be the tagged commit. The run's own
+conclusion is ignored, because the review job's red or green follows the
+stricter review rule. A tagged commit that was never a push head has no run
+and fails. While `MARY_PRE_CHECK_MODE` is `shadow`, every release-guard failure
+is a warning and the job exits 0.
 
 ## Human steps before the secret exists
 
@@ -188,7 +232,8 @@ never a push head has no run and fails (a warning in shadow).
    pull request does not create a repository secret. Until the key exists,
    every run that would call Mary reports a missing-key failure.
 
-These are out of scope, and they block enforce mode:
+These are out of scope. They block making the check required and turning the
+release guard to enforce:
 
 - A check identity a pull request cannot forge (a dedicated GitHub App, or an
   organization ruleset that requires this workflow).
@@ -197,11 +242,13 @@ These are out of scope, and they block enforce mode:
   `ci.yml` has no release guard. That gap predates this design.
 - Dustin's written OK to make the check required.
 
-Later, after the shadow exit bar (at least 30 pull requests or two weeks, at
-most one false alarm per 20 pull requests, no missed Critical, recorded on
-PTAI-1846), Dustin's written OK, and a non-forgeable check identity, an admin
-makes `Mary pre-check (automated, not a security review)` required and a pull
-request sets `MARY_PRE_CHECK_MODE` to `enforce`.
+Enforcing the review check on pull requests (SFBET-362) needs Mary InfoSec's
+review of the dispatch design and Dustin's written OK, recorded on the pull
+request that introduces it. Later, after the shadow exit bar (at least 30 pull
+requests or two weeks, at most one false alarm per 20 pull requests, no missed
+Critical, recorded on PTAI-1846), Dustin's written OK, and a non-forgeable
+check identity, an admin makes `Mary Infosec Review` required and a pull
+request sets `MARY_PRE_CHECK_MODE` to `enforce` for the release guard.
 
 `CODEOWNERS` already gives `@Workiva/ai-enablement` `.github/`. This directory
 does not add another rule.
