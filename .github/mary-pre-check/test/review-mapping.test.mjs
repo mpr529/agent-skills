@@ -37,8 +37,17 @@ function quietGithub() {
     async listCheckRuns() {
       return { complete: true, check_runs: [] };
     },
-    async getWorkflowRun() {
-      return { check_suite_id: "1", path: ".github/workflows/mary-pre-check.yml", event: "pull_request_target" };
+    async listRunsForHead(sha) {
+      return {
+        complete: true,
+        runs: [{
+          id: 99,
+          path: ".github/workflows/mary-pre-check.yml",
+          event: "pull_request_target",
+          head_sha: sha,
+          check_suite_id: "1",
+        }],
+      };
     },
     async listJobs(runId) {
       return {

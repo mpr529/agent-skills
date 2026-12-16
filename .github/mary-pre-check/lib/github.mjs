@@ -1,4 +1,4 @@
-import { CHECK_NAME } from "./config.mjs";
+import { CHECK_NAME, WORKFLOW_FILE } from "./config.mjs";
 
 const API = "https://api.github.com";
 
@@ -174,6 +174,37 @@ export function githubFetch({ token, repo, fetchImpl = globalThis.fetch }) {
         output,
       });
       await response.text();
+    },
+    async listRunsForHead(sha) {
+      const runs = [];
+      let next = `${root}/actions/workflows/${WORKFLOW_FILE}/runs?head_sha=${encodeURIComponent(sha)}&per_page=100`;
+      let pages = 0;
+      let total = null;
+      while (next) {
+        pages += 1;
+        if (pages > 20) return { runs, complete: false };
+        const response = await request(next, token, fetchImpl);
+        const body = await response.json();
+        if (!Array.isArray(body.workflow_runs) || !Number.isInteger(body.total_count)) return { runs, complete: false };
+        if (total === null) total = body.total_count;
+        else if (body.total_count !== total) return { runs, complete: false };
+        for (const item of body.workflow_runs) {
+          const run = item && typeof item === "object" ? item : {};
+          runs.push({
+            id: run.id,
+            path: run.path ?? "",
+            event: run.event ?? "",
+            head_sha: run.head_sha ?? "",
+            check_suite_id: suiteId(run.check_suite_id) ?? suiteId(run.check_suite?.id),
+          });
+        }
+        const link = response.headers.get("link") ?? "";
+        const match = /<([^>]+)>;\s*rel="next"/.exec(link);
+        if (!match) next = "";
+        else if (match[1].startsWith(`${API}/`)) next = match[1];
+        else return { runs, complete: false };
+      }
+      return { runs, complete: runs.length === total };
     },
     async listCheckRuns(sha, name) {
       const filter = name ? `&check_name=${encodeURIComponent(name)}&filter=all` : "";

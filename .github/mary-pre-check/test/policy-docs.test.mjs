@@ -19,6 +19,10 @@ describe("policy docs", () => {
       assert.match(body, /60 Mary calls per UTC day/, file);
       assert.match(body, /6 Mary calls per pull request per UTC day/, file);
       assert.match(body, /`merge-gate` accepts `success` and `neutral` for `Mary Infosec Review`/, file);
+      assert.match(body, /`merge-gate` ignores a same-named check that is not from `\.github\/workflows\/mary-pre-check\.yml` on `pull_request_target` or `push`/, file);
+      assert.match(body, /PTAI-1939's format/, file);
+      assert.equal(body.includes("newest completed"), false, file);
+      assert.equal(body.includes("An earlier workflow run is a different check suite"), false, file);
       assert.match(body, /required code-owner review on `master`/, file);
       assert.match(body, /repository Admin role/, file);
       assert.match(body, /bypass mode `pull_request`/, file);

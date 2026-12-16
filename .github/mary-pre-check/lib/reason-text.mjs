@@ -68,7 +68,7 @@ export const REASON_TEXT = {
   severity_high: "Mary reported a high finding and the verdict matched the contract. High fails this gate.",
   severity_moderate: "Mary reported a moderate finding and the verdict matched the contract. Moderate is red on this check.",
   sha_format: "A SHA in the verdict is not 40 lowercase hex characters.",
-  spoofed_check: "Another check with this same name exists on this commit, and its check suite is not this Actions run's check suite.",
+  spoofed_check: "Another check with this same name exists on this commit, and its check suite is not a pull_request_target or push run of this workflow.",
   status_blocked: "Mary reported status blocked.",
   status_partial: "Mary reported status partial.",
   status_reason_multiline: "The status reason contains a newline.",

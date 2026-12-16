@@ -68,6 +68,67 @@ describe("githubFetch getWorkflowRun", () => {
   });
 });
 
+describe("githubFetch listRunsForHead", () => {
+  it("reads check suite ids for the head sha and follows the next page", async () => {
+    const seen = [];
+    const fetchImpl = async (url) => {
+      seen.push(url);
+      const page = url.includes("page=2") ? 2 : 1;
+      const body = page === 1
+        ? {
+            total_count: 2,
+            workflow_runs: [{
+              id: 9,
+              path: ".github/workflows/mary-pre-check.yml",
+              event: "pull_request_target",
+              head_sha: HEAD,
+              check_suite_id: 77,
+            }],
+          }
+        : {
+            total_count: 2,
+            workflow_runs: [{
+              id: 8,
+              path: ".github/workflows/mary-pre-check.yml",
+              event: "push",
+              head_sha: HEAD,
+              check_suite: { id: 78 },
+            }],
+          };
+      const headers = page === 1
+        ? { link: `<https://api.github.com/repos/${REPO}/actions/workflows/mary-pre-check.yml/runs?head_sha=${HEAD}&per_page=100&page=2>; rel="next"` }
+        : {};
+      return new Response(JSON.stringify(body), { status: 200, headers });
+    };
+    const result = await githubFetch({ token: "test-token", repo: REPO, fetchImpl }).listRunsForHead(HEAD);
+    assert.equal(result.complete, true);
+    assert.deepEqual(result.runs.map((run) => run.check_suite_id), ["77", "78"]);
+    assert.match(seen[0], new RegExp(`/actions/workflows/mary-pre-check.yml/runs\\?head_sha=${HEAD}&per_page=100`));
+    assert.equal(seen.length, 2);
+  });
+
+  it("is incomplete when a page does not cover total_count", async () => {
+    const fetchImpl = async () => new Response(JSON.stringify({
+      total_count: 3,
+      workflow_runs: [{ id: 1, path: ".github/workflows/mary-pre-check.yml", event: "push", head_sha: HEAD, check_suite_id: 1 }],
+    }), { status: 200 });
+    const result = await githubFetch({ token: "test-token", repo: REPO, fetchImpl }).listRunsForHead(HEAD);
+    assert.equal(result.complete, false);
+    assert.equal(result.runs.length, 1);
+  });
+
+  it("is incomplete when workflow_runs is missing or the next link leaves GitHub", async () => {
+    const missing = await client({ total_count: 0 }).listRunsForHead(HEAD);
+    assert.equal(missing.complete, false);
+    const fetchImpl = async () => new Response(JSON.stringify({
+      total_count: 1,
+      workflow_runs: [{ id: 1, path: ".github/workflows/mary-pre-check.yml", event: "push", head_sha: HEAD, check_suite_id: 4 }],
+    }), { status: 200, headers: { link: '<https://example.test/runs?page=2>; rel="next"' } });
+    const foreign = await githubFetch({ token: "test-token", repo: REPO, fetchImpl }).listRunsForHead(HEAD);
+    assert.equal(foreign.complete, false);
+  });
+});
+
 describe("githubFetch createCheckRun", () => {
   it("posts the fixed check name to /check-runs", async () => {
     let seen;

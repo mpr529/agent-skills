@@ -7,11 +7,11 @@ import {
   checkSuiteId,
   DEFERRED_GATE_SUMMARY,
   determination,
+  isTrustedReviewRun,
   logBlock,
   planReview,
   releaseAnnotation,
   reviewJobDetailsUrl,
-  sameCheckSuite,
   sameNameChecks,
   summaryText,
 } from "./lib/report-plan.mjs";
@@ -35,27 +35,49 @@ export function failureReason(input) {
   return "missing_verdict";
 }
 
-async function listSpoofs(github, headSha, ownSuiteId) {
-  const listed = await github.listCheckRuns(headSha, CHECK_NAME);
-  if (!listed?.complete) return null;
-  const spoofs = [];
-  for (const check of sameNameChecks(listed.check_runs)) {
-    if (!sameCheckSuite(check, ownSuiteId)) spoofs.push(check);
+// Suite ids come from this workflow's runs for the head SHA. details_url is ignored.
+function trustedSuiteIds(runs, headSha) {
+  const suites = new Set();
+  for (const run of runs) {
+    if (!isTrustedReviewRun(run)) continue;
+    if (run.head_sha !== headSha) return null;
+    const id = checkSuiteId(run.check_suite_id ?? run.check_suite);
+    if (id === null) return null;
+    suites.add(id);
   }
-  return spoofs;
+  return suites;
 }
 
-export async function findSpoofs(github, headSha, ownRunId, { sleep, relistMs = SPOOF_RELIST_MS }) {
+async function loadTrustedSuites(github, headSha) {
+  const listed = await github.listRunsForHead(headSha);
+  if (!listed?.complete || !Array.isArray(listed.runs)) return null;
+  return trustedSuiteIds(listed.runs, headSha);
+}
+
+async function loadNamedChecks(github, headSha) {
+  const listed = await github.listCheckRuns(headSha, CHECK_NAME);
+  if (!listed?.complete || !Array.isArray(listed.check_runs)) return null;
+  return sameNameChecks(listed.check_runs);
+}
+
+export async function findSpoofs(github, headSha, { sleep, relistMs = SPOOF_RELIST_MS }) {
   try {
-    const own = await github.getWorkflowRun(ownRunId);
-    const ownSuiteId = checkSuiteId(own?.check_suite_id);
-    if (ownSuiteId === null) return { error: "api_error" };
-    const first = await listSpoofs(github, headSha, ownSuiteId);
-    if (first === null) return { error: "api_error" };
+    const firstSuites = await loadTrustedSuites(github, headSha);
+    if (firstSuites === null) return { error: "api_error" };
+    const firstChecks = await loadNamedChecks(github, headSha);
+    if (firstChecks === null) return { error: "api_error" };
     await sleep(relistMs);
-    const later = await listSpoofs(github, headSha, ownSuiteId);
-    if (later === null) return { error: "api_error" };
-    return { spoof: first.length > 0 || later.length > 0 };
+    const laterSuites = await loadTrustedSuites(github, headSha);
+    if (laterSuites === null) return { error: "api_error" };
+    const laterChecks = await loadNamedChecks(github, headSha);
+    if (laterChecks === null) return { error: "api_error" };
+    const trusted = new Set([...firstSuites, ...laterSuites]);
+    for (const check of [...firstChecks, ...laterChecks]) {
+      const suite = checkSuiteId(check?.check_suite);
+      if (suite === null) return { error: "api_error" };
+      if (!trusted.has(suite)) return { spoof: true };
+    }
+    return { spoof: false };
   } catch {
     return { error: "api_error" };
   }
@@ -111,7 +133,7 @@ export async function buildReport(input, deps) {
   }
   let spoof = false;
   if (SHA_RE.test(headSha) && deps.github) {
-    const found = await findSpoofs(deps.github, headSha, input.runId, { sleep: deps.sleep, relistMs: deps.relistMs });
+    const found = await findSpoofs(deps.github, headSha, { sleep: deps.sleep, relistMs: deps.relistMs });
     if (found.error) {
       reason = found.error;
       judged = { determined: false, maxSeverity: "" };

@@ -88,7 +88,7 @@ export function summaryText({
   for (const finding of findings) {
     lines.push(`${presentTitle(finding.severity)}: ${presentTitle(finding.title)}`);
   }
-  if (spoof) lines.push(`Another check named ${CHECK_NAME} on this commit did not come from this workflow's check suite.`);
+  if (spoof) lines.push(`Another check named ${CHECK_NAME} on this commit did not come from a pull_request_target or push run of this workflow.`);
   if (pushAlert) lines.push(pushAlert);
   lines.push("Automated pre-check, not a security review.");
   return capSummary(lines.join("\n\n"));
