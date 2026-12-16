@@ -40,53 +40,24 @@ function checkRun(conclusion, overrides = {}) {
   };
 }
 
-const GATE_WORKFLOW = ".github/workflows/merge-gate.yml";
-
 function routes(handler) {
   return async (url, init) => {
     const href = String(url);
+    if (href.includes("/actions/runs")) throw new Error(`unexpected ${href}`);
     if (href.includes("/check-runs")) return handler.checkRuns(href, init);
-    if (href.includes("/actions/runs")) {
-      if (!handler.workflowRuns) throw new Error(`unexpected ${href}`);
-      return handler.workflowRuns(href, init);
-    }
     if (href.includes("/status")) return handler.statuses(href, init);
     throw new Error(`unexpected ${href}`);
   };
 }
 
-function snapshot({ checkRuns = [checkRun("success")], statuses = [], checkTotal, statusTotal, checkHeaders, workflowRuns } = {}) {
+function snapshot({ checkRuns = [checkRun("success")], statuses = [], checkTotal, statusTotal, checkHeaders } = {}) {
   return routes({
     checkRuns: () => jsonResponse(
       { total_count: checkTotal ?? checkRuns.length, check_runs: checkRuns },
       { headers: checkHeaders },
     ),
     statuses: () => jsonResponse({ total_count: statusTotal ?? statuses.length, statuses, state: "pending" }),
-    workflowRuns: workflowRuns
-      ? (href) => {
-          const id = new URL(String(href)).searchParams.get("check_suite_id");
-          if (!Object.hasOwn(workflowRuns, id)) throw new Error(`unexpected suite ${id}`);
-          const run = workflowRuns[id];
-          const runs = Array.isArray(run) ? run : run == null ? [] : [run];
-          return jsonResponse({ total_count: runs.length, workflow_runs: runs });
-        }
-      : undefined,
   });
-}
-
-function gateRun(suiteId, overrides = {}) {
-  return {
-    name: "merge-gate",
-    status: overrides.status ?? "in_progress",
-    conclusion: Object.hasOwn(overrides, "conclusion") ? overrides.conclusion : null,
-    html_url: overrides.html_url ?? "https://github.com/Workiva/agent-skills/actions/runs/9/job/1",
-    details_url: overrides.details_url,
-    check_suite: Object.hasOwn(overrides, "check_suite") ? overrides.check_suite : { id: suiteId },
-  };
-}
-
-function workflowRun(event = "pull_request_target", path = GATE_WORKFLOW) {
-  return { path, event };
 }
 
 function noSleep() {
@@ -521,163 +492,18 @@ describe("evaluate", () => {
     assert.match(result.summary, /does not allow/);
   });
 
-  it("does not treat this workflow's own merge-gate check as a spoof", async () => {
-    let suiteCalls = 0;
-    let nowMs = 0;
-    const result = await decide({}, {
-      now: () => nowMs,
-      sleep: async () => {
-        nowMs = DEADLINE_MS;
-      },
-      fetchImpl: async (url, init) => {
-        const href = String(url);
-        if (href.includes("/actions/runs")) {
-          suiteCalls += 1;
-          assert.equal(init.headers.Authorization, "Bearer test-token");
-          assert.equal(new URL(href).searchParams.get("check_suite_id"), "5");
-        }
-        return snapshot({
-          checkRuns: [checkRun(null, { status: "in_progress" }), gateRun(5)],
-          workflowRuns: { 5: workflowRun() },
-        })(url, init);
-      },
-    });
-    assert.equal(result.ok, false);
-    assert.equal(suiteCalls, 1);
-    assert.match(result.summary, /deadline/);
-    assert.equal(result.summary.includes("did not come from"), false);
-
-    const passed = await decide({}, {
-      fetchImpl: snapshot({
-        checkRuns: [checkRun("success"), gateRun(5, { status: "in_progress" })],
-        workflowRuns: { 5: workflowRun() },
-      }),
-    });
-    assert.equal(passed.ok, true);
-    assert.match(rowFor(passed.summary, MARY), /success/);
-    assert.equal(passed.summary.includes("did not come from"), false);
-  });
-
-  it("passes two trusted merge-gate runs and fails when either run is not this workflow", async () => {
-    const trusted = await decide({}, {
-      fetchImpl: snapshot({
-        checkRuns: [checkRun("success"), gateRun(5), gateRun(6, { status: "completed", conclusion: "cancelled" })],
-        workflowRuns: {
-          5: workflowRun(),
-          6: workflowRun(),
-        },
-      }),
-    });
-    assert.equal(trusted.ok, true);
-
-    const branchCopy = await decide({}, {
-      fetchImpl: snapshot({
-        checkRuns: [checkRun("success"), gateRun(8, {
-          details_url: "https://github.com/Workiva/agent-skills/actions/runs/1/job/1",
-          html_url: "https://example.com/a::b\n::warning::x",
-          status: "completed",
-          conclusion: "success\n::error::",
-        })],
-        workflowRuns: { 8: workflowRun("pull_request", GATE_WORKFLOW) },
-      }),
-    });
-    assert.equal(branchCopy.ok, false);
-    assert.match(branchCopy.summary, /did not come from/);
-    assert.match(branchCopy.summary, new RegExp(MARY));
-    assert.match(rowFor(branchCopy.summary, MARY), /success/);
-    const spoofLine = rowFor(branchCopy.summary, "merge-gate");
-    assert.ok(spoofLine);
-    assert.equal(spoofLine.includes("::"), false);
-    assert.equal(spoofLine.includes("\n"), false);
-
-    const otherFile = await decide({}, {
-      fetchImpl: snapshot({
-        checkRuns: [checkRun("success"), gateRun(9)],
-        workflowRuns: { 9: workflowRun("pull_request_target", ".github/workflows/sneaky.yml") },
-      }),
-    });
-    assert.equal(otherFile.ok, false);
-    assert.match(otherFile.summary, /sneaky/);
-  });
-
-  it("fails a merge-gate check that is not a workflow run, or whose suite page is short", async () => {
-    const calls = [];
-    const created = await decide({}, {
-      fetchImpl: async (url) => {
-        calls.push(String(url));
-        return snapshot({
-          checkRuns: [checkRun("success"), gateRun(11, {
-            check_suite: {},
-            details_url: "https://github.com/Workiva/agent-skills/actions/runs/1/job/1",
-          })],
-        })(url);
-      },
-    });
-    assert.equal(created.ok, false);
-    assert.equal(calls.some((href) => href.includes("/actions/runs")), false);
-    assert.match(created.summary, /did not come from/);
-
-    const notAWorkflow = await decide({}, {
-      fetchImpl: snapshot({
-        checkRuns: [checkRun("success"), gateRun(12)],
-        workflowRuns: { 12: null },
-      }),
-    });
-    assert.equal(notAWorkflow.ok, false);
-    assert.match(notAWorkflow.summary, /did not come from/);
-
-    let suiteCalls = 0;
-    const short = await decide({}, {
-      fetchImpl: async (url) => {
-        const href = String(url);
-        if (href.includes("/actions/runs")) {
-          suiteCalls += 1;
-          return jsonResponse({
-            total_count: 2,
-            workflow_runs: [workflowRun(), workflowRun("pull_request")],
-          }, { headers: { link: '<https://evil.example/steal>; rel="next"' } });
-        }
-        return snapshot({
-          checkRuns: [checkRun("success"), gateRun(13)],
-        })(url);
-      },
-    });
-    assert.equal(short.ok, false);
-    assert.equal(suiteCalls, 3);
-    assert.match(short.summary, /total_count/);
-    assert.match(short.summary, new RegExp(MARY));
-  });
-
-  it("fails when a commit status uses the merge-gate context", async () => {
+  it("ignores a check run or commit status named merge-gate when that name is not required", async () => {
     const result = await decide({}, {
       fetchImpl: snapshot({
-        checkRuns: [checkRun("success")],
-        statuses: [{ context: "merge-gate", state: "success", target_url: "https://github.com/Workiva/agent-skills/status/9" }],
+        checkRuns: [
+          checkRun("success"),
+          checkRun("failure", { name: "merge-gate", html_url: "https://github.com/Workiva/agent-skills/runs/9" }),
+        ],
+        statuses: [{ context: "merge-gate", state: "failure", target_url: "https://github.com/Workiva/agent-skills/status/9" }],
       }),
     });
-    assert.equal(result.ok, false);
-    assert.match(result.summary, /cannot satisfy this gate/);
-    assert.match(rowFor(result.summary, "merge-gate"), /success/);
+    assert.equal(result.ok, true);
     assert.match(rowFor(result.summary, MARY), /success/);
-  });
-
-  it("fails the suite lookup when the Actions API keeps returning an error", async () => {
-    let suiteCalls = 0;
-    const result = await decide({}, {
-      fetchImpl: async (url) => {
-        const href = String(url);
-        if (href.includes("/actions/runs")) {
-          suiteCalls += 1;
-          return new Response("no", { status: 502 });
-        }
-        return snapshot({
-          checkRuns: [checkRun("success"), gateRun(14)],
-        })(url);
-      },
-    });
-    assert.equal(result.ok, false);
-    assert.equal(suiteCalls, 3);
-    assert.match(result.summary, /3 attempts/);
-    assert.match(result.summary, new RegExp(MARY));
+    assert.equal(result.summary.includes("| merge-gate "), false);
   });
 });

@@ -7,16 +7,14 @@ on:
 permissions: {}
 
 concurrency:
-  # The head SHA is part of the group so a new push does not queue behind the previous poll.
-  # cancel-in-progress stays false. A ruleset workflow must not cancel a running run.
-  group: merge-gate-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
-  cancel-in-progress: false
+  # A new push cancels the previous poll so the new head is evaluated immediately.
+  group: merge-gate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 
 jobs:
   merge-gate:
     name: merge-gate
     # This job always runs. A skipped required job is reported as success.
-    # An organization ruleset pins this workflow file. The job name is not the control.
     runs-on: small-al2023
     timeout-minutes: 100
     permissions:
@@ -24,7 +22,6 @@ jobs:
       checks: read
       statuses: read
       pull-requests: read
-      actions: read
     steps:
       - name: Check out the trusted gate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

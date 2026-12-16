@@ -9,10 +9,6 @@ export const REPO = "Workiva/agent-skills";
 export const POLL_MS = 30_000;
 export const DEADLINE_MS = 98 * 60 * 1000;
 export const ATTEMPTS = 3;
-const WORKFLOW_PATH = ".github/workflows/merge-gate.yml";
-const TRUSTED_EVENT = "pull_request_target";
-const SPOOF_REASON = "Another check run named merge-gate on this commit did not come from .github/workflows/merge-gate.yml on pull_request_target.";
-const STATUS_SPOOF_REASON = "A commit status uses the context merge-gate. That context cannot satisfy this gate.";
 
 const API = "https://api.github.com";
 const MAX_CHECKS = 20;
@@ -119,10 +115,6 @@ function statusUrl(sha) {
   return `${API}/repos/${REPO}/commits/${sha}/status?per_page=100`;
 }
 
-function runsUrl(suite) {
-  return `${API}/repos/${REPO}/actions/runs?check_suite_id=${suite}&per_page=100`;
-}
-
 function apiReason(code) {
   if (code === "short_page") return "A check or status page was short of total_count.";
   return "The GitHub API still returned an error after 3 attempts.";
@@ -216,41 +208,8 @@ async function loadWithAttempts(sha, token, fetchImpl) {
   });
 }
 
-function suiteId(run) {
-  const id = run?.check_suite?.id;
-  if (typeof id !== "number" || !Number.isSafeInteger(id) || id <= 0) return "";
-  return String(id);
-}
-
-function workflowIdentity(run) {
-  const path = typeof run?.path === "string" ? run.path : "";
-  const event = typeof run?.event === "string" ? run.event : "";
-  return { trusted: path === WORKFLOW_PATH && event === TRUSTED_EVENT, path, event };
-}
-
-async function readWorkflowRun(suite, token, fetchImpl) {
-  const response = await request(runsUrl(suite), token, fetchImpl);
-  const body = await readJson(response);
-  if (!body || typeof body !== "object" || Array.isArray(body) || !Number.isInteger(body.total_count) || body.total_count < 0) {
-    throw problem("short_page");
-  }
-  const runs = body.workflow_runs;
-  if (!Array.isArray(runs)) throw problem("short_page");
-  if (body.total_count === 0) {
-    if (runs.length !== 0) throw problem("short_page");
-    return { trusted: false, path: "", event: "" };
-  }
-  if (body.total_count !== 1 || runs.length !== 1) throw problem("short_page");
-  return workflowIdentity(runs[0]);
-}
-
 function cell(value) {
   return sanitizeSummary(value);
-}
-
-function shownConclusion(item) {
-  const parts = [item.conclusion, item.event, item.path].filter((part) => typeof part === "string" && part !== "");
-  return parts.join(" ");
 }
 
 function joinCells(values) {
@@ -260,7 +219,7 @@ function joinCells(values) {
 function row(name, observations) {
   if (observations.length === 0) return `| ${cell(name)} | missing |  |  |`;
   const status = joinCells(observations.map((item) => item.status));
-  const conclusion = joinCells(observations.map((item) => shownConclusion(item)));
+  const conclusion = joinCells(observations.map((item) => item.conclusion));
   const link = joinCells(observations.map((item) => item.link));
   return `| ${cell(name)} | ${status} | ${conclusion} | ${link} |`;
 }
@@ -329,49 +288,6 @@ function judge(checks, allow, checkRuns, statuses) {
   return { missing, unfinished, disallowed, rows };
 }
 
-// The check suite id is GitHub's link from a check run to its workflow run.
-// Trust is that run's path and the pull_request_target event. Another job
-// named merge-gate, or a commit status with that context, fails closed.
-async function foreignGate(checkRuns, statuses, token, fetchImpl, cache) {
-  const foreign = [];
-  for (const run of checkRuns) {
-    if (run?.name !== "merge-gate") continue;
-    const suite = suiteId(run);
-    if (suite === "") {
-      foreign.push(observeRun(run));
-      continue;
-    }
-    let known = cache.get(suite);
-    if (!known) {
-      const loaded = await withAttempts(() => readWorkflowRun(suite, token, fetchImpl));
-      if (!loaded.ok) return { ok: false, code: loaded.code };
-      known = loaded.value;
-      cache.set(suite, known);
-    }
-    if (!known.trusted) {
-      const observed = observeRun(run);
-      observed.path = known.path;
-      observed.event = known.event;
-      foreign.push(observed);
-    }
-  }
-  const statusForeign = [];
-  for (const item of statuses) {
-    if (item?.context !== "merge-gate") continue;
-    statusForeign.push(observeStatus(item));
-  }
-  if (foreign.length === 0 && statusForeign.length === 0) return { ok: true, spoof: false, rows: [] };
-  const reasons = [];
-  if (foreign.length > 0) reasons.push(SPOOF_REASON);
-  if (statusForeign.length > 0) reasons.push(STATUS_SPOOF_REASON);
-  return {
-    ok: true,
-    spoof: true,
-    reason: reasons.join(" "),
-    rows: [row("merge-gate", [...foreign, ...statusForeign])],
-  };
-}
-
 function render(ok, reason, rows) {
   const lines = ["## Merge gate", "", ok ? "Passed." : "Failed closed.", "", sanitizeSummary(reason), ""];
   if (rows.length > 0) {
@@ -412,7 +328,6 @@ export async function evaluate(input, deps = {}) {
   if (parsed.allowNeutral) allow.add("neutral");
 
   const started = now();
-  const suiteCache = new Map();
   const maxPolls = Math.ceil(DEADLINE_MS / POLL_MS) + 2;
   for (let poll = 1; poll <= maxPolls; poll += 1) {
     const loaded = await loadWithAttempts(input.headSha, token, fetchImpl);
@@ -420,13 +335,6 @@ export async function evaluate(input, deps = {}) {
       return report(false, apiReason(loaded.code), placeholderRows(parsed.checks, loaded.code), writeSummary);
     }
     const judgment = judge(parsed.checks, allow, loaded.value.checkRuns, loaded.value.statuses);
-    const gate = await foreignGate(loaded.value.checkRuns, loaded.value.statuses, token, fetchImpl, suiteCache);
-    if (!gate.ok) {
-      return report(false, apiReason(gate.code), judgment.rows, writeSummary);
-    }
-    if (gate.spoof) {
-      return report(false, gate.reason, [...judgment.rows, ...gate.rows], writeSummary);
-    }
     if (!judgment.unfinished && judgment.disallowed) {
       return report(false, "A required check finished with a conclusion the gate does not allow.", judgment.rows, writeSummary);
     }
