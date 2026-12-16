@@ -293,6 +293,75 @@ describe("fail closed", () => {
     assert.equal(result.reason, "ready");
   });
 
+  it("does not count a worker run whose ask was cancelled while still queued", async () => {
+    const runs = Array.from({ length: 6 }, (_, index) => workerRun(index + 1, 7));
+    const result = await decide("pull_request_target", { pull_request: pull() }, {}, github({
+      async listWorkflowRuns() {
+        return { complete: true, runs };
+      },
+      async listJobs() {
+        return {
+          complete: true,
+          jobs: [{
+            name: "ask",
+            status: "completed",
+            conclusion: "cancelled",
+            started_at: null,
+            completed_at: "2026-12-12T00:05:00Z",
+            runner_id: null,
+            runner_name: null,
+            steps: [],
+          }],
+        };
+      },
+    }));
+    assert.equal(result.reason, "ready");
+    assert.equal(result.callMary, true);
+  });
+
+  it("counts a cancelled ask job that already started at Mary", async () => {
+    const runs = Array.from({ length: 6 }, (_, index) => workerRun(index + 1, 7));
+    const result = await decide("pull_request_target", { pull_request: pull() }, {}, github({
+      async listWorkflowRuns() {
+        return { complete: true, runs };
+      },
+      async listJobs() {
+        return {
+          complete: true,
+          jobs: [{
+            name: "ask",
+            status: "completed",
+            conclusion: "cancelled",
+            started_at: "2026-12-12T00:01:00Z",
+            completed_at: "2026-12-12T00:05:00Z",
+            runner_id: 42,
+            runner_name: "GitHub Actions 1",
+            steps: [{ name: "Ask Mary", status: "completed", conclusion: "cancelled", started_at: "2026-12-12T00:02:00Z" }],
+          }],
+        };
+      },
+    }));
+    assert.equal(result.reason, "cap_reached");
+    assert.equal(result.callMary, false);
+  });
+
+  it("fails closed and counts a cancelled ask job when it cannot be told whether it started", async () => {
+    const runs = Array.from({ length: 6 }, (_, index) => workerRun(index + 1, 7));
+    const result = await decide("pull_request_target", { pull_request: pull() }, {}, github({
+      async listWorkflowRuns() {
+        return { complete: true, runs };
+      },
+      async listJobs() {
+        return {
+          complete: true,
+          jobs: [{ name: "ask", status: "completed", conclusion: "cancelled" }],
+        };
+      },
+    }));
+    assert.equal(result.reason, "cap_reached");
+    assert.equal(result.callMary, false);
+  });
+
   it("unreadable cap count when a called worker run has an unrecognised name", async () => {
     const runs = [{ id: 1, event: "workflow_dispatch", display_title: "Mary review worker" }];
     const result = await decide("pull_request_target", { pull_request: pull() }, {}, github({

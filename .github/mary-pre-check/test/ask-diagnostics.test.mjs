@@ -91,6 +91,34 @@ describe("ask-mary CLI diagnostics", () => {
     }
   });
 
+  it("sanitizes a 50,000-character adversarial stderr line in well under a second", () => {
+    const adversarialKv = "token.".repeat(8334); // > 50,000 chars
+    const adversarialBare = "=a:b".repeat(12500) + "@host.invalid"; // > 50,000 chars
+    assert.ok(adversarialKv.length >= 50_000);
+    assert.ok(adversarialBare.length >= 50_000);
+
+    const t0 = performance.now();
+    const outKv = sanitizeCliDetail({ call: "session create", exitCode: 1, stderr: adversarialKv });
+    const outBare = sanitizeCliDetail({ call: "session get poll", exitCode: 1, stderr: adversarialBare });
+    const elapsedMs = performance.now() - t0;
+
+    assert.ok(outKv.length <= 300);
+    assert.ok(outBare.length <= 300);
+    assert.ok(elapsedMs < 200, `expected < 200 ms, got ${elapsedMs.toFixed(1)} ms`);
+  });
+
+  it("redacts secrets inside the first 2 KB even when stderr exceeds 2 KB", () => {
+    const fakeKey = "cur_fake_9a8b7c6d5e4f3a2b1c0d";
+    const fakeSig = "fakeSigValue123456";
+    const stderr = `Error: api_key=${fakeKey} sig=${fakeSig} ${"z".repeat(4000)}`;
+    const detail = sanitizeCliDetail({ call: "session create", exitCode: 1, stderr, apiKey: fakeKey });
+    assert.equal(detail.includes(fakeKey), false);
+    assert.equal(detail.includes(fakeSig), false);
+    assert.equal(detail.includes("api_key=[REDACTED]"), true);
+    assert.equal(detail.includes("sig=[REDACTED]"), true);
+    assert.ok(detail.length <= 300);
+  });
+
   it("caps the detail line at 300 characters and neutralizes workflow commands", () => {
     const longStderr = `::error:: ${"word ".repeat(120)}`;
     const detail = sanitizeCliDetail({

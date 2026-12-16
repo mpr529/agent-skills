@@ -102,6 +102,27 @@ function diffProblem(files) {
   return null;
 }
 
+export function askJobCountsTowardCap(ask) {
+  if (!ask || ask.conclusion === "skipped" || ask.status === "skipped") return false;
+  if (ask.conclusion === "cancelled") {
+    if (Array.isArray(ask.steps) && ask.steps.length === 0) {
+      const noRunner = ask.runner_id == null && ask.runner_name == null;
+      const neverStarted = ask.started_at == null || (typeof ask.completed_at === "string" && ask.started_at === ask.completed_at);
+      if (noRunner && neverStarted) return false;
+    } else if (Array.isArray(ask.steps) && ask.steps.length > 0) {
+      const askStep = ask.steps.find((step) => step?.name === "Ask Mary");
+      if (
+        askStep &&
+        askStep.started_at == null &&
+        (askStep.conclusion === "skipped" || askStep.status === "queued")
+      ) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
 async function countCalls(github, { pr, now, runId }) {
   const clock = typeof now === "function" ? now() : now;
   const day = clock.toISOString().slice(0, 10);
@@ -115,8 +136,7 @@ async function countCalls(github, { pr, now, runId }) {
     const jobs = await github.listJobs(run.id);
     if (!jobs?.complete || !Array.isArray(jobs.jobs)) return { error: "cap_unreadable" };
     const ask = jobs.jobs.find((job) => job.name === "ask");
-    const called = ask && ask.conclusion !== "skipped" && ask.status !== "skipped";
-    if (!called) continue;
+    if (!askJobCountsTowardCap(ask)) continue;
     repoCount += 1;
     if (pr == null) continue;
     const named = WORKER_RUN_NAME_RE.exec(String(run.display_title ?? ""));

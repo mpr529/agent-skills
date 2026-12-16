@@ -10,19 +10,51 @@ import { readCliErrorCode, readCreateResult, readEventsResult } from "./lib/cli-
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const usedNonces = new Set();
 const MAX_DETAIL_LENGTH = 300;
+const MAX_PRE_SANITIZE_LENGTH = 2048;
 const ANSI_ESCAPE = /\x1b\[[0-9;]*[A-Za-z]/g;
 const URL_CREDENTIALS = /(\b[a-z][a-z0-9+.-]*:\/\/)([^/\s@:]+:[^/\s@]+)@/gi;
-const BARE_URL_CREDENTIALS = /(^|[\s"'(=])([^/\s@:'"]+:[^/\s@'"]+)@(?=[A-Za-z0-9.-]+)/g;
+const BARE_URL_CREDENTIALS = /(^|[\s"'(=])([^/\s@:'"(=]+:[^/\s@'"(=]+)@(?=[A-Za-z0-9.-]+)/g;
 const BEARER_OR_BASIC = /\b(Bearer|Basic)\s+[^\s"',;]+/gi;
-const KEY_VALUE_SECRET = /(?:\b[A-Za-z0-9_.-]*(?:token|secret|password|passwd|api[_-]?key|apikey|auth(?:orization)?|credential|cookie|private[_-]?key|signature|jwt)[A-Za-z0-9_.-]*|\b(?:key|sig|code))["']?\s*([=:])\s*(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s,;}"'&#]+)/gi;
+const KEY_VALUE_TOKEN = /(?<![A-Za-z0-9_.-])([A-Za-z0-9_.-]+)(["']?\s*(?:=|:(?!\/\/))\s*)("[^"\r\n]*"|'[^'\r\n]*'|[^\s,;}"'&#]+)/g;
+const SECRET_KEY_RE = /(?:token|secret|password|passwd|api[_-]?key|apikey|auth(?:orization)?|credential|cookie|private[_-]?key|signature|jwt)|(?:^|[.-])(?:key|sig|code)$/i;
+
+function redactKeyValueSecrets(text) {
+  let out = "";
+  let pos = 0;
+  KEY_VALUE_TOKEN.lastIndex = 0;
+  for (;;) {
+    const match = KEY_VALUE_TOKEN.exec(text);
+    if (!match) {
+      out += text.slice(pos);
+      break;
+    }
+    const [full, key, sep] = match;
+    if (!SECRET_KEY_RE.test(key)) {
+      const nextPos = match.index + key.length + sep.length;
+      out += text.slice(pos, nextPos);
+      pos = nextPos;
+      KEY_VALUE_TOKEN.lastIndex = nextPos;
+      continue;
+    }
+    out += text.slice(pos, match.index);
+    out += `${key}${sep.trimEnd()}[REDACTED]`;
+    pos = match.index + full.length;
+  }
+  return out;
+}
 const JWT_TOKEN = /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g;
 const PREFIXED_TOKEN = /\b(?:ghp|gho|ghu|ghs|ghr|github_pat|xox[abp]|sk|pk|rk|cur|AKIA|ASIA|AKCp)[_-]?[A-Za-z0-9_-]{16,}\b/g;
 const LONG_TOKEN_CANDIDATE = /(?<![A-Za-z0-9+/=_-])[A-Za-z0-9+/_-]{24,}={0,2}(?![A-Za-z0-9+/=_-])/g;
 
 function firstNonEmptyLine(text) {
-  for (const line of String(text ?? "").split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (trimmed !== "") return trimmed;
+  const raw = String(text ?? "");
+  let start = 0;
+  while (start < raw.length) {
+    let end = raw.indexOf("\n", start);
+    if (end === -1) end = raw.length;
+    const line = raw.slice(start, end).trim();
+    if (line !== "") return line.slice(0, MAX_PRE_SANITIZE_LENGTH);
+    start = end + 1;
   }
   return "";
 }
@@ -80,7 +112,11 @@ function redactLongToken(match) {
 }
 
 function sanitizeText(value, secrets) {
-  let out = String(value ?? "")
+  let out = String(value ?? "");
+  if (out.length > MAX_PRE_SANITIZE_LENGTH) {
+    out = out.slice(0, MAX_PRE_SANITIZE_LENGTH);
+  }
+  out = out
     .replace(ANSI_ESCAPE, "")
     .replace(/[\r\n\t]+/g, " ")
     .replace(/\s+/g, " ")
@@ -90,13 +126,12 @@ function sanitizeText(value, secrets) {
       out = out.replaceAll(fragment, "[REDACTED]");
     }
   }
-  out = out.replace(URL_CREDENTIALS, "$1[REDACTED]@");
-  out = out.replace(BARE_URL_CREDENTIALS, "$1[REDACTED]@");
+  if (out.includes("@")) {
+    out = out.replace(URL_CREDENTIALS, "$1[REDACTED]@");
+    out = out.replace(BARE_URL_CREDENTIALS, "$1[REDACTED]@");
+  }
   out = out.replace(BEARER_OR_BASIC, "$1 [REDACTED]");
-  out = out.replace(KEY_VALUE_SECRET, (match, sep) => {
-    const idx = match.indexOf(sep);
-    return `${match.slice(0, idx + 1)}[REDACTED]`;
-  });
+  out = redactKeyValueSecrets(out);
   out = out.replace(JWT_TOKEN, "[REDACTED]");
   out = out.replace(PREFIXED_TOKEN, "[REDACTED]");
   out = out.replace(LONG_TOKEN_CANDIDATE, redactLongToken);
