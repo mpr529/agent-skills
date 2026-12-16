@@ -183,11 +183,13 @@ export async function evaluateCollect(input, deps) {
     let gateFilesChanged = false;
     const collectNotes = [];
     if (gateHits.length > 0) {
-      const codeownersOnly = gateHits.every((name) => isCodeownersFile(name));
-      if (!codeownersOnly) {
-        // Neutral only when every gate path is owned on the raw name. Otherwise fail closed.
+      const everyPathIsGate = names.every((name) => isGateFile(name));
+      const codeownersOnly = names.every((name) => isCodeownersFile(name));
+      if (everyPathIsGate && !codeownersOnly) {
+        // Neutral only when every changed path is an owned gate file.
+        // A non-gate path falls through so the tripwire runs and Mary is called.
         const text = loadCodeowners(deps, root);
-        if (typeof text !== "string" || !gateHits.every((name) => ownedByAiEnablement(text, name))) {
+        if (typeof text !== "string" || !names.every((name) => ownedByAiEnablement(text, name))) {
           return fail("invalid_path", ctx);
         }
         return fail("gate_files", ctx);

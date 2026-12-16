@@ -16,6 +16,8 @@ describe("policy docs", () => {
     it(`${file} describes the blocking rule, the gate-file path, and the bypass`, () => {
       const body = text(file);
       assert.equal(body.includes(DEFERRED), true, file);
+      assert.match(body, /only when every changed path is a gate file/, file);
+      assert.match(body, /a mixed pull request cannot skip Mary/, file);
       assert.match(body, /60 Mary calls per UTC day/, file);
       assert.match(body, /6 Mary calls per pull request per UTC day/, file);
       assert.match(body, /`merge-gate` accepts `success` and `neutral` for `Mary Infosec Review`/, file);
