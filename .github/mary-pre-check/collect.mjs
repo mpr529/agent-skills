@@ -105,11 +105,15 @@ function diffProblem(files) {
 export function askJobCountsTowardCap(ask) {
   if (!ask || ask.conclusion === "skipped" || ask.status === "skipped") return false;
   if (ask.conclusion === "cancelled") {
-    if (Array.isArray(ask.steps) && ask.steps.length === 0) {
-      const noRunner = ask.runner_id == null && ask.runner_name == null;
-      const neverStarted = ask.started_at == null || (typeof ask.completed_at === "string" && ask.started_at === ask.completed_at);
-      if (noRunner && neverStarted) return false;
-    } else if (Array.isArray(ask.steps) && ask.steps.length > 0) {
+    if (
+      Array.isArray(ask.steps) &&
+      ask.steps.length === 0 &&
+      ask.runner_id === null &&
+      ask.runner_name === null
+    ) {
+      return false;
+    }
+    if (Array.isArray(ask.steps) && ask.steps.length > 0) {
       const askStep = ask.steps.find((step) => step?.name === "Ask Mary");
       if (
         askStep &&

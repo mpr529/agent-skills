@@ -61,7 +61,7 @@ function redactBareUrlCredentials(text) {
   }
   return out;
 }
-const KEY_VALUE_TOKEN = /(?<![A-Za-z0-9_.-])([A-Za-z0-9_.-]+)(["']?\s*(?:=|:(?!\/\/))\s*)("[^"\r\n]*"|'[^'\r\n]*'|[^\s,;}"'&#]+)/g;
+const KEY_VALUE_TOKEN = /(?<![A-Za-z0-9_.-])([A-Za-z0-9_.-]+)(["']?\s*(?:=|:(?!\/\/))\s*)("[^"\r\n]*"?|'[^'\r\n]*'?|[^\s,;}"'&#]+)/g;
 const SECRET_KEY_RE = /(?:token|secret|password|passwd|api[_-]?key|apikey|auth(?:orization)?|credential|cookie|private[_-]?key|signature|jwt)|(?:^|[.-])(?:key|sig|code)$/i;
 
 function redactKeyValueSecrets(text) {

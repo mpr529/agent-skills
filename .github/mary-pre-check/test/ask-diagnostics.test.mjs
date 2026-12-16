@@ -139,6 +139,20 @@ describe("ask-mary CLI diagnostics", () => {
     assert.equal(detail.includes("stderr=err"), true);
   });
 
+  it("redacts an unterminated quoted multi-word password value straddling the 2048-character cut", () => {
+    const prefix = "err " + " ".repeat(2010);
+    const straddling = '"password":"alphaSecret bravoSecret charlieSecret deltaSecret"';
+    const stderr = `${prefix}${straddling}`;
+    assert.ok(prefix.length < 2048);
+    assert.ok(stderr.length > 2048);
+    const detail = sanitizeCliDetail({ call: "session create", exitCode: 1, stderr });
+    assert.equal(detail.includes("alphaSecret"), false);
+    assert.equal(detail.includes("bravoSecret"), false);
+    assert.equal(detail.includes("charlieSecret"), false);
+    assert.equal(detail.includes("deltaSecret"), false);
+    assert.equal(detail.includes("[REDACTED]"), true);
+  });
+
   it("redacts secrets inside the first 2 KB even when stderr exceeds 2 KB", () => {
     const fakeKey = "cur_fake_9a8b7c6d5e4f3a2b1c0d";
     const fakeSig = "fakeSigValue123456";

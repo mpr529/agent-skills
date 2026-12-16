@@ -319,6 +319,86 @@ describe("fail closed", () => {
     assert.equal(result.callMary, true);
   });
 
+  it("does not count a worker run whose ask was cancelled while still queued even with started_at earlier than completed_at", async () => {
+    const runs = Array.from({ length: 6 }, (_, index) => workerRun(index + 1, 7));
+    const result = await decide("pull_request_target", { pull_request: pull() }, {}, github({
+      async listWorkflowRuns() {
+        return { complete: true, runs };
+      },
+      async listJobs() {
+        return {
+          complete: true,
+          jobs: [{
+            name: "ask",
+            status: "completed",
+            conclusion: "cancelled",
+            started_at: "2026-12-12T00:00:00Z",
+            completed_at: "2026-12-12T00:05:00Z",
+            runner_id: null,
+            runner_name: null,
+            steps: [],
+          }],
+        };
+      },
+    }));
+    assert.equal(result.reason, "ready");
+    assert.equal(result.callMary, true);
+  });
+
+  it("counts a cancelled empty-steps ask job when runner_id or runner_name is set", async () => {
+    const runs = Array.from({ length: 6 }, (_, index) => workerRun(index + 1, 7));
+    for (const runnerFields of [
+      { runner_id: 42, runner_name: null },
+      { runner_id: null, runner_name: "GitHub Actions 1" },
+    ]) {
+      const result = await decide("pull_request_target", { pull_request: pull() }, {}, github({
+        async listWorkflowRuns() {
+          return { complete: true, runs };
+        },
+        async listJobs() {
+          return {
+            complete: true,
+            jobs: [{
+              name: "ask",
+              status: "completed",
+              conclusion: "cancelled",
+              started_at: "2026-12-12T00:00:00Z",
+              completed_at: "2026-12-12T00:05:00Z",
+              ...runnerFields,
+              steps: [],
+            }],
+          };
+        },
+      }));
+      assert.equal(result.reason, "cap_reached");
+      assert.equal(result.callMary, false);
+    }
+  });
+
+  it("counts a cancelled empty-steps ask job when runner fields are missing (undefined)", async () => {
+    const runs = Array.from({ length: 6 }, (_, index) => workerRun(index + 1, 7));
+    const result = await decide("pull_request_target", { pull_request: pull() }, {}, github({
+      async listWorkflowRuns() {
+        return { complete: true, runs };
+      },
+      async listJobs() {
+        return {
+          complete: true,
+          jobs: [{
+            name: "ask",
+            status: "completed",
+            conclusion: "cancelled",
+            started_at: "2026-12-12T00:00:00Z",
+            completed_at: "2026-12-12T00:05:00Z",
+            steps: [],
+          }],
+        };
+      },
+    }));
+    assert.equal(result.reason, "cap_reached");
+    assert.equal(result.callMary, false);
+  });
+
   it("counts a cancelled ask job that already started at Mary", async () => {
     const runs = Array.from({ length: 6 }, (_, index) => workerRun(index + 1, 7));
     const result = await decide("pull_request_target", { pull_request: pull() }, {}, github({
