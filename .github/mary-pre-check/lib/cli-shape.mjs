@@ -5,14 +5,22 @@ function errorOf(value) {
   return error;
 }
 
-export function classifyCliError(stdout, exitCode) {
-  let parsed = null;
+function parseJson(stdout) {
   try {
-    parsed = JSON.parse(String(stdout ?? ""));
+    return JSON.parse(String(stdout ?? ""));
   } catch {
-    parsed = null;
+    return null;
   }
-  const error = errorOf(parsed);
+}
+
+export function readCliErrorCode(stdout) {
+  const error = errorOf(parseJson(stdout));
+  const code = error?.code;
+  return typeof code === "string" ? code : "";
+}
+
+export function classifyCliError(stdout, exitCode) {
+  const error = errorOf(parseJson(stdout));
   const message = String(error?.message ?? "");
   const code = String(error?.code ?? "");
   if (code === "rate_limited" || /\(429\)/.test(message)) return "http_429";

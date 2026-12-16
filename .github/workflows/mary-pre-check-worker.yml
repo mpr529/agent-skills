@@ -169,6 +169,10 @@ jobs:
     timeout-minutes: 30
     needs: [verify, install]
     if: needs.verify.outputs.call_mary == 'true' && github.event_name == 'workflow_dispatch' && github.actor == 'github-actions[bot]' && github.ref == 'refs/heads/master'
+    concurrency:
+      group: mary-ask
+      cancel-in-progress: false
+      queue: max
     environment: mary-pre-check
     permissions:
       contents: read

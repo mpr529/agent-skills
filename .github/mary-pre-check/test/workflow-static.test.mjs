@@ -129,6 +129,7 @@ describe("static workflow checks", () => {
     }
     const ask = job(worker, "ask");
     assert.match(ask, /runs-on: ubuntu-24\.04/);
+    assert.match(ask, /concurrency:\n\s+group: mary-ask\n\s+cancel-in-progress: false\n\s+queue: max\n/);
     assert.match(ask, /environment: mary-pre-check/);
     assert.match(ask, /pull-requests: read/);
     assert.equal(ask.includes("id-token:"), false);

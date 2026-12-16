@@ -38,7 +38,7 @@ request, so its jobs appear only in the Actions tab.
 | `mary-pre-check.yml` | `Mary Infosec Review` | `small-al2023` | Runs `collect.mjs`. When Mary should be called, `dispatch-worker.mjs` dispatches the worker at `master`, waits for it, checks that the run is the trusted worker (path, `workflow_dispatch`, branch `master`, actor `github-actions[bot]`), and downloads its verdict. `report.mjs` writes the job summary and exits 0 (green) or 1 (red). On `push` it re-uploads the verdict for the release guard. Permissions: `contents: read`, `pull-requests: read`, `checks: read`, `actions: write`. No secrets. |
 | `mary-pre-check-worker.yml` | `verify` | `small-al2023` | Runs only when the actor is `github-actions[bot]` and the ref is `master`. Checks that the dispatching run is an in-progress run of `mary-pre-check.yml` for the same head SHA, then re-runs every collect check from the API, without the debounce, and refuses inputs that do not match. No secrets. |
 | `mary-pre-check-worker.yml` | `install` | `small-al2023` | Downloads packages from Artifactory, checks each tarball's sha512 against the lockfile, then `pnpm fetch` and an offline `--ignore-scripts` install. Uploads the verified tarballs and the installed tree. No Cursor key. |
-| `mary-pre-check-worker.yml` | `ask` | `ubuntu-24.04` | Re-checks the tarballs against the lockfile from this job's checkout, extracts the tree under the runner temp directory, binds it with the trusted script, then calls Mary. No pnpm. The Cursor key is on the Ask step only. |
+| `mary-pre-check-worker.yml` | `ask` | `ubuntu-24.04` | Re-checks the tarballs against the lockfile from this job's checkout, extracts the tree under the runner temp directory, binds it with the trusted script, then calls Mary. Uses a repo-wide concurrency group (`mary-ask`, `cancel-in-progress: false`, `queue: max`) so up to 100 `ask` jobs can wait in line and run one at a time across the repository; if queue wait plus execution exceeds the review job's 80-minute dispatcher timeout, the dispatcher cancels the worker and fails closed. No pnpm. The Cursor key is on the Ask step only. |
 
 The review job, `verify`, and `install` use Workiva's self-hosted
 `small-al2023` runner. `install` needs Vault through `gha-setup-credentials` so
@@ -187,6 +187,14 @@ The reply is `data.result` on the last `turn.completed` event. Any other
 shape fails closed. There is no per-session cancel command. The deployment-wide
 cancel would stop every active session, so the `always()` step records that
 and does not call it.
+
+When a CLI call fails, `ask-mary.mjs` prints a single sanitized `detail:` line
+after the reason code on stdout: which call failed (`session create` vs
+`session get poll`), the exit code, any `error.code`, and the first non-empty
+stderr line. Token-like strings (long base64/hex runs, `Bearer` values,
+`key=value` secrets, and any value matching `CURSOR_API_KEY`) are redacted and
+the line is capped at 300 characters. `MARY_STATUS_FILE`, reason codes, and the
+verdict contract are unchanged.
 
 The call is `--slug mary_infosec --team 11975558 --wait --json`. The message
 is exactly:
