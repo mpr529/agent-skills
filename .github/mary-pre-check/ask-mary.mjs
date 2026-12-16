@@ -11,8 +11,10 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const usedNonces = new Set();
 const MAX_DETAIL_LENGTH = 300;
 const ANSI_ESCAPE = /\x1b\[[0-9;]*[A-Za-z]/g;
+const URL_CREDENTIALS = /(\b[a-z][a-z0-9+.-]*:\/\/)([^/\s@:]+:[^/\s@]+)@/gi;
+const BARE_URL_CREDENTIALS = /(^|[\s"'(=])([^/\s@:'"]+:[^/\s@'"]+)@(?=[A-Za-z0-9.-]+)/g;
 const BEARER_OR_BASIC = /\b(Bearer|Basic)\s+[^\s"',;]+/gi;
-const KEY_VALUE_SECRET = /(?:\b[A-Za-z0-9_.-]*(?:token|secret|password|passwd|api[_-]?key|apikey|auth(?:orization)?|credential|cookie|private[_-]?key)[A-Za-z0-9_.-]*|\bkey)["']?\s*([=:])\s*(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s,;}"']+)/gi;
+const KEY_VALUE_SECRET = /(?:\b[A-Za-z0-9_.-]*(?:token|secret|password|passwd|api[_-]?key|apikey|auth(?:orization)?|credential|cookie|private[_-]?key|signature|jwt)[A-Za-z0-9_.-]*|\b(?:key|sig|code))["']?\s*([=:])\s*(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s,;}"'&#]+)/gi;
 const JWT_TOKEN = /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g;
 const PREFIXED_TOKEN = /\b(?:ghp|gho|ghu|ghs|ghr|github_pat|xox[abp]|sk|pk|rk|cur|AKIA|ASIA|AKCp)[_-]?[A-Za-z0-9_-]{16,}\b/g;
 const LONG_TOKEN_CANDIDATE = /(?<![A-Za-z0-9+/=_-])[A-Za-z0-9+/_-]{24,}={0,2}(?![A-Za-z0-9+/=_-])/g;
@@ -25,24 +27,53 @@ function firstNonEmptyLine(text) {
   return "";
 }
 
+function isTokenFragment(value) {
+  if (value.length < 8) return false;
+  const hasDigit = /[0-9]/.test(value);
+  const hasUpper = /[A-Z]/.test(value);
+  const hasLower = /[a-z]/.test(value);
+  return hasDigit || (hasUpper && hasLower);
+}
+
+function secretFragments(secret) {
+  const out = new Set();
+  if (typeof secret !== "string" || secret.length === 0) return [];
+  out.add(secret);
+  if (secret.length >= 12) {
+    const half = Math.min(12, Math.floor(secret.length / 2));
+    for (const len of [half, 8]) {
+      if (len >= 8 && len < secret.length) {
+        const prefix = secret.slice(0, len);
+        const suffix = secret.slice(-len);
+        if (isTokenFragment(prefix)) out.add(prefix);
+        if (isTokenFragment(suffix)) out.add(suffix);
+      }
+    }
+    for (const part of secret.split(/[_.:-]+/)) {
+      if (isTokenFragment(part)) out.add(part);
+    }
+  }
+  return [...out].sort((a, b) => b.length - a.length);
+}
+
 function redactLongToken(match) {
-  if (match.startsWith("/")) return match;
-  if (/^[0-9a-fA-F]{24,}$/.test(match)) return "[REDACTED]";
-  if (match.includes("/")) {
-    const hasUpper = /[A-Z]/.test(match);
-    const hasLower = /[a-z]/.test(match);
-    const hasDigit = /[0-9]/.test(match);
-    const hasBase64Punct = /[+=]/.test(match);
+  const body = match.startsWith("/") ? match.slice(1) : match;
+  if (/^[0-9a-fA-F]{24,}$/.test(body)) return "[REDACTED]";
+  if (body.includes("/")) {
+    const hasUpper = /[A-Z]/.test(body);
+    const hasLower = /[a-z]/.test(body);
+    const hasDigit = /[0-9]/.test(body);
+    const hasBase64Punct = /[+=]/.test(body);
     if ((hasUpper && hasLower && hasDigit) || (hasBase64Punct && (hasUpper || hasDigit))) {
       return "[REDACTED]";
     }
     return match;
   }
-  const hasLetter = /[A-Za-z]/.test(match);
-  const hasDigit = /[0-9]/.test(match);
-  const hasUpper = /[A-Z]/.test(match);
-  const hasLower = /[a-z]/.test(match);
-  if ((hasLetter && hasDigit) || (hasUpper && hasLower && match.length >= 28) || match.endsWith("=")) {
+  const hasLetter = /[A-Za-z]/.test(body);
+  const hasDigit = /[0-9]/.test(body);
+  const hasUpper = /[A-Z]/.test(body);
+  const hasLower = /[a-z]/.test(body);
+  if ((hasLetter && hasDigit) || (hasUpper && hasLower && body.length >= 28) || body.endsWith("=")) {
     return "[REDACTED]";
   }
   return match;
@@ -55,8 +86,12 @@ function sanitizeText(value, secrets) {
     .replace(/\s+/g, " ")
     .trim();
   for (const secret of secrets) {
-    if (secret) out = out.replaceAll(secret, "[REDACTED]");
+    for (const fragment of secretFragments(secret)) {
+      out = out.replaceAll(fragment, "[REDACTED]");
+    }
   }
+  out = out.replace(URL_CREDENTIALS, "$1[REDACTED]@");
+  out = out.replace(BARE_URL_CREDENTIALS, "$1[REDACTED]@");
   out = out.replace(BEARER_OR_BASIC, "$1 [REDACTED]");
   out = out.replace(KEY_VALUE_SECRET, (match, sep) => {
     const idx = match.indexOf(sep);

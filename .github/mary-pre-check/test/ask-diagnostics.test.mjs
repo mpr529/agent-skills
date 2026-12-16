@@ -48,6 +48,49 @@ describe("ask-mary CLI diagnostics", () => {
     }
   });
 
+  it("redacts sig=, X-Amz-Signature=, code=, URL user:pass@, slash-led tokens, and short CURSOR_API_KEY fragments", () => {
+    const fakeEnvKey = "cur_fake_9a8b7c6d5e4f3a2b1c0d";
+    const keyPrefix = fakeEnvKey.slice(0, 12);
+    const keySuffix = fakeEnvKey.slice(-8);
+    const slashBase64 = "/AbCdEf0123456789GhIjKlMnOpQrStUvWxYz==";
+    const slashHex = "/a1b2c3d4e5f60718293a4b5c6d7e8f90";
+    const prev = process.env.CURSOR_API_KEY;
+    process.env.CURSOR_API_KEY = fakeEnvKey;
+    try {
+      const queryDetail = sanitizeCliDetail({
+        call: "session create",
+        exitCode: 1,
+        stderr: "GET https://alice:fakePass99@example.invalid/dl?sig=fakeSig123&X-Amz-Signature=fakeAmz456&code=fakeCode789&ok=1",
+      });
+      assert.equal(queryDetail.includes("alice:fakePass99"), false);
+      assert.equal(queryDetail.includes("fakeSig123"), false);
+      assert.equal(queryDetail.includes("fakeAmz456"), false);
+      assert.equal(queryDetail.includes("fakeCode789"), false);
+      assert.equal(queryDetail.includes("https://[REDACTED]@example.invalid/dl?sig=[REDACTED]&X-Amz-Signature=[REDACTED]&code=[REDACTED]&ok=1"), true);
+
+      const slashDetail = sanitizeCliDetail({
+        call: "session get poll",
+        exitCode: 1,
+        stderr: `tokens ${slashBase64} ${slashHex} path /tmp/mary-tree/node_modules/index.js`,
+      });
+      assert.equal(slashDetail.includes(slashBase64), false);
+      assert.equal(slashDetail.includes(slashHex), false);
+      assert.equal(slashDetail.includes("/tmp/mary-tree/node_modules/index.js"), true);
+
+      const fragDetail = sanitizeCliDetail({
+        call: "session create",
+        exitCode: 1,
+        stderr: `invalid key ${keyPrefix}... tail ${keySuffix} ordinary words stay intact`,
+      });
+      assert.equal(fragDetail.includes(keyPrefix), false);
+      assert.equal(fragDetail.includes(keySuffix), false);
+      assert.equal(fragDetail.includes("ordinary words stay intact"), true);
+    } finally {
+      if (prev === undefined) delete process.env.CURSOR_API_KEY;
+      else process.env.CURSOR_API_KEY = prev;
+    }
+  });
+
   it("caps the detail line at 300 characters and neutralizes workflow commands", () => {
     const longStderr = `::error:: ${"word ".repeat(120)}`;
     const detail = sanitizeCliDetail({
