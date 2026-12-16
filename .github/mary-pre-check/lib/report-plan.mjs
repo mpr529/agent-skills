@@ -4,6 +4,8 @@ import { capSummary, escapeAnnotation, presentField, presentReason, presentTitle
 
 const JOB_DETAILS_RE = new RegExp(`^https://github\\.com/${REPO}/actions/runs/([0-9]+)/job/[0-9]+$`);
 
+export const DEFERRED_GATE_SUMMARY = "Deferred: changes Mary's own gate, needs code-owner review";
+
 export function determination(verdict) {
   if (!verdict || verdict.withheld !== false) return { determined: false, maxSeverity: "" };
   if (!DETERMINATION_REASONS.has(verdict.reason)) return { determined: false, maxSeverity: "" };
@@ -18,15 +20,28 @@ export function planReview({ mode, reason, determined = false, maxSeverity = "",
   if (mode !== "enforce") effective = "unknown_mode";
   else if (spoof) effective = "spoofed_check";
   else if (determined && effective === "pass" && !GREEN_SEVERITIES.has(maxSeverity)) effective = "severity_moderate";
+  const neutral = mode === "enforce" && !spoof && effective === "gate_files";
   const green = mode === "enforce" && !spoof && determined && effective === "pass" && GREEN_SEVERITIES.has(maxSeverity);
   const safeReason = escapeAnnotation(effective, 64);
   let title;
-  if (green) title = maxSeverity === "none" ? "Green: no findings" : `Green: max severity ${maxSeverity}`;
-  else if (effective === "draft") title = "Red: Draft: not reviewed";
-  else title = `Red (${safeReason})`;
+  let conclusion = "failure";
+  let exitCode = 1;
+  if (neutral) {
+    title = DEFERRED_GATE_SUMMARY;
+    conclusion = "neutral";
+    exitCode = 0;
+  } else if (green) {
+    title = maxSeverity === "none" ? "Green: no findings" : `Green: max severity ${maxSeverity}`;
+    conclusion = "success";
+    exitCode = 0;
+  } else if (effective === "draft") {
+    title = "Red: Draft: not reviewed";
+  } else {
+    title = `Red (${safeReason})`;
+  }
   return {
-    conclusion: green ? "success" : "failure",
-    exitCode: green ? 0 : 1,
+    conclusion,
+    exitCode,
     green,
     determined: determined === true && effective !== "unknown_mode" && effective !== "spoofed_check",
     maxSeverity: determined ? maxSeverity : "",
@@ -53,6 +68,7 @@ export function summaryText({
   pushAlert = "",
   collectNotes = [],
 }) {
+  if (plan?.conclusion === "neutral") return DEFERRED_GATE_SUMMARY;
   const lines = [
     plan.title,
     `${CHECK_NAME}: ${plan.green ? "green" : "red"}`,
@@ -90,6 +106,26 @@ export function checkRunWorkflowRunId(check) {
   if (check?.app?.slug !== "github-actions") return null;
   const match = JOB_DETAILS_RE.exec(String(check.details_url ?? ""));
   return match ? match[1] : null;
+}
+
+export function reviewJobDetailsUrl(jobs, runId) {
+  const run = String(runId ?? "");
+  if (!/^[0-9]+$/.test(run)) return "";
+  for (const job of jobs ?? []) {
+    const url = String(job?.html_url ?? "");
+    const match = JOB_DETAILS_RE.exec(url);
+    if (match && match[1] === run) return url;
+  }
+  for (const job of jobs ?? []) {
+    const id = job?.id;
+    const numeric = typeof id === "number" && Number.isInteger(id) && id > 0
+      ? String(id)
+      : (typeof id === "string" && /^[1-9][0-9]*$/.test(id) ? id : "");
+    if (!numeric) continue;
+    const url = `https://github.com/${REPO}/actions/runs/${run}/job/${numeric}`;
+    if (JOB_DETAILS_RE.test(url)) return url;
+  }
+  return "";
 }
 
 export function isTrustedReviewRun(run) {

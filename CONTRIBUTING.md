@@ -30,7 +30,7 @@ Do not open a PR for skills that are experimental, unproven, team-specific, dupl
    - Where it applies and where it does not
    - Who owns it
    - Eval results for the change
-8. Verify CI checks are green, then merge your PR (or request an optional human review first). If your PR touches a sensitive path, get approval from `@Workiva/ai-enablement` before merging (see [Sensitive Paths](#sensitive-paths)).
+8. Verify CI checks are green, then merge your PR. A path with a `CODEOWNERS` entry needs that owner's review once required code-owner review on `master` is enabled. A file with no owner can still be self-merged. See [Sensitive Paths](#sensitive-paths) and [Mary Infosec Review](#mary-infosec-review).
 
 The standard is simple: if we would not confidently recommend the skill to most engineers, it does not belong here.
 
@@ -55,11 +55,11 @@ If the plugin your skill belongs to declares a `version:` in [`marketplace.yaml`
 
 ## CI Checks to Have Green Before Merging
 
-As of Dec 12, 2026, branch protection on `master` has **no required status checks** and **no required reviews** (inferred from current PR behavior; not confirmed by a repository admin). GitHub will not block a merge if repository checks are failing, so ensuring CI is clean before merging is a contributor responsibility. This section will change if an admin adds rulesets (for example, required code-owner review on sensitive paths or making `scan` a required check).
+`merge-gate` is the required status check once an admin sets the `REQUIRED_CHECKS` repository variable. `Mary Infosec Review` is not itself a required status check. `merge-gate` accepts `success` and `neutral` for `Mary Infosec Review`. A missing check, or `failure`, `cancelled`, `timed_out`, `action_required`, or `skipped`, blocks the merge. The check passes only when Mary returns OK and nothing is above Low (`none`, `info`, or `low`). It fails on any Moderate, High, or Critical finding, on a header verdict of NOT OK, and on any Mary error, timeout, or cap exhaustion. The repository cap is 60 Mary calls per UTC day, and the per-PR cap is 6 Mary calls per pull request per UTC day.
 
-The only check enforced at the organization level is `semgrep` (an org required workflow; inferred, not confirmed by a repository admin), which must pass.
+The organization also requires `semgrep`.
 
-In addition to `semgrep`, make sure each of the following recommended checks is green before merging (none of these are technically required by branch protection):
+In addition to `semgrep` and `merge-gate`, make sure each of the following checks is green before merging:
 
 - `Validate Agent Skills / Validate Skills` — validates all `SKILL.md` files against the Agent Skills Specification
 - `tests` — runs the repository test suites
@@ -77,26 +77,41 @@ Changes to paths in the sensitive block in [`.github/CODEOWNERS`](.github/CODEOW
 - `marketplace.yaml`
 - `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `patches/`, `.npmrc`
 - `aviary.yaml`, `Makefile`, and root `/AGENTS.md` (not `skills/**/AGENTS.md`)
+- Gate files outside that block: `/CODEOWNERS`, `/docs/CODEOWNERS`, and `.npmrc`, `.pnpmfile.cjs`, lockfiles, `pubspec.yaml`, and `pubspec.lock` in any directory
 
-This applies regardless of who authored the change, including AI agents. As of Dec 12, 2026, no GitHub ruleset appears to enforce this yet (inferred, not confirmed by a repository admin), so obtaining `@Workiva/ai-enablement` approval on these paths is a contributor obligation.
+This applies regardless of who authored the change, including AI agents. After required code-owner review on `master` is enabled, that approval is enforced for every current `CODEOWNERS` line, including skill owners. A file with no owner can still be self-merged.
 
 ## Merging Your Own PR
 
 This repository is out of audit scope (`in-audit-scope=false`, exemption reason `"Internal Dev Tooling"`), and Rosie's merge requirements are disabled for this repository (inferred, not confirmed by a repository admin).
 
-For changes outside the [Sensitive Paths](#sensitive-paths) block, contributors (both humans and AI agents) may merge their own PR once:
+For a file with no owner in [`.github/CODEOWNERS`](.github/CODEOWNERS), contributors (both humans and AI agents) may merge their own PR once:
 
 - Required evals are committed and results are shown in the PR (for skill changes)
-- `semgrep` and the recommended repository CI checks above are green
+- `semgrep`, `merge-gate`, and the repository CI checks above are green
 - Any security gate findings have been resolved or reviewed
 
-No human reviewer approval is required outside the sensitive paths block.
+A file that has an owner needs that owner's review once required code-owner review on `master` is enabled. That includes skill owners, not only the sensitive-path block.
 
 ## Optional Human Review
 
-Outside the sensitive paths block, human review is optional and encouraged whenever you want a second pair of eyes—for example, on a new skill or a broad workflow change.
+On a path with no `CODEOWNERS` entry, human review is optional and encouraged whenever you want a second pair of eyes—for example, on a new skill or a broad workflow change.
 
-For skill and domain paths outside the sensitive block, [`.github/CODEOWNERS`](.github/CODEOWNERS) is advisory—owners listed there are good people to tag when you want feedback.
+On a path that has an owner, that review is required code-owner review on `master` after the admin enables it. Tagging the owner is how that review starts.
+
+## Mary Infosec Review
+
+Mary blocks a merge when the posted `Mary Infosec Review` check fails. The check passes only when Mary returns OK and the highest severity is `none`, `info`, or `low`. It fails on any Moderate, High, or Critical finding, on a header verdict of NOT OK, and on any Mary error, timeout, or cap exhaustion. The repository cap is 60 Mary calls per UTC day, and the per-PR cap is 6 Mary calls per pull request per UTC day.
+
+A pull request that changes Mary's own gate does not call Mary. The check concludes neutral with the summary `Deferred: changes Mary's own gate, needs code-owner review`. The workflow checks out `github.sha` on `pull_request_target`, which is the base branch (`master`), so the pull request's copy of the gate-file list or the workflow is not what runs. Pushes to `master` that touch gate files, and pull requests whose only gate-file changes are honored `CODEOWNERS` paths, still call Mary. No label, comment, file, or workflow input may skip Mary.
+
+`Mary Infosec Review` is not itself a required status check. `merge-gate` is. `merge-gate` accepts `success` and `neutral` for `Mary Infosec Review`. A missing check, or `failure`, `cancelled`, `timed_out`, `action_required`, or `skipped`, blocks. `merge-gate` must ignore a same-named check that is not from `.github/workflows/mary-pre-check.yml` on `pull_request_target` or `push`. `MARY_PRE_CHECK_MODE` stays `shadow`. Rulesets and `REQUIRED_CHECKS` are repository settings, not files in this repository. An admin sets them once, after PTAI-1939's `merge-gate` exists:
+
+1. Set the repository variable `REQUIRED_CHECKS` in that ticket's format so `Mary Infosec Review` is required and the accepted conclusions are `success` and `neutral`.
+2. Add a ruleset on `master` that requires a pull request and requires review from Code Owners, with an empty bypass list. That is required code-owner review on `master`. After that setting is on, every current `.github/CODEOWNERS` line is required, including skill owners. A file with no owner can still be self-merged.
+3. Add a second ruleset on `master` that requires the `merge-gate` status check. The merge-gate ruleset's only bypass actor is the repository Admin role, bypass mode `pull_request` (For pull requests only), not `exempt`. `exempt` does not write GitHub's bypass audit entry. For pull requests only, GitHub says the actor must open a pull request, "creating a clear trail of their changes in the pull request and audit log" ([source](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/creating-rulesets-for-a-repository)). GitHub records each use on the pull request timeline and in the audit log. This bypass is for when Mary errors, times out, or the cap is exhausted. It does not skip code-owner review.
+
+See [`.github/mary-pre-check/README.md`](.github/mary-pre-check/README.md) for the gate's workflow, caps, and fail-closed table.
 
 ## Security Gates
 
@@ -119,7 +134,7 @@ Owners are expected to:
 - Periodically validate that the skill still works well
 - Deprecate or remove the skill when it no longer meets the bar
 
-Anyone can propose and merge improvements to skills once evals and CI are clean; tagging the skill owner for an optional review is encouraged.
+Anyone can propose improvements to skills. Merging a path that has an owner needs that owner's review once required code-owner review on `master` is enabled. A file with no owner can still be self-merged once evals and CI are clean.
 
 If a skill no longer has an active owner, it should be flagged and may be deprecated or removed.
 

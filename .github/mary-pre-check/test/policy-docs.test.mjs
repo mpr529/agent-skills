@@ -1,0 +1,34 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { describe, it } from "node:test";
+
+const root = path.resolve(import.meta.dirname, "../../..");
+const FILES = ["README.md", "CONTRIBUTING.md", ".github/mary-pre-check/README.md"];
+const DEFERRED = "Deferred: changes Mary's own gate, needs code-owner review";
+
+function text(file) {
+  return fs.readFileSync(path.join(root, file), "utf8");
+}
+
+describe("policy docs", () => {
+  for (const file of FILES) {
+    it(`${file} describes the blocking rule, the gate-file path, and the bypass`, () => {
+      const body = text(file);
+      assert.equal(body.includes(DEFERRED), true, file);
+      assert.match(body, /60 Mary calls per UTC day/, file);
+      assert.match(body, /6 Mary calls per pull request per UTC day/, file);
+      assert.match(body, /`merge-gate` accepts `success` and `neutral` for `Mary Infosec Review`/, file);
+      assert.match(body, /required code-owner review on `master`/, file);
+      assert.match(body, /repository Admin role/, file);
+      assert.match(body, /bypass mode `pull_request`/, file);
+      assert.match(body, /merge-gate ruleset/, file);
+      assert.match(body, /pull request timeline/, file);
+      assert.match(body, /audit log/, file);
+      assert.equal(/never neutral/i.test(body), false, file);
+      assert.equal(body.includes("Dustin has not confirmed"), false, file);
+      assert.equal(/CODEOWNERS` is advisory/.test(body), false, file);
+      assert.equal(/no GitHub ruleset appears to enforce/.test(body), false, file);
+    });
+  }
+});

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
+import { CHECK_NAME } from "../lib/config.mjs";
 import { evaluateCollect } from "../collect.mjs";
 import { githubFetch } from "../lib/github.mjs";
 import { BASE, HEAD, REPO } from "./helpers.mjs";
@@ -40,6 +41,45 @@ describe("githubFetch listJobs", () => {
   it("is incomplete when total_count is missing", async () => {
     const result = await client({ jobs: [{ name: "ask" }] }).listJobs(1);
     assert.equal(result.complete, false);
+  });
+});
+
+describe("githubFetch createCheckRun", () => {
+  it("posts the fixed check name to /check-runs", async () => {
+    let seen;
+    const fetchImpl = async (url, options) => {
+      seen = { url, options };
+      return new Response(JSON.stringify({ id: 1 }), { status: 201 });
+    };
+    await githubFetch({ token: "test-token", repo: REPO, fetchImpl }).createCheckRun({
+      sha: HEAD,
+      conclusion: "neutral",
+      detailsUrl: "https://github.com/Workiva/agent-skills/actions/runs/9/job/8",
+      output: { title: "Deferred: changes Mary's own gate, needs code-owner review", summary: "Deferred: changes Mary's own gate, needs code-owner review" },
+    });
+    assert.equal(seen.url, `https://api.github.com/repos/${REPO}/check-runs`);
+    assert.equal(seen.options.method, "POST");
+    const body = JSON.parse(seen.options.body);
+    assert.equal(body.name, CHECK_NAME);
+    assert.equal(body.head_sha, HEAD);
+    assert.equal(body.status, "completed");
+    assert.equal(body.conclusion, "neutral");
+    assert.equal(body.details_url, "https://github.com/Workiva/agent-skills/actions/runs/9/job/8");
+    assert.equal(body.output.summary, "Deferred: changes Mary's own gate, needs code-owner review");
+    assert.equal(Object.keys(body).includes("actions"), false);
+  });
+
+  it("throws when GitHub rejects the check run", async () => {
+    const fetchImpl = async () => new Response("no", { status: 403 });
+    await assert.rejects(
+      () => githubFetch({ token: "test-token", repo: REPO, fetchImpl }).createCheckRun({
+        sha: HEAD,
+        conclusion: "failure",
+        detailsUrl: "https://github.com/Workiva/agent-skills/actions/runs/9/job/8",
+        output: { title: "Red", summary: "Red" },
+      }),
+      /github 403/,
+    );
   });
 });
 

@@ -92,16 +92,18 @@ describe("static workflow checks", () => {
     assert.match(tests, /^name: Gate script tests$/m);
   });
 
-  it("the entry workflow is one job named Mary Infosec Review with no secrets or installs", () => {
+  it("the entry workflow is one job named Mary review runner with no secrets or installs", () => {
     assert.match(entry, /^name: Mary Infosec Review$/m);
     assert.deepEqual(jobNames(entry), ["review"]);
     const review = job(entry, "review");
-    assert.match(review, /\n {4}name: Mary Infosec Review\n/);
-    assert.match(review, /permissions:\n\s+contents: read\n\s+pull-requests: read\n\s+checks: read\n\s+actions: write\n/);
+    assert.match(review, /\n {4}name: Mary review runner\n/);
+    assert.equal(/\n {4}name: Mary Infosec Review\n/.test(review), false);
+    assert.match(review, /permissions:\n\s+contents: read\n\s+pull-requests: read\n\s+checks: write\n\s+actions: write\n/);
     assert.match(review, /runs-on: small-al2023/);
-    for (const banned of ["id-token:", "checks: write", "gha-setup-credentials", "pnpm", "setup-node", "npm install", "secrets.", "environment:"]) {
+    for (const banned of ["id-token:", "gha-setup-credentials", "pnpm", "setup-node", "npm install", "secrets.", "environment:"]) {
       assert.equal(entry.includes(banned), false, banned);
     }
+    assert.equal(worker.includes("checks: write"), false);
     const triggers = entry.slice(entry.indexOf("\non:"), entry.indexOf("\npermissions:"));
     assert.match(triggers, /pull_request_target:/);
     assert.match(triggers, /push:/);

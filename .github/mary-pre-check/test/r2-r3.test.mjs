@@ -155,9 +155,9 @@ describe("R3", () => {
     assert.equal(failureExit("").exitCode, 1);
   });
 
-  it("caps come from config and default to 6 and 30", () => {
+  it("caps come from config and default to 6 and 60", () => {
     assert.equal(MAX_CALLS_PER_PR_PER_UTC_DAY, 6);
-    assert.equal(MAX_CALLS_PER_REPO_PER_UTC_DAY, 30);
+    assert.equal(MAX_CALLS_PER_REPO_PER_UTC_DAY, 60);
   });
 
   it("the integrity manifest changes when the lockfile changes", () => {

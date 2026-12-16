@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { evaluateCollect } from "../collect.mjs";
+import { isGateFile } from "../lib/gate-files.mjs";
 import { planReview } from "../lib/report-plan.mjs";
 import { scanChannels } from "../tripwire.mjs";
 import { BASE, HEAD, REPO, tempDir } from "./helpers.mjs";
@@ -269,15 +270,25 @@ describe("fail closed", () => {
     assert.equal(result.callMary, true);
   });
 
-  it("push worker runs count only toward the repository cap", async () => {
-    const runs = Array.from({ length: 30 }, (_, index) => workerRun(index + 1, "none"));
-    const result = await decide("pull_request_target", { pull_request: pull() }, {}, github({
+  it("60 called repository runs yield cap_reached, and 59 do not", async () => {
+    const atCap = Array.from({ length: 60 }, (_, index) => workerRun(index + 1, "none"));
+    const reached = await decide("pull_request_target", { pull_request: pull() }, {}, github({
       async listWorkflowRuns() {
-        return { complete: true, runs };
+        return { complete: true, runs: atCap };
       },
       listJobs: asked,
     }));
-    assert.equal(result.reason, "cap_reached");
+    assert.equal(reached.reason, "cap_reached");
+    assert.equal(reached.callMary, false);
+    const under = Array.from({ length: 59 }, (_, index) => workerRun(index + 1, "none"));
+    const open = await decide("pull_request_target", { pull_request: pull() }, {}, github({
+      async listWorkflowRuns() {
+        return { complete: true, runs: under };
+      },
+      listJobs: asked,
+    }));
+    assert.equal(open.reason, "ready");
+    assert.equal(open.callMary, true);
   });
 
   it("does not count a worker run whose ask was skipped", async () => {
@@ -350,15 +361,76 @@ describe("fail closed", () => {
     assert.equal(result.reason, "missing_scripts");
   });
 
-  it("the review is never neutral: a shadow or unknown review mode is red", () => {
+  it("an unknown review mode stays failure", () => {
     for (const mode of ["shadow", "", undefined, "off"]) {
       const plan = planReview({ mode, reason: "pass", determined: true, maxSeverity: "none" });
       assert.equal(plan.conclusion, "failure", String(mode));
       assert.equal(plan.exitCode, 1);
       assert.equal(plan.reason, "unknown_mode");
+      const gate = planReview({ mode, reason: "gate_files" });
+      assert.equal(gate.conclusion, "failure", String(mode));
+      assert.equal(gate.exitCode, 1);
     }
     const green = planReview({ mode: "enforce", reason: "pass", determined: true, maxSeverity: "none" });
     assert.equal(green.conclusion, "success");
     assert.equal(green.exitCode, 0);
+  });
+
+  it("cap_reached and worker_timeout stay exit 1", () => {
+    for (const reason of ["cap_reached", "cap_unreadable", "worker_timeout", "timeout", "severity_moderate", "severity_high", "severity_critical", "prose_stricter_than_json"]) {
+      const plan = planReview({ mode: "enforce", reason });
+      assert.equal(plan.conclusion, "failure", reason);
+      assert.equal(plan.exitCode, 1, reason);
+    }
+    const spoofed = planReview({ mode: "enforce", reason: "gate_files", spoof: true });
+    assert.equal(spoofed.conclusion, "failure");
+    assert.equal(spoofed.exitCode, 1);
+  });
+
+  it("a pull request that edits the gate list and the workflow is still gate_files", async () => {
+    const files = [
+      {
+        filename: ".github/mary-pre-check/lib/gate-files.mjs",
+        patch: [
+          "@@ -1,12 +1,1 @@",
+          "-const ANY_DEPTH_FILES = new Set([",
+          '-  ".npmrc",',
+          "-  \"pnpm-lock.yaml\",",
+          "-]);",
+          "+const ANY_DEPTH_FILES = new Set();",
+        ].join("\n"),
+        additions: 1,
+        deletions: 4,
+      },
+      {
+        filename: ".github/workflows/mary-pre-check.yml",
+        patch: [
+          "@@ -3,7 +3,7 @@",
+          "-  pull_request_target:",
+          "+  pull_request:",
+          "-          ref: ${{ github.sha }}",
+          "+          ref: ${{ github.event.pull_request.head.sha }}",
+        ].join("\n"),
+        additions: 2,
+        deletions: 2,
+      },
+    ];
+    for (const file of files) {
+      assert.equal(isGateFile(file.filename), true);
+      assert.equal(file.patch.includes("ANY_DEPTH_FILES") || file.patch.includes("pull_request:"), true);
+    }
+    assert.equal(isGateFile(".npmrc"), true);
+    assert.equal(isGateFile("skills/x/package.json"), false);
+    const result = await decide("pull_request_target", { pull_request: pull() }, {}, github({
+      async listPullFiles() {
+        return { complete: true, files };
+      },
+    }));
+    assert.equal(result.reason, "gate_files");
+    assert.equal(result.callMary, false);
+    const plan = planReview({ mode: "enforce", reason: result.reason });
+    assert.equal(plan.conclusion, "neutral");
+    assert.equal(plan.exitCode, 0);
+    assert.equal(plan.title, "Deferred: changes Mary's own gate, needs code-owner review");
   });
 });

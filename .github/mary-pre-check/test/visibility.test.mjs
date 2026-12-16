@@ -14,6 +14,7 @@ import { BASE, HEAD, REPO, tempDir } from "./helpers.mjs";
 
 const VERIFY_TARBALLS_PATH = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../verify-tarballs.mjs");
 const ZERO = "0".repeat(40);
+const DEFERRED = "Deferred: changes Mary's own gate, needs code-owner review";
 
 function pull(overrides = {}) {
   return {
@@ -68,6 +69,10 @@ function reportGithub() {
     async getWorkflowRun() {
       throw new Error("unexpected run lookup");
     },
+    async listJobs(runId) {
+      return { complete: true, jobs: [{ id: 8, html_url: `https://github.com/Workiva/agent-skills/actions/runs/${runId}/job/8` }] };
+    },
+    async createCheckRun() {},
   };
 }
 
@@ -196,7 +201,7 @@ describe("credential scan rule ids and entry reporting", () => {
   });
 });
 
-describe("post-SHA collect failures carry headSha and the review is red", () => {
+describe("post-SHA collect failures carry headSha", () => {
   const prCases = [
     {
       name: "base_not_master",
@@ -307,17 +312,24 @@ describe("post-SHA collect failures carry headSha and the review is red", () => 
   ];
 
   for (const tc of prCases) {
-    it(`PR ${tc.name} returns headSha and the review is red (${tc.expectedReason})`, async () => {
+    const tone = tc.expectedReason === "gate_files" ? "neutral" : "red";
+    it(`PR ${tc.name} returns headSha and the review is ${tone} (${tc.expectedReason})`, async () => {
       const result = await runCollect("pull_request_target", tc.payload, tc.extra ?? {}, tc.gh ?? collectGithub());
       assert.equal(result.callMary, false);
       assert.equal(result.reason, tc.expectedReason);
       assert.equal(result.headSha, HEAD);
 
       const rep = await report({ reason: result.reason, headSha: result.headSha });
-      assert.equal(rep.exitCode, 1);
-      assert.equal(rep.green, false);
-      assert.ok(rep.summary.startsWith(`Red (${tc.expectedReason})`));
-      assert.match(rep.summary, /Max severity: not determined/);
+      if (tc.expectedReason === "gate_files") {
+        assert.equal(rep.exitCode, 0);
+        assert.equal(rep.green, false);
+        assert.equal(rep.summary, DEFERRED);
+      } else {
+        assert.equal(rep.exitCode, 1);
+        assert.equal(rep.green, false);
+        assert.ok(rep.summary.startsWith(`Red (${tc.expectedReason})`));
+        assert.match(rep.summary, /Max severity: not determined/);
+      }
     });
   }
 
@@ -494,6 +506,16 @@ describe("CODEOWNERS and nested-manifest gating", () => {
     assert.equal(result.callMary, true);
     assert.equal(result.reason, "ready_gate_files");
     assert.deepEqual(result.collectNotes, []);
+    const rep = await report({
+      reason: result.reason,
+      headSha: result.headSha,
+      callMary: true,
+      gateFilesChanged: true,
+      worker: { runUrl: "https://github.com/Workiva/agent-skills/actions/runs/9002", verify: "success", install: "success", ask: "success", reason: "" },
+      verdict: { outcome: "pass", reason: "pass", status: "complete", head_sha: HEAD, max_severity: "none", findings: [], withheld: false },
+    });
+    assert.equal(rep.green, true);
+    assert.equal(rep.exitCode, 0);
   });
 
   it("CODEOWNERS plus .github/workflows/x.yml gives gate_files", async () => {
@@ -512,6 +534,9 @@ describe("CODEOWNERS and nested-manifest gating", () => {
     assert.equal(result.callMary, false);
     assert.equal(result.reason, "gate_files");
     assert.equal(result.headSha, HEAD);
+    const rep = await report({ reason: result.reason, headSha: result.headSha });
+    assert.equal(rep.exitCode, 0);
+    assert.equal(rep.summary, DEFERRED);
   });
 
   for (const nonHonored of [".GitHub/codeowners", "src/CODEOWNERS"]) {
@@ -616,6 +641,9 @@ describe("CODEOWNERS and nested-manifest gating", () => {
       assert.equal(result.callMary, false);
       assert.equal(result.reason, "gate_files");
       assert.equal(result.headSha, HEAD);
+      const rep = await report({ reason: result.reason, headSha: result.headSha });
+      assert.equal(rep.exitCode, 0);
+      assert.equal(rep.summary, DEFERRED);
     });
   }
 });

@@ -31,6 +31,10 @@ function harness(listings, runs = {}) {
       if (!info) throw new Error("missing run");
       return info;
     },
+    async listJobs(runId) {
+      return { complete: true, jobs: [{ id: 7, html_url: `https://github.com/Workiva/agent-skills/actions/runs/${runId}/job/7` }] };
+    },
+    async createCheckRun() {},
   };
   return { calls, github };
 }

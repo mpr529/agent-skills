@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       entry_run_id:
-        description: Run id of the Mary Infosec Review job that dispatched this worker
+        description: Run id of the Mary review runner job that dispatched this worker
         required: true
         type: string
       event_name:
