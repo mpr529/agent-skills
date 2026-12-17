@@ -91,6 +91,80 @@ describe("ask-mary CLI diagnostics", () => {
     }
   });
 
+  it("sanitizes a 50,000-character adversarial stderr line in well under a second", () => {
+    const adversarialKv = "token.".repeat(8334); // > 50,000 chars
+    const adversarialBare = "=a:b".repeat(12500) + "@host.invalid"; // > 50,000 chars
+    assert.ok(adversarialKv.length >= 50_000);
+    assert.ok(adversarialBare.length >= 50_000);
+
+    const t0 = performance.now();
+    const outKv = sanitizeCliDetail({ call: "session create", exitCode: 1, stderr: adversarialKv });
+    const outBare = sanitizeCliDetail({ call: "session get poll", exitCode: 1, stderr: adversarialBare });
+    const elapsedMs = performance.now() - t0;
+
+    assert.ok(outKv.length <= 300);
+    assert.ok(outBare.length <= 300);
+    assert.ok(elapsedMs < 200, `expected < 200 ms, got ${elapsedMs.toFixed(1)} ms`);
+  });
+
+  it("redacts scheme-less user:pass@host when password contains = or (", () => {
+    const padDetail = sanitizeCliDetail({
+      call: "session create",
+      exitCode: 1,
+      stderr: "proxy user:abc==@host.invalid failed",
+    });
+    assert.equal(padDetail.includes("abc=="), false);
+    assert.equal(padDetail.includes("user:"), false);
+    assert.equal(padDetail.includes("proxy [REDACTED]@host.invalid failed"), true);
+
+    const parenDetail = sanitizeCliDetail({
+      call: "session get poll",
+      exitCode: 1,
+      stderr: "proxy user:p(ss@host.invalid failed",
+    });
+    assert.equal(parenDetail.includes("p(ss"), false);
+    assert.equal(parenDetail.includes("user:"), false);
+    assert.equal(parenDetail.includes("proxy [REDACTED]@host.invalid failed"), true);
+  });
+
+  it("drops a key-shaped secret straddling the 2048-character cut boundary with no surviving fragment", () => {
+    const prefix = "err " + " ".repeat(2036);
+    const straddlingSecret = "api_key=my_straddle_secret_value_987654321";
+    const stderr = `${prefix}${straddlingSecret}`;
+    assert.ok(prefix.length < 2048);
+    assert.ok(stderr.length > 2048);
+    const detail = sanitizeCliDetail({ call: "session create", exitCode: 1, stderr });
+    assert.equal(detail.includes("my_straddle"), false);
+    assert.equal(detail.includes("api_key="), false);
+    assert.equal(detail.includes("stderr=err"), true);
+  });
+
+  it("redacts an unterminated quoted multi-word password value straddling the 2048-character cut", () => {
+    const prefix = "err " + " ".repeat(2010);
+    const straddling = '"password":"alphaSecret bravoSecret charlieSecret deltaSecret"';
+    const stderr = `${prefix}${straddling}`;
+    assert.ok(prefix.length < 2048);
+    assert.ok(stderr.length > 2048);
+    const detail = sanitizeCliDetail({ call: "session create", exitCode: 1, stderr });
+    assert.equal(detail.includes("alphaSecret"), false);
+    assert.equal(detail.includes("bravoSecret"), false);
+    assert.equal(detail.includes("charlieSecret"), false);
+    assert.equal(detail.includes("deltaSecret"), false);
+    assert.equal(detail.includes("[REDACTED]"), true);
+  });
+
+  it("redacts secrets inside the first 2 KB even when stderr exceeds 2 KB", () => {
+    const fakeKey = "cur_fake_9a8b7c6d5e4f3a2b1c0d";
+    const fakeSig = "fakeSigValue123456";
+    const stderr = `Error: api_key=${fakeKey} sig=${fakeSig} ${"z".repeat(4000)}`;
+    const detail = sanitizeCliDetail({ call: "session create", exitCode: 1, stderr, apiKey: fakeKey });
+    assert.equal(detail.includes(fakeKey), false);
+    assert.equal(detail.includes(fakeSig), false);
+    assert.equal(detail.includes("api_key=[REDACTED]"), true);
+    assert.equal(detail.includes("sig=[REDACTED]"), true);
+    assert.ok(detail.length <= 300);
+  });
+
   it("caps the detail line at 300 characters and neutralizes workflow commands", () => {
     const longStderr = `::error:: ${"word ".repeat(120)}`;
     const detail = sanitizeCliDetail({
