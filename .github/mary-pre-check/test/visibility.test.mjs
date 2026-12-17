@@ -527,25 +527,23 @@ describe("CODEOWNERS and nested-manifest gating", () => {
     assert.equal(rep.exitCode, 0);
   });
 
-  it("CODEOWNERS plus .github/workflows/x.yml gives gate_files", async () => {
+  it("CODEOWNERS plus .github/workflows/x.yml calls Mary and records the ownership cut", async () => {
     const gh = collectGithub({
       async listPullFiles() {
         return {
           complete: true,
           files: [
-            { filename: ".github/CODEOWNERS", patch: "+/skills/a/ @Workiva/team-a", additions: 1, deletions: 0 },
+            { filename: ".github/CODEOWNERS", patch: "-/.github/ @Workiva/ai-enablement", additions: 0, deletions: 1 },
             { filename: ".github/workflows/x.yml", patch: "+name: x", additions: 1, deletions: 0 },
           ],
         };
       },
     });
     const result = await runCollect("pull_request_target", { pull_request: pull() }, {}, gh);
-    assert.equal(result.callMary, false);
-    assert.equal(result.reason, "gate_files");
+    assert.equal(result.callMary, true);
+    assert.equal(result.reason, "ready_gate_files");
     assert.equal(result.headSha, HEAD);
-    const rep = await report({ reason: result.reason, headSha: result.headSha });
-    assert.equal(rep.exitCode, 0);
-    assert.equal(rep.summary, DEFERRED);
+    assert.deepEqual(result.collectNotes, ["CODEOWNERS ownership reduced: /.github/"]);
   });
 
   for (const nonHonored of [".GitHub/codeowners", "src/CODEOWNERS"]) {

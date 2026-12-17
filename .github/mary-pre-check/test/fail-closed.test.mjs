@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { evaluateCollect } from "../collect.mjs";
-import { ownedByAiEnablement } from "../lib/codeowners-match.mjs";
+import { codeownersPatternsSupported, ownedByAiEnablement } from "../lib/codeowners-match.mjs";
 import { isGateFile, normalizeRepoPath } from "../lib/gate-files.mjs";
 import { planReview } from "../lib/report-plan.mjs";
 import { scanChannels } from "../tripwire.mjs";
@@ -677,6 +677,122 @@ describe("fail closed", () => {
             return {
               complete: true,
               files: [changed("skills/x/.npmrc"), changed(".github/workflows/ci.yml")],
+            };
+          },
+        }),
+        sleep: async () => {},
+        debounceMs: 0,
+        now: () => new Date("2026-12-12T00:00:00Z"),
+        codeownersText: text,
+      },
+    );
+    assert.equal(result.callMary, false);
+    assert.equal(result.reason, "invalid_path");
+    const plan = planReview({ mode: "enforce", reason: result.reason });
+    assert.equal(plan.conclusion, "failure");
+    assert.equal(plan.exitCode, 1);
+    assert.notEqual(plan.conclusion, "neutral");
+  });
+
+  it("a rename from a gate file to a non-gate path calls Mary", async () => {
+    const result = await decide("pull_request_target", { pull_request: pull() }, {}, github({
+      async listPullFiles() {
+        return {
+          complete: true,
+          files: [{
+            filename: "skills/x/SKILL.md",
+            previous_filename: ".github/workflows/mary-pre-check.yml",
+            patch: "+name: skill",
+            additions: 1,
+            deletions: 1,
+          }],
+        };
+      },
+    }));
+    assert.equal(isGateFile(".github/workflows/mary-pre-check.yml"), true);
+    assert.equal(isGateFile("skills/x/SKILL.md"), false);
+    assert.equal(result.callMary, true);
+    assert.equal(result.reason, "ready_gate_files");
+    assert.equal(result.gateFilesChanged, true);
+    const plan = planReview({ mode: "enforce", reason: result.reason });
+    assert.notEqual(plan.conclusion, "neutral");
+  });
+
+  it("a rename between two owned gate files stays gate_files", async () => {
+    const result = await decide("pull_request_target", { pull_request: pull() }, {}, github({
+      async listPullFiles() {
+        return {
+          complete: true,
+          files: [{
+            filename: ".github/workflows/b.yml",
+            previous_filename: ".github/workflows/a.yml",
+            patch: "+name: b",
+            additions: 1,
+            deletions: 1,
+          }],
+        };
+      },
+    }));
+    assert.equal(result.callMary, false);
+    assert.equal(result.reason, "gate_files");
+    const plan = planReview({ mode: "enforce", reason: result.reason });
+    assert.equal(plan.conclusion, "neutral");
+  });
+
+  it("a rename of CODEOWNERS onto another gate file calls Mary", async () => {
+    const result = await decide("pull_request_target", { pull_request: pull() }, {}, github({
+      async listPullFiles() {
+        return {
+          complete: true,
+          files: [{
+            filename: ".npmrc",
+            previous_filename: "CODEOWNERS",
+            patch: "-/.github/ @Workiva/ai-enablement",
+            additions: 0,
+            deletions: 1,
+          }],
+        };
+      },
+    }));
+    assert.equal(result.callMary, true);
+    assert.equal(result.reason, "ready_gate_files");
+    assert.deepEqual(result.collectNotes, ["CODEOWNERS ownership reduced: /.github/"]);
+  });
+
+  it("a push rename away from a gate file still sets the gate-file flag", async () => {
+    const result = await decide("push", { ref: "refs/heads/master", before: BASE, after: HEAD, forced: false }, {}, github({
+      async compare() {
+        return {
+          status: "ahead",
+          complete: true,
+          files: [{
+            filename: "skills/x/SKILL.md",
+            previous_filename: "package.json",
+            patch: "+name: skill",
+            additions: 1,
+            deletions: 1,
+          }],
+          commits: [{ message: "rename" }],
+        };
+      },
+    }));
+    assert.equal(result.callMary, true);
+    assert.equal(result.reason, "ready_gate_files");
+    assert.equal(result.gateFilesChanged, true);
+  });
+
+  it("a gate-only pull request is invalid_path when CODEOWNERS has a pattern this check cannot evaluate", async () => {
+    const text = "/.github/ @Workiva/ai-enablement\ndocs/* @someone\n";
+    assert.equal(codeownersPatternsSupported(text), false);
+    assert.equal(ownedByAiEnablement(text, ".github/workflows/ci.yml"), true);
+    const result = await evaluateCollect(
+      { eventName: "pull_request_target", repository: REPO, payload: { pull_request: pull() }, sha: HEAD, runId: "99", mode: "enforce" },
+      {
+        github: github({
+          async listPullFiles() {
+            return {
+              complete: true,
+              files: [changed(".github/workflows/ci.yml")],
             };
           },
         }),

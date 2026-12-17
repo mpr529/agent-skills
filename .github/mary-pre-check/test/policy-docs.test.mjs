@@ -17,7 +17,12 @@ describe("policy docs", () => {
       const body = text(file);
       assert.equal(body.includes(DEFERRED), true, file);
       assert.match(body, /only when every changed path is a gate file/, file);
+      assert.match(body, /none of those paths is an honored `CODEOWNERS` file/, file);
+      assert.match(body, /previous_filename/, file);
+      assert.match(body, /pattern this check cannot evaluate/, file);
       assert.match(body, /a mixed pull request cannot skip Mary/, file);
+      assert.match(body, /dismisses stale pull request approvals when new commits are pushed/, file);
+      assert.match(body, /requires approval of the most recent reviewable push/, file);
       assert.match(body, /60 Mary calls per UTC day/, file);
       assert.match(body, /6 Mary calls per pull request per UTC day/, file);
       assert.match(body, /`merge-gate` accepts `success` and `neutral` for `Mary Infosec Review`/, file);

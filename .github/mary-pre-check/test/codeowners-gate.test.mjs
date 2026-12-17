@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 
-import { lastOwners } from "../lib/codeowners-match.mjs";
+import { codeownersPatternsSupported, lastOwners } from "../lib/codeowners-match.mjs";
 import { isGateFile } from "../lib/gate-files.mjs";
 
 const CODEOWNERS = fs.readFileSync(path.resolve(import.meta.dirname, "../../CODEOWNERS"), "utf8");
@@ -44,5 +44,11 @@ describe("gate paths are owned by AI-Enablement", () => {
   it("does not retarget a nested package.json that is not a gate file", () => {
     assert.equal(isGateFile("skills/x/package.json"), false);
     assert.equal(ownersOf("skills/x/package.json").includes("@Workiva/ai-enablement"), false);
+  });
+
+  it("accepts the patterns in this file and refuses a glob", () => {
+    assert.equal(codeownersPatternsSupported(CODEOWNERS), true);
+    assert.equal(codeownersPatternsSupported("/.github/ @Workiva/ai-enablement\ndocs/* @someone\n"), false);
+    assert.equal(codeownersPatternsSupported("apps/ @someone\n"), false);
   });
 });
