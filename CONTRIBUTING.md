@@ -55,9 +55,9 @@ If the plugin your skill belongs to declares a `version:` in [`marketplace.yaml`
 
 ## CI Checks to Have Green Before Merging
 
-`merge-gate` is the required status check once an admin sets the `REQUIRED_CHECKS` repository variable. `Mary Infosec Review` is not itself a required status check. `merge-gate` accepts `success` and `neutral` for `Mary Infosec Review`. A missing check, or `failure`, `cancelled`, `timed_out`, `action_required`, or `skipped`, blocks the merge. The check passes only when Mary returns OK and nothing is above Low (`none`, `info`, or `low`). It fails on any Moderate, High, or Critical finding, on a header verdict of NOT OK, and on any Mary error, timeout, or cap exhaustion. The repository cap is 60 Mary calls per UTC day, and the per-PR cap is 6 Mary calls per pull request per UTC day.
+As of Dec 12, 2026, branch protection on `master` has **no required status checks** and **no required reviews** (inferred from current PR behavior; not confirmed by a repository admin). GitHub will not block a merge if repository checks are failing, so ensuring CI is clean before merging is a contributor responsibility. This stays true until a repository admin finishes the steps under [Merge Gate](#merge-gate). This section will change if an admin adds rulesets (for example, required code-owner review on sensitive paths or making `scan` a required check).
 
-The organization also requires `semgrep`.
+The only check enforced at the organization level today is `semgrep` (an org required workflow; inferred, not confirmed by a repository admin), which must pass. That organization rule stays in place. Once a repository admin enables the merge gate, the status check named `merge-gate` is the only repository-level required check.
 
 In addition to `semgrep` and `merge-gate`, make sure each of the following checks is green before merging:
 
@@ -66,8 +66,59 @@ In addition to `semgrep` and `merge-gate`, make sure each of the following check
 - `Check plugin versions` — verifies that any plugin in `marketplace.yaml` with a `version:` has been bumped when its skills or agents change (`make check-plugin-versions`)
 - `scan` — runs the skill security scan only when its path filter matches (`skills/**`, `.github/scripts/skill-scanner/**`, or `.github/workflows/skill-scan.yml`). When it does not run, the check is absent rather than green. See [Security Gates](#security-gates).
 - `Package Agent Skills / Package and Publish NPM` — verifies the `@workiva/agent-skills` npm tarball contents
+- `Merge gate tests` — runs the `merge-gate` unit tests on the pull request. It is not part of the initial `REQUIRED_CHECKS` value.
 
 **Note on `Semgrep OSS`:** `Semgrep OSS` reports **neutral** (`1 configuration not found`) on every PR because the weekly Semgrep cron's configuration exists only on `master`, so GitHub can't work out which alerts this PR introduces. Neutral is not a pass. Open **View all branch alerts** from the check and review alerts on the files you changed.
+
+### Merge Gate
+
+The copy that judges a pull request is the one on `master`. The workflow's only trigger is `pull_request_target`. For that event, `GITHUB_SHA` is the "Last commit on default branch", and "This event runs in the context of the default branch of the base repository, rather than in the context of the merge commit, as the `pull_request` event does." ([source](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request_target)). The job checks out `github.sha` and runs `.github/merge-gate/evaluate.mjs` from that commit. A pull request that edits `.github/workflows/merge-gate.yml` or the script does not change its own gate result. The job uses the default `GITHUB_TOKEN` with read access only: `contents: read`, `checks: read`, `statuses: read`, `pull-requests: read`, and `actions: read`. There is no write scope. `actions: read` lists workflow runs for the head SHA so the gate can tell which workflow produced a check.
+
+The required check is the job name `merge-gate`. "Required status checks do not take workflow, matrix, or event trigger types into account." ([source](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/troubleshooting-rules#troubleshooting-required-status-checks)). "Using the same job name in multiple workflows can cause ambiguous status check results and block pull requests from being merged." ([source](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches)). A same-repository pull request can add another job named `merge-gate` that exits 0. GitHub may show that check as the required result while this job is still polling, and a later failure does not unmerge. Requiring the status check does not pin `.github/workflows/merge-gate.yml`. Keep this job name stable, and do not add another job with the same name. Organization rules such as `semgrep` stay as they are.
+
+The job reads the Actions repository variable `REQUIRED_CHECKS`. "To create secrets or variables on GitHub for an organization repository, you must have `write` access." ([source](https://docs.github.com/en/actions/learn-github-actions/variables#creating-configuration-variables-for-a-repository)). Anyone with write access can create or update `REQUIRED_CHECKS`. Removing a name loosens the gate. That edit is the audited control. Review the repository audit log for that change. GitHub records it as `repo.update_actions_variable`: "A GitHub Actions variable was updated for a repository." ([source](https://docs.github.com/en/organizations/keeping-your-organization-secure/managing-security-settings-for-your-organization/audit-log-events-for-your-organization)). A repository admin still does the one-time setup below.
+
+Unset, empty, and unparseable values fail closed.
+
+A value whose trim starts with `[` is a JSON array of 1 to 20 distinct non-empty check names. That form allows the conclusion `success` only.
+
+A value whose trim starts with `{` is an object with `checks` (that same array) and an optional `allow`. `allow` may list only `neutral`. Any other key or conclusion fails. `neutral` passes only when `allow` contains it.
+
+Any other value is a newline list. Trim each line, drop blank lines, and apply the same limits. That form allows `success` only.
+
+`success` is always allowed. `skipped`, `failure`, `cancelled`, `timed_out`, `action_required`, and `stale` always fail. Any other conclusion fails. The name `merge-gate` fails in every form.
+
+The example file [`.github/merge-gate/REQUIRED_CHECKS.example`](.github/merge-gate/REQUIRED_CHECKS.example) shows the success-only array:
+
+```json
+["Mary Infosec Review"]
+```
+
+A gate-file pull request posts `neutral`, so the value an admin sets is the object form. `neutral` passes only from that form:
+
+```json
+{"checks": ["Mary Infosec Review"], "allow": ["neutral"]}
+```
+
+`Mary Infosec Review` passes only when the newest workflow run of `.github/workflows/mary-pre-check.yml` on `pull_request_target` for that head SHA has finished and its check run is allowed. `filter=latest` keeps one check run per check suite, so an older failure stays listed beside a later run on the same commit. The gate ignores those older suites of the same workflow and event. A queued or in-progress run of that workflow keeps the name unfinished, including when it has not created a check run yet. A completed check of that name from any other workflow, app, or suite fails the gate.
+
+Any other required name passes when every producing workflow's newest run of that path and event is allowed. An older suite of the same path and event does not keep the name red after a newer run of that workflow has passed. A name that another workflow can report before the real workflow has created a check run can still pass early. A name with no check run stays missing until the deadline.
+
+A commit status with a required context cannot satisfy the name by itself. "Any person or integration with write permissions to a repository can set the state of any status check in the repository" ([source](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches)). A concluded status other than `success` fails the gate. A `pending` status waits until the deadline. A name that is only a commit status, with no check run, stays missing until the deadline and then fails closed.
+
+The job waits while a required name is missing or unfinished. A disallowed conclusion fails when nothing the gate is waiting on is still running. A completed check from a workflow that does not satisfy `Mary Infosec Review` fails immediately. The job limit is 100 minutes. A later re-run of a named check does not move a gate that is already green. Running `merge-gate` again evaluates that head. A new push cancels the in-progress poll for that pull request, and the replacement run evaluates the new head.
+
+A repository admin enables the gate in this order. Requiring the check before the variable is set blocks every pull request, because an unset variable fails closed. The workflow does not call the branch protection API.
+
+1. Merge this workflow to `master`.
+2. Set `REQUIRED_CHECKS` to `{"checks": ["Mary Infosec Review"], "allow": ["neutral"]}`. The example array allows `success` only, so a neutral gate-file deferral would fail the gate.
+3. Require the status check named `merge-gate` on `master`, and leave it the only repository-level required check. Leave organization rules such as `semgrep` in place.
+
+#### Outage bypass
+
+A named check is broken, or Mary is red on a gate-file or Dependabot pull request. A repository admin removes that name from `REQUIRED_CHECKS`, merges, then restores the previous value.
+
+The gate itself is red because the variable is missing or the workflow on `master` is wrong. A repository admin removes the `merge-gate` required check, merges a fix to `master`, sets the variable, and adds the required check back. Editing the workflow on the open pull request leaves the running gate unchanged.
 
 ## Sensitive Paths
 
@@ -88,7 +139,8 @@ This repository is out of audit scope (`in-audit-scope=false`, exemption reason 
 For a file with no owner in [`.github/CODEOWNERS`](.github/CODEOWNERS), contributors (both humans and AI agents) may merge their own PR once:
 
 - Required evals are committed and results are shown in the PR (for skill changes)
-- `semgrep`, `merge-gate`, and the repository CI checks above are green
+- `semgrep` and the recommended repository CI checks above are green
+- If the `merge-gate` required status check is active on `master`, that check has passed
 - Any security gate findings have been resolved or reviewed
 
 A file that has an owner needs that owner's review once required code-owner review on `master` is enabled. That includes skill owners, not only the sensitive-path block.
@@ -107,7 +159,7 @@ The check concludes neutral with the summary `Deferred: changes Mary's own gate,
 
 `Mary Infosec Review` is not itself a required status check. `merge-gate` is. `merge-gate` accepts `success` and `neutral` for `Mary Infosec Review`. A missing check, or `failure`, `cancelled`, `timed_out`, `action_required`, or `skipped`, blocks. `merge-gate` accepts a same-named check from `.github/workflows/mary-pre-check.yml` on `pull_request_target` for any head branch, and accepts a `push` check only when that run's branch is `master`. It ignores every other same-named check. `MARY_PRE_CHECK_MODE` stays `shadow`. Rulesets and `REQUIRED_CHECKS` are repository settings, not files in this repository. An admin sets them once, after PTAI-1939's `merge-gate` exists:
 
-1. Set the repository variable `REQUIRED_CHECKS` in PTAI-1939's format so `Mary Infosec Review` is required and the accepted conclusions are `success` and `neutral`.
+1. Set the repository variable `REQUIRED_CHECKS` in PTAI-1939's format to `{"checks": ["Mary Infosec Review"], "allow": ["neutral"]}` so `Mary Infosec Review` is required and the accepted conclusions are `success` and `neutral`. The example array allows `success` only.
 2. Add a ruleset on `master` that requires a pull request and requires review from Code Owners, dismisses stale pull request approvals when new commits are pushed, and requires approval of the most recent reviewable push, with an empty bypass list. That is required code-owner review on `master`. After that setting is on, every current `.github/CODEOWNERS` line is required, including skill owners. A file with no owner can still be self-merged.
 3. Add a second ruleset on `master` that requires the `merge-gate` status check. The merge-gate ruleset's only bypass actor is the repository Admin role, bypass mode `pull_request` (For pull requests only), not `exempt`. `exempt` does not write GitHub's bypass audit entry. For pull requests only, GitHub says the actor must open a pull request, "creating a clear trail of their changes in the pull request and audit log" ([source](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/creating-rulesets-for-a-repository)). GitHub records each use on the pull request timeline and in the audit log. This bypass is for when Mary errors, times out, or the cap is exhausted. It does not skip code-owner review.
 

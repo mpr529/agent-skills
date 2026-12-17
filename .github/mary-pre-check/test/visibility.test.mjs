@@ -621,6 +621,22 @@ describe("CODEOWNERS and nested-manifest gating", () => {
     assert.equal(result.reason, "ready");
   });
 
+  for (const allowed of [".github/merge-gate/evaluate.mjs", "foo/../.github/merge-gate/evaluate.mjs"]) {
+    it(`${allowed} is outside the gate-file set`, async () => {
+      const gh = collectGithub({
+        async listPullFiles() {
+          return {
+            complete: true,
+            files: [{ filename: allowed, patch: "+x", additions: 1, deletions: 0 }],
+          };
+        },
+      });
+      const result = await runCollect("pull_request_target", { pull_request: pull() }, {}, gh);
+      assert.equal(result.callMary, true);
+      assert.equal(result.reason, "ready");
+    });
+  }
+
   for (const gated of [
     "package.json",
     ".github/mary-pre-check/package.json",
