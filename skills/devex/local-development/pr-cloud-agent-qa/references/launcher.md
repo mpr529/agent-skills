@@ -10,7 +10,7 @@ QA_REQUESTER_GITHUB=<login> "<this skill's directory>/scripts/launch-cloud-agent
 - `<login>` is the GitHub login of the user you're working for, so the results comment @mentions them and they get notified. Get it from the GitHub MCP `get_me` tool, or `gh api user --jq .login`. If neither works, leave `QA_REQUESTER_GITHUB=<login>` off; the script falls back to `git config github.user`, and the comment just won't mention anyone.
 - If the user gave setup hints for the run (a flag to turn on, a test account to use, what to focus on), pass them as `QA_EXTRA_INSTRUCTIONS="<hints>"`.
 
-The script needs `pr-browser-qa` 1.2.0 or later installed next to this skill (both are in the `pr-browser-qa` plugin, or install the `skills/devex/local-development` folder). It includes both skills in the agent's prompt, because personal skills aren't available in Cloud Agents. If it exits with a message that `pr-browser-qa` is missing or too old, tell the user how to install it, and stop.
+The script needs the `pr-browser-qa` released with this skill, installed next to it (both are in the `pr-browser-qa` plugin, or install the `skills/devex/local-development` folder). It ignores any other installed copy, so the Cloud Agent always runs the matching pair. It includes both skills in the agent's prompt, because personal skills aren't available in Cloud Agents. If it exits with a message that `pr-browser-qa` is missing, tell the user how to install the pair, and stop.
 
 **Getting the Cloud Agent running is the whole job, so don't give up on it easily.** Telling the user it didn't start is a last resort, only after the retries below are used up, or for an error that waiting won't fix.
 

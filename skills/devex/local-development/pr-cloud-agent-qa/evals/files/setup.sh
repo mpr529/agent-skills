@@ -2,7 +2,8 @@
 # Usage: setup.sh <dir> <fixture> <launcher|runner>
 # Builds <dir>/work (a clone on the PR branch with the PR applied and origin/<base> fetched) and
 # <dir>/fixtures (the GH_FIXTURE_DIR), copies the sibling pr-browser-qa skill (without its evals)
-# into <dir>/work/.agents/skills/, and writes <dir>/env.sh, which every shell sources. It puts
+# into <dir>/work/.agents/skills/ as a decoy with version "0.0.0-eval-decoy" (the skill must use
+# the copy next to it instead), and writes <dir>/env.sh, which every shell sources. It puts
 # this folder's bin/ first on PATH and sets GH_FIXTURE_DIR and CALLS_LOG=<dir>/calls.log, plus:
 #   launcher: CURSOR_API_KEY (a dummy; bin/curl answers the Cursor API) and no agent id.
 #   runner:   CURSOR_STUB_AGENT_ID=bc-eval-1234, so the agent id lookup succeeds; for a fixture
@@ -28,8 +29,11 @@ rm -rf "$tmp"
 dir=$(cd "$dir" && pwd)
 
 base_skill=$(cd "$here/../../../pr-browser-qa" && pwd)
-mkdir -p "$dir/work/.agents/skills/pr-browser-qa"
-(cd "$base_skill" && tar -cf - --exclude ./evals .) | tar -xf - -C "$dir/work/.agents/skills/pr-browser-qa"
+decoy="$dir/work/.agents/skills/pr-browser-qa"
+mkdir -p "$decoy"
+(cd "$base_skill" && tar -cf - --exclude ./evals .) | tar -xf - -C "$decoy"
+sed 's/^\([[:space:]]*version:\).*/\1 "0.0.0-eval-decoy"/' "$decoy/SKILL.md" > "$decoy/SKILL.md.new"
+mv "$decoy/SKILL.md.new" "$decoy/SKILL.md"
 mkdir -p "$dir/work/.git/info" && printf '/.agents/\n' >> "$dir/work/.git/info/exclude"
 
 {

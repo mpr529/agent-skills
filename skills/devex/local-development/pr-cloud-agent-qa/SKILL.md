@@ -49,17 +49,14 @@ If neither returns an id, you're a launcher. **Don't QA, serve anything, or comm
 
 ## 1. Get pr-browser-qa
 
-Find a copy with `keep_servers` and `narrate_failures` support (version 1.2.0 or later):
+This skill and `pr-browser-qa` are released together, and this skill relies on the exact options and formats of the copy it shipped with. So use only that copy, `PBQA_DIR`, never another installed `pr-browser-qa`, even a newer one:
 
-```bash
-find_skill_dir() { for b in .claude/skills .cursor/skills .agents/skills "$HOME/.claude/skills" "$HOME/.cursor/skills" "$HOME/.agents/skills"; do [ -d "$b/$1" ] && { echo "$b/$1"; return; }; done; }
-PBQA_DIR=$(find_skill_dir pr-browser-qa)
-[ -n "$PBQA_DIR" ] && grep -m1 'version:' "$PBQA_DIR/SKILL.md"
-```
+- **Launched with `launch-cloud-agent.sh`:** your prompt includes the `pr-browser-qa` files. Write each one to the path shown, under `/tmp/pr-cloud-agent-qa/pr-browser-qa/`, with exactly the contents shown, and make the `.sh` files executable. `PBQA_DIR` is `/tmp/pr-cloud-agent-qa/pr-browser-qa`.
+- **Otherwise:** `PBQA_DIR` is the `pr-browser-qa` folder next to this skill's folder (`<this skill's directory>/../pr-browser-qa`). Installing the `pr-browser-qa` plugin or the `skills/devex/local-development` folder puts the two side by side.
 
-If there's no copy, or it's older than 1.2.0, and your prompt includes the `pr-browser-qa` files, write each one to the path shown, with exactly the contents shown, and make the `.sh` files executable. Then run the lines above again. If there's still no usable copy, QA is blocked: post the blocked comment (`references/comments.md`) saying that `pr-browser-qa` 1.2.0 or later must be installed, or the QA launched with `launch-cloud-agent.sh`.
+If `$PBQA_DIR/SKILL.md` doesn't exist, QA is blocked: post the blocked comment (`references/comments.md`) saying that this skill must be installed together with its `pr-browser-qa` (the `pr-browser-qa` plugin), or the QA launched with `launch-cloud-agent.sh`.
 
-`pr-browser-qa` finds its own directory the same way, so it works unchanged once its files are in place.
+`pr-browser-qa` normally looks itself up in the usual skills directories, which could find a different copy. Wherever it sets `SKILL_DIR`, set it to the absolute path of `PBQA_DIR` instead.
 
 ## 2. Work out what the PR should do
 

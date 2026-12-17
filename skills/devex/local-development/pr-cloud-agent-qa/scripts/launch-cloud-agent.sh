@@ -4,8 +4,8 @@
 # Usage: launch-cloud-agent.sh <pr-url> [model-id]
 #        launch-cloud-agent.sh --list-models
 #        launch-cloud-agent.sh --print-prompt <pr-url>
-# Needs CURSOR_API_KEY (https://cursor.com/dashboard/api), curl, jq, and pr-browser-qa 1.2.0 or
-# later installed next to this skill (or in another skills directory).
+# Needs CURSOR_API_KEY (https://cursor.com/dashboard/api), curl, jq, and the pr-browser-qa skill
+# released with this one, installed next to it. Any other installed copy is ignored.
 # The requester named in the PR comment is `git config user.name`, or QA_REQUESTED_BY if set.
 # The results comment @mentions QA_REQUESTER_GITHUB (a GitHub login), or `git config github.user`.
 # QA_EXTRA_INSTRUCTIONS, if set, is added to the agent's prompt (e.g. setup hints from the requester).
@@ -16,7 +16,6 @@ set -euo pipefail
 
 API="https://api.cursor.com/v1"
 SKILL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-MIN_BASE_VERSION="1.2.0"
 
 print_prompt=0
 if [[ "${1:-}" == "--print-prompt" ]]; then
@@ -48,41 +47,13 @@ number="${BASH_REMATCH[3]}"
 pr_url="https://github.com/${owner}/${repo}/pull/${number}"
 repo_url="https://github.com/${owner}/${repo}"
 
-skill_version() {
-  awk -F'"' '/^[[:space:]]+version:/ { print $2; exit }' "$1/SKILL.md"
-}
-
-# True when version $1 is at least $2 (dotted numbers).
-version_at_least() {
-  awk -v a="$1" -v b="$2" 'BEGIN {
-    na = split(a, x, "."); nb = split(b, y, ".")
-    for (i = 1; i <= (na > nb ? na : nb); i++) {
-      if (x[i] + 0 > y[i] + 0) exit 0
-      if (x[i] + 0 < y[i] + 0) exit 1
-    }
-    exit 0
-  }'
-}
-
-find_base_skill() {
-  local d
-  for d in "${SKILL_DIR}/../pr-browser-qa" .claude/skills/pr-browser-qa .cursor/skills/pr-browser-qa \
-    .agents/skills/pr-browser-qa "$HOME/.claude/skills/pr-browser-qa" "$HOME/.cursor/skills/pr-browser-qa" \
-    "$HOME/.agents/skills/pr-browser-qa"; do
-    if [[ -f "$d/SKILL.md" ]] && version_at_least "$(skill_version "$d")" "$MIN_BASE_VERSION"; then
-      (cd "$d" && pwd)
-      return 0
-    fi
-  done
-  return 1
-}
-
-if ! BASE_DIR=$(find_base_skill); then
-  echo "error: pr-cloud-agent-qa needs the pr-browser-qa skill, version ${MIN_BASE_VERSION} or later, installed next to it." >&2
-  echo "Install it with: pnpx skills install https://github.com/Workiva/agent-skills/tree/master/skills/devex/local-development/pr-browser-qa" >&2
+# The two skills are released together, so only the copy installed alongside this one counts.
+if [[ ! -f "${SKILL_DIR}/../pr-browser-qa/SKILL.md" ]]; then
+  echo "error: pr-cloud-agent-qa needs the pr-browser-qa skill released with it, installed next to it (${SKILL_DIR%/*}/pr-browser-qa)." >&2
+  echo "Install both together: the pr-browser-qa plugin, or pnpx skills install https://github.com/Workiva/agent-skills/tree/master/skills/devex/local-development" >&2
   exit 1
 fi
-base_version=$(skill_version "$BASE_DIR")
+BASE_DIR="$(cd "${SKILL_DIR}/../pr-browser-qa" && pwd)"
 
 # Works for PRs from forks too, since refs/pull/<n>/head lives on the base repo.
 lookup_head_sha() {
@@ -136,7 +107,7 @@ file_block() {
   cat <<EOF
 Follow the pr-cloud-agent-qa skill below. It and the pr-browser-qa skill it uses are included inline, because personal skills aren't available in Cloud Agents. You're running in a Cloud Agent, so step 0 will find your agent id. Never run launch-cloud-agent.sh.
 
-The skill's references follow it; read them here when the skill points to them. After them come the files of pr-browser-qa ${base_version}. In step 1, if no usable copy is installed, write each of those files to the path shown (\$HOME is your home directory), with exactly the contents shown, and make the .sh files executable.
+The skill's references follow it; read them here when the skill points to them. After them come the files of the pr-browser-qa released with this skill. In step 1, write each of those files to the path shown, with exactly the contents shown, and make the .sh files executable. Use that copy even if another pr-browser-qa is installed.
 
 <skill name="pr-cloud-agent-qa">
 EOF
@@ -149,7 +120,7 @@ EOF
     -not -name launch-debug-chrome.sh -not -name capture-session.mjs -not -name pr-browser-qa-fixer.md |
     sed 's|^\./||' | LC_ALL=C sort) |
     while IFS= read -r rel; do
-      file_block "${BASE_DIR}/${rel}" "\$HOME/.cursor/skills/pr-browser-qa/${rel}"
+      file_block "${BASE_DIR}/${rel}" "/tmp/pr-cloud-agent-qa/pr-browser-qa/${rel}"
     done
 } > "$prompt_file"
 
