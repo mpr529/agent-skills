@@ -66,6 +66,7 @@ export function summaryText({
   spoof = false,
   pushAlert = "",
   collectNotes = [],
+  verifyReason = "",
 }) {
   if (plan?.conclusion === "skipped") return DEFERRED_GATE_SUMMARY;
   const lines = [
@@ -75,8 +76,11 @@ export function summaryText({
     `Max severity: ${plan.determined ? escapeAnnotation(plan.maxSeverity, 16) : "not determined"}`,
     `Reason: ${escapeAnnotation(plan.reason, 64)}`,
     escapeAnnotation(describeReason(plan.reason), 300),
-    reportUrl ? `Mary's report: ${reportUrl}` : "Mary's report: none. Mary was not called, or no worker run was started.",
   ];
+  if (verifyReason) {
+    lines.push(`Verify reason: ${escapeAnnotation(verifyReason, 64)}`, escapeAnnotation(describeReason(verifyReason), 300));
+  }
+  lines.push(reportUrl ? `Mary's report: ${reportUrl}` : "Mary's report: none. Mary was not called, or no worker run was started.");
   if (gateFilesChanged) lines.push("Gate files changed. Mary was still called.");
   for (const note of collectNotes ?? []) {
     if (typeof note === "string" && note !== "") {

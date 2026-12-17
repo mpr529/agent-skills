@@ -171,6 +171,29 @@ describe("red when no determination was made", () => {
     });
   }
 
+  it("a verify rejection names verify's reason in the summary", async () => {
+    const result = await review({ worker: { ...OK_WORKER, verify: "failure", install: "skipped", ask: "skipped", verifyReason: "superseded" } });
+    assert.equal(result.reason, "worker_rejected");
+    assert.equal(result.exitCode, 1);
+    assert.match(result.summary, /Verify reason: superseded/);
+    assert.ok(result.summary.indexOf("Verify reason:") < result.summary.indexOf("Mary's report:"));
+  });
+
+  for (const [name, verifyReason] of [["no reason", ""], ["an unknown code", "<b>hi</b>"], ["a ready code", "ready"]]) {
+    it(`a verify rejection with ${name} has no verify reason line`, async () => {
+      const result = await review({ worker: { ...OK_WORKER, verify: "failure", install: "skipped", ask: "skipped", verifyReason } });
+      assert.equal(result.reason, "worker_rejected");
+      assert.equal(result.summary.includes("Verify reason"), false);
+    });
+  }
+
+  it("a pre-dispatch superseded result is red without a worker run", async () => {
+    const result = await review({ worker: { runUrl: "", verify: "", install: "", ask: "", reason: "superseded", verifyReason: "" } });
+    assert.equal(result.reason, "superseded");
+    assert.equal(result.exitCode, 1);
+    assert.match(result.summary, /Mary's report: none/);
+  });
+
   it("a worker failure wins over a verdict file", async () => {
     const result = await review({ worker: { ...OK_WORKER, reason: "worker_mismatch" }, verdict: verdict("none") });
     assert.equal(result.reason, "worker_mismatch");

@@ -3,6 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { CHECK_NAME, DETERMINATION_REASONS, SPOOF_RELIST_MS } from "./lib/config.mjs";
+import { isRejectionReason } from "./lib/outputs.mjs";
 import {
   checkSuiteId,
   determination,
@@ -126,6 +127,7 @@ export async function buildReport(input, deps) {
     spoof,
     pushAlert,
     collectNotes: Array.isArray(input.collectNotes) ? input.collectNotes : [],
+    verifyReason: plan.reason === "worker_rejected" && isRejectionReason(worker?.verifyReason) ? worker.verifyReason : "",
   });
   if (deps.summaryFile) fs.appendFileSync(deps.summaryFile, `${summary}\n`);
   deps.writeStdout(`${logBlock(summary)}\n`);

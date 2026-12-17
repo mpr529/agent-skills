@@ -5,12 +5,14 @@ import { fileURLToPath } from "node:url";
 import {
   BASE_BRANCH,
   REPO,
+  VERIFY_ANNOTATION_TITLE,
   WORKER_ACTOR,
   WORKER_POLL_MS,
   WORKER_TIMEOUT_MS,
   WORKER_WORKFLOW_FILE,
   WORKER_WORKFLOW_PATH,
 } from "./lib/config.mjs";
+import { isRejectionReason } from "./lib/outputs.mjs";
 import { readZipNamed } from "./lib/zip.mjs";
 
 const RUN_ID_RE = /^[0-9]+$/;
@@ -31,8 +33,43 @@ function jobResult(jobs, name) {
   return job?.conclusion ?? job?.status ?? null;
 }
 
+// A re-run of the review job reuses triage's outputs from the first attempt,
+// so the PR or master may have moved on since triage decided to call Mary.
+export async function liveTargetProblem(input, github) {
+  try {
+    if (input.eventName === "pull_request_target") {
+      const pull = await github.getPull(Number(input.prNumber));
+      if (pull?.state !== "open" || pull.headSha !== input.headSha || pull.baseRef !== BASE_BRANCH) return "superseded";
+      if (pull.draft === true) return "draft";
+    } else if (input.eventName === "push") {
+      const ref = await github.getRef(`heads/${BASE_BRANCH}`);
+      if (ref?.sha !== input.headSha) return "superseded";
+    }
+  } catch {
+    return "api_error";
+  }
+  return null;
+}
+
+export async function readVerifyReason(jobs, github) {
+  const job = jobs.find((item) => item?.name === "verify");
+  if (!RUN_ID_RE.test(String(job?.id ?? ""))) return "";
+  try {
+    const annotations = await github.listAnnotations(job.id);
+    for (const note of annotations) {
+      const message = String(note?.message ?? "").trim();
+      if (note?.title === VERIFY_ANNOTATION_TITLE && isRejectionReason(message)) return message;
+    }
+  } catch {
+    // The report still fails closed as worker_rejected, just without the detail.
+  }
+  return "";
+}
+
 export async function runWorker(input, deps) {
-  const outcome = { runId: "", runUrl: "", verify: "", install: "", ask: "", reason: "", verdict: null };
+  const outcome = { runId: "", runUrl: "", verify: "", install: "", ask: "", reason: "", verifyReason: "", verdict: null };
+  const stale = await liveTargetProblem(input, deps.github);
+  if (stale) return { ...outcome, reason: stale };
   let dispatched;
   try {
     dispatched = await deps.github.dispatchWorkflow(WORKER_WORKFLOW_FILE, {
@@ -85,6 +122,7 @@ export async function runWorker(input, deps) {
   outcome.verify = jobResult(jobs.jobs, "verify");
   outcome.install = jobResult(jobs.jobs, "install");
   outcome.ask = jobResult(jobs.jobs, "ask");
+  if (outcome.verify !== "success") outcome.verifyReason = await readVerifyReason(jobs.jobs, deps.github);
 
   let artifacts;
   try {
@@ -152,7 +190,7 @@ async function main() {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   main().catch(() => {
     try {
-      writeJson(process.env.MARY_WORKER_OUT, { runId: "", runUrl: "", verify: "", install: "", ask: "", reason: "dispatch_error" });
+      writeJson(process.env.MARY_WORKER_OUT, { runId: "", runUrl: "", verify: "", install: "", ask: "", reason: "dispatch_error", verifyReason: "" });
     } catch {
       // The report step treats a missing outcome file as a dispatch error.
     }
