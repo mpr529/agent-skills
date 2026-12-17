@@ -19,15 +19,21 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  review:
-    name: Mary review runner
+  triage:
+    name: Mary gate triage
     runs-on: small-al2023
-    timeout-minutes: 95
+    timeout-minutes: 15
     permissions:
       contents: read
       pull-requests: read
-      checks: write
-      actions: write
+      actions: read
+    outputs:
+      call_mary: ${{ steps.decide.outputs.call_mary || steps.fork.outputs.call_mary }}
+      reason: ${{ steps.decide.outputs.reason || steps.fork.outputs.reason }}
+      pr_number: ${{ steps.decide.outputs.pr_number || steps.fork.outputs.pr_number }}
+      base_sha: ${{ steps.decide.outputs.base_sha || steps.fork.outputs.base_sha }}
+      head_sha: ${{ steps.decide.outputs.head_sha || steps.fork.outputs.head_sha }}
+      collect_notes: ${{ steps.decide.outputs.collect_notes || steps.fork.outputs.collect_notes }}
     steps:
       - name: Fail closed on a fork pull request
         id: fork
@@ -63,15 +69,41 @@ jobs:
           GITHUB_RUN_ID: ${{ github.run_id }}
         run: node collect.mjs
 
+      - name: Write gate-file deferral summary
+        if: steps.decide.outputs.reason == 'gate_files' && steps.decide.outputs.call_mary == 'false'
+        run: echo "Deferred: changes Mary's own gate, needs code-owner review" >> "$GITHUB_STEP_SUMMARY"
+
+  review:
+    name: Mary Infosec Review
+    needs: triage
+    if: always() && !(needs.triage.result == 'success' && needs.triage.outputs.reason == 'gate_files' && needs.triage.outputs.call_mary == 'false')
+    runs-on: small-al2023
+    timeout-minutes: 95
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: read
+      actions: write
+    steps:
+      - name: Check out trusted gate scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            /.github/mary-pre-check
+            /.github/CODEOWNERS
+          sparse-checkout-cone-mode: false
+
       - name: Run the review worker
-        if: steps.decide.outputs.call_mary == 'true'
+        if: needs.triage.result == 'success' && needs.triage.outputs.call_mary == 'true'
         working-directory: .github/mary-pre-check
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          MARY_PR: ${{ steps.decide.outputs.pr_number }}
-          MARY_BASE_SHA: ${{ steps.decide.outputs.base_sha }}
-          MARY_HEAD_SHA: ${{ steps.decide.outputs.head_sha }}
-          MARY_GATE_FILES: ${{ steps.decide.outputs.reason == 'ready_gate_files' && 'true' || 'false' }}
+          MARY_PR: ${{ needs.triage.outputs.pr_number }}
+          MARY_BASE_SHA: ${{ needs.triage.outputs.base_sha }}
+          MARY_HEAD_SHA: ${{ needs.triage.outputs.head_sha }}
+          MARY_GATE_FILES: ${{ needs.triage.outputs.reason == 'ready_gate_files' && 'true' || 'false' }}
           MARY_WORKER_OUT: ${{ runner.temp }}/mary-worker.json
           MARY_WORKER_RUN_FILE: ${{ runner.temp }}/mary-worker-run
           MARY_VERDICT_PATH: ${{ runner.temp }}/mary-verdict/verdict.json
@@ -82,14 +114,14 @@ jobs:
         working-directory: .github/mary-pre-check
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          MARY_COLLECT_REASON: ${{ steps.decide.outputs.reason || steps.fork.outputs.reason }}
-          MARY_HEAD_SHA: ${{ steps.decide.outputs.head_sha || steps.fork.outputs.head_sha }}
-          MARY_CALL_MARY: ${{ steps.decide.outputs.call_mary || steps.fork.outputs.call_mary }}
-          MARY_GATE_FILES: ${{ steps.decide.outputs.reason == 'ready_gate_files' && 'true' || 'false' }}
-          MARY_COLLECT_NOTES: ${{ steps.decide.outputs.collect_notes || steps.fork.outputs.collect_notes }}
+          MARY_COLLECT_REASON: ${{ needs.triage.result == 'success' && needs.triage.outputs.reason || 'api_error' }}
+          MARY_HEAD_SHA: ${{ needs.triage.outputs.head_sha }}
+          MARY_CALL_MARY: ${{ needs.triage.result == 'success' && needs.triage.outputs.call_mary || 'false' }}
+          MARY_GATE_FILES: ${{ needs.triage.result == 'success' && needs.triage.outputs.reason == 'ready_gate_files' && 'true' || 'false' }}
+          MARY_COLLECT_NOTES: ${{ needs.triage.outputs.collect_notes }}
           MARY_WORKER_OUT: ${{ runner.temp }}/mary-worker.json
           MARY_VERDICT_PATH: ${{ runner.temp }}/mary-verdict/verdict.json
-          MARY_CANCELLED: ${{ job.status == 'cancelled' && 'true' || 'false' }}
+          MARY_CANCELLED: ${{ (job.status == 'cancelled' || needs.triage.result == 'cancelled') && 'true' || 'false' }}
         run: node report.mjs
 
       - name: Upload the verdict for the release guard

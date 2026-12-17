@@ -5,19 +5,16 @@ import { fileURLToPath } from "node:url";
 import { CHECK_NAME, DETERMINATION_REASONS, SPOOF_RELIST_MS } from "./lib/config.mjs";
 import {
   checkSuiteId,
-  DEFERRED_GATE_SUMMARY,
   determination,
   isTrustedReviewRun,
   logBlock,
   planReview,
   releaseAnnotation,
-  reviewJobDetailsUrl,
   sameNameChecks,
   summaryText,
 } from "./lib/report-plan.mjs";
 
 const SHA_RE = /^[0-9a-f]{40}$/;
-const CONCLUSIONS = new Set(["success", "failure", "neutral"]);
 
 export function failureReason(input) {
   if (input.cancelled) return "cancelled";
@@ -83,35 +80,6 @@ export async function findSpoofs(github, headSha, { sleep, relistMs = SPOOF_RELI
   }
 }
 
-async function postReviewCheck(github, { headSha, runId, plan, summary }) {
-  if (!github || typeof github.listJobs !== "function" || typeof github.createCheckRun !== "function") return false;
-  if (!CONCLUSIONS.has(plan.conclusion)) return false;
-  let listed;
-  try {
-    listed = await github.listJobs(runId);
-  } catch {
-    return false;
-  }
-  if (!listed?.complete || !Array.isArray(listed.jobs)) return false;
-  const detailsUrl = reviewJobDetailsUrl(listed.jobs, runId);
-  if (!detailsUrl) return false;
-  const deferred = plan.conclusion === "neutral";
-  try {
-    await github.createCheckRun({
-      sha: headSha,
-      conclusion: plan.conclusion,
-      detailsUrl,
-      output: {
-        title: deferred ? DEFERRED_GATE_SUMMARY : plan.title,
-        summary: deferred ? DEFERRED_GATE_SUMMARY : summary,
-      },
-    });
-  } catch {
-    return false;
-  }
-  return true;
-}
-
 export async function buildReport(input, deps) {
   const forced = failureReason(input);
   let reason = forced ?? input.reason ?? "";
@@ -164,9 +132,6 @@ export async function buildReport(input, deps) {
   let exitCode = plan.exitCode;
   if (!SHA_RE.test(headSha)) {
     exitCode = 1;
-  } else {
-    const posted = await postReviewCheck(deps.github, { headSha, runId: input.runId, plan, summary });
-    if (!posted) exitCode = 1;
   }
   return { exitCode, reason: plan.reason, green: plan.green, summary };
 }

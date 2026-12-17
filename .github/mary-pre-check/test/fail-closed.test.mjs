@@ -430,8 +430,8 @@ describe("fail closed", () => {
     assert.equal(result.reason, "gate_files");
     assert.equal(result.callMary, false);
     const plan = planReview({ mode: "enforce", reason: result.reason });
-    assert.equal(plan.conclusion, "neutral");
-    assert.equal(plan.exitCode, 0);
+    assert.equal(plan.conclusion, "skipped");
+    assert.equal(plan.exitCode, 1);
     assert.equal(plan.title, "Deferred: changes Mary's own gate, needs code-owner review");
   });
 
@@ -454,7 +454,7 @@ describe("fail closed", () => {
     assert.equal(result.reason, "ready");
     const plan = planReview({ mode: "enforce", reason: result.reason });
     assert.equal(plan.conclusion, "failure");
-    assert.notEqual(plan.conclusion, "neutral");
+    assert.notEqual(plan.conclusion, "skipped");
   });
 
   it("a gate file that CODEOWNERS does not assign to AI-Enablement is invalid_path", async () => {
@@ -481,7 +481,7 @@ describe("fail closed", () => {
     const plan = planReview({ mode: "enforce", reason: result.reason });
     assert.equal(plan.conclusion, "failure");
     assert.equal(plan.exitCode, 1);
-    assert.notEqual(plan.conclusion, "neutral");
+    assert.notEqual(plan.conclusion, "skipped");
   });
 
   it("a missing CODEOWNERS file does not defer a gate-file pull request", async () => {
@@ -534,7 +534,7 @@ describe("fail closed", () => {
       assert.equal(result.reason, "ready_gate_files", `${gate} + ${other}`);
       assert.equal(result.gateFilesChanged, true, `${gate} + ${other}`);
       const planned = planReview({ mode: "enforce", reason: result.reason });
-      assert.notEqual(planned.conclusion, "neutral", `${gate} + ${other}`);
+      assert.notEqual(planned.conclusion, "skipped", `${gate} + ${other}`);
     }
   });
 
@@ -553,7 +553,7 @@ describe("fail closed", () => {
     const plan = planReview({ mode: "enforce", reason: result.reason });
     assert.equal(plan.conclusion, "failure");
     assert.equal(plan.exitCode, 1);
-    assert.notEqual(plan.conclusion, "neutral");
+    assert.notEqual(plan.conclusion, "skipped");
   });
 
   it("injection in a non-normalizing path trips when a gate file is also changed", async () => {
@@ -571,7 +571,7 @@ describe("fail closed", () => {
     assert.equal(result.file, "foo\\.npmrc");
     const plan = planReview({ mode: "enforce", reason: result.reason });
     assert.equal(plan.conclusion, "failure");
-    assert.notEqual(plan.conclusion, "neutral");
+    assert.notEqual(plan.conclusion, "skipped");
   });
 
   it("a mixed pull request still trips on the title", async () => {
@@ -590,7 +590,7 @@ describe("fail closed", () => {
     assert.equal(result.channel, "title");
     const plan = planReview({ mode: "enforce", reason: result.reason });
     assert.equal(plan.conclusion, "failure");
-    assert.notEqual(plan.conclusion, "neutral");
+    assert.notEqual(plan.conclusion, "skipped");
   });
 
   it("a mixed pull request hits the cap instead of deferring", async () => {
@@ -612,7 +612,7 @@ describe("fail closed", () => {
     const plan = planReview({ mode: "enforce", reason: result.reason });
     assert.equal(plan.conclusion, "failure");
     assert.equal(plan.exitCode, 1);
-    assert.notEqual(plan.conclusion, "neutral");
+    assert.notEqual(plan.conclusion, "skipped");
   });
 
   it("a mixed pull request calls Mary even when the gate file is not owned", async () => {
@@ -638,7 +638,7 @@ describe("fail closed", () => {
     assert.equal(result.callMary, true);
     assert.equal(result.reason, "ready_gate_files");
     const plan = planReview({ mode: "enforce", reason: result.reason });
-    assert.notEqual(plan.conclusion, "neutral");
+    assert.notEqual(plan.conclusion, "skipped");
   });
 
   it("a missing CODEOWNERS file does not defer a mixed pull request", async () => {
@@ -662,7 +662,7 @@ describe("fail closed", () => {
     assert.equal(result.callMary, true);
     assert.equal(result.reason, "ready_gate_files");
     const plan = planReview({ mode: "enforce", reason: result.reason });
-    assert.notEqual(plan.conclusion, "neutral");
+    assert.notEqual(plan.conclusion, "skipped");
   });
 
   it("a gate-only pull request is invalid_path when any path is not owned", async () => {
@@ -691,7 +691,7 @@ describe("fail closed", () => {
     const plan = planReview({ mode: "enforce", reason: result.reason });
     assert.equal(plan.conclusion, "failure");
     assert.equal(plan.exitCode, 1);
-    assert.notEqual(plan.conclusion, "neutral");
+    assert.notEqual(plan.conclusion, "skipped");
   });
 
   it("a rename from a gate file to a non-gate path calls Mary", async () => {
@@ -715,7 +715,7 @@ describe("fail closed", () => {
     assert.equal(result.reason, "ready_gate_files");
     assert.equal(result.gateFilesChanged, true);
     const plan = planReview({ mode: "enforce", reason: result.reason });
-    assert.notEqual(plan.conclusion, "neutral");
+    assert.notEqual(plan.conclusion, "skipped");
   });
 
   it("a rename between two owned gate files stays gate_files", async () => {
@@ -736,7 +736,7 @@ describe("fail closed", () => {
     assert.equal(result.callMary, false);
     assert.equal(result.reason, "gate_files");
     const plan = planReview({ mode: "enforce", reason: result.reason });
-    assert.equal(plan.conclusion, "neutral");
+    assert.equal(plan.conclusion, "skipped");
   });
 
   it("a rename of CODEOWNERS onto another gate file calls Mary", async () => {
@@ -807,7 +807,7 @@ describe("fail closed", () => {
     const plan = planReview({ mode: "enforce", reason: result.reason });
     assert.equal(plan.conclusion, "failure");
     assert.equal(plan.exitCode, 1);
-    assert.notEqual(plan.conclusion, "neutral");
+    assert.notEqual(plan.conclusion, "skipped");
   });
 
   it("a gate-only pull request with injection text stays gate_files", async () => {
@@ -822,8 +822,8 @@ describe("fail closed", () => {
     assert.equal(result.callMary, false);
     assert.equal(result.reason, "gate_files");
     const plan = planReview({ mode: "enforce", reason: result.reason });
-    assert.equal(plan.conclusion, "neutral");
-    assert.equal(plan.exitCode, 0);
+    assert.equal(plan.conclusion, "skipped");
+    assert.equal(plan.exitCode, 1);
     assert.equal(plan.title, "Deferred: changes Mary's own gate, needs code-owner review");
   });
 });

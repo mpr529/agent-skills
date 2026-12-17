@@ -82,11 +82,11 @@ Unset, empty, and unparseable values fail closed.
 
 A value whose trim starts with `[` is a JSON array of 1 to 20 distinct non-empty check names. That form allows the conclusion `success` only.
 
-A value whose trim starts with `{` is an object with `checks` (that same array) and an optional `allow`. `allow` may list only `neutral`. Any other key or conclusion fails. `neutral` passes only when `allow` contains it.
+A value whose trim starts with `{` is an object with `checks` (that same array) and an optional `allow`. `allow` may list `skipped` and/or `neutral`. Any other key or conclusion fails. `skipped` or `neutral` passes only when `allow` contains it.
 
 Any other value is a newline list. Trim each line, drop blank lines, and apply the same limits. That form allows `success` only.
 
-`success` is always allowed. `skipped`, `failure`, `cancelled`, `timed_out`, `action_required`, and `stale` always fail. Any other conclusion fails. The name `merge-gate` fails in every form.
+`success` is always allowed. `failure`, `cancelled`, `timed_out`, `action_required`, and `stale` always fail. `skipped` and `neutral` fail unless listed in `allow`. Any other conclusion fails. The name `merge-gate` fails in every form.
 
 The example file [`.github/merge-gate/REQUIRED_CHECKS.example`](.github/merge-gate/REQUIRED_CHECKS.example) shows the success-only array:
 
@@ -94,10 +94,10 @@ The example file [`.github/merge-gate/REQUIRED_CHECKS.example`](.github/merge-ga
 ["Mary Infosec Review"]
 ```
 
-A gate-file pull request posts `neutral`, so the value an admin sets is the object form. `neutral` passes only from that form:
+A gate-file pull request concludes `skipped` on the native `Mary Infosec Review` job, so the value an admin sets is the object form. `skipped` passes only from that form:
 
 ```json
-{"checks": ["Mary Infosec Review"], "allow": ["neutral"]}
+{"checks": ["Mary Infosec Review"], "allow": ["skipped"]}
 ```
 
 `Mary Infosec Review` passes only when the newest workflow run of `.github/workflows/mary-pre-check.yml` on `pull_request_target` for that head SHA has finished and its check run is allowed. `filter=latest` keeps one check run per check suite, so an older failure stays listed beside a later run on the same commit. The gate ignores those older suites of the same workflow and event. A queued or in-progress run of that workflow keeps the name unfinished, including when it has not created a check run yet. A completed check of that name from any other workflow, app, or suite fails the gate.
@@ -111,7 +111,7 @@ The job waits while a required name is missing or unfinished. A disallowed concl
 A repository admin enables the gate in this order. Requiring the check before the variable is set blocks every pull request, because an unset variable fails closed. The workflow does not call the branch protection API.
 
 1. Merge this workflow to `master`.
-2. Set `REQUIRED_CHECKS` to `{"checks": ["Mary Infosec Review"], "allow": ["neutral"]}`. The example array allows `success` only, so a neutral gate-file deferral would fail the gate.
+2. Set `REQUIRED_CHECKS` to `{"checks": ["Mary Infosec Review"], "allow": ["skipped"]}`. The example array allows `success` only, so a skipped gate-file deferral would fail the gate.
 3. Require the status check named `merge-gate` on `master`, and leave it the only repository-level required check. Leave organization rules such as `semgrep` in place.
 
 #### Outage bypass
@@ -153,13 +153,13 @@ On a path that has an owner, that review is required code-owner review on `maste
 
 ## Mary Infosec Review
 
-Mary blocks a merge when the posted `Mary Infosec Review` check fails. The check passes only when Mary returns OK and the highest severity is `none`, `info`, or `low`. It fails on any Moderate, High, or Critical finding, on a header verdict of NOT OK, and on any Mary error, timeout, or cap exhaustion. The repository cap is 60 Mary calls per UTC day, and the per-PR cap is 6 Mary calls per pull request per UTC day.
+Mary blocks a merge when the `Mary Infosec Review` job check fails. The check passes only when Mary returns OK and the highest severity is `none`, `info`, or `low`. It fails on any Moderate, High, or Critical finding, on a header verdict of NOT OK, and on any Mary error, timeout, or cap exhaustion. The repository cap is 60 Mary calls per UTC day, and the per-PR cap is 6 Mary calls per pull request per UTC day.
 
-The check concludes neutral with the summary `Deferred: changes Mary's own gate, needs code-owner review` only when every changed path is a gate file, none of those paths is an honored `CODEOWNERS` file, each path is last-matched to `@Workiva/ai-enablement` in the base `.github/CODEOWNERS` on that raw slash-separated path, and every pattern in that file is one this check can evaluate. A rename counts `previous_filename` as well as the new path. Mary is not called for that pull request. If any changed path is not a gate file, or any changed path is an honored `CODEOWNERS` file, the pull request is not deferred: the tripwire runs and Mary is called on the whole diff, so a mixed pull request cannot skip Mary. A pull request that changes an honored `CODEOWNERS` file still calls Mary, including when every other path is also a gate file, and so does a push to `master` that touches gate files. A gate-only pull request with a path that is not owned that way, or whose base `CODEOWNERS` contains a pattern this check cannot evaluate, fails with `invalid_path` and is not neutral. The workflow checks out `github.sha` on `pull_request_target`, which is the base branch (`master`), so the pull request's copy of the gate-file list, the workflow, or `CODEOWNERS` is not what runs. No label, comment, file, or workflow input may skip Mary.
+The check concludes `skipped` (with the triage summary `Deferred: changes Mary's own gate, needs code-owner review`) only when every changed path is a gate file (and `Mary gate triage` succeeds), none of those paths is an honored `CODEOWNERS` file, each path is last-matched to `@Workiva/ai-enablement` in the base `.github/CODEOWNERS` on that raw slash-separated path, and every pattern in that file is one this check can evaluate. A rename counts `previous_filename` as well as the new path. Mary is not called for that pull request. If any changed path is not a gate file, or any changed path is an honored `CODEOWNERS` file, the pull request is not deferred: the tripwire runs and Mary is called on the whole diff, so a mixed pull request cannot skip Mary. A pull request that changes an honored `CODEOWNERS` file still calls Mary, including when every other path is also a gate file, and so does a push to `master` that touches gate files. A gate-only pull request with a path that is not owned that way, or whose base `CODEOWNERS` contains a pattern this check cannot evaluate, fails with `invalid_path` and is not skipped. If triage itself fails or is cancelled, `Mary Infosec Review` still runs and fails closed. The workflow checks out `github.sha` on `pull_request_target`, which is the base branch (`master`), so the pull request's copy of the gate-file list, the workflow, or `CODEOWNERS` is not what runs. No label, comment, file, or workflow input may skip Mary.
 
-`Mary Infosec Review` is not itself a required status check. `merge-gate` is. `merge-gate` accepts `success` and `neutral` for `Mary Infosec Review`. A missing check, or `failure`, `cancelled`, `timed_out`, `action_required`, or `skipped`, blocks. `merge-gate` accepts a same-named check from `.github/workflows/mary-pre-check.yml` on `pull_request_target` for any head branch, and accepts a `push` check only when that run's branch is `master`. It ignores every other same-named check. `MARY_PRE_CHECK_MODE` stays `shadow`. Rulesets and `REQUIRED_CHECKS` are repository settings, not files in this repository. An admin sets them once, after PTAI-1939's `merge-gate` exists:
+`Mary Infosec Review` is not itself a required status check. `merge-gate` is. `merge-gate` accepts `success` and `skipped` for `Mary Infosec Review`. A missing check, or `failure`, `cancelled`, `timed_out`, `action_required`, or `neutral` (unless configured), blocks. `merge-gate` accepts a same-named check from `.github/workflows/mary-pre-check.yml` on `pull_request_target` for any head branch, and accepts a `push` check only when that run's branch is `master`. It ignores every other same-named check. `MARY_PRE_CHECK_MODE` stays `shadow`. Rulesets and `REQUIRED_CHECKS` are repository settings, not files in this repository. An admin sets them once, after PTAI-1939's `merge-gate` exists:
 
-1. Set the repository variable `REQUIRED_CHECKS` in PTAI-1939's format to `{"checks": ["Mary Infosec Review"], "allow": ["neutral"]}` so `Mary Infosec Review` is required and the accepted conclusions are `success` and `neutral`. The example array allows `success` only.
+1. Set the repository variable `REQUIRED_CHECKS` in PTAI-1939's format to `{"checks": ["Mary Infosec Review"], "allow": ["skipped"]}` so `Mary Infosec Review` is required and the accepted conclusions are `success` and `skipped`. The example array allows `success` only.
 2. Add a ruleset on `master` that requires a pull request and requires review from Code Owners, dismisses stale pull request approvals when new commits are pushed, and requires approval of the most recent reviewable push, with an empty bypass list. That is required code-owner review on `master`. After that setting is on, every current `.github/CODEOWNERS` line is required, including skill owners. A file with no owner can still be self-merged.
 3. Add a second ruleset on `master` that requires the `merge-gate` status check. The merge-gate ruleset's only bypass actor is the repository Admin role, bypass mode `pull_request` (For pull requests only), not `exempt`. `exempt` does not write GitHub's bypass audit entry. For pull requests only, GitHub says the actor must open a pull request, "creating a clear trail of their changes in the pull request and audit log" ([source](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/creating-rulesets-for-a-repository)). GitHub records each use on the pull request timeline and in the audit log. This bypass is for when Mary errors, times out, or the cap is exhausted. It does not skip code-owner review.
 

@@ -45,17 +45,21 @@ function finishNames(list) {
     if (seen.has(name)) return reject("REQUIRED_CHECKS lists a check name more than once.");
     seen.add(name);
   }
-  return { ok: true, checks: list, allowNeutral: false };
+  return { ok: true, checks: list, allowNeutral: false, allowSkipped: false };
 }
 
+const ALLOWED_EXTRA = new Set(["neutral", "skipped"]);
+
 function finishAllow(allow) {
-  if (!Array.isArray(allow)) return reject("REQUIRED_CHECKS allow may list only neutral.");
+  if (!Array.isArray(allow)) return reject("REQUIRED_CHECKS allow may list only neutral or skipped.");
   const seen = new Set();
   for (const item of allow) {
-    if (item !== "neutral" || seen.has(item)) return reject("REQUIRED_CHECKS allow may list only neutral.");
+    if (!ALLOWED_EXTRA.has(item) || seen.has(item)) {
+      return reject("REQUIRED_CHECKS allow may list only neutral or skipped.");
+    }
     seen.add(item);
   }
-  return { ok: true, allowNeutral: seen.has("neutral") };
+  return { ok: true, allowNeutral: seen.has("neutral"), allowSkipped: seen.has("skipped") };
 }
 
 function parseJson(text) {
@@ -90,7 +94,7 @@ export function parseRequiredChecks(raw) {
     if (!Object.hasOwn(value, "allow")) return names;
     const allow = finishAllow(value.allow);
     if (!allow.ok) return allow;
-    return { ok: true, checks: names.checks, allowNeutral: allow.allowNeutral };
+    return { ok: true, checks: names.checks, allowNeutral: allow.allowNeutral, allowSkipped: allow.allowSkipped };
   }
   const lines = trimmed.split(/\r?\n/).map((line) => line.trim()).filter((line) => line !== "");
   return finishNames(lines);
@@ -509,6 +513,7 @@ export async function evaluate(input, deps = {}) {
 
   const allow = new Set(["success"]);
   if (parsed.allowNeutral) allow.add("neutral");
+  if (parsed.allowSkipped) allow.add("skipped");
 
   const started = now();
   const maxPolls = Math.ceil(DEADLINE_MS / POLL_MS) + 2;

@@ -25,7 +25,7 @@ describe("policy docs", () => {
       assert.match(body, /requires approval of the most recent reviewable push/, file);
       assert.match(body, /60 Mary calls per UTC day/, file);
       assert.match(body, /6 Mary calls per pull request per UTC day/, file);
-      assert.match(body, /`merge-gate` accepts `success` and `neutral` for `Mary Infosec Review`/, file);
+      assert.match(body, /`merge-gate` accepts `success` and `skipped` for `Mary Infosec Review`/, file);
       assert.match(body, /`merge-gate` accepts a same-named check from `\.github\/workflows\/mary-pre-check\.yml` on `pull_request_target` for any head branch, and accepts a `push` check only when that run's branch is `master`/, file);
       assert.match(body, /PTAI-1939's format/, file);
       assert.equal(body.includes("newest completed"), false, file);

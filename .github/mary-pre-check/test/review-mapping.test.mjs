@@ -80,10 +80,7 @@ describe("green only for a determination at Low or below", () => {
       assert.equal(result.exitCode, 0);
       assert.match(result.summary, /^Green/);
       assert.match(result.summary, /Mary Infosec Review: green/);
-      assert.equal(result.github.posted.length, 1);
-      assert.equal(result.github.posted[0].conclusion, "success");
-      assert.equal(result.github.posted[0].output.summary, result.summary);
-      assert.match(result.github.posted[0].output.title, /^Green/);
+      assert.equal(result.github.posted.length, 0);
       assert.match(result.summary, /Mary's determination: made/);
       assert.match(result.summary, new RegExp(`Max severity: ${severity}`));
       assert.ok(result.summary.includes(`Mary's report: ${WORKER_URL}`));
@@ -97,8 +94,7 @@ describe("green only for a determination at Low or below", () => {
       assert.equal(result.exitCode, 1);
       assert.equal(result.reason, reason);
       assert.match(result.summary, /Mary Infosec Review: red/);
-      assert.equal(result.github.posted[0].conclusion, "failure");
-      assert.equal(result.github.posted[0].output.summary, result.summary);
+      assert.equal(result.github.posted.length, 0);
       assert.match(result.summary, /Mary's determination: made/);
       assert.match(result.summary, new RegExp(`Max severity: ${severity}`));
       assert.ok(result.summary.includes(`Mary's report: ${WORKER_URL}`));
@@ -124,17 +120,13 @@ describe("red when no determination was made", () => {
     });
   }
 
-  it("a gate_files pull request is neutral and posts that summary", async () => {
+  it("a gate_files pull request fails closed if report.mjs runs directly instead of skipping the job", async () => {
     const result = await review({ reason: "gate_files", callMary: false, worker: null });
-    assert.equal(result.exitCode, 0);
+    assert.equal(result.exitCode, 1);
     assert.equal(result.green, false);
     assert.equal(result.reason, "gate_files");
     assert.equal(result.summary, DEFERRED);
-    assert.equal(result.github.posted.length, 1);
-    assert.equal(result.github.posted[0].conclusion, "neutral");
-    assert.equal(result.github.posted[0].output.title, DEFERRED);
-    assert.equal(result.github.posted[0].output.summary, DEFERRED);
-    assert.equal(result.github.posted[0].detailsUrl, "https://github.com/Workiva/agent-skills/actions/runs/99/job/4242");
+    assert.equal(result.github.posted.length, 0);
   });
 
   it("a prose_stricter_than_json verdict stays red", async () => {
@@ -142,23 +134,10 @@ describe("red when no determination was made", () => {
     assert.equal(result.exitCode, 1);
     assert.equal(result.green, false);
     assert.equal(result.reason, "prose_stricter_than_json");
-    assert.equal(result.github.posted[0].conclusion, "failure");
+    assert.equal(result.github.posted.length, 0);
   });
 
-  it("a missing job url, an incomplete jobs list, or a failed post exits 1", async () => {
-    const green = { verdict: verdict("none") };
-    const missing = quietGithub();
-    missing.listJobs = async () => ({ complete: true, jobs: [{}] });
-    assert.equal((await review(green, { github: missing })).exitCode, 1);
-    assert.equal(missing.posted.length, 0);
-    const incomplete = quietGithub();
-    incomplete.listJobs = async () => ({ complete: false, jobs: [{ id: 1 }] });
-    assert.equal((await review(green, { github: incomplete })).exitCode, 1);
-    const broken = quietGithub();
-    broken.createCheckRun = async () => {
-      throw new Error("github 403");
-    };
-    assert.equal((await review(green, { github: broken })).exitCode, 1);
+  it("a missing head SHA exits 1 without posting a check run", async () => {
     const noSha = quietGithub();
     const skipped = await review({ verdict: verdict("none"), headSha: "" }, { github: noSha });
     assert.equal(skipped.exitCode, 1);

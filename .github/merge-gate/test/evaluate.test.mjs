@@ -133,10 +133,12 @@ describe("parseRequiredChecks", () => {
       JSON.stringify({ allow: ["neutral"] }),
       JSON.stringify({ checks: [MARY], note: "x" }),
       JSON.stringify({ checks: [MARY], allow: ["failure"] }),
-      JSON.stringify({ checks: [MARY], allow: ["skipped"] }),
+      JSON.stringify({ checks: [MARY], allow: ["skipped", "skipped"] }),
       JSON.stringify({ checks: [MARY], allow: ["neutral", "failure"] }),
+      JSON.stringify({ checks: [MARY], allow: ["skipped", "failure"] }),
       JSON.stringify({ checks: [MARY], allow: ["success"] }),
       JSON.stringify({ checks: [MARY], allow: "neutral" }),
+      JSON.stringify({ checks: [MARY], allow: "skipped" }),
       "merge-gate",
       `${MARY}\n${MARY}`,
       tooMany.join("\n"),
@@ -152,8 +154,19 @@ describe("parseRequiredChecks", () => {
     const objectForm = parseRequiredChecks(JSON.stringify({ checks: [MARY], allow: ["neutral"] }));
     assert.equal(objectForm.ok, true);
     assert.equal(objectForm.allowNeutral, true);
+    assert.equal(objectForm.allowSkipped, false);
+    const skippedForm = parseRequiredChecks(JSON.stringify({ checks: [MARY], allow: ["skipped"] }));
+    assert.equal(skippedForm.ok, true);
+    assert.equal(skippedForm.allowSkipped, true);
+    assert.equal(skippedForm.allowNeutral, false);
+    const bothForm = parseRequiredChecks(JSON.stringify({ checks: [MARY], allow: ["neutral", "skipped"] }));
+    assert.equal(bothForm.ok, true);
+    assert.equal(bothForm.allowNeutral, true);
+    assert.equal(bothForm.allowSkipped, true);
     assert.equal(parseRequiredChecks(JSON.stringify({ checks: [MARY] })).allowNeutral, false);
+    assert.equal(parseRequiredChecks(JSON.stringify({ checks: [MARY] })).allowSkipped, false);
     assert.equal(parseRequiredChecks(JSON.stringify({ checks: [MARY], allow: [] })).allowNeutral, false);
+    assert.equal(parseRequiredChecks(JSON.stringify({ checks: [MARY], allow: [] })).allowSkipped, false);
     assert.deepEqual(parseRequiredChecks(JSON.stringify(Array.from({ length: 20 }, (_, index) => `check-${index}`))).checks.length, 20);
   });
 
@@ -223,6 +236,96 @@ describe("evaluate", () => {
         fetchImpl: snapshot({ checkRuns: [checkRun("neutral")] }),
       });
       assert.equal(result.ok, false, requiredChecks);
+    }
+  });
+
+  it("accepts a bound skipped Mary Infosec Review check only when allow includes skipped", async () => {
+    const skippedForm = JSON.stringify({ checks: [MARY], allow: ["skipped"] });
+    const passed = await decide({ requiredChecks: skippedForm }, {
+      fetchImpl: snapshot({ checkRuns: [checkRun("skipped")] }),
+    });
+    assert.equal(passed.ok, true);
+    assert.match(rowFor(passed.summary, MARY), /skipped/);
+
+    const bothForm = JSON.stringify({ checks: [MARY], allow: ["neutral", "skipped"] });
+    assert.equal(
+      (await decide({ requiredChecks: bothForm }, { fetchImpl: snapshot({ checkRuns: [checkRun("skipped")] }) })).ok,
+      true,
+    );
+    assert.equal(
+      (await decide({ requiredChecks: bothForm }, { fetchImpl: snapshot({ checkRuns: [checkRun("neutral")] }) })).ok,
+      true,
+    );
+
+    for (const conclusion of ["neutral", "failure", "cancelled", "timed_out", "action_required", "stale", "startup_failure"]) {
+      const result = await decide({ requiredChecks: skippedForm }, {
+        fetchImpl: snapshot({ checkRuns: [checkRun(conclusion)] }),
+      });
+      assert.equal(result.ok, false, conclusion);
+      assert.match(rowFor(result.summary, MARY), new RegExp(conclusion));
+    }
+
+    for (const requiredChecks of [`["${MARY}"]`, MARY, JSON.stringify({ checks: [MARY], allow: ["neutral"] })]) {
+      const result = await decide({ requiredChecks }, {
+        fetchImpl: snapshot({ checkRuns: [checkRun("skipped")] }),
+      });
+      assert.equal(result.ok, false, requiredChecks);
+    }
+  });
+
+  it("rejects forged skipped Mary checks even when allow includes skipped", async () => {
+    const skippedForm = JSON.stringify({ checks: [MARY], allow: ["skipped"] });
+    const cases = [
+      [
+        "other workflow on pull_request",
+        {
+          checkRuns: [checkRun("skipped", { id: 3, runId: 90, suite: 9, html_url: "https://github.com/Workiva/agent-skills/runs/90" })],
+          workflowRuns: [
+            workflowRun({ id: 90, check_suite_id: 9, path: ".github/workflows/fake.yml", event: "pull_request" }),
+            workflowRun({ id: 80, check_suite_id: 8, status: "queued" }),
+          ],
+        },
+      ],
+      [
+        "mary-pre-check on pull_request (PR-branch copy)",
+        {
+          checkRuns: [checkRun("skipped", { id: 4, runId: 91, suite: 10 })],
+          workflowRuns: [workflowRun({ id: 91, check_suite_id: 10, event: "pull_request" })],
+        },
+      ],
+      [
+        "mary-pre-check on workflow_dispatch",
+        {
+          checkRuns: [checkRun("skipped", { id: 5, runId: 92, suite: 11 })],
+          workflowRuns: [workflowRun({ id: 92, check_suite_id: 11, event: "workflow_dispatch" })],
+        },
+      ],
+      [
+        "non-Actions app",
+        {
+          checkRuns: [checkRun("skipped", { id: 6, app: "third-party-app" })],
+          workflowRuns: [workflowRun()],
+        },
+      ],
+      [
+        "copied details_url with wrong check suite",
+        {
+          checkRuns: [checkRun("skipped", { id: 7, suite: 99, runId: RUN_ID })],
+          workflowRuns: [workflowRun()],
+        },
+      ],
+      [
+        "wrong head_sha on check run",
+        {
+          checkRuns: [{ ...checkRun("skipped", { id: 8 }), head_sha: "b".repeat(40) }],
+          workflowRuns: [workflowRun()],
+        },
+      ],
+    ];
+    for (const [label, data] of cases) {
+      const result = await decide({ requiredChecks: skippedForm }, { fetchImpl: snapshot(data) });
+      assert.equal(result.ok, false, label);
+      assert.match(result.summary, /does not accept/, label);
     }
   });
 

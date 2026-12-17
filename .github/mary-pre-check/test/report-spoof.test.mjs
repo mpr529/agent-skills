@@ -91,7 +91,7 @@ describe("same-name check detection", () => {
     const result = await buildReport(input(), deps(github));
     assert.equal(result.green, true);
     assert.equal(result.exitCode, 0);
-    assert.equal(posted[0].conclusion, "success");
+    assert.equal(posted.length, 0);
     assert.equal(calls.includes(`list:${CHECK_NAME}`), true);
     assert.deepEqual(calls.filter((call) => call.startsWith("runs:")), [`runs:${SHA}`, `runs:${SHA}`]);
   });
@@ -102,7 +102,7 @@ describe("same-name check detection", () => {
     assert.equal(result.green, false);
     assert.equal(result.exitCode, 1);
     assert.equal(result.reason, "spoofed_check");
-    assert.equal(posted[0].conclusion, "failure");
+    assert.equal(posted.length, 0);
     assert.match(result.summary, /did not come from a pull_request_target run of this workflow, or from a push run of this workflow on master/);
     assert.deepEqual(calls.filter((call) => call.startsWith("runs:")), [`runs:${SHA}`, `runs:${SHA}`]);
   });
@@ -121,12 +121,12 @@ describe("same-name check detection", () => {
     const result = await buildReport(input(), deps(passed.github));
     assert.equal(result.green, true);
     assert.equal(result.reason, "pass");
-    assert.equal(passed.posted[0].conclusion, "success");
+    assert.equal(passed.posted.length, 0);
     const deferred = harness([complete(earlier)], { runs });
-    const neutral = await buildReport(input({ reason: "gate_files", callMary: false, worker: null, verdict: null }), deps(deferred.github));
-    assert.equal(neutral.reason, "gate_files");
-    assert.equal(neutral.exitCode, 0);
-    assert.equal(deferred.posted[0].conclusion, "neutral");
+    const skipped = await buildReport(input({ reason: "gate_files", callMary: false, worker: null, verdict: null }), deps(deferred.github));
+    assert.equal(skipped.reason, "gate_files");
+    assert.equal(skipped.exitCode, 1);
+    assert.equal(deferred.posted.length, 0);
   });
 
   it("a push run on another branch with a same-named success check is a spoof", async () => {
@@ -144,7 +144,7 @@ describe("same-name check detection", () => {
     assert.equal(result.green, false);
     assert.equal(result.exitCode, 1);
     assert.equal(result.reason, "spoofed_check");
-    assert.equal(posted[0].conclusion, "failure");
+    assert.equal(posted.length, 0);
     assert.match(result.summary, /push run of this workflow on master/);
   });
 
@@ -186,7 +186,7 @@ describe("same-name check detection", () => {
     const result = await buildReport(input(), deps(github));
     assert.equal(result.green, true);
     assert.equal(result.reason, "pass");
-    assert.equal(posted[0].conclusion, "success");
+    assert.equal(posted.length, 0);
   });
 
   it("a spoof that appears only on the re-list is still red", async () => {
@@ -211,11 +211,13 @@ describe("same-name check detection", () => {
     );
     const missedRun = await buildReport(input(), deps(missingRunSuite.github));
     assert.equal(missedRun.reason, "api_error");
-    assert.equal(missingRunSuite.posted[0].conclusion, "failure");
+    assert.equal(missedRun.exitCode, 1);
+    assert.equal(missingRunSuite.posted.length, 0);
     const missingCheckSuite = harness([complete([check({ id: 4, suite: null })])]);
     const missedCheck = await buildReport(input(), deps(missingCheckSuite.github));
     assert.equal(missedCheck.reason, "api_error");
-    assert.equal(missingCheckSuite.posted[0].conclusion, "failure");
+    assert.equal(missedCheck.exitCode, 1);
+    assert.equal(missingCheckSuite.posted.length, 0);
     const otherSha = harness(
       [complete([])],
       { runs: [runList([{ id: 99, path: WORKFLOW_PATH, event: "push", head_branch: "master", head_sha: "c".repeat(40), check_suite_id: OWN_SUITE }])] },
