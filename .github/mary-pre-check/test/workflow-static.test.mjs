@@ -92,16 +92,28 @@ describe("static workflow checks", () => {
     assert.match(tests, /^name: Gate script tests$/m);
   });
 
-  it("the entry workflow is one job named Mary Infosec Review with no secrets or installs", () => {
+  it("the entry workflow splits triage and Mary Infosec Review fail-closed with no secrets or installs", () => {
     assert.match(entry, /^name: Mary Infosec Review$/m);
-    assert.deepEqual(jobNames(entry), ["review"]);
+    assert.deepEqual(jobNames(entry), ["triage", "review"]);
+    const triage = job(entry, "triage");
+    assert.match(triage, /\n {4}name: Mary gate triage\n/);
+    assert.match(triage, /permissions:\n\s+contents: read\n\s+pull-requests: read\n\s+actions: read\n/);
+    assert.match(triage, /runs-on: small-al2023/);
     const review = job(entry, "review");
     assert.match(review, /\n {4}name: Mary Infosec Review\n/);
+    assert.match(review, /\n {4}needs: triage\n/);
+    assert.match(
+      review,
+      /\n {4}if: always\(\) && !\(needs\.triage\.result == 'success' && needs\.triage\.outputs\.reason == 'gate_files' && needs\.triage\.outputs\.call_mary == 'false'\)\n/,
+    );
+    assert.match(review, /MARY_COLLECT_REASON: \$\{\{ needs\.triage\.result == 'success' && needs\.triage\.outputs\.reason \|\| 'api_error' \}\}/);
     assert.match(review, /permissions:\n\s+contents: read\n\s+pull-requests: read\n\s+checks: read\n\s+actions: write\n/);
     assert.match(review, /runs-on: small-al2023/);
-    for (const banned of ["id-token:", "checks: write", "gha-setup-credentials", "pnpm", "setup-node", "npm install", "secrets.", "environment:"]) {
+    assert.equal(entry.includes("checks: write"), false);
+    for (const banned of ["id-token:", "gha-setup-credentials", "pnpm", "setup-node", "npm install", "secrets.", "environment:"]) {
       assert.equal(entry.includes(banned), false, banned);
     }
+    assert.equal(worker.includes("checks: write"), false);
     const triggers = entry.slice(entry.indexOf("\non:"), entry.indexOf("\npermissions:"));
     assert.match(triggers, /pull_request_target:/);
     assert.match(triggers, /push:/);
@@ -191,7 +203,10 @@ describe("static workflow checks", () => {
       assert.ok(checkouts >= minimum);
       assert.equal(count(yaml, "ref: ${{ github.sha }}"), checkouts);
       assert.equal(count(yaml, "persist-credentials: false"), checkouts);
-      assert.equal(count(yaml, "sparse-checkout: .github/mary-pre-check"), checkouts);
+      assert.equal(count(yaml, "sparse-checkout: |"), checkouts);
+      assert.equal(count(yaml, "sparse-checkout-cone-mode: false"), checkouts);
+      assert.equal(count(yaml, "\n            /.github/mary-pre-check\n"), checkouts);
+      assert.equal(count(yaml, "\n            /.github/CODEOWNERS\n"), checkouts);
     }
   });
 

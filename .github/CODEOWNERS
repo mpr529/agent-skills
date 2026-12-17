@@ -31,7 +31,8 @@
 /skills/devex/local-development/agent-review-ready/ @jeffrudnick-wk @conradmiller-wk
 /tests/agent-review-ready/ @jeffrudnick-wk @conradmiller-wk
 
-# Sensitive paths: AI-Enablement approval required (PTAI-1822). Keep this block last (last match wins).
+# Sensitive paths: AI-Enablement approval required (PTAI-1822). Last match wins.
+# Gate-file owners (PTAI-1940) follow this block and stay at the end of the file.
 /.github/              @Workiva/ai-enablement
 /marketplace.yaml      @Workiva/ai-enablement
 /package.json          @Workiva/ai-enablement
@@ -42,3 +43,19 @@
 /aviary.yaml           @Workiva/ai-enablement
 /Makefile              @Workiva/ai-enablement
 /AGENTS.md             @Workiva/ai-enablement
+/CODEOWNERS            @Workiva/ai-enablement
+/docs/CODEOWNERS       @Workiva/ai-enablement
+
+# Gate files at any depth (PTAI-1940). A name with no slash matches in every directory.
+# Keep these last so they win over a skill owner. package.json and pnpm-workspace.yaml
+# are gate files only at the repo root and under .github/, which the block above owns.
+.npmrc                 @Workiva/ai-enablement
+.pnpmfile.cjs          @Workiva/ai-enablement
+pnpm-lock.yaml         @Workiva/ai-enablement
+package-lock.json      @Workiva/ai-enablement
+yarn.lock              @Workiva/ai-enablement
+npm-shrinkwrap.json    @Workiva/ai-enablement
+bun.lock               @Workiva/ai-enablement
+bun.lockb              @Workiva/ai-enablement
+pubspec.yaml           @Workiva/ai-enablement
+pubspec.lock           @Workiva/ai-enablement

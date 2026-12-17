@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { describe, it } from "node:test";
 
+import { CHECK_NAME } from "../lib/config.mjs";
 import { evaluateCollect } from "../collect.mjs";
 import { githubFetch } from "../lib/github.mjs";
 import { BASE, HEAD, REPO } from "./helpers.mjs";
@@ -40,6 +43,105 @@ describe("githubFetch listJobs", () => {
   it("is incomplete when total_count is missing", async () => {
     const result = await client({ jobs: [{ name: "ask" }] }).listJobs(1);
     assert.equal(result.complete, false);
+  });
+});
+
+describe("githubFetch getWorkflowRun", () => {
+  it("returns the check suite id", async () => {
+    const fromField = await client({
+      id: 9,
+      path: ".github/workflows/mary-pre-check.yml",
+      event: "pull_request_target",
+      status: "in_progress",
+      conclusion: null,
+      head_branch: "master",
+      head_sha: HEAD,
+      actor: { login: "github-actions[bot]" },
+      triggering_actor: { login: "octocat" },
+      html_url: "https://github.com/Workiva/agent-skills/actions/runs/9",
+      check_suite_id: 4242,
+    }).getWorkflowRun(9);
+    assert.equal(fromField.check_suite_id, "4242");
+    assert.equal(fromField.path, ".github/workflows/mary-pre-check.yml");
+    const fromObject = await client({ check_suite: { id: 7 } }).getWorkflowRun(9);
+    assert.equal(fromObject.check_suite_id, "7");
+    const missing = await client({ id: 9 }).getWorkflowRun(9);
+    assert.equal(missing.check_suite_id, null);
+  });
+});
+
+describe("githubFetch listRunsForHead", () => {
+  it("reads check suite ids for the head sha and follows the next page", async () => {
+    const seen = [];
+    const fetchImpl = async (url) => {
+      seen.push(url);
+      const page = url.includes("page=2") ? 2 : 1;
+      const body = page === 1
+        ? {
+            total_count: 2,
+            workflow_runs: [{
+              id: 9,
+              path: ".github/workflows/mary-pre-check.yml",
+              event: "pull_request_target",
+              head_branch: "feature",
+              head_sha: HEAD,
+              check_suite_id: 77,
+            }],
+          }
+        : {
+            total_count: 2,
+            workflow_runs: [{
+              id: 8,
+              path: ".github/workflows/mary-pre-check.yml",
+              event: "push",
+              head_branch: "master",
+              head_sha: HEAD,
+              check_suite: { id: 78 },
+            }],
+          };
+      const headers = page === 1
+        ? { link: `<https://api.github.com/repos/${REPO}/actions/workflows/mary-pre-check.yml/runs?head_sha=${HEAD}&per_page=100&page=2>; rel="next"` }
+        : {};
+      return new Response(JSON.stringify(body), { status: 200, headers });
+    };
+    const result = await githubFetch({ token: "test-token", repo: REPO, fetchImpl }).listRunsForHead(HEAD);
+    assert.equal(result.complete, true);
+    assert.deepEqual(result.runs.map((run) => run.check_suite_id), ["77", "78"]);
+    assert.deepEqual(result.runs.map((run) => run.head_branch), ["feature", "master"]);
+    assert.match(seen[0], new RegExp(`/actions/workflows/mary-pre-check.yml/runs\\?head_sha=${HEAD}&per_page=100`));
+    assert.equal(seen.length, 2);
+  });
+
+  it("is incomplete when a page does not cover total_count", async () => {
+    const fetchImpl = async () => new Response(JSON.stringify({
+      total_count: 3,
+      workflow_runs: [{ id: 1, path: ".github/workflows/mary-pre-check.yml", event: "push", head_sha: HEAD, check_suite_id: 1 }],
+    }), { status: 200 });
+    const result = await githubFetch({ token: "test-token", repo: REPO, fetchImpl }).listRunsForHead(HEAD);
+    assert.equal(result.complete, false);
+    assert.equal(result.runs.length, 1);
+    assert.equal(result.runs[0].head_branch, "");
+  });
+
+  it("is incomplete when workflow_runs is missing or the next link leaves GitHub", async () => {
+    const missing = await client({ total_count: 0 }).listRunsForHead(HEAD);
+    assert.equal(missing.complete, false);
+    const fetchImpl = async () => new Response(JSON.stringify({
+      total_count: 1,
+      workflow_runs: [{ id: 1, path: ".github/workflows/mary-pre-check.yml", event: "push", head_sha: HEAD, check_suite_id: 4 }],
+    }), { status: 200, headers: { link: '<https://example.test/runs?page=2>; rel="next"' } });
+    const foreign = await githubFetch({ token: "test-token", repo: REPO, fetchImpl }).listRunsForHead(HEAD);
+    assert.equal(foreign.complete, false);
+  });
+});
+
+describe("githubFetch check-run posture", () => {
+  it("has no POST to /check-runs and no createCheckRun helper", () => {
+    const source = fs.readFileSync(path.resolve(import.meta.dirname, "../lib/github.mjs"), "utf8");
+    assert.equal(/POST["'\s,]+[^\n]*\/check-runs/.test(source), false);
+    assert.equal(source.includes("createCheckRun"), false);
+    const client = githubFetch({ token: "test-token", repo: REPO, fetchImpl: async () => new Response("{}") });
+    assert.equal(typeof client.createCheckRun, "undefined");
   });
 });
 
