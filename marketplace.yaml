@@ -66,10 +66,11 @@ plugins:
 
   pr-browser-qa:
     name: PR Browser QA
-    description: Browser QA of front-end pull requests, locally in a signed-in Chrome or in a cloud agent, with network mocks, per-scenario screenshots or an annotated walkthrough video, a QA comment, and tester and fixer agents.
+    description: Browser QA of front-end pull requests, locally in a signed-in Chrome or in a cloud agent, with network mocks, per-scenario screenshots or an annotated walkthrough video, a QA comment, and tester and fixer agents. pr-cloud-agent-qa hands a PR to a Cursor Cloud Agent that QAs it end to end and posts the results.
 
     skills:
       - devex/local-development/pr-browser-qa
+      - devex/local-development/pr-cloud-agent-qa
 
     agents:
       - devex/local-development/pr-browser-qa/agents/pr-browser-qa-tester.md

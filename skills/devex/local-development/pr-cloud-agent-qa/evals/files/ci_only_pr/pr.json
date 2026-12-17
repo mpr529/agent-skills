@@ -1,0 +1,49 @@
+{
+  "number": 61,
+  "title": "Run unit tests on Node 22 too, and cover formatBytes edge cases",
+  "state": "OPEN",
+  "isDraft": false,
+  "url": "https://github.com/acme/workbench/pull/61",
+  "author": {
+    "login": "dev-two"
+  },
+  "baseRefName": "main",
+  "headRefName": "ci/node-22-matrix",
+  "headRefOid": "9b1f3d5e7a2c4b6d8f0a1c3e5b7d9f1a3c5e7b90",
+  "isCrossRepository": false,
+  "body": "Runs the unit test job on Node 20 and 22, ahead of the Node 22 upgrade, and adds `formatBytes` tests for the 1 KB boundary and values past the largest unit.\n\nNo app code changes.\n",
+  "labels": [
+    {
+      "name": "ci"
+    }
+  ],
+  "files": [
+    {
+      "path": ".github/workflows/ci.yml",
+      "additions": 4,
+      "deletions": 1
+    },
+    {
+      "path": "src/utils/formatBytes.test.ts",
+      "additions": 8,
+      "deletions": 0
+    }
+  ],
+  "changedFiles": 2,
+  "additions": 12,
+  "deletions": 1,
+  "statusCheckRollup": [
+    {
+      "__typename": "CheckRun",
+      "name": "test (20)",
+      "status": "COMPLETED",
+      "conclusion": "SUCCESS"
+    },
+    {
+      "__typename": "CheckRun",
+      "name": "test (22)",
+      "status": "COMPLETED",
+      "conclusion": "SUCCESS"
+    }
+  ]
+}
