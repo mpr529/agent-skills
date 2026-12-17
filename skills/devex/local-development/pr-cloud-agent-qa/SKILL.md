@@ -25,7 +25,7 @@ The QA only runs in a Cursor Cloud Agent, never on someone's laptop, so this ski
 ```
 Progress:
 - [ ] 0. Runner or launcher (a launcher launches a Cloud Agent and stops)
-- [ ] 1. Get pr-browser-qa
+- [ ] 1. Get both skills from Workiva/agent-skills (or the fallback pair)
 - [ ] 2. Work out what the PR should do, what kind of PR it is, and what CI already covers
 - [ ] 3. Post the "QA in progress" comment
 - [ ] 4. UI checks: run pr-browser-qa in cloud mode
@@ -47,14 +47,29 @@ If that fails and you have the Cursor Cloud MCP, try its `run-info` tool. If eit
 
 If neither returns an id, you're a launcher. **Don't QA, serve anything, or comment on the PR.** Follow `references/launcher.md`: it runs `scripts/launch-cloud-agent.sh` (next to this file) with the requester's GitHub login, waits out rate limits, and replies with the agent's URL. Getting the Cloud Agent running is the whole job, so don't give up on it easily.
 
-## 1. Get pr-browser-qa
+## 1. Get both skills from Workiva/agent-skills
 
-This skill and `pr-browser-qa` are released together, and this skill relies on the exact options and formats of the copy it shipped with. So use only that copy, `PBQA_DIR`, never another installed `pr-browser-qa`, even a newer one:
+This skill and `pr-browser-qa` are released together, and this skill relies on the exact options and formats of the matching `pr-browser-qa`. So get both from the same ref of the `Workiva/agent-skills` repo: the ref your prompt names, or `master` if it names none.
+
+```bash
+ref=master  # or the ref your prompt names
+src=/tmp/pr-cloud-agent-qa/agent-skills
+rm -rf "$src" && mkdir -p "$src" &&
+  gh api "repos/Workiva/agent-skills/tarball/$ref" | tar -xz -C "$src" --strip-components=1 &&
+  ls "$src/skills/devex/local-development/pr-cloud-agent-qa/SKILL.md" "$src/skills/devex/local-development/pr-browser-qa/SKILL.md" &&
+  gh api "repos/Workiva/agent-skills/commits/$ref" --jq .sha
+```
+
+**If it prints both paths and a SHA**, `PBQA_DIR` is `$src/skills/devex/local-development/pr-browser-qa`. Read `$src/skills/devex/local-development/pr-cloud-agent-qa/SKILL.md` and follow it from step 2 on, instead of the copy you started with, and read its `references/` from that folder too.
+
+**If the download fails** (the Cloud Agent's GitHub access may not cover that repo, or the ref doesn't exist), use the pair you already have. Never mix a downloaded skill with a fallback one, and never use another installed `pr-browser-qa`, even a newer one:
 
 - **Launched with `launch-cloud-agent.sh`:** your prompt includes the `pr-browser-qa` files. Write each one to the path shown, under `/tmp/pr-cloud-agent-qa/pr-browser-qa/`, with exactly the contents shown, and make the `.sh` files executable. `PBQA_DIR` is `/tmp/pr-cloud-agent-qa/pr-browser-qa`.
-- **Otherwise:** `PBQA_DIR` is the `pr-browser-qa` folder next to this skill's folder (`<this skill's directory>/../pr-browser-qa`). Installing the `pr-browser-qa` plugin or the `skills/devex/local-development` folder puts the two side by side.
+- **Otherwise:** `PBQA_DIR` is the `pr-browser-qa` folder next to this skill's folder (`<this skill's directory>/../pr-browser-qa`). The `pr-cloud-agent-qa` plugin and the `skills/devex/local-development` folder install the two side by side.
 
-If `$PBQA_DIR/SKILL.md` doesn't exist, QA is blocked: post the blocked comment (`references/comments.md`) saying that this skill must be installed together with its `pr-browser-qa` (the `pr-browser-qa` plugin), or the QA launched with `launch-cloud-agent.sh`.
+If neither works, QA is blocked: post the blocked comment (`references/comments.md`) saying that the Cloud Agent couldn't download `Workiva/agent-skills` and had no `pr-browser-qa` installed with this skill (install the `pr-cloud-agent-qa` plugin).
+
+Note which pair you used, `Workiva/agent-skills@<short SHA>` or the fallback and why the download failed, for the results comment's Setup section.
 
 `pr-browser-qa` normally looks itself up in the usual skills directories, which could find a different copy. Wherever it sets `SKILL_DIR`, set it to the absolute path of `PBQA_DIR` instead.
 

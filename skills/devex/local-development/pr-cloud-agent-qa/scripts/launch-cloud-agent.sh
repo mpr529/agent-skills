@@ -4,8 +4,10 @@
 # Usage: launch-cloud-agent.sh <pr-url> [model-id]
 #        launch-cloud-agent.sh --list-models
 #        launch-cloud-agent.sh --print-prompt <pr-url>
-# Needs CURSOR_API_KEY (https://cursor.com/dashboard/api), curl, jq, and the pr-browser-qa skill
-# released with this one, installed next to it. Any other installed copy is ignored.
+# Needs CURSOR_API_KEY (https://cursor.com/dashboard/api), curl and jq.
+# The agent downloads both skills from Workiva/agent-skills at QA_SKILLS_REF (default master), so
+# they always match. The prompt also carries this skill and the pr-browser-qa installed next to it
+# (any other installed copy is ignored) as the fallback if that download fails.
 # The requester named in the PR comment is `git config user.name`, or QA_REQUESTED_BY if set.
 # The results comment @mentions QA_REQUESTER_GITHUB (a GitHub login), or `git config github.user`.
 # QA_EXTRA_INSTRUCTIONS, if set, is added to the agent's prompt (e.g. setup hints from the requester).
@@ -47,13 +49,19 @@ number="${BASH_REMATCH[3]}"
 pr_url="https://github.com/${owner}/${repo}/pull/${number}"
 repo_url="https://github.com/${owner}/${repo}"
 
-# The two skills are released together, so only the copy installed alongside this one counts.
-if [[ ! -f "${SKILL_DIR}/../pr-browser-qa/SKILL.md" ]]; then
-  echo "error: pr-cloud-agent-qa needs the pr-browser-qa skill released with it, installed next to it (${SKILL_DIR%/*}/pr-browser-qa)." >&2
-  echo "Install both together: the pr-browser-qa plugin, or pnpx skills install https://github.com/Workiva/agent-skills/tree/master/skills/devex/local-development" >&2
-  exit 1
+skills_ref="${QA_SKILLS_REF:-master}"
+if [[ ! "$skills_ref" =~ ^[A-Za-z0-9._/-]+$ ]]; then
+  echo "error: QA_SKILLS_REF must be a branch, tag or commit of Workiva/agent-skills, got '${skills_ref}'" >&2
+  exit 2
 fi
-BASE_DIR="$(cd "${SKILL_DIR}/../pr-browser-qa" && pwd)"
+
+# The two skills are released together, so only the copy installed alongside this one counts.
+BASE_DIR=""
+if [[ -f "${SKILL_DIR}/../pr-browser-qa/SKILL.md" ]]; then
+  BASE_DIR="$(cd "${SKILL_DIR}/../pr-browser-qa" && pwd)"
+else
+  echo "warning: no pr-browser-qa next to this skill (${SKILL_DIR%/*}/pr-browser-qa), so the agent has no fallback if it can't download the skills from Workiva/agent-skills. Install the pr-cloud-agent-qa plugin to get both." >&2
+fi
 
 # Works for PRs from forks too, since refs/pull/<n>/head lives on the base repo.
 lookup_head_sha() {
@@ -105,9 +113,9 @@ file_block() {
     printf 'Additional instructions from the requester: %s\n\n' "$QA_EXTRA_INSTRUCTIONS"
   fi
   cat <<EOF
-Follow the pr-cloud-agent-qa skill below. It and the pr-browser-qa skill it uses are included inline, because personal skills aren't available in Cloud Agents. You're running in a Cloud Agent, so step 0 will find your agent id. Never run launch-cloud-agent.sh.
+Follow the pr-cloud-agent-qa skill below. You're running in a Cloud Agent, so step 0 will find your agent id. Never run launch-cloud-agent.sh.
 
-The skill's references follow it; read them here when the skill points to them. After them come the files of the pr-browser-qa released with this skill. In step 1, write each of those files to the path shown, with exactly the contents shown, and make the .sh files executable. Use that copy even if another pr-browser-qa is installed.
+In step 1, download both skills from Workiva/agent-skills at ref ${skills_ref}, and follow those copies. The skill's references follow it, and then come the files of the pr-browser-qa installed with it, if any. They're the fallback pair, used only if that download fails.
 
 <skill name="pr-cloud-agent-qa">
 EOF
@@ -116,12 +124,14 @@ EOF
   file_block "${SKILL_DIR}/references/comments.md" "references/comments.md"
   # Cloud mode never uses the evals or the local-only files (the debug Chrome, session capture, and
   # the fixer), so they stay out of the prompt.
-  (cd "$BASE_DIR" && find . -type f -not -path './evals/*' -not -name '.*' \
-    -not -name launch-debug-chrome.sh -not -name capture-session.mjs -not -name pr-browser-qa-fixer.md |
-    sed 's|^\./||' | LC_ALL=C sort) |
-    while IFS= read -r rel; do
-      file_block "${BASE_DIR}/${rel}" "/tmp/pr-cloud-agent-qa/pr-browser-qa/${rel}"
-    done
+  if [[ -n "$BASE_DIR" ]]; then
+    (cd "$BASE_DIR" && find . -type f -not -path './evals/*' -not -name '.*' \
+      -not -name launch-debug-chrome.sh -not -name capture-session.mjs -not -name pr-browser-qa-fixer.md |
+      sed 's|^\./||' | LC_ALL=C sort) |
+      while IFS= read -r rel; do
+        file_block "${BASE_DIR}/${rel}" "/tmp/pr-cloud-agent-qa/pr-browser-qa/${rel}"
+      done
+  fi
 } > "$prompt_file"
 
 if [[ "$print_prompt" == 1 ]]; then
