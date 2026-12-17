@@ -83,10 +83,6 @@ plugins:
       - devex/local-development/pr-cloud-agent-qa
       - devex/local-development/pr-browser-qa
 
-    agents:
-      - devex/local-development/pr-browser-qa/agents/pr-browser-qa-tester.md
-      - devex/local-development/pr-browser-qa/agents/pr-browser-qa-fixer.md
-
   cloud-agents:
     name: Workiva Cloud Agent env setup
     description: Org policy for dedicated Workiva Cursor Cloud Agent Environment Setup sessions only.
