@@ -321,7 +321,7 @@ describe("post-SHA collect failures carry headSha", () => {
   ];
 
   for (const tc of prCases) {
-    const tone = tc.expectedReason === "gate_files" ? "neutral" : "red";
+    const tone = tc.expectedReason === "gate_files" ? "skipped (fail-closed if report runs)" : "red";
     it(`PR ${tc.name} returns headSha and the review is ${tone} (${tc.expectedReason})`, async () => {
       const result = await runCollect("pull_request_target", tc.payload, tc.extra ?? {}, tc.gh ?? collectGithub());
       assert.equal(result.callMary, false);
@@ -330,7 +330,7 @@ describe("post-SHA collect failures carry headSha", () => {
 
       const rep = await report({ reason: result.reason, headSha: result.headSha });
       if (tc.expectedReason === "gate_files") {
-        assert.equal(rep.exitCode, 0);
+        assert.equal(rep.exitCode, 1);
         assert.equal(rep.green, false);
         assert.equal(rep.summary, DEFERRED);
       } else {
@@ -662,7 +662,7 @@ describe("CODEOWNERS and nested-manifest gating", () => {
       assert.equal(result.reason, "gate_files");
       assert.equal(result.headSha, HEAD);
       const rep = await report({ reason: result.reason, headSha: result.headSha });
-      assert.equal(rep.exitCode, 0);
+      assert.equal(rep.exitCode, 1);
       assert.equal(rep.summary, DEFERRED);
     });
   }

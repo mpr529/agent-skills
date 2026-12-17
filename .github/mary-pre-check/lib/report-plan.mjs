@@ -20,16 +20,15 @@ export function planReview({ mode, reason, determined = false, maxSeverity = "",
   if (mode !== "enforce") effective = "unknown_mode";
   else if (spoof) effective = "spoofed_check";
   else if (determined && effective === "pass" && !GREEN_SEVERITIES.has(maxSeverity)) effective = "severity_moderate";
-  const neutral = mode === "enforce" && !spoof && effective === "gate_files";
+  const deferred = mode === "enforce" && !spoof && effective === "gate_files";
   const green = mode === "enforce" && !spoof && determined && effective === "pass" && GREEN_SEVERITIES.has(maxSeverity);
   const safeReason = escapeAnnotation(effective, 64);
   let title;
   let conclusion = "failure";
   let exitCode = 1;
-  if (neutral) {
+  if (deferred) {
     title = DEFERRED_GATE_SUMMARY;
-    conclusion = "neutral";
-    exitCode = 0;
+    conclusion = "skipped";
   } else if (green) {
     title = maxSeverity === "none" ? "Green: no findings" : `Green: max severity ${maxSeverity}`;
     conclusion = "success";
@@ -68,7 +67,7 @@ export function summaryText({
   pushAlert = "",
   collectNotes = [],
 }) {
-  if (plan?.conclusion === "neutral") return DEFERRED_GATE_SUMMARY;
+  if (plan?.conclusion === "skipped") return DEFERRED_GATE_SUMMARY;
   const lines = [
     plan.title,
     `${CHECK_NAME}: ${plan.green ? "green" : "red"}`,
@@ -120,26 +119,6 @@ export function sameCheckSuite(check, suiteId) {
   const want = checkSuiteId(suiteId);
   const got = checkSuiteId(check?.check_suite);
   return want !== null && got === want;
-}
-
-export function reviewJobDetailsUrl(jobs, runId) {
-  const run = String(runId ?? "");
-  if (!/^[0-9]+$/.test(run)) return "";
-  for (const job of jobs ?? []) {
-    const url = String(job?.html_url ?? "");
-    const match = JOB_DETAILS_RE.exec(url);
-    if (match && match[1] === run) return url;
-  }
-  for (const job of jobs ?? []) {
-    const id = job?.id;
-    const numeric = typeof id === "number" && Number.isInteger(id) && id > 0
-      ? String(id)
-      : (typeof id === "string" && /^[1-9][0-9]*$/.test(id) ? id : "");
-    if (!numeric) continue;
-    const url = `https://github.com/${REPO}/actions/runs/${run}/job/${numeric}`;
-    if (JOB_DETAILS_RE.test(url)) return url;
-  }
-  return "";
 }
 
 // pull_request_target runs the default-branch workflow for any head branch.

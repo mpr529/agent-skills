@@ -123,9 +123,9 @@ describe("same-name check detection", () => {
     assert.equal(result.reason, "pass");
     assert.equal(passed.posted.length, 0);
     const deferred = harness([complete(earlier)], { runs });
-    const neutral = await buildReport(input({ reason: "gate_files", callMary: false, worker: null, verdict: null }), deps(deferred.github));
-    assert.equal(neutral.reason, "gate_files");
-    assert.equal(neutral.exitCode, 0);
+    const skipped = await buildReport(input({ reason: "gate_files", callMary: false, worker: null, verdict: null }), deps(deferred.github));
+    assert.equal(skipped.reason, "gate_files");
+    assert.equal(skipped.exitCode, 1);
     assert.equal(deferred.posted.length, 0);
   });
 

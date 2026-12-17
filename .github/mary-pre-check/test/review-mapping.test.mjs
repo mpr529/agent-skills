@@ -120,9 +120,9 @@ describe("red when no determination was made", () => {
     });
   }
 
-  it("a gate_files pull request exits 0 with the deferred summary and does not post a separate check run", async () => {
+  it("a gate_files pull request fails closed if report.mjs runs directly instead of skipping the job", async () => {
     const result = await review({ reason: "gate_files", callMary: false, worker: null });
-    assert.equal(result.exitCode, 0);
+    assert.equal(result.exitCode, 1);
     assert.equal(result.green, false);
     assert.equal(result.reason, "gate_files");
     assert.equal(result.summary, DEFERRED);

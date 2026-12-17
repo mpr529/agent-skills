@@ -1,4 +1,4 @@
-import { CHECK_NAME, WORKFLOW_FILE } from "./config.mjs";
+import { WORKFLOW_FILE } from "./config.mjs";
 
 const API = "https://api.github.com";
 
@@ -163,17 +163,6 @@ export function githubFetch({ token, repo, fetchImpl = globalThis.fetch }) {
     },
     async cancelRun(id) {
       await send("POST", `${root}/actions/runs/${id}/cancel`, token, fetchImpl);
-    },
-    async createCheckRun({ sha, conclusion, output, detailsUrl }) {
-      const response = await send("POST", `${root}/check-runs`, token, fetchImpl, {
-        name: CHECK_NAME,
-        head_sha: sha,
-        status: "completed",
-        conclusion,
-        details_url: detailsUrl,
-        output,
-      });
-      await response.text();
     },
     async listRunsForHead(sha) {
       const runs = [];

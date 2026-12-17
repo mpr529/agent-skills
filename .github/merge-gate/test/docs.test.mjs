@@ -15,7 +15,7 @@ describe("merge-gate docs", () => {
     assert.ok(contributing.includes("repository admin"));
     assert.ok(contributing.includes("bypass"));
     assert.ok(contributing.includes(example));
-    assert.ok(contributing.includes('{"checks": ["Mary Infosec Review"], "allow": ["neutral"]}'));
+    assert.ok(contributing.includes('{"checks": ["Mary Infosec Review"], "allow": ["skipped"]}'));
     assert.ok(contributing.includes("newline"));
     assert.ok(contributing.includes("pull_request_target"));
     assert.ok(contributing.includes("github.sha"));
