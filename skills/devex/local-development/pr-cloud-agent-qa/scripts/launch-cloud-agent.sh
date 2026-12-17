@@ -122,11 +122,10 @@ EOF
   awk 'n >= 2 { print; next } /^---$/ { n++ }' "${SKILL_DIR}/SKILL.md"
   printf '</skill>\n\n'
   file_block "${SKILL_DIR}/references/comments.md" "references/comments.md"
-  # Cloud mode never uses the evals or the local-only files (the debug Chrome, session capture, and
-  # the fixer), so they stay out of the prompt.
+  # Everything but the evals, even files only local mode uses: cloud-mode scripts can still touch
+  # them (setup-recorder.sh copies capture-session.mjs on every run).
   if [[ -n "$BASE_DIR" ]]; then
-    (cd "$BASE_DIR" && find . -type f -not -path './evals/*' -not -name '.*' \
-      -not -name launch-debug-chrome.sh -not -name capture-session.mjs -not -name pr-browser-qa-fixer.md |
+    (cd "$BASE_DIR" && find . -type f -not -path './evals/*' -not -name '.*' |
       sed 's|^\./||' | LC_ALL=C sort) |
       while IFS= read -r rel; do
         file_block "${BASE_DIR}/${rel}" "/tmp/pr-cloud-agent-qa/pr-browser-qa/${rel}"
