@@ -1,6 +1,6 @@
 # Video walkthrough
 
-Follow this when the plan says `Evidence: video`. Locally the user picks it; in a Cursor Cloud Agent it's the default (see [In cloud mode](#in-cloud-mode)). Instead of one screenshot per scenario, the QA run produces **one annotated video** that walks through every scenario (or a few, for a long or wide PR; see [Splitting into several videos](#splitting-into-several-videos)). The user drags the file into the PR comment (in cloud mode, the comment links it). The details a screenshot comment would carry in text go into on-screen annotations:
+Follow this when the plan says `Evidence: video` or `video, narrated` (the second adds a voice-over for failures; see [Narration](#narration)). Locally the user picks it; in a Cursor Cloud Agent it's the default (see [In cloud mode](#in-cloud-mode)). Instead of one screenshot per scenario, the QA run produces **one annotated video** that walks through every scenario (or a few, for a long or wide PR; see [Splitting into several videos](#splitting-into-several-videos)). The user drags the file into the PR comment (in cloud mode, the comment links it). The details a screenshot comment would carry in text go into on-screen annotations:
 
 | In a screenshot comment | In the video |
 |---|---|
@@ -29,7 +29,7 @@ The comment itself becomes a header line, the video placeholder, a chapter table
 
 ## Recorder setup
 
-The main session has already run `scripts/setup-recorder.sh`. Your prompt gives you the recorder directory it printed (default `~/.cache/pr-browser-qa-recorder`), which holds `recorder.mjs`, `capture-session.mjs`, and a pinned Playwright. If the directory is missing, run the script yourself: `<skill dir>/scripts/setup-recorder.sh`. Import the recorder by its absolute path. Don't install anything into the worktree.
+The main session has already run `scripts/setup-recorder.sh` (with `--narrate` for `video, narrated`). Your prompt gives you the recorder directory it printed (default `~/.cache/pr-browser-qa-recorder`), which holds `recorder.mjs`, `capture-session.mjs`, and a pinned Playwright. If the directory is missing, run the script yourself: `<skill dir>/scripts/setup-recorder.sh`. Import the recorder by its absolute path. Don't install anything into the worktree.
 
 ## Capture the signed-in session
 
@@ -105,11 +105,13 @@ try {
 | `skipped(n, title, reason)` | A short chapter for a scenario that can't be shown. |
 | `resetMocks()` | `page.unrouteAll()`, between scenarios. |
 | `summary({ notes })` | Closing card: pass/fail counts, one line per scenario, then your notes. A list too long for one screen is split across slides ("Summary (1 of 2)"), each held long enough to read, with the notes kept together. Don't drop notes to make it fit. |
-| `finish()` | Stacks the app and caption videos into `<name>.mp4`, writes `<name>.chapters.json`, and prints each chapter's start time. |
+| `say(text)` | With `narrate: true`, speaks `text` over the video and waits until it's done. Without it, does nothing. |
+| `{ say }` option | `scenario`, `step`, the actions, `callout` and `result` all take `{ say: '…' }`: the line is spoken as that caption appears, and the call waits for the longer of its usual pause and the speech. |
+| `finish()` | Stacks the app and caption videos into `<name>.mp4`, mixes in any narration, writes `<name>.chapters.json`, and prints each chapter's start time (and each narration line's, plus any line the speech engine couldn't speak). |
 | `discard()` | Closes without saving, when the script throws. |
 | `qa.page`, `qa.context` | The Playwright page and context, for anything else (routes, `waitForResponse`, `clock`). |
 
-Options for `startRecording`: `viewport` (the app's size, default 1440×900; the video is 150 px taller for the caption strip) and `pace` (multiplies every built-in pause; 0.8 is snappier). Keep `observed` to what fits in four lines of the caption, about 300 characters.
+Options for `startRecording`: `viewport` (the app's size, default 1440×900; the video is 150 px taller for the caption strip), `pace` (multiplies every built-in pause; 0.8 is snappier), and `narrate` (`true` for `video, narrated`; see [Narration](#narration)). Keep `observed` to what fits in four lines of the caption, about 300 characters.
 
 ### Rules for the script
 
@@ -138,6 +140,27 @@ The replay repeats every request your testing sent. A read is harmless. A write 
 - In the recording, fulfil that request with the captured response, and mark the scenario's badge to say so, e.g. `mocked: 'Create replayed from the tested response'`.
 - Writes the user's plan says are safe to repeat (idempotent saves, or a toggle that the scenario turns back) can go through for real. Say why in `results.md`.
 
+### Narration
+
+Only for `video, narrated`. A reviewer skimming the video should hear what went wrong without reading the caption, so narrate the failures and leave everything else silent.
+
+- Pass `narrate: true` to `startRecording`. The recorder speaks with Piper, set up by `setup-recorder.sh --narrate`, and falls back to macOS `say` or `espeak-ng`. If it finds none, it prints a warning and records without sound: say so in `results.md` and in the comment's closing lines.
+- For each `fail` scenario, speak two lines: what should happen, as the scenario starts, and what happened instead, as the result appears:
+  ```js
+  await qa.scenario(2, 'Create rejected with 409 shows the reason', {
+    mocked: 'POST /sandboxes returns 409',
+    say: 'Scenario 2. Creating a duplicate sandbox should show why it was rejected.',
+  });
+  // ... steps ...
+  await qa.result('fail', 'Dialog closed with no message; the 409 reason was not shown', {
+    locator: dialog,
+    say: 'Instead, the dialog closes and the reason is never shown.',
+  });
+  ```
+- Passing, `env` and `skipped` scenarios, the intro and the summary stay silent.
+- One short sentence per line, in plain words a listener can follow: no ids, URLs, selectors or status codes unless they're the point. It's a summary of the caption, not a reading of it.
+- `finish()` prints each narration line with its time in the video, for the review below. If the speech engine fails on a line, the recording carries on without it, and `finish()` lists it under "couldn't be spoken" (and returns it in `unspoken`). Re-record once; if it fails again, deliver the video without narration and say so in the comment.
+
 ## Review the video
 
 ```bash
@@ -155,7 +178,14 @@ ls -l "<run dir>/video/"
   ```bash
   ffmpeg -v error -y -i in.mp4 -c:v libx264 -crf 33 -preset slow -pix_fmt yuv420p -movflags +faststart -an out.mp4
   ```
-- Re-record only for a real problem: wrong state, signed out, evidence hidden, or a scenario missing.
+  For a narrated video, use `-c:a copy` instead of `-an`, so the voice-over survives.
+- **Narration** (`video, narrated` with at least one failed scenario): check the video has an audio track and that it isn't silent, then extract a frame at each narration line's time and check the screen matches what's being said:
+  ```bash
+  ffprobe -v error -show_entries stream=codec_type -of csv=p=0 <video>   # lists "audio"
+  ffmpeg -v info -i <video> -af volumedetect -f null - 2>&1 | grep mean_volume   # well above -90 dB
+  ```
+  When every scenario passed, nothing is spoken, so the video correctly has no audio track. That isn't a problem.
+- Re-record only for a real problem: wrong state, signed out, evidence hidden, a scenario missing, or a failure without its narration.
 
 ## The comment
 
@@ -197,7 +227,7 @@ All in the run directory:
 
 Everything above applies, with these differences (`cloud-mode.md` has the rest of the cloud flow). Nobody is watching, and there's no signed-in tab to copy.
 
-- **Setup:** `setup-recorder.sh --into "$QA_TMP"` has already copied the recorder next to the Playwright the tests use. Your prompt gives you `$QA_TMP` as the recorder directory. Import `$QA_TMP/recorder.mjs`, and run the script from `$QA_TMP`. Install nothing else.
+- **Setup:** `setup-recorder.sh --into "$QA_TMP"` (plus `--narrate` for `video, narrated`, which puts Piper in `$QA_TMP/piper`) has already copied the recorder next to the Playwright the tests use. Your prompt gives you `$QA_TMP` as the recorder directory. Import `$QA_TMP/recorder.mjs`, and run the script from `$QA_TMP`. Install nothing else.
 - **Session:** skip `capture-session.mjs`. Pass the login script's `$QA_TMP/auth.json` as `session`. It's a bare Playwright `storageState`, which the recorder accepts. Log in once, unrecorded, so the video never shows the login page. If the replay opens on a sign-in page, re-run the login command once and record again.
 - **No session to delete or tab to check.** `auth.json` stays in `$QA_TMP` and is deleted at the end of the run (`cloud-mode.md`, section 10).
 - **Write the script** in `$QA_TMP/record.mjs`, and keep a copy at `<run dir>/video/record.mjs`. Everything else (replay notes, assertions before `result()`, real writes replayed from captured responses, splitting) is the same.

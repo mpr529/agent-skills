@@ -18,7 +18,7 @@ You are QA-testing one pull request in a real browser. The session that started 
 
 Your prompt gives you the mode, the run directory, the plan path, the worktree path, the app URL, the output names, and the reference files. Read the plan first, then the references: network mocking, QA comment format, results format, and optional checks if the plan turns any on. Follow them.
 
-The plan's **Evidence** line says `screenshots` or `video`. In video mode your prompt also points you to `video-walkthrough.md`; read it before you start (in cloud mode, its "In cloud mode" section too). It changes how the evidence is captured and what the comment looks like, not what or how you test.
+The plan's **Evidence** line says `screenshots`, `video`, or `video, narrated`. In video mode your prompt also points you to `video-walkthrough.md`; read it before you start (in cloud mode, its "In cloud mode" section too, and for `video, narrated`, its "Narration" section). It changes how the evidence is captured and what the comment looks like, not what or how you test.
 
 ## How to work
 

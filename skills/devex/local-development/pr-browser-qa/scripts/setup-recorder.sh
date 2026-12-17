@@ -3,26 +3,32 @@
 # (once), copies this skill's recorder scripts next to it, and checks that a browser and ffmpeg
 # are available. Prints the recorder directory on its last line.
 #
-# Usage: setup-recorder.sh [--into <dir>]
+# Usage: setup-recorder.sh [--into <dir>] [--narrate]
 #   --into <dir>   Cloud mode: <dir> already has Playwright installed (node_modules/playwright), the
 #                  one the tests use. Copy the recorder scripts there and install nothing, so testing
 #                  and recording share one Playwright and one browser download.
+#   --narrate      Also set up text-to-speech for narrated videos: Piper and its voice in <dir>/piper
+#                  and <dir>/voices. If that fails, macOS `say` or espeak-ng is used instead. When no
+#                  engine works it warns and carries on: the recorder then records without narration.
 # Env:
 #   PR_BROWSER_QA_RECORDER_DIR   install directory (default ~/.cache/pr-browser-qa-recorder)
 
 set -euo pipefail
 
 PLAYWRIGHT_VERSION="1.65.1"
+PIPER_VERSION="1.3.0"
+PIPER_VOICE="en_US-lessac-medium"
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 dir="${PR_BROWSER_QA_RECORDER_DIR:-$HOME/.cache/pr-browser-qa-recorder}"
 existing=0
-if [[ "${1:-}" == "--into" ]]; then
-  dir="${2:?--into needs a directory}"
-  existing=1
-elif [[ $# -gt 0 ]]; then
-  echo "usage: setup-recorder.sh [--into <dir>]" >&2
-  exit 2
-fi
+narrate=0
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --into) dir="${2:?--into needs a directory}"; existing=1; shift 2 ;;
+    --narrate) narrate=1; shift ;;
+    *) echo "usage: setup-recorder.sh [--into <dir>] [--narrate]" >&2; exit 2 ;;
+  esac
+done
 
 command -v node >/dev/null || { echo "node isn't on PATH." >&2; exit 1; }
 if [[ "$existing" == 1 ]]; then
@@ -60,4 +66,23 @@ command -v ffmpeg >/dev/null || {
   echo "ffmpeg isn't on PATH. The recorder needs it to stack the caption strip under the app (brew install ffmpeg)." >&2
   exit 1
 }
+
+if [[ "$narrate" == 1 ]]; then
+  piper_ok() { "$dir/piper/bin/python" -m piper --help >/dev/null 2>&1 && [[ -f "$dir/voices/$PIPER_VOICE.onnx" && -f "$dir/voices/$PIPER_VOICE.onnx.json" ]]; }
+  if ! piper_ok; then
+    echo "Setting up Piper text-to-speech for narration." >&2
+    { python3 -m venv "$dir/piper" &&
+      "$dir/piper/bin/pip" install --quiet --disable-pip-version-check "piper-tts==$PIPER_VERSION" &&
+      "$dir/piper/bin/python" -m piper.download_voices --data-dir "$dir/voices" "$PIPER_VOICE"; } >&2 || true
+  fi
+  if piper_ok; then
+    echo "Narration: Piper ($PIPER_VOICE)." >&2
+  elif [[ "$(uname)" == Darwin ]] && command -v say >/dev/null; then
+    echo "Narration: Piper couldn't be set up; using macOS say." >&2
+  elif command -v espeak-ng >/dev/null; then
+    echo "Narration: Piper couldn't be set up; using espeak-ng." >&2
+  else
+    echo "Narration unavailable: Piper couldn't be set up and neither macOS say nor espeak-ng is installed. Videos will be recorded without narration." >&2
+  fi
+fi
 echo "$dir"

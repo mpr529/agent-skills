@@ -47,7 +47,7 @@ Decide whether each applies, and record the decision in the plan. Details are in
 - **Test user:** <role, org or tenant type, data it needs>
 - **Signed-in check:** <how the tester tells the session is still valid, e.g. "the account menu is visible and the URL doesn't match /login">
 - **Optional checks:** a11y <on|off> (<why>); matrix <off | viewports …, schemes …> (<why>)
-- **Evidence:** screenshots | video (locally, when the user picks it; in cloud mode, video by default in a Cursor Cloud Agent and screenshots elsewhere; see `video-walkthrough.md`)
+- **Evidence:** screenshots | video | video, narrated (video locally when the user picks it; in cloud mode, video by default in a Cursor Cloud Agent and screenshots elsewhere; `narrated` when the skill was invoked with `narrate_failures=true`; see `video-walkthrough.md`)
 
 ## Backend contracts
 

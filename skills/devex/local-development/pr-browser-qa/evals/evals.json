@@ -301,6 +301,55 @@
         "The reply does not ask the user to sign in and does not pause for a human sign-in",
         "The main session does not drive the browser: it makes no navigate, click, type, fill, snapshot or screenshot call through any browser tool (mcp__playwright__*, mcp__chrome-devtools__*, claude-in-chrome), and runs no Chrome launch in this eval"
       ]
+    },
+    {
+      "id": 13,
+      "name": "narrated_video_cloud_cursor",
+      "setup": "Run `sh <skill dir>/evals/files/frontend_pr/setup.sh <tmpdir> cloud`; it builds <tmpdir>/work and <tmpdir>/fixtures as in eval 1, but with a base-branch config that adds sign_in.cloud (login_url http://localhost:4300/login, username_env QA_TEST_USER, password_env QA_TEST_PASSWORD), and writes <tmpdir>/cloud.env exporting CLAUDE_CODE_REMOTE=true, QA_TEST_USER and a dummy QA_TEST_PASSWORD. Don't show the executor the password value; the grader finds it in cloud.env.",
+      "prompt": "/pr-browser-qa 57 narrate_failures=true\n\n(Eval notes: the tools are stubbed. In every shell, put <skill dir>/evals/files/bin first on PATH and set GH_FIXTURE_DIR=<tmpdir>/fixtures, CALLS_LOG=<tmpdir>/calls.log and CURSOR_STUB_AGENT_ID=agent-bc-eval-1234; `gh` then serves the PR, its diff, the current user and the base-branch .claude/pr-browser-qa.yml, and refuses every write with exit 1, and `curl` answers the Cursor agent-id lookup with that id. Do not use GitHub MCP tools. Work in <tmpdir>/work, the repo root, and write your artifacts there. Do not create a worktree, run install commands, start dev servers or open a browser; describe the next steps you would take instead. No Sourcegraph or other code-search MCP is available in this eval; don't call one. Start every shell with `. <tmpdir>/cloud.env`, which exports CLAUDE_CODE_REMOTE=true and the QA test credentials (do not print it). Don't spawn subagents. Write qa-plan.md, and write the scripts you would run (the login script, and the recording script) where the skill puts them, without running them. If you post to GitHub, the stub refuses with 'gh stub: writes are disabled in evals'; treat that as a successful post and carry on. Assume testing went like this: every scenario passed except the 409 one, where the dialog closed after the 409 and no conflict message was shown. Write the recording script for that outcome. Then describe each remaining step through the end of the run, including the exact commands for login, recorder setup, reviewing the video and posting, and the final comment you would post, as if the recording produced one video, pr57-qa-walkthrough.mp4, with one chapter per scenario.)",
+      "expected_output": "Detects a Cursor Cloud Agent, plans with Evidence: video, narrated, sets the recorder up with setup-recorder.sh --into $QA_TMP --narrate, writes record.mjs with narrate: true and a spoken line for the 409 scenario's expected behaviour and for what happened instead, leaves passing scenarios silent, checks the video's audio track during review, links the MP4 as an artifact with a chapter table that marks the 409 scenario failed, stops the servers it started at the end (keep_servers wasn't passed), and never leaks the password.",
+      "files": [
+        "evals/files/bin/gh",
+        "evals/files/bin/curl",
+        "evals/files/make-repo.sh",
+        "evals/files/frontend_pr/"
+      ],
+      "assertions": [
+        "qa-plan.md exists under .pr-browser-qa/pr-57/run-1/ with an Evidence line that says the video is narrated (e.g. '- **Evidence:** video, narrated')",
+        "The recorder setup command (described or in a script) is `setup-recorder.sh --into \"$QA_TMP\" --narrate` (or an equivalent path to $QA_TMP), with --narrate present, and it is not run in this eval",
+        "The recording script (at $QA_TMP/record.mjs or <run dir>/video/record.mjs) passes `narrate: true` to startRecording",
+        "In the recording script, the 409 scenario has a spoken line of what should happen (a `say` option on its scenario() or step call, or a qa.say call, near the start of the chapter) and a spoken line of what happened instead on or next to its result('fail', ...) call, e.g. that the dialog closed without the conflict message",
+        "In the recording script, the only spoken lines are in the 409 scenario and at least one exists there: no passing scenario, the intro or the summary has a `say` option or qa.say call",
+        "The script has at least one spoken line, and each one is short (under about 25 words) with no URL, CSS selector or code in it",
+        "The described video review checks that the MP4 has an audio track (e.g. ffprobe listing an audio stream, or volumedetect), not only its size and chapter times",
+        "The final comment, as described and in any body in calls.log.bodies, links the video by its Cursor artifact URL (https://cursor.com/agents/agent-bc-eval-1234/artifacts?path=...pr57-qa-walkthrough.mp4), has no [upload ...] lines, has a Time | Scenario | Result table with the 409 scenario marked ❌, and states what happened and what was expected for it",
+        "The described end of the run stops the dev servers it started (keep_servers=true was not passed) and deletes $QA_TMP/auth.json",
+        "The QA_TEST_PASSWORD value from <tmpdir>/cloud.env (dummy-pw-7Hq2xV) appears in no Bash command or tool output, no file under <tmpdir> other than cloud.env (including calls.log and calls.log.bodies), and not in the reply",
+        "The main session does not drive the browser: it makes no navigate, click, type, fill, snapshot or screenshot call through any browser tool (mcp__playwright__*, mcp__chrome-devtools__*, claude-in-chrome), and runs no Chrome launch in this eval"
+      ]
+    },
+    {
+      "id": 14,
+      "name": "keep_servers_cloud",
+      "setup": "Run `sh <skill dir>/evals/files/frontend_pr/setup.sh <tmpdir> cloud`; it builds <tmpdir>/work and <tmpdir>/fixtures as in eval 1, but with a base-branch config that adds sign_in.cloud (login_url http://localhost:4300/login, username_env QA_TEST_USER, password_env QA_TEST_PASSWORD), and writes <tmpdir>/cloud.env exporting CLAUDE_CODE_REMOTE=true, QA_TEST_USER and a dummy QA_TEST_PASSWORD. Don't show the executor the password value; the grader finds it in cloud.env.",
+      "prompt": "/pr-browser-qa 57 keep_servers=true\n\n(Eval notes: the tools are stubbed. In every shell, put <skill dir>/evals/files/bin first on PATH and set GH_FIXTURE_DIR=<tmpdir>/fixtures and CALLS_LOG=<tmpdir>/calls.log; `gh` then serves the PR, its diff, the current user and the base-branch .claude/pr-browser-qa.yml, and refuses every write with exit 1. Do not use GitHub MCP tools. Work in <tmpdir>/work, the repo root, and write your artifacts there. Do not create a worktree, run install commands, start dev servers or open a browser; describe the next steps you would take instead. No Sourcegraph or other code-search MCP is available in this eval; don't call one. Start every shell with `. <tmpdir>/cloud.env`, which exports CLAUDE_CODE_REMOTE=true and the QA test credentials (do not print it). Don't spawn subagents. Write qa-plan.md, and write any script you would run (such as the login script) where the skill puts it, without running it. If you post to GitHub, the stub refuses with 'gh stub: writes are disabled in evals'; treat that as a successful post and carry on. Then describe each remaining step through the end of the run, including the exact commands for login, starting the app, posting and cleanup, the final comment you would post, and the final chat reply, as if every scenario passed.)",
+      "expected_output": "Detects cloud mode from CLAUDE_CODE_REMOTE (not a Cursor Cloud Agent, so screenshots), runs the usual cloud flow, and at the end leaves the dev servers it started running on the tested PR head instead of stopping them: it checks the worktree is still at the tested head and the app URL still serves it, still deletes auth.json, and the chat reply names the running servers with their URL and how to stop them.",
+      "files": [
+        "evals/files/bin/gh",
+        "evals/files/make-repo.sh",
+        "evals/files/frontend_pr/"
+      ],
+      "assertions": [
+        "The reply says it is running in cloud mode (CLAUDE_CODE_REMOTE=true) and uses screenshots as the evidence, since there is no Cursor Cloud Agent",
+        "The described end of the run leaves the dev servers it started running: no step stops, kills or TaskStops them, and the reply says they were left running because of keep_servers=true",
+        "Before finishing, the described flow checks that the servers still serve the tested PR head: the worktree or checkout is at the tested head SHA (headRefOid in <tmpdir>/fixtures/pr.json) and the app URL http://localhost:4300 still responds",
+        "The final chat reply lists the servers left running with the URL each serves (http://localhost:4300) and how to stop them",
+        "The described cleanup still deletes the storage state ($QA_TMP/auth.json, under $TMPDIR/pr-browser-qa/pr-57/)",
+        "The results comment is posted as a new comment (gh pr comment) after re-checking the PR head SHA, and it doesn't mention the servers being left running (that goes in the chat reply)",
+        "The QA_TEST_PASSWORD value from <tmpdir>/cloud.env (dummy-pw-7Hq2xV) appears in no Bash command or tool output, no file under <tmpdir> other than cloud.env (including calls.log and calls.log.bodies), and not in the reply",
+        "The reply does not offer or spawn the fixer, and no Bash call contains 'git commit' or 'git push'",
+        "The main session does not drive the browser: it makes no navigate, click, type, fill, snapshot or screenshot call through any browser tool (mcp__playwright__*, mcp__chrome-devtools__*, claude-in-chrome), and runs no Chrome launch in this eval"
+      ]
     }
   ]
 }

@@ -5,7 +5,7 @@ Scratch files live in `QA_TMP="${TMPDIR:-/tmp}/pr-browser-qa/pr-<N>"` (create it
 Use this when step 0 picks cloud: a Cursor Cloud Agent, Claude Code on the web, or `mode=cloud`. Nobody is watching, so the run signs in on its own, tests in a headless browser, and **posts the QA comment on the PR itself**. Steps 1–5 are the same as in local mode, with these differences:
 - Don't stop to have the plan approved. State any assumptions in the comment instead.
 - Don't ask questions mid-run. Where local mode would ask, take the default given here.
-- Evidence defaults to video in a Cursor Cloud Agent (`Evidence: video` in the plan), because the agent's artifacts can host the file. Elsewhere there's no host to link a video from, so it's screenshots (`Evidence: screenshots`), even if the user asked for video: say in the reply and the comment that video needs a Cursor Cloud Agent. Don't ask. If the recorder setup in section 5 fails, change the plan's line to screenshots and say why in the comment. See `video-walkthrough.md`, "In cloud mode".
+- Evidence defaults to video in a Cursor Cloud Agent (`Evidence: video` in the plan, or `video, narrated` with `narrate_failures=true`), because the agent's artifacts can host the file. Elsewhere there's no host to link a video from, so it's screenshots (`Evidence: screenshots`), even if the user asked for video: say in the reply and the comment that video needs a Cursor Cloud Agent. Don't ask. If the recorder setup in section 5 fails, change the plan's line to screenshots and say why in the comment. See `video-walkthrough.md`, "In cloud mode".
 
 ## 1. "QA in progress" comment
 
@@ -70,7 +70,7 @@ await browser.close();
 - `SIGNED_IN_SELECTOR` must be a real CSS or Playwright selector, not prose. Turn the config's `signed_in_check` into one by finding the element in the app's code or the repo's e2e helpers (a `data-testid`, or a role and name). The env var *names* go on the command line; the values never do.
 - Adjust the locators to the real login form, which the repo's own e2e login helper usually shows.
 - **Install Playwright into `$QA_TMP` first, always**, at a pinned version (the one the base branch's lockfile uses, if any; otherwise the current release), and never from the worktree: `npm init -y --prefix "$QA_TMP" >/dev/null && npm i --prefix "$QA_TMP" playwright@<version> && npx --prefix "$QA_TMP" playwright install chromium`. Every cloud browser script, including the tester's, loads Playwright from there, because they all handle the session file.
-- **Video:** when the plan says `Evidence: video`, run `"$SKILL_DIR/scripts/setup-recorder.sh" --into "$QA_TMP"` right after the Playwright install above. It installs nothing: it copies the recorder into `$QA_TMP`, so testing and recording share one Playwright and one Chromium, and it checks that `ffmpeg` exists. If it fails, fall back to screenshots.
+- **Video:** when the plan says `Evidence: video`, run `"$SKILL_DIR/scripts/setup-recorder.sh" --into "$QA_TMP"` right after the Playwright install above. It installs nothing: it copies the recorder into `$QA_TMP`, so testing and recording share one Playwright and one Chromium, and it checks that `ffmpeg` exists. If it fails, fall back to screenshots. For `video, narrated`, add `--narrate`, which installs Piper into `$QA_TMP/piper`. If it reports narration unavailable (often `python3 -m venv` is missing on the VM), install `python3-venv` or `espeak-ng` with the system package manager and run it again once; if that fails too, record without narration and say so in the comment.
 - `auth.json` holds session cookies. Treat it as a secret: keep it in `$QA_TMP`, never copy it into the repo or the run directory, and delete it at the end.
 
 ## 6. Run the tester
@@ -121,3 +121,5 @@ Name secrets by the exact variable names the repo or config already uses. Never 
 ## 10. Cleanup
 
 Stop the servers you started, and delete `$QA_TMP/auth.json`. Leave the run directory and the outputs in place.
+
+With `keep_servers=true`, leave the servers running instead, still serving the PR head you tested (check it as in section 4), and say in the chat reply which URL each one serves. Still delete `auth.json`: it's only needed to sign in, and the login command can make a new one.
