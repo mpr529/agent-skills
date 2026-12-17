@@ -107,7 +107,7 @@ try {
 | `summary({ notes })` | Closing card: pass/fail counts, one line per scenario, then your notes. A list too long for one screen is split across slides ("Summary (1 of 2)"), each held long enough to read, with the notes kept together. Don't drop notes to make it fit. |
 | `say(text)` | With `narrate: true`, speaks `text` over the video and waits until it's done. Without it, does nothing. |
 | `{ say }` option | `scenario`, `step`, the actions, `callout` and `result` all take `{ say: '…' }`: the line is spoken as that caption appears, and the call waits for the longer of its usual pause and the speech. |
-| `finish()` | Stacks the app and caption videos into `<name>.mp4`, mixes in any narration, writes `<name>.chapters.json`, and prints each chapter's start time (and each narration line's). |
+| `finish()` | Stacks the app and caption videos into `<name>.mp4`, mixes in any narration, writes `<name>.chapters.json`, and prints each chapter's start time (and each narration line's, plus any line the speech engine couldn't speak). |
 | `discard()` | Closes without saving, when the script throws. |
 | `qa.page`, `qa.context` | The Playwright page and context, for anything else (routes, `waitForResponse`, `clock`). |
 
@@ -159,7 +159,7 @@ Only for `video, narrated`. A reviewer skimming the video should hear what went 
   ```
 - Passing, `env` and `skipped` scenarios, the intro and the summary stay silent.
 - One short sentence per line, in plain words a listener can follow: no ids, URLs, selectors or status codes unless they're the point. It's a summary of the caption, not a reading of it.
-- `finish()` prints each narration line with its time in the video, for the review below.
+- `finish()` prints each narration line with its time in the video, for the review below. If the speech engine fails on a line, the recording carries on without it, and `finish()` lists it under "couldn't be spoken" (and returns it in `unspoken`). Re-record once; if it fails again, deliver the video without narration and say so in the comment.
 
 ## Review the video
 
@@ -179,11 +179,12 @@ ls -l "<run dir>/video/"
   ffmpeg -v error -y -i in.mp4 -c:v libx264 -crf 33 -preset slow -pix_fmt yuv420p -movflags +faststart -an out.mp4
   ```
   For a narrated video, use `-c:a copy` instead of `-an`, so the voice-over survives.
-- **Narration** (`video, narrated` only): check the video has an audio track and that it isn't silent, then extract a frame at each narration line's time and check the screen matches what's being said:
+- **Narration** (`video, narrated` with at least one failed scenario): check the video has an audio track and that it isn't silent, then extract a frame at each narration line's time and check the screen matches what's being said:
   ```bash
   ffprobe -v error -show_entries stream=codec_type -of csv=p=0 <video>   # lists "audio"
   ffmpeg -v info -i <video> -af volumedetect -f null - 2>&1 | grep mean_volume   # well above -90 dB
   ```
+  When every scenario passed, nothing is spoken, so the video correctly has no audio track. That isn't a problem.
 - Re-record only for a real problem: wrong state, signed out, evidence hidden, a scenario missing, or a failure without its narration.
 
 ## The comment
