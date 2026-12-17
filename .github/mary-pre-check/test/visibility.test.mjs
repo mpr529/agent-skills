@@ -14,6 +14,7 @@ import { BASE, HEAD, REPO, tempDir } from "./helpers.mjs";
 
 const VERIFY_TARBALLS_PATH = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../verify-tarballs.mjs");
 const ZERO = "0".repeat(40);
+const DEFERRED = "Deferred: changes Mary's own gate, needs code-owner review";
 
 function pull(overrides = {}) {
   return {
@@ -65,9 +66,22 @@ function reportGithub() {
     async listCheckRuns() {
       return { complete: true, check_runs: [] };
     },
-    async getWorkflowRun() {
-      throw new Error("unexpected run lookup");
+    async listRunsForHead(sha) {
+      return {
+        complete: true,
+        runs: [{
+          id: 555,
+          path: ".github/workflows/mary-pre-check.yml",
+          event: "pull_request_target",
+          head_sha: sha,
+          check_suite_id: "1",
+        }],
+      };
     },
+    async listJobs(runId) {
+      return { complete: true, jobs: [{ id: 8, html_url: `https://github.com/Workiva/agent-skills/actions/runs/${runId}/job/8` }] };
+    },
+    async createCheckRun() {},
   };
 }
 
@@ -196,7 +210,7 @@ describe("credential scan rule ids and entry reporting", () => {
   });
 });
 
-describe("post-SHA collect failures carry headSha and the review is red", () => {
+describe("post-SHA collect failures carry headSha", () => {
   const prCases = [
     {
       name: "base_not_master",
@@ -307,17 +321,24 @@ describe("post-SHA collect failures carry headSha and the review is red", () => 
   ];
 
   for (const tc of prCases) {
-    it(`PR ${tc.name} returns headSha and the review is red (${tc.expectedReason})`, async () => {
+    const tone = tc.expectedReason === "gate_files" ? "neutral" : "red";
+    it(`PR ${tc.name} returns headSha and the review is ${tone} (${tc.expectedReason})`, async () => {
       const result = await runCollect("pull_request_target", tc.payload, tc.extra ?? {}, tc.gh ?? collectGithub());
       assert.equal(result.callMary, false);
       assert.equal(result.reason, tc.expectedReason);
       assert.equal(result.headSha, HEAD);
 
       const rep = await report({ reason: result.reason, headSha: result.headSha });
-      assert.equal(rep.exitCode, 1);
-      assert.equal(rep.green, false);
-      assert.ok(rep.summary.startsWith(`Red (${tc.expectedReason})`));
-      assert.match(rep.summary, /Max severity: not determined/);
+      if (tc.expectedReason === "gate_files") {
+        assert.equal(rep.exitCode, 0);
+        assert.equal(rep.green, false);
+        assert.equal(rep.summary, DEFERRED);
+      } else {
+        assert.equal(rep.exitCode, 1);
+        assert.equal(rep.green, false);
+        assert.ok(rep.summary.startsWith(`Red (${tc.expectedReason})`));
+        assert.match(rep.summary, /Max severity: not determined/);
+      }
     });
   }
 
@@ -494,24 +515,35 @@ describe("CODEOWNERS and nested-manifest gating", () => {
     assert.equal(result.callMary, true);
     assert.equal(result.reason, "ready_gate_files");
     assert.deepEqual(result.collectNotes, []);
+    const rep = await report({
+      reason: result.reason,
+      headSha: result.headSha,
+      callMary: true,
+      gateFilesChanged: true,
+      worker: { runUrl: "https://github.com/Workiva/agent-skills/actions/runs/9002", verify: "success", install: "success", ask: "success", reason: "" },
+      verdict: { outcome: "pass", reason: "pass", status: "complete", head_sha: HEAD, max_severity: "none", findings: [], withheld: false },
+    });
+    assert.equal(rep.green, true);
+    assert.equal(rep.exitCode, 0);
   });
 
-  it("CODEOWNERS plus .github/workflows/x.yml gives gate_files", async () => {
+  it("CODEOWNERS plus .github/workflows/x.yml calls Mary and records the ownership cut", async () => {
     const gh = collectGithub({
       async listPullFiles() {
         return {
           complete: true,
           files: [
-            { filename: ".github/CODEOWNERS", patch: "+/skills/a/ @Workiva/team-a", additions: 1, deletions: 0 },
+            { filename: ".github/CODEOWNERS", patch: "-/.github/ @Workiva/ai-enablement", additions: 0, deletions: 1 },
             { filename: ".github/workflows/x.yml", patch: "+name: x", additions: 1, deletions: 0 },
           ],
         };
       },
     });
     const result = await runCollect("pull_request_target", { pull_request: pull() }, {}, gh);
-    assert.equal(result.callMary, false);
-    assert.equal(result.reason, "gate_files");
+    assert.equal(result.callMary, true);
+    assert.equal(result.reason, "ready_gate_files");
     assert.equal(result.headSha, HEAD);
+    assert.deepEqual(result.collectNotes, ["CODEOWNERS ownership reduced: /.github/"]);
   });
 
   for (const nonHonored of [".GitHub/codeowners", "src/CODEOWNERS"]) {
@@ -589,6 +621,22 @@ describe("CODEOWNERS and nested-manifest gating", () => {
     assert.equal(result.reason, "ready");
   });
 
+  for (const allowed of [".github/merge-gate/evaluate.mjs", "foo/../.github/merge-gate/evaluate.mjs"]) {
+    it(`${allowed} is outside the gate-file set`, async () => {
+      const gh = collectGithub({
+        async listPullFiles() {
+          return {
+            complete: true,
+            files: [{ filename: allowed, patch: "+x", additions: 1, deletions: 0 }],
+          };
+        },
+      });
+      const result = await runCollect("pull_request_target", { pull_request: pull() }, {}, gh);
+      assert.equal(result.callMary, true);
+      assert.equal(result.reason, "ready");
+    });
+  }
+
   for (const gated of [
     "package.json",
     ".github/mary-pre-check/package.json",
@@ -599,9 +647,6 @@ describe("CODEOWNERS and nested-manifest gating", () => {
     "skills/x/.pnpmfile.cjs",
     "skills/x/pubspec.yaml",
     "skills/x/pubspec.lock",
-    "./.github/workflows/ci.yml",
-    "foo/../.github/workflows/ci.yml",
-    "../outside.txt",
   ]) {
     it(`${gated} stays a gate file`, async () => {
       const gh = collectGithub({
@@ -616,6 +661,9 @@ describe("CODEOWNERS and nested-manifest gating", () => {
       assert.equal(result.callMary, false);
       assert.equal(result.reason, "gate_files");
       assert.equal(result.headSha, HEAD);
+      const rep = await report({ reason: result.reason, headSha: result.headSha });
+      assert.equal(rep.exitCode, 0);
+      assert.equal(rep.summary, DEFERRED);
     });
   }
 });

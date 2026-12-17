@@ -9,33 +9,17 @@ Tickets: [PTAI-1846](https://jira.atl.workiva.net/browse/PTAI-1846),
 [PTAI-1847](https://jira.atl.workiva.net/browse/PTAI-1847). The verdict
 contract is `mary-gate/v1` from infosec-agent-poc pull request 41.
 
-Pull requests show one check from this gate: the `Mary Infosec Review` job.
-It is green only when Mary made a determination and the highest severity is
-`none`, `info`, or `low`. Everything else is red: `moderate` or higher, a
-draft, a gate-file change, a tripwire, a fork, a skipped or failed install or
-ask, a missing or invalid verdict, a timeout, a withheld verdict, or any other
-fail-closed condition. There is no neutral or skipped result.
+Pull requests show two results from this workflow. The job is `Mary review runner`. It exits 0 or 1, so that job check is green or red. `report.mjs` also posts one check named `Mary Infosec Review` on the head SHA through the Checks API. That posted check is the one merge uses. It passes only when Mary returns OK and the highest severity is `none`, `info`, or `low`. It fails on any Moderate, High, or Critical finding, on a header verdict of NOT OK, and on any Mary error, timeout, or cap exhaustion. The check concludes neutral with the summary `Deferred: changes Mary's own gate, needs code-owner review` only when every changed path is a gate file, none of those paths is an honored `CODEOWNERS` file, each path is last-matched to `@Workiva/ai-enablement` in the base `.github/CODEOWNERS` on that raw slash-separated path, and every pattern in that file is one this check can evaluate. A rename counts `previous_filename` as well as the new path. Mary is not called for that pull request. If any changed path is not a gate file, or any changed path is an honored `CODEOWNERS` file, the pull request is not deferred: the tripwire runs and Mary is called on the whole diff, so a mixed pull request cannot skip Mary. A pull request that changes an honored `CODEOWNERS` file still calls Mary, including when every other path is also a gate file. A gate-only pull request with a path that is not owned that way, or whose base `CODEOWNERS` contains a pattern this check cannot evaluate, fails with `invalid_path` and is not neutral. There is no skipped result.
 
-The check is a job check, so a workflow on a branch can still run a job with
-the same name. The review job flags any other `Mary Infosec Review` check on
-the head commit that did not come from this workflow on `pull_request_target`
-or `push`, and goes red. The check must not be made required until a
-non-forgeable identity exists (a dedicated GitHub App, or an organization
-ruleset that requires this workflow). The release job does not trust check
-runs. It reads this workflow's own `push` run and that run's `verdict.json`.
+The posted check sets `details_url` to this run's job URL (`https://github.com/Workiva/agent-skills/actions/runs/<run id>/job/<job id>`) so a person can open the job. The Checks API lets the caller set `details_url`, so that URL is not how the check is identified ([source](https://docs.github.com/en/rest/checks/runs#create-a-check-run)). A same-named check belongs to this workflow when its `check_suite.id` equals the `check_suite_id` of a run of `.github/workflows/mary-pre-check.yml` for this head whose event is `pull_request_target` on any head branch, or `push` when that run's branch is `master` ([source](https://docs.github.com/en/rest/actions/workflow-runs#list-workflow-runs-for-a-workflow)). This run and an earlier `pull_request_target` run, or an earlier `push` run on `master`, are both trusted, so a later event on the same head can still post success or neutral. A check whose suite belongs to any other workflow, app, or event, including `pull_request` or a `push` on another branch, is a spoof, and the posted conclusion is failure. `details_url` is not used for that decision. An incomplete run list or a check with no suite id fails closed. `Mary Infosec Review` is not itself a required status check. `merge-gate` is. `merge-gate` accepts `success` and `neutral` for `Mary Infosec Review`. `merge-gate` accepts a same-named check from `.github/workflows/mary-pre-check.yml` on `pull_request_target` for any head branch, and accepts a `push` check only when that run's branch is `master`. It ignores every other same-named check. `REQUIRED_CHECKS` is set in PTAI-1939's format. The release job does not trust check runs. It reads this workflow's own `push` run and that run's `verdict.json`.
 
 ## Workflows and jobs
 
-`.github/workflows/mary-pre-check.yml` (workflow `Mary Infosec Review`) runs on
-`pull_request_target` and pushes to `master`. It has one job, so it is the only
-check a pull request shows. The untrusted install and the step that holds the
-Cursor key live in `.github/workflows/mary-pre-check-worker.yml`, which only
-runs on `workflow_dispatch`. GitHub does not attach dispatched runs to a pull
-request, so its jobs appear only in the Actions tab.
+`.github/workflows/mary-pre-check.yml` (workflow `Mary Infosec Review`) runs on `pull_request_target` and pushes to `master`. It has one job, `Mary review runner`. The untrusted install and the step that holds the Cursor key live in `.github/workflows/mary-pre-check-worker.yml`, which only runs on `workflow_dispatch`. GitHub does not attach dispatched runs to a pull request, so its jobs appear only in the Actions tab. The worker workflow does not have `checks: write`.
 
 | Workflow | Job | Runner | What it does |
 | --- | --- | --- | --- |
-| `mary-pre-check.yml` | `Mary Infosec Review` | `small-al2023` | Runs `collect.mjs`. When Mary should be called, `dispatch-worker.mjs` dispatches the worker at `master`, waits for it, checks that the run is the trusted worker (path, `workflow_dispatch`, branch `master`, actor `github-actions[bot]`), and downloads its verdict. `report.mjs` writes the job summary and exits 0 (green) or 1 (red). On `push` it re-uploads the verdict for the release guard. Permissions: `contents: read`, `pull-requests: read`, `checks: read`, `actions: write`. No secrets. |
+| `mary-pre-check.yml` | `Mary review runner` | `small-al2023` | Runs `collect.mjs`. When Mary should be called, `dispatch-worker.mjs` dispatches the worker at `master`, waits for it, checks that the run is the trusted worker (path, `workflow_dispatch`, branch `master`, actor `github-actions[bot]`), and downloads its verdict. `report.mjs` writes the job summary and posts `Mary Infosec Review` with conclusion `success`, `failure`, or `neutral`. The job exits 0 for a pass or for the neutral gate-file deferral, and 1 otherwise. On `push` it re-uploads the verdict for the release guard. Permissions: `contents: read`, `pull-requests: read`, `checks: write`, `actions: write`. No secrets. |
 | `mary-pre-check-worker.yml` | `verify` | `small-al2023` | Runs only when the actor is `github-actions[bot]` and the ref is `master`. Checks that the dispatching run is an in-progress run of `mary-pre-check.yml` for the same head SHA, then re-runs every collect check from the API, without the debounce, and refuses inputs that do not match. No secrets. |
 | `mary-pre-check-worker.yml` | `install` | `small-al2023` | Downloads packages from Artifactory, checks each tarball's sha512 against the lockfile, then `pnpm fetch` and an offline `--ignore-scripts` install. Uploads the verified tarballs and the installed tree. No Cursor key. |
 | `mary-pre-check-worker.yml` | `ask` | `ubuntu-24.04` | Re-checks the tarballs against the lockfile from this job's checkout, extracts the tree under the runner temp directory, binds it with the trusted script, then calls Mary. Uses a repo-wide concurrency group (`mary-ask`, `cancel-in-progress: false`, `queue: max`) so up to 100 `ask` jobs can wait in line and run one at a time across the repository; if queue wait plus execution exceeds the dispatcher's 80-minute limit (`WORKER_TIMEOUT_MS` in `lib/config.mjs`; the review job's own timeout is 95 minutes), the dispatcher cancels the worker and fails closed. No pnpm. The Cursor key is on the Ask step only. |
@@ -57,18 +41,13 @@ workflow on a branch. A hand dispatch fails the actor guard. A dispatch from
 another workflow still has to name an in-progress review run for the same head
 SHA and pass every collect check again, and the daily caps still apply.
 
-Every checkout uses `actions/checkout` at `ref: ${{ github.sha }}` (the
-trusted commit that supplied the workflow), with
-`sparse-checkout: .github/mary-pre-check` and `persist-credentials: false`.
-Neither workflow checks out a pull request head, a merge ref, or
-`refs/pull/*`. Dispatch inputs reach scripts only through `env:`.
+Every checkout uses `actions/checkout` at `ref: ${{ github.sha }}` (the trusted commit that supplied the workflow), with `persist-credentials: false` and a non-cone sparse checkout of `/.github/mary-pre-check` and `/.github/CODEOWNERS`. The leading slash keeps `CODEOWNERS` to that one file. On `pull_request_target`, `github.sha` is the base branch, `master`, so a pull request's copy of the gate-file list, the workflow, or `CODEOWNERS` is not what runs. Neither workflow checks out a pull request head, a merge ref, or `refs/pull/*`. Dispatch inputs reach scripts only through `env:`.
 
 Top-level permissions are empty in both workflows.
 
 ## Modes
 
-`MARY_REVIEW_MODE` is `enforce`. The review job is green or red and never
-neutral. Any other value is red with `unknown_mode`.
+`MARY_REVIEW_MODE` is `enforce`. The posted `Mary Infosec Review` check is `success`, `failure`, or `neutral`. Neutral is only the gate-file deferral: `Deferred: changes Mary's own gate, needs code-owner review`. Any other review mode is a failure with `unknown_mode`. The runner job can be green while `Mary Infosec Review` is neutral. Merge uses the check of that name, not the runner job.
 
 `MARY_PRE_CHECK_MODE` stays `shadow`. Only the tag release guard in `ci.yml`
 reads it (see Release). It also has to be `shadow` or `enforce` for `collect`
@@ -92,19 +71,20 @@ release would be blocked.
 | Draft, or converted to draft | No call. Red `Draft: not reviewed`. Runs again on `ready_for_review`. |
 | Bad SHA, non-numeric PR, repo other than `Workiva/agent-skills`, base other than `master` | Fail. |
 | Push with a missing or zero `before`, `forced: true`, or a `before` that is not an ancestor | Fail. |
-| Pull request changes gate files (`.github/workflows/**`, `.github/mary-pre-check/**`, root or `.github/**` `package.json`/`pnpm-workspace.yaml`, or `.npmrc`/lockfiles/`.pnpmfile.cjs`/`pubspec.yaml`/`pubspec.lock` at any depth) | Fail. Always red, including pull requests that change this gate. Needs AI-Enablement approval. The check is not required, so a reviewer can merge past it. |
-| Pull request's only gate-file changes are honored `CODEOWNERS` paths (`CODEOWNERS`, `.github/CODEOWNERS`, `docs/CODEOWNERS`) | Calls Mary with `ready_gate_files`. `collect` deterministically flags any removed or narrowed owner lines (`CODEOWNERS ownership reduced: <pattern>`) in the check summary. |
+| Pull request where every changed path is a gate file, and none is an honored `CODEOWNERS` file (`.github/workflows/**`, `.github/mary-pre-check/**`, root or `.github/**` `package.json`/`pnpm-workspace.yaml`, or `.npmrc`/lockfiles/`.pnpmfile.cjs`/`pubspec.yaml`/`pubspec.lock` at any depth, counting a rename's `previous_filename`) | Neutral only when every path is a clean slash-separated path and is last-matched to `@Workiva/ai-enablement` in the base `.github/CODEOWNERS` on that same raw path. Mary is not called, including when the diff contains injection text or the daily cap is exhausted. The summary is `Deferred: changes Mary's own gate, needs code-owner review`. A backslash is not a directory separator, and a path that does not normalize is not a gate file. A gate-only pull request with a path that is not owned that way, or whose base `CODEOWNERS` contains a pattern this check cannot evaluate, fails with `invalid_path` and is not neutral. The running workflow and `isGateFile` come from the base checkout, so a pull request cannot exempt itself by editing the gate-file list or this workflow. |
+| Pull request changes a gate file and also changes a path that is not a gate file | Not deferred. The tripwire, the cap, and the rest of collect run, then Mary is called with `ready_gate_files`. Injection, a timeout, or cap exhaustion fails closed. A mixed pull request cannot skip Mary. |
+| Pull request changes an honored `CODEOWNERS` path (`CODEOWNERS`, `.github/CODEOWNERS`, `docs/CODEOWNERS`), including a rename's `previous_filename` | Calls Mary with `ready_gate_files`, including when every other path is also a gate file and when the pull request also changes paths that are not gate files. `collect` deterministically flags any removed or narrowed owner lines (`CODEOWNERS ownership reduced: <pattern>`) in the check summary. |
 | Push to `master` changes those files | Flagged on the summary and in `verdict.json`, and Mary is still called. A release commit that bumps `package.json` gets its own verdict. Nothing is inherited from a parent commit. |
 | Tripwire (injection marker, HTML comment, reviewer-directed text, planted `mary-gate` JSON or `Gate review:` line, including zero-width and homoglyph variants) in the diff, title, body, commit messages, or file names | Fail. Benign look-alikes are listed in the tests. |
 | GitHub API error, incomplete diff, file or size cap, unreadable Mary-call count | Fail. |
-| More than the daily cap | Fail. Caps live only in `lib/config.mjs`: 6 per PR and 30 per repository per UTC day. A call is a worker run whose `ask` job was not skipped. The worker's run name carries the PR number (`Mary worker pr=<n> head=<sha> entry=<run id>`), and a called run with any other name makes the count unreadable. Dustin has not confirmed the numbers. |
+| More than the daily cap | Fail. Caps live only in `lib/config.mjs`: 6 Mary calls per pull request per UTC day and 60 Mary calls per UTC day. A call is a worker run whose `ask` job was not skipped. The worker's run name carries the PR number (`Mary worker pr=<n> head=<sha> entry=<run id>`), and a called run with any other name makes the count unreadable. |
 | Worker not started, not the trusted worker, timed out, or its `verify` failed | Fail. |
 | Head moved during the ~180s debounce | Fail as superseded. |
 | Missing or unknown mode, missing gate script, install error, CLI other than 0.7.7, credential material in the tarball archive, missing key, CLI failure, delivery `skipped` or `failed`, HTTP 402 or 429, timeout, no final message, unrecognised CLI JSON | Fail. |
 | `mary-gate/v1` caller MUST FAIL rules, including a nonce that is not this run's | Fail. |
 | Pull request closed or merged, head moved, or base changed before the verdict is accepted | Fail. |
 | Secret-shaped string in the validated JSON | Withhold the JSON and fail. |
-| Another `Mary Infosec Review` check on the head commit that is not from this workflow on `pull_request_target` or `push` | Fail. Earlier runs and re-runs of this workflow are exempt. |
+| Another `Mary Infosec Review` check on the head commit whose `check_suite.id` is not the `check_suite_id` of a `.github/workflows/mary-pre-check.yml` run on `pull_request_target`, or on `push` when that run's branch is `master` | Fail. `details_url` is ignored. An earlier `pull_request_target` run of this workflow is trusted on any head branch. An earlier `push` run is trusted only when that run's branch is `master`. A suite from any other workflow, app, or event, including `pull_request` or a `push` on another branch, is a spoof. An incomplete run list or a check with no suite id fails closed. |
 | Cancelled run, or a skipped `install`/`ask` when a call was expected | Fail. |
 
 The `mary-gate/v1` verdict passes at `none`, `info`, `low`, and `moderate` when
@@ -225,38 +205,21 @@ stricter review rule. A tagged commit that was never a push head has no run
 and fails. While `MARY_PRE_CHECK_MODE` is `shadow`, every release-guard failure
 is a warning and the job exits 0.
 
-## Human steps before the secret exists
+## Human Steps Before the Secret Exists
 
-1. A repository admin adds a ruleset on `master` that requires code-owner
-   review for `.github/**`. Fork safety under `pull_request_target` rests on
-   this workflow's own guards, not on the organization fork-PR setting.
-2. A repository admin creates the `mary-pre-check` environment with
-   deployment branch `master` only and no required reviewers, and checks that
-   a `pull_request` run cannot use it.
-3. Dustin puts the dedicated service key into that environment as
-   `MARY_PRE_CHECK_CURSOR_API_KEY`, from Vault at
-   `github-actions/Workiva/agent-skills/<secret>`, by the route Dustin picks.
-   The Vault sync documents repository and organization secrets only. This
-   pull request does not create a repository secret. Until the key exists,
-   every run that would call Mary reports a missing-key failure.
+Fork safety under `pull_request_target` rests on this workflow's own guards, not on the organization fork-PR setting. Required code-owner review on `master` is the ruleset in the admin steps below, not a separate rule that covers only `.github/**`.
 
-These are out of scope. They block making the check required and turning the
-release guard to enforce:
+1. A repository admin creates the `mary-pre-check` environment with deployment branch `master` only and no required reviewers, and checks that a `pull_request` run cannot use it.
+2. Dustin puts the dedicated service key into that environment as `MARY_PRE_CHECK_CURSOR_API_KEY`, from Vault at `github-actions/Workiva/agent-skills/<secret>`, by the route Dustin picks. The Vault sync documents repository and organization secrets only. This pull request does not create a repository secret. Until the key exists, every run that would call Mary reports a missing-key failure.
 
-- A check identity a pull request cannot forge (a dedicated GitHub App, or an
-  organization ruleset that requires this workflow).
-- A ruleset that limits who can create release tags. `ci.yml` runs from the
-  tagged commit, so someone who can push a tag could tag a commit whose
-  `ci.yml` has no release guard. That gap predates this design.
-- Dustin's written OK to make the check required.
+`MARY_PRE_CHECK_MODE` stays `shadow`. Rulesets and `REQUIRED_CHECKS` are repository settings, not files in this repository. An admin sets them once, after [PTAI-1939](https://jira.atl.workiva.net/browse/PTAI-1939)'s `merge-gate` exists. `Mary Infosec Review` is not itself a required status check. `merge-gate` is.
 
-Enforcing the review check on pull requests (SFBET-362) needs Mary InfoSec's
-review of the dispatch design and Dustin's written OK, recorded on the pull
-request that introduces it. Later, after the shadow exit bar (at least 30 pull
-requests or two weeks, at most one false alarm per 20 pull requests, no missed
-Critical, recorded on PTAI-1846), Dustin's written OK, and a non-forgeable
-check identity, an admin makes `Mary Infosec Review` required and a pull
-request sets `MARY_PRE_CHECK_MODE` to `enforce` for the release guard.
+1. Set the repository variable `REQUIRED_CHECKS` in PTAI-1939's format to `{"checks": ["Mary Infosec Review"], "allow": ["neutral"]}` so `Mary Infosec Review` is required and the accepted conclusions are `success` and `neutral`. The example array allows `success` only. `merge-gate` accepts `success` and `neutral` for `Mary Infosec Review`. A missing check, or `failure`, `cancelled`, `timed_out`, `action_required`, or `skipped`, blocks. `merge-gate` accepts a same-named check from `.github/workflows/mary-pre-check.yml` on `pull_request_target` for any head branch, and accepts a `push` check only when that run's branch is `master`. It ignores every other same-named check.
+2. Add a ruleset on `master` that requires a pull request and requires review from Code Owners, dismisses stale pull request approvals when new commits are pushed, and requires approval of the most recent reviewable push, with an empty bypass list. That is required code-owner review on `master`. After that setting is on, every current `.github/CODEOWNERS` line is required, including skill owners. A file with no owner can still be self-merged.
+3. Add a second ruleset on `master` that requires the `merge-gate` status check. The merge-gate ruleset's only bypass actor is the repository Admin role, bypass mode `pull_request` (For pull requests only), not `exempt`. `exempt` does not write GitHub's bypass audit entry. For pull requests only, GitHub says the actor must open a pull request, "creating a clear trail of their changes in the pull request and audit log" ([source](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/creating-rulesets-for-a-repository)). GitHub records each use on the pull request timeline and in the audit log. This bypass is for when Mary errors, times out, or the cap is exhausted. It does not skip code-owner review. No label, comment, file, or workflow input may skip Mary.
 
-`CODEOWNERS` already gives `@Workiva/ai-enablement` `.github/`. This directory
-does not add another rule.
+The repository cap is 60 Mary calls per UTC day, and the per-PR cap is 6 Mary calls per pull request per UTC day.
+
+A ruleset that limits who can create release tags is still separate. `ci.yml` runs from the tagged commit, so someone who can push a tag could tag a commit whose `ci.yml` has no release guard. That gap predates this design. Turning the release guard from `shadow` to `enforce` is a later pull request.
+
+`CODEOWNERS` gives `@Workiva/ai-enablement` the gate paths, including `.github/`, root and `docs/CODEOWNERS`, and lockfiles and npmrc files in any directory. A nested `package.json` outside the repo root and `.github/` is not a gate file and is not retargeted.

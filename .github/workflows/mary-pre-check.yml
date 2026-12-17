@@ -20,13 +20,13 @@ concurrency:
 
 jobs:
   review:
-    name: Mary Infosec Review
+    name: Mary review runner
     runs-on: small-al2023
     timeout-minutes: 95
     permissions:
       contents: read
       pull-requests: read
-      checks: read
+      checks: write
       actions: write
     steps:
       - name: Fail closed on a fork pull request
@@ -46,7 +46,10 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-          sparse-checkout: .github/mary-pre-check
+          sparse-checkout: |
+            /.github/mary-pre-check
+            /.github/CODEOWNERS
+          sparse-checkout-cone-mode: false
 
       - name: Decide whether to call Mary
         id: decide

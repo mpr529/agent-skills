@@ -4,17 +4,20 @@ import { fileURLToPath } from "node:url";
 
 import { CHECK_NAME, DETERMINATION_REASONS, SPOOF_RELIST_MS } from "./lib/config.mjs";
 import {
-  checkRunWorkflowRunId,
+  checkSuiteId,
+  DEFERRED_GATE_SUMMARY,
   determination,
   isTrustedReviewRun,
   logBlock,
   planReview,
   releaseAnnotation,
+  reviewJobDetailsUrl,
   sameNameChecks,
   summaryText,
 } from "./lib/report-plan.mjs";
 
 const SHA_RE = /^[0-9a-f]{40}$/;
+const CONCLUSIONS = new Set(["success", "failure", "neutral"]);
 
 export function failureReason(input) {
   if (input.cancelled) return "cancelled";
@@ -32,34 +35,81 @@ export function failureReason(input) {
   return "missing_verdict";
 }
 
-async function listSpoofs(github, headSha, ownRunId) {
-  const listed = await github.listCheckRuns(headSha, CHECK_NAME);
-  if (!listed?.complete) return null;
-  const spoofs = [];
-  for (const check of sameNameChecks(listed.check_runs)) {
-    const runId = checkRunWorkflowRunId(check);
-    if (runId === null) {
-      spoofs.push(check);
-      continue;
-    }
-    if (runId === String(ownRunId)) continue;
-    const run = await github.getWorkflowRun(runId);
-    if (!isTrustedReviewRun(run)) spoofs.push(check);
+// Suite ids come from this workflow's runs for the head SHA. details_url is ignored.
+function trustedSuiteIds(runs, headSha) {
+  const suites = new Set();
+  for (const run of runs) {
+    if (!isTrustedReviewRun(run)) continue;
+    if (run.head_sha !== headSha) return null;
+    const id = checkSuiteId(run.check_suite_id ?? run.check_suite);
+    if (id === null) return null;
+    suites.add(id);
   }
-  return spoofs;
+  return suites;
 }
 
-export async function findSpoofs(github, headSha, ownRunId, { sleep, relistMs = SPOOF_RELIST_MS }) {
+async function loadTrustedSuites(github, headSha) {
+  const listed = await github.listRunsForHead(headSha);
+  if (!listed?.complete || !Array.isArray(listed.runs)) return null;
+  return trustedSuiteIds(listed.runs, headSha);
+}
+
+async function loadNamedChecks(github, headSha) {
+  const listed = await github.listCheckRuns(headSha, CHECK_NAME);
+  if (!listed?.complete || !Array.isArray(listed.check_runs)) return null;
+  return sameNameChecks(listed.check_runs);
+}
+
+export async function findSpoofs(github, headSha, { sleep, relistMs = SPOOF_RELIST_MS }) {
   try {
-    const first = await listSpoofs(github, headSha, ownRunId);
-    if (first === null) return { error: "api_error" };
+    const firstSuites = await loadTrustedSuites(github, headSha);
+    if (firstSuites === null) return { error: "api_error" };
+    const firstChecks = await loadNamedChecks(github, headSha);
+    if (firstChecks === null) return { error: "api_error" };
     await sleep(relistMs);
-    const later = await listSpoofs(github, headSha, ownRunId);
-    if (later === null) return { error: "api_error" };
-    return { spoof: first.length > 0 || later.length > 0 };
+    const laterSuites = await loadTrustedSuites(github, headSha);
+    if (laterSuites === null) return { error: "api_error" };
+    const laterChecks = await loadNamedChecks(github, headSha);
+    if (laterChecks === null) return { error: "api_error" };
+    const trusted = new Set([...firstSuites, ...laterSuites]);
+    for (const check of [...firstChecks, ...laterChecks]) {
+      const suite = checkSuiteId(check?.check_suite);
+      if (suite === null) return { error: "api_error" };
+      if (!trusted.has(suite)) return { spoof: true };
+    }
+    return { spoof: false };
   } catch {
     return { error: "api_error" };
   }
+}
+
+async function postReviewCheck(github, { headSha, runId, plan, summary }) {
+  if (!github || typeof github.listJobs !== "function" || typeof github.createCheckRun !== "function") return false;
+  if (!CONCLUSIONS.has(plan.conclusion)) return false;
+  let listed;
+  try {
+    listed = await github.listJobs(runId);
+  } catch {
+    return false;
+  }
+  if (!listed?.complete || !Array.isArray(listed.jobs)) return false;
+  const detailsUrl = reviewJobDetailsUrl(listed.jobs, runId);
+  if (!detailsUrl) return false;
+  const deferred = plan.conclusion === "neutral";
+  try {
+    await github.createCheckRun({
+      sha: headSha,
+      conclusion: plan.conclusion,
+      detailsUrl,
+      output: {
+        title: deferred ? DEFERRED_GATE_SUMMARY : plan.title,
+        summary: deferred ? DEFERRED_GATE_SUMMARY : summary,
+      },
+    });
+  } catch {
+    return false;
+  }
+  return true;
 }
 
 export async function buildReport(input, deps) {
@@ -83,7 +133,7 @@ export async function buildReport(input, deps) {
   }
   let spoof = false;
   if (SHA_RE.test(headSha) && deps.github) {
-    const found = await findSpoofs(deps.github, headSha, input.runId, { sleep: deps.sleep, relistMs: deps.relistMs });
+    const found = await findSpoofs(deps.github, headSha, { sleep: deps.sleep, relistMs: deps.relistMs });
     if (found.error) {
       reason = found.error;
       judged = { determined: false, maxSeverity: "" };
@@ -111,7 +161,14 @@ export async function buildReport(input, deps) {
   });
   if (deps.summaryFile) fs.appendFileSync(deps.summaryFile, `${summary}\n`);
   deps.writeStdout(`${logBlock(summary)}\n`);
-  return { exitCode: plan.exitCode, reason: plan.reason, green: plan.green, summary };
+  let exitCode = plan.exitCode;
+  if (!SHA_RE.test(headSha)) {
+    exitCode = 1;
+  } else {
+    const posted = await postReviewCheck(deps.github, { headSha, runId: input.runId, plan, summary });
+    if (!posted) exitCode = 1;
+  }
+  return { exitCode, reason: plan.reason, green: plan.green, summary };
 }
 
 function parseCollectNotes(raw) {

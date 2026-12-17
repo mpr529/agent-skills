@@ -116,7 +116,9 @@ Do NOT add:
 
 ## How to contribute
 
-All contributions go through pull requests. Any change to a skill must include evals (docs-only and CI-only changes are exempt). Contributors may merge their own PR once CI is clean, except for sensitive paths which require `@Workiva/ai-enablement` approval; human review is otherwise optional. See [`CONTRIBUTING.md`](./CONTRIBUTING.md) for the full process, recommended CI checks, sensitive paths, and security gates.
+All contributions go through pull requests. Any change to a skill must include evals (docs-only and CI-only changes are exempt). After an admin turns on required code-owner review on `master`, every line in [`.github/CODEOWNERS`](./.github/CODEOWNERS) is required, including skill owners. A file with no owner can still be self-merged. See [`CONTRIBUTING.md`](./CONTRIBUTING.md) for the full process, CI checks, sensitive paths, and security gates.
+
+The `merge-gate` workflow is how this repository can require other checks before merging to `master`. A repository admin requires the status check named `merge-gate` on `master` and leaves it the only repository-level required check. `Mary Infosec Review` counts only from `.github/workflows/mary-pre-check.yml` on `pull_request_target`. `REQUIRED_CHECKS`, who can edit it, and the outage bypass are documented in [`CONTRIBUTING.md`](./CONTRIBUTING.md#merge-gate).
 
 ---
 
@@ -128,11 +130,25 @@ Run `pnpm test:pack` to build the tarball and check it. The check fails if the t
 
 ---
 
+## Mary Infosec Review
+
+`Mary Infosec Review` blocks a merge with a Moderate, High, or Critical finding, a header verdict of NOT OK, or any Mary error, timeout, or cap exhaustion. It passes only when Mary returns OK and the highest severity is `none`, `info`, or `low`. The repository cap is 60 Mary calls per UTC day, and the per-PR cap is 6 Mary calls per pull request per UTC day.
+
+The check concludes neutral with the summary `Deferred: changes Mary's own gate, needs code-owner review` only when every changed path is a gate file, none of those paths is an honored `CODEOWNERS` file, each path is last-matched to `@Workiva/ai-enablement` in the base `.github/CODEOWNERS` on that raw slash-separated path, and every pattern in that file is one this check can evaluate. A rename counts `previous_filename` as well as the new path. Mary is not called for that pull request. If any changed path is not a gate file, or any changed path is an honored `CODEOWNERS` file, the pull request is not deferred: the tripwire runs and Mary is called on the whole diff, so a mixed pull request cannot skip Mary. A pull request that changes an honored `CODEOWNERS` file still calls Mary, including when every other path is also a gate file, and so does a push to `master` that touches gate files. A gate-only pull request with a path that is not owned that way, or whose base `CODEOWNERS` contains a pattern this check cannot evaluate, fails with `invalid_path` and is not neutral. The workflow checks out `github.sha` on `pull_request_target`, which is the base branch (`master`), so the pull request's copy of the gate-file list, the workflow, or `CODEOWNERS` is not what runs. No label, comment, file, or workflow input may skip Mary.
+
+`Mary Infosec Review` is not itself a required status check. `merge-gate` is. `merge-gate` accepts `success` and `neutral` for `Mary Infosec Review`. A missing check, or `failure`, `cancelled`, `timed_out`, `action_required`, or `skipped`, blocks. Rulesets and `REQUIRED_CHECKS` are repository settings, not files in this repository. An admin, after PTAI-1939's `merge-gate` exists, sets the repository variable `REQUIRED_CHECKS` in PTAI-1939's format to `{"checks": ["Mary Infosec Review"], "allow": ["neutral"]}` so `Mary Infosec Review` is required and the accepted conclusions are `success` and `neutral`. The example array allows `success` only. `merge-gate` accepts a same-named check from `.github/workflows/mary-pre-check.yml` on `pull_request_target` for any head branch, and accepts a `push` check only when that run's branch is `master`. It ignores every other same-named check.
+
+The same admin adds a ruleset on `master` that requires a pull request and requires review from Code Owners, dismisses stale pull request approvals when new commits are pushed, and requires approval of the most recent reviewable push, with an empty bypass list. That is required code-owner review on `master`. After that setting is on, every current `.github/CODEOWNERS` line is required, including skill owners. A file with no owner can still be self-merged.
+
+The admin adds a second ruleset on `master` that requires the `merge-gate` status check. The merge-gate ruleset's only bypass actor is the repository Admin role, bypass mode `pull_request` (For pull requests only), not `exempt`. `exempt` does not write GitHub's bypass audit entry. For pull requests only, GitHub says the actor must open a pull request, "creating a clear trail of their changes in the pull request and audit log" ([source](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/creating-rulesets-for-a-repository)). GitHub records each use on the pull request timeline and in the audit log. This bypass is for when Mary errors, times out, or the cap is exhausted. It does not skip code-owner review.
+
+`MARY_PRE_CHECK_MODE` stays `shadow`. The gate's own write-up is [`.github/mary-pre-check/README.md`](./.github/mary-pre-check/README.md).
+
 ## Governance
 
 This repository uses **lightweight but intentional governance**:
-- Domain-based ownership (advisory `CODEOWNERS` on skills, optional human review; `@Workiva/ai-enablement` approval required on sensitive paths)
-- Evals required for every skill change and clean CI before self-merge
+- Required code-owner review on `master` for every [`.github/CODEOWNERS`](./.github/CODEOWNERS) line, including skill owners, once an admin enables it. A file with no owner can still be self-merged.
+- Evals required for every skill change and a passing `merge-gate` before merge
 - Clear promotion criteria
 - Ongoing maintenance expectations
 
@@ -147,7 +163,7 @@ Skills typically follow this path:
 Experiment (elsewhere)
 → Proven useful
 → Submitted here with evals
-→ Clean CI (optional review; adding a skill to `marketplace.yaml` requires `@Workiva/ai-enablement` approval) + merged
+→ Clean CI (`merge-gate` green or neutral, and code-owner review when the path has an owner; adding a skill to `marketplace.yaml` requires `@Workiva/ai-enablement` approval) + merged
 → Recommended
 
 
