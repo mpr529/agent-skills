@@ -17,6 +17,7 @@ const REASONS = new Set([
   "push_forced",
   "push_non_ancestor",
   "gate_files",
+  "invalid_path",
   "tripwire",
   "api_error",
   "incomplete_diff",

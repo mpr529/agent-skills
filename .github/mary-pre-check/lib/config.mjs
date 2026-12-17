@@ -1,6 +1,6 @@
-// Caps are pending Dustin's confirmation. Change them only here.
+// Change the daily caps only here.
 export const MAX_CALLS_PER_PR_PER_UTC_DAY = 6;
-export const MAX_CALLS_PER_REPO_PER_UTC_DAY = 30;
+export const MAX_CALLS_PER_REPO_PER_UTC_DAY = 60;
 
 export const DEBOUNCE_MS = 180_000;
 export const SPOOF_RELIST_MS = 5_000;

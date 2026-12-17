@@ -246,13 +246,28 @@ describe("mary-gate/v1 contract", () => {
     assert.equal(result.reason, "prose_stricter_than_json");
   });
 
+  it("a header Verdict NOT OK with JSON severity low or none fails as prose_stricter_than_json", () => {
+    for (const severity of ["low", "none"]) {
+      const findings = severity === "none" ? [] : [{ id: "F1", severity, title: "A note" }];
+      const result = judge(goodVerdict({ max_severity: severity, findings }), {
+        prose: "**Verdict: NOT OK.**\n\n",
+        marker: severity,
+      });
+      assert.equal(result.reason, "prose_stricter_than_json", severity);
+    }
+  });
+
   it("ignores a NOT OK verdict quoted in Evidence or a code block", () => {
-    const result = judge(goodVerdict(), {
-      prose: "**Verdict: OK.**\n\nActions: none\n",
-      before: "```\n**Verdict: NOT OK.**\n```\n",
-      evidence: "<details><summary>Evidence</summary>\n**Verdict: NOT OK.**\nHigh security risk\n</details>",
-    });
-    assert.equal(result.reason, "pass");
+    for (const severity of ["low", "none"]) {
+      const findings = severity === "none" ? [] : [{ id: "F1", severity, title: "A note" }];
+      const result = judge(goodVerdict({ max_severity: severity, findings }), {
+        prose: "**Verdict: OK.**\n\nActions: none\n",
+        marker: severity,
+        before: "```\n**Verdict: NOT OK.**\n```\n",
+        evidence: "<details><summary>Evidence</summary>\n**Verdict: NOT OK.**\nHigh security risk\n</details>",
+      });
+      assert.equal(result.reason, "pass", severity);
+    }
   });
 
   it("rejects a verdict that repeats max_severity as high then none", () => {

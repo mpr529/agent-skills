@@ -7,6 +7,7 @@ import { buildReport } from "../report.mjs";
 import { HEAD, tempDir } from "./helpers.mjs";
 
 const WORKER_URL = "https://github.com/Workiva/agent-skills/actions/runs/7000";
+const DEFERRED = "Deferred: changes Mary's own gate, needs code-owner review";
 const OK_WORKER = { runUrl: WORKER_URL, verify: "success", install: "success", ask: "success", reason: "" };
 
 function verdict(maxSeverity, overrides = {}) {
@@ -30,23 +31,45 @@ function verdict(maxSeverity, overrides = {}) {
 }
 
 function quietGithub() {
+  const posted = [];
   return {
+    posted,
     async listCheckRuns() {
       return { complete: true, check_runs: [] };
     },
-    async getWorkflowRun() {
-      throw new Error("unexpected");
+    async listRunsForHead(sha) {
+      return {
+        complete: true,
+        runs: [{
+          id: 99,
+          path: ".github/workflows/mary-pre-check.yml",
+          event: "pull_request_target",
+          head_sha: sha,
+          check_suite_id: "1",
+        }],
+      };
+    },
+    async listJobs(runId) {
+      return {
+        complete: true,
+        jobs: [{ id: 4242, name: "Mary review runner", html_url: `https://github.com/Workiva/agent-skills/actions/runs/${runId}/job/4242` }],
+      };
+    },
+    async createCheckRun(body) {
+      posted.push(body);
     },
   };
 }
 
 async function review(input, extraDeps = {}) {
   const stdout = [];
+  const { github: githubOverride, ...rest } = extraDeps;
+  const github = githubOverride ?? quietGithub();
   const result = await buildReport(
     { mode: "enforce", releaseMode: "shadow", reason: "ready", headSha: HEAD, runId: "99", eventName: "pull_request_target", callMary: true, worker: OK_WORKER, ...input },
-    { github: quietGithub(), sleep: async () => {}, relistMs: 0, writeStdout: (text) => stdout.push(text), ...extraDeps },
+    { github, sleep: async () => {}, relistMs: 0, writeStdout: (text) => stdout.push(text), ...rest },
   );
-  return { ...result, stdout: stdout.join("") };
+  return { ...result, stdout: stdout.join(""), github };
 }
 
 describe("green only for a determination at Low or below", () => {
@@ -57,6 +80,7 @@ describe("green only for a determination at Low or below", () => {
       assert.equal(result.exitCode, 0);
       assert.match(result.summary, /^Green/);
       assert.match(result.summary, /Mary Infosec Review: green/);
+      assert.equal(result.github.posted.length, 0);
       assert.match(result.summary, /Mary's determination: made/);
       assert.match(result.summary, new RegExp(`Max severity: ${severity}`));
       assert.ok(result.summary.includes(`Mary's report: ${WORKER_URL}`));
@@ -70,6 +94,7 @@ describe("green only for a determination at Low or below", () => {
       assert.equal(result.exitCode, 1);
       assert.equal(result.reason, reason);
       assert.match(result.summary, /Mary Infosec Review: red/);
+      assert.equal(result.github.posted.length, 0);
       assert.match(result.summary, /Mary's determination: made/);
       assert.match(result.summary, new RegExp(`Max severity: ${severity}`));
       assert.ok(result.summary.includes(`Mary's report: ${WORKER_URL}`));
@@ -83,7 +108,7 @@ describe("green only for a determination at Low or below", () => {
 });
 
 describe("red when no determination was made", () => {
-  const collectFailures = ["tripwire", "gate_files", "fork_pr", "dependabot", "cap_reached", "superseded", "draft"];
+  const collectFailures = ["tripwire", "fork_pr", "dependabot", "cap_reached", "cap_unreadable", "timeout", "superseded", "draft"];
   for (const reason of collectFailures) {
     it(`collect ${reason} is red and says Mary was not called`, async () => {
       const result = await review({ reason, callMary: false, worker: null });
@@ -94,6 +119,30 @@ describe("red when no determination was made", () => {
       assert.match(result.summary, /Mary's report: none/);
     });
   }
+
+  it("a gate_files pull request fails closed if report.mjs runs directly instead of skipping the job", async () => {
+    const result = await review({ reason: "gate_files", callMary: false, worker: null });
+    assert.equal(result.exitCode, 1);
+    assert.equal(result.green, false);
+    assert.equal(result.reason, "gate_files");
+    assert.equal(result.summary, DEFERRED);
+    assert.equal(result.github.posted.length, 0);
+  });
+
+  it("a prose_stricter_than_json verdict stays red", async () => {
+    const result = await review({ verdict: verdict("low", { outcome: "fail", reason: "prose_stricter_than_json" }) });
+    assert.equal(result.exitCode, 1);
+    assert.equal(result.green, false);
+    assert.equal(result.reason, "prose_stricter_than_json");
+    assert.equal(result.github.posted.length, 0);
+  });
+
+  it("a missing head SHA exits 1 without posting a check run", async () => {
+    const noSha = quietGithub();
+    const skipped = await review({ verdict: verdict("none"), headSha: "" }, { github: noSha });
+    assert.equal(skipped.exitCode, 1);
+    assert.equal(noSha.posted.length, 0);
+  });
 
   it("a draft is titled Draft: not reviewed", async () => {
     const result = await review({ reason: "draft", callMary: false, worker: null });
