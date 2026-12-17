@@ -49,7 +49,7 @@ If neither returns an id, you're a launcher. **Don't QA, serve anything, or comm
 
 ## 1. Get pr-browser-qa
 
-Find a copy with `keep_servers` and `narrate` support (version 1.2.0 or later):
+Find a copy with `keep_servers` and `narrate_failures` support (version 1.2.0 or later):
 
 ```bash
 find_skill_dir() { for b in .claude/skills .cursor/skills .agents/skills "$HOME/.claude/skills" "$HOME/.cursor/skills" "$HOME/.agents/skills"; do [ -d "$b/$1" ] && { echo "$b/$1"; return; }; done; }
@@ -89,7 +89,7 @@ Skip this step if the PR has no UI checks.
 Read `$PBQA_DIR/SKILL.md` and follow it as if invoked with:
 
 ```
-/pr-browser-qa <PR URL> mode=cloud keep_servers=true narrate=true
+/pr-browser-qa <PR URL> mode=cloud keep_servers=true narrate_failures=true
 ```
 
 In a Cursor Cloud Agent, it records an annotated video, speaks a voice-over over each failing scenario, posts nothing until its section 8, and leaves the dev servers running at the end. Write that invocation line in `qa-plan.md`, so anyone reading the plan knows which options were on. Follow it with these changes:
