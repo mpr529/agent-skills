@@ -6,7 +6,8 @@ export const DEBOUNCE_MS = 180_000;
 export const SPOOF_RELIST_MS = 5_000;
 export const TURN_TIMEOUT_MS = 15 * 60 * 1000;
 export const TURN_POLL_MS = 5_000;
-export const DELIVERY_TIMEOUT_MS = 120_000;
+// Keep the worker's ask timeout-minutes above this plus TURN_TIMEOUT_MS plus setup.
+export const DELIVERY_TIMEOUT_MS = 15 * 60 * 1000;
 
 export const MAX_DIFF_FILES = 300;
 export const MAX_PATCH_BYTES = 1_000_000;
@@ -30,6 +31,7 @@ export const WORKER_ACTOR = "github-actions[bot]";
 export const WORKER_POLL_MS = 15_000;
 export const WORKER_TIMEOUT_MS = 80 * 60 * 1000;
 export const WORKER_RUN_NAME_RE = /^Mary worker pr=([0-9]+|none) head=[0-9a-f]{40} entry=[0-9]+$/;
+export const VERIFY_ANNOTATION_TITLE = "Mary verify";
 export const ARTIFACTORY_REGISTRY = "https://workivaeast.jfrog.io/workivaeast/api/npm/npm-prod/";
 
 export const SEVERITIES = ["none", "info", "low", "moderate", "high", "critical"];

@@ -172,7 +172,7 @@ jobs:
 
   ask:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     needs: [verify, install]
     if: needs.verify.outputs.call_mary == 'true' && github.event_name == 'workflow_dispatch' && github.actor == 'github-actions[bot]' && github.ref == 'refs/heads/master'
     concurrency:

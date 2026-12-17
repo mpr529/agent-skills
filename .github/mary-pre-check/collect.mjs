@@ -13,6 +13,7 @@ import {
   MAX_PATCH_BYTES,
   MAX_TOTAL_PATCH_BYTES,
   REPO,
+  VERIFY_ANNOTATION_TITLE,
   WORKER_ACTOR,
   WORKER_RUN_NAME_RE,
   WORKER_WORKFLOW_FILE,
@@ -430,6 +431,14 @@ function toOutputs(result) {
   };
 }
 
+// The review job reads the annotation back from the worker's verify job.
+// The reason is printed only after writeCollectOutputs has allow-listed it.
+export function decisionLines(outputs, { annotate = false } = {}) {
+  const lines = [`Mary gate: call_mary=${outputs.call_mary} reason=${outputs.reason}`];
+  if (annotate && outputs.call_mary !== "true") lines.push(`::error title=${VERIFY_ANNOTATION_TITLE}::${outputs.reason}`);
+  return lines;
+}
+
 export function buildDeps({ github } = {}) {
   return {
     github,
@@ -456,7 +465,8 @@ async function mainDispatch(repository) {
     },
     buildDeps({ github: githubFetch({ token: process.env.GITHUB_TOKEN ?? "", repo: repository }) }),
   );
-  writeCollectOutputs(toOutputs(result));
+  const outputs = writeCollectOutputs(toOutputs(result));
+  for (const line of decisionLines(outputs, { annotate: true })) console.log(line);
   if (!result.callMary) process.exitCode = 1;
 }
 
@@ -486,7 +496,8 @@ async function main() {
     },
     buildDeps({ github: githubFetch({ token: process.env.GITHUB_TOKEN ?? "", repo: repository }) }),
   );
-  writeCollectOutputs(toOutputs(result));
+  const outputs = writeCollectOutputs(toOutputs(result));
+  for (const line of decisionLines(outputs)) console.log(line);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

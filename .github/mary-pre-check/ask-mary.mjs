@@ -5,7 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { DELIVERY_TIMEOUT_MS, REPO, SLUG, TEAM, TURN_POLL_MS, TURN_TIMEOUT_MS } from "./lib/config.mjs";
-import { readCliErrorCode, readCreateResult, readEventsResult } from "./lib/cli-shape.mjs";
+import { DELIVERY_ID_RE, readCliErrorCode, readCliErrorDetail, readCreateResult, readEventsResult } from "./lib/cli-shape.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const usedNonces = new Set();
@@ -182,7 +182,18 @@ function sanitizeText(value, secrets) {
   return out;
 }
 
-export function sanitizeCliDetail({ call, exitCode, errorCode = "", stderr = "", apiKey = "" }) {
+// A delivery id is printed whole so it can be looked up on the agent platform,
+// so the long-token rules that would redact it are not applied. It is dropped
+// unless it is a plain id that holds no fragment of a key.
+function safeDeliveryId(value, secrets) {
+  if (typeof value !== "string" || !DELIVERY_ID_RE.test(value)) return "";
+  for (const secret of secrets) {
+    if (secretFragments(secret).some((fragment) => value.includes(fragment))) return "";
+  }
+  return value;
+}
+
+export function sanitizeCliDetail({ call, exitCode, errorCode = "", deliveryId = "", message = "", stderr = "", apiKey = "" }) {
   const secrets = [];
   if (typeof apiKey === "string" && apiKey.length > 0) secrets.push(apiKey);
   const envKey = process.env.CURSOR_API_KEY;
@@ -190,9 +201,13 @@ export function sanitizeCliDetail({ call, exitCode, errorCode = "", stderr = "",
 
   const label = call === "session get poll" ? "session get poll" : "session create";
   const codeText = sanitizeText(errorCode, secrets);
+  const deliveryText = safeDeliveryId(deliveryId, secrets);
+  const messageText = sanitizeText(firstNonEmptyLine(message), secrets);
   const stderrLine = sanitizeText(firstNonEmptyLine(stderr), secrets);
   const parts = [`call=${label}`, `exit=${exitCode}`];
   if (codeText !== "") parts.push(`error_code=${codeText}`);
+  if (deliveryText !== "") parts.push(`delivery=${deliveryText}`);
+  if (messageText !== "") parts.push(`message=${messageText}`);
   if (stderrLine !== "") parts.push(`stderr=${stderrLine}`);
   const line = `detail: ${parts.join(" ")}`;
   if (line.length > MAX_DETAIL_LENGTH) {
@@ -319,6 +334,7 @@ export async function askMary(options) {
         call: "session create",
         exitCode: created.exitCode,
         errorCode: readCliErrorCode(created.stdout) || created.errorCode,
+        ...readCliErrorDetail(created.stdout),
         stderr: created.stderr,
         apiKey: key,
       }),
@@ -341,6 +357,7 @@ export async function askMary(options) {
           call: "session get poll",
           exitCode: events.exitCode,
           errorCode: readCliErrorCode(events.stdout) || events.errorCode,
+          message: readCliErrorDetail(events.stdout).message,
           stderr: events.stderr,
           apiKey: key,
         }),

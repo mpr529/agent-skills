@@ -74,7 +74,7 @@ export const REASON_TEXT = {
   status_reason_multiline: "The status reason contains a newline.",
   status_reason_not_null: "A complete verdict included a status reason. Complete verdicts must use null.",
   status_reason_too_long: "The status reason is longer than 200 characters.",
-  superseded: "The head moved, the pull request closed, or master moved during the debounce. This run is stale. Mary was not called.",
+  superseded: "The head moved, the pull request closed, or master moved before Mary was called. This run is stale. Mary was not called.",
   timeout: "Mary did not return a final message before the timeout.",
   title_multiline: "A finding title contains a newline.",
   title_too_long: "A finding title is empty or longer than 120 characters.",
