@@ -12,8 +12,10 @@ Test a pull request's behaviour in the real running app, cover every branch it a
 
 **Portability.** Built for Claude Code. It relies on subagents, a structured question tool (AskUserQuestion), background tasks (`run_in_background`, `TaskStop`), and the Playwright MCP attached to a browser over CDP; the Chrome DevTools MCP is optional. In other tools: Cursor, Copilot, Codex and Gemini CLI all support MCP and subagents, so it works there with these substitutions. Ask questions as plain chat messages and wait for the answer. Have the user start dev servers in their own terminal (the "I'll start them" option in step 6). If the tool has no subagents, do the tester's and fixer's work yourself, in a fresh pass, following their agent files.
 
-**Invocation.** `/pr-browser-qa [PR number or URL] [mode=local|cloud] [keep_servers=true] [narrate_failures=true]` in Claude Code, `@pr-browser-qa` in Cursor. Default PR: the current branch's PR. `mode=` overrides the detection in step 0. Both options are off unless passed, and a skill that calls this one can turn them on:
-- `keep_servers=true`: at the end, leave the dev servers you started running on the PR head instead of stopping them (step 11), e.g. so follow-up questions in the same session can use the app.
+**Invocation.** `/pr-browser-qa [PR number or URL] [mode=local|cloud] [keep_servers=true] [narrate_failures=true]` in Claude Code, `@pr-browser-qa` in Cursor. Default PR: the current branch's PR. `mode=` overrides the detection in step 0.
+
+`keep_servers` and `narrate_failures` are **off by default**. Turn one on only when the invocation explicitly passes it as `=true`, from the user or from a skill that calls this one. Never infer either from the request: don't keep servers because the user might ask follow-ups, and don't narrate because they asked for a video. If the request is ambiguous, leave them off.
+- `keep_servers=true`: at the end, leave the dev servers you started running on the PR head instead of stopping them (step 11).
 - `narrate_failures=true`: in video mode, speak a short voice-over for each failing scenario: what should happen, and what happened instead (`references/video-walkthrough.md`, "Narration"). It has no effect on screenshots.
 
 ## Files and agents
