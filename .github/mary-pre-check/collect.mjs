@@ -18,6 +18,7 @@ import {
   WORKER_WORKFLOW_FILE,
   WORKFLOW_PATH,
 } from "./lib/config.mjs";
+import { codeownersPatternsSupported, ownedByAiEnablement } from "./lib/codeowners-match.mjs";
 import { isCodeownersFile, isGateFile } from "./lib/gate-files.mjs";
 import { writeCollectOutputs } from "./lib/outputs.mjs";
 import { scanChannels } from "./tripwire.mjs";
@@ -66,6 +67,23 @@ function ready(fields, gateFilesChanged, collectNotes = []) {
     file: "",
     collectNotes,
   };
+}
+
+function loadCodeowners(deps, root) {
+  if (Object.hasOwn(deps, "codeownersText")) return deps.codeownersText;
+  try {
+    return fs.readFileSync(path.resolve(root, "../CODEOWNERS"), "utf8");
+  } catch {
+    return null;
+  }
+}
+
+function changedPaths(file) {
+  const paths = [];
+  if (typeof file?.filename === "string" && file.filename !== "") paths.push(file.filename);
+  const previous = file?.previous_filename;
+  if (typeof previous === "string" && previous !== "" && previous !== file?.filename) paths.push(previous);
+  return paths;
 }
 
 function formatTripwireNote(trip) {
@@ -168,16 +186,31 @@ export async function evaluateCollect(input, deps) {
     }
     if (!files?.complete || !commits?.complete) return fail("incomplete_diff", ctx);
     if (diffProblem(files.files)) return fail("incomplete_diff", ctx);
-    const names = files.files.map((file) => file.filename);
+    const names = files.files.flatMap((file) => changedPaths(file));
     const gateHits = names.filter((name) => isGateFile(name));
     let gateFilesChanged = false;
     const collectNotes = [];
     if (gateHits.length > 0) {
-      const codeownersOnly = gateHits.every((name) => isCodeownersFile(name));
-      if (!codeownersOnly) return fail("gate_files", ctx);
+      const everyPathIsGate = names.every((name) => isGateFile(name));
+      const touchesCodeowners = names.some((name) => isCodeownersFile(name));
+      if (everyPathIsGate && !touchesCodeowners) {
+        // Neutral only when every changed path, including a rename's previous
+        // name, is an owned gate file and none of them is a CODEOWNERS file.
+        // A non-gate path, or any CODEOWNERS path, falls through so the
+        // tripwire runs and Mary is called.
+        const text = loadCodeowners(deps, root);
+        if (
+          typeof text !== "string" ||
+          !codeownersPatternsSupported(text) ||
+          !names.every((name) => ownedByAiEnablement(text, name))
+        ) {
+          return fail("invalid_path", ctx);
+        }
+        return fail("gate_files", ctx);
+      }
       gateFilesChanged = true;
       for (const file of files.files) {
-        if (isCodeownersFile(file.filename)) {
+        if (changedPaths(file).some((name) => isCodeownersFile(name))) {
           collectNotes.push(...detectCodeownersReductions(file.patch ?? ""));
         }
       }
@@ -241,11 +274,11 @@ export async function evaluateCollect(input, deps) {
     if (!compared?.complete) return fail("incomplete_diff", ctx);
     if (compared.status !== "ahead" && compared.status !== "identical") return fail("push_non_ancestor", ctx);
     if (diffProblem(compared.files)) return fail("incomplete_diff", ctx);
-    const names = (compared.files ?? []).map((file) => file.filename);
+    const names = (compared.files ?? []).flatMap((file) => changedPaths(file));
     const gateFilesChanged = names.some((name) => isGateFile(name));
     const collectNotes = [];
     for (const file of compared.files ?? []) {
-      if (isCodeownersFile(file.filename)) {
+      if (changedPaths(file).some((name) => isCodeownersFile(name))) {
         collectNotes.push(...detectCodeownersReductions(file.patch ?? ""));
       }
     }

@@ -22,20 +22,14 @@ const CODEOWNERS_PATHS = new Set([
   "docs/CODEOWNERS",
 ]);
 
+// A gate path is the slash-separated name GitHub stores. A backslash stays a
+// character in that name. "." and ".." are not rewritten into a different path,
+// because CODEOWNERS matches the raw name and a rewritten path would not.
 export function normalizeRepoPath(filePath) {
-  const raw = String(filePath ?? "").replaceAll("\\", "/");
-  if (raw === "" || raw.startsWith("/") || raw.includes("\0")) return null;
-  const parts = [];
-  for (const segment of raw.split("/")) {
-    if (segment === "" || segment === ".") continue;
-    if (segment === "..") {
-      if (parts.length === 0) return null;
-      parts.pop();
-    } else {
-      parts.push(segment);
-    }
-  }
-  if (parts.length === 0) return null;
+  if (typeof filePath !== "string") return null;
+  if (filePath === "" || filePath.startsWith("/") || filePath.includes("\0") || filePath.includes("\\")) return null;
+  const parts = filePath.split("/");
+  if (parts.some((segment) => segment === "" || segment === "." || segment === "..")) return null;
   return parts.join("/");
 }
 
@@ -47,7 +41,7 @@ export function isCodeownersFile(filePath) {
 
 export function isGateFile(filePath) {
   const norm = normalizeRepoPath(filePath);
-  if (norm === null) return true;
+  if (norm === null) return false;
   if (norm === ".github/workflows" || norm.startsWith(".github/workflows/")) return true;
   if (norm === ".github/mary-pre-check" || norm.startsWith(".github/mary-pre-check/")) return true;
   if (CODEOWNERS_PATHS.has(norm)) return true;

@@ -1,8 +1,10 @@
-import { CHECK_NAME, DETERMINATION_REASONS, GREEN_SEVERITIES, REPO, SEVERITIES, WORKFLOW_PATH } from "./config.mjs";
+import { BASE_BRANCH, CHECK_NAME, DETERMINATION_REASONS, GREEN_SEVERITIES, REPO, SEVERITIES, WORKFLOW_PATH } from "./config.mjs";
 import { describeReason } from "./reason-text.mjs";
 import { capSummary, escapeAnnotation, presentField, presentReason, presentTitle, wrapStopCommands } from "../escape.mjs";
 
 const JOB_DETAILS_RE = new RegExp(`^https://github\\.com/${REPO}/actions/runs/([0-9]+)/job/[0-9]+$`);
+
+export const DEFERRED_GATE_SUMMARY = "Deferred: changes Mary's own gate, needs code-owner review";
 
 export function determination(verdict) {
   if (!verdict || verdict.withheld !== false) return { determined: false, maxSeverity: "" };
@@ -18,15 +20,28 @@ export function planReview({ mode, reason, determined = false, maxSeverity = "",
   if (mode !== "enforce") effective = "unknown_mode";
   else if (spoof) effective = "spoofed_check";
   else if (determined && effective === "pass" && !GREEN_SEVERITIES.has(maxSeverity)) effective = "severity_moderate";
+  const neutral = mode === "enforce" && !spoof && effective === "gate_files";
   const green = mode === "enforce" && !spoof && determined && effective === "pass" && GREEN_SEVERITIES.has(maxSeverity);
   const safeReason = escapeAnnotation(effective, 64);
   let title;
-  if (green) title = maxSeverity === "none" ? "Green: no findings" : `Green: max severity ${maxSeverity}`;
-  else if (effective === "draft") title = "Red: Draft: not reviewed";
-  else title = `Red (${safeReason})`;
+  let conclusion = "failure";
+  let exitCode = 1;
+  if (neutral) {
+    title = DEFERRED_GATE_SUMMARY;
+    conclusion = "neutral";
+    exitCode = 0;
+  } else if (green) {
+    title = maxSeverity === "none" ? "Green: no findings" : `Green: max severity ${maxSeverity}`;
+    conclusion = "success";
+    exitCode = 0;
+  } else if (effective === "draft") {
+    title = "Red: Draft: not reviewed";
+  } else {
+    title = `Red (${safeReason})`;
+  }
   return {
-    conclusion: green ? "success" : "failure",
-    exitCode: green ? 0 : 1,
+    conclusion,
+    exitCode,
     green,
     determined: determined === true && effective !== "unknown_mode" && effective !== "spoofed_check",
     maxSeverity: determined ? maxSeverity : "",
@@ -53,6 +68,7 @@ export function summaryText({
   pushAlert = "",
   collectNotes = [],
 }) {
+  if (plan?.conclusion === "neutral") return DEFERRED_GATE_SUMMARY;
   const lines = [
     plan.title,
     `${CHECK_NAME}: ${plan.green ? "green" : "red"}`,
@@ -72,7 +88,7 @@ export function summaryText({
   for (const finding of findings) {
     lines.push(`${presentTitle(finding.severity)}: ${presentTitle(finding.title)}`);
   }
-  if (spoof) lines.push(`Another check named ${CHECK_NAME} on this commit did not come from this workflow.`);
+  if (spoof) lines.push(`Another check named ${CHECK_NAME} on this commit did not come from a pull_request_target run of this workflow, or from a push run of this workflow on ${BASE_BRANCH}.`);
   if (pushAlert) lines.push(pushAlert);
   lines.push("Automated pre-check, not a security review.");
   return capSummary(lines.join("\n\n"));
@@ -86,12 +102,50 @@ export function sameNameChecks(runs, name = CHECK_NAME) {
   return (runs ?? []).filter((run) => run?.name === name);
 }
 
+// Parses a job URL. Spoof detection does not use this: the caller chooses details_url.
 export function checkRunWorkflowRunId(check) {
   if (check?.app?.slug !== "github-actions") return null;
   const match = JOB_DETAILS_RE.exec(String(check.details_url ?? ""));
   return match ? match[1] : null;
 }
 
+export function checkSuiteId(value) {
+  const raw = value && typeof value === "object" ? value.id : value;
+  if (typeof raw === "number" && Number.isInteger(raw) && raw > 0) return String(raw);
+  if (typeof raw === "string" && /^[1-9][0-9]*$/.test(raw)) return raw;
+  return null;
+}
+
+export function sameCheckSuite(check, suiteId) {
+  const want = checkSuiteId(suiteId);
+  const got = checkSuiteId(check?.check_suite);
+  return want !== null && got === want;
+}
+
+export function reviewJobDetailsUrl(jobs, runId) {
+  const run = String(runId ?? "");
+  if (!/^[0-9]+$/.test(run)) return "";
+  for (const job of jobs ?? []) {
+    const url = String(job?.html_url ?? "");
+    const match = JOB_DETAILS_RE.exec(url);
+    if (match && match[1] === run) return url;
+  }
+  for (const job of jobs ?? []) {
+    const id = job?.id;
+    const numeric = typeof id === "number" && Number.isInteger(id) && id > 0
+      ? String(id)
+      : (typeof id === "string" && /^[1-9][0-9]*$/.test(id) ? id : "");
+    if (!numeric) continue;
+    const url = `https://github.com/${REPO}/actions/runs/${run}/job/${numeric}`;
+    if (JOB_DETAILS_RE.test(url)) return url;
+  }
+  return "";
+}
+
+// pull_request_target runs the default-branch workflow for any head branch.
+// A push runs the workflow file in the pushed commit, so only master is trusted.
 export function isTrustedReviewRun(run) {
-  return run?.path === WORKFLOW_PATH && (run.event === "pull_request_target" || run.event === "push");
+  if (run?.path !== WORKFLOW_PATH) return false;
+  if (run.event === "pull_request_target") return true;
+  return run.event === "push" && run.head_branch === BASE_BRANCH;
 }
