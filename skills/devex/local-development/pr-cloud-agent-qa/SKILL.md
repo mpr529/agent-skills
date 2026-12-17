@@ -13,7 +13,7 @@ Input: a GitHub PR URL. If none is given, use the PR whose head is the current b
 
 The goal is to find out whether the PR does what its author and its linked ticket say it should. A human verifies your work mainly through the evidence: annotated videos for UI changes, and the exact requests and responses (or commands and output) for backend changes. The evidence matters as much as the testing.
 
-This skill builds on **`pr-browser-qa`**, which does the browser testing: planning every branch the PR adds, mocking states a test user can't reach, the tester subagent, and the annotated video. This skill adds what a hands-off Cloud Agent run needs around it: launching the Cloud Agent from anywhere, Workiva credentials, PRs without a UI, merge-base comparisons and bug reproductions, and the comments. Where the two disagree, this skill wins.
+This skill builds on **`pr-browser-qa`**, which does the browser testing: planning every branch the PR adds, mocking states a test user can't reach, the tester subagent, and the annotated video. This skill adds what a hands-off Cloud Agent run needs around it: launching the Cloud Agent from anywhere, Workiva credentials, PRs without a UI, merge-base comparisons and bug reproductions, and the comments. Where the two disagree, this skill wins, except for `pr-browser-qa`'s rule that the PR's code never runs with secrets. That rule always holds, including for the Workiva credentials.
 
 ## Where this runs
 
@@ -107,7 +107,7 @@ Read `$PBQA_DIR/SKILL.md` and follow it as if invoked with:
 In a Cursor Cloud Agent, it records an annotated video, speaks a voice-over over each failing scenario, posts nothing until its section 8, and leaves the dev servers running at the end. Write that invocation line in `qa-plan.md`, so anyone reading the plan knows which options were on. Follow it with these changes:
 
 - **Comments.** Every comment uses this skill's formats (`references/comments.md`): the in-progress one is already posted (step 3); the results go out in step 7, built from `pr-browser-qa`'s `qa-comment.md`; and a blocked run uses this skill's blocked comment instead of its section 9. Never post its `**Browser QA (AI):**` lines.
-- **Workiva credentials.** Before its install step, set up Workiva credentials as in "Workiva credentials" below, and use them for the install and the dev servers.
+- **Workiva credentials.** If its install step needs private packages, follow "Workiva credentials" below. That changes how the install runs (download with scripts off, delete the tokens, then run the scripts), but the dev servers and every lifecycle script still run without any credentials.
 - **Setup files older than the base branch.** If serving fails in a way that has nothing to do with the diff, follow "When the PR's setup is older than the base" below before calling QA blocked.
 - **Minimal reproductions.** In the tester brief, ask for each failing scenario's chapter to be its minimal reproduction: the fewest steps from a direct URL that still show the failure, with the simplest test data that triggers it.
 - **Order.** After its triage (step 10), and before it would post (cloud-mode section 8), do this skill's steps 5 (for a PR with backend checks too) and 6. Then go to step 7, which replaces its posting and its head re-check.
@@ -138,12 +138,19 @@ Prefer a local or mock backend mode if the repo has one. Run the PR's code witho
 
 Most Workiva repos need Workiva credentials to install and serve. Try these before calling QA blocked:
 
-- **Private packages** (`401` from `workivaeast.jfrog.io`, or `no basic auth credentials` from `drydock.workiva.net`): install the `wk` CLI and log in with the Cloud Agent's GitHub token. CI gets the same credentials from `Workiva/gha-setup-credentials`.
-  ```bash
-  [ -x ~/.wk/bin/wk ] || { curl -fsSL https://h.inf.workiva.net/s/wk-backend/install.sh -o /tmp/wk-install.sh && bash /tmp/wk-install.sh; }
-  mkdir -p ~/.docker && ~/.wk/bin/wk login --github "$(gh auth token)" && source ~/.wk/profile
-  ```
-  Then use the Node and package manager versions the repo pins (`.nvmrc`, `engines`, `packageManager`, with `COREPACK_ENABLE_DOWNLOAD_PROMPT=0`). The `wk login` tokens are build credentials, not the test account, so the install can see them.
+- **Private packages** (`401` from `workivaeast.jfrog.io`, or `no basic auth credentials` from `drydock.workiva.net`): get registry tokens with the `wk` CLI and the Cloud Agent's GitHub token, but only use them to download dependencies. **The PR's code never sees them**: no lifecycle script, build step or dev server may run while they exist, because a same-repo PR could add code that reads them and sends them elsewhere.
+  1. **Only when the repo's PR CI already gets them.** On the base branch, look for a `pull_request` job (not `pull_request_target`) in `.github/workflows/` that runs `Workiva/gha-setup-credentials` before installing or building the PR's code, or another CI config that gives PR builds the same registry credentials. If there isn't one, don't mint tokens: post the blocked comment, saying the repo's CI doesn't give PR code these credentials, so the Cloud Agent won't either, and the PR needs local QA.
+  2. **Not when the PR changes package-manager config**, such as `.npmrc`, `.yarnrc`, `.yarnrc.yml`, `pnpm-workspace.yaml`, `pip.conf`, `uv.toml` or index settings in `pyproject.toml`. npm, for one, expands environment variables in `.npmrc`, so a changed config can send a token to another host with no script at all. Post the blocked comment instead.
+  3. **Mint them into a private directory**, never your real home directory, and never source its profile into a shell that runs the PR's code:
+     ```bash
+     WK_HOME=$(mktemp -d /tmp/wk-home.XXXXXX) && mkdir -p "$WK_HOME/.docker"
+     curl -fsSL https://h.inf.workiva.net/s/wk-backend/install.sh -o /tmp/wk-install.sh
+     HOME="$WK_HOME" bash /tmp/wk-install.sh && HOME="$WK_HOME" "$WK_HOME/.wk/bin/wk" login --github "$(gh auth token)"
+     ```
+  4. **Download with scripts turned off**, in a subshell that sources the profile and strips the secrets as `pr-browser-qa` does: `( source "$WK_HOME/.wk/profile" && env -u QA_TEST_USER -u QA_TEST_PASSWORD -u GH_TOKEN -u GITHUB_TOKEN pnpm install --frozen-lockfile --ignore-scripts )`. Use `npm ci --ignore-scripts`, `yarn install --frozen-lockfile --ignore-scripts`, or `YARN_ENABLE_SCRIPTS=0 yarn install --immutable` for other package managers. `dart pub get` and `go mod download` don't run package code; for `uv sync`, add `--no-build`. Pull the base branch's images with `DOCKER_CONFIG="$WK_HOME/.docker" docker compose pull`. Use the Node and package manager versions the repo pins (`.nvmrc`, `engines`, `packageManager`, with `COREPACK_ENABLE_DOWNLOAD_PROMPT=0`).
+  5. **Delete the tokens**, `rm -rf "$WK_HOME"`, and check that `~/.wk/profile` and `~/.docker/config.json` hold no Workiva tokens. **Only then** run the skipped lifecycle scripts (`pnpm rebuild`, `npm rebuild` or `yarn rebuild`), build, and start the dev servers, all with the secrets stripped.
+
+  If a step that runs the PR's code needs the registry while it runs (a build that downloads packages, a Docker build of the PR's Dockerfile, a server that pulls images on start), QA is blocked: post the blocked comment naming that step. If the Cloud Agent's environment already left Workiva tokens in the home directory before you started (for example the repo's `.cursor/environment.json` runs `wk login`), that was the repo's own choice; say so in the results comment's Setup section. Repeat steps 3 to 5 for every reinstall.
 - **Signing in to the app** (staging or wk-dev login pages, `401` from wdesk): use the account the repo's functional tests or CI use, such as a password variable read in the test helpers or passed as a secret in `.github/workflows/`. If that variable is set, use it. If it isn't, the fix is to add that exact secret name to the Cloud Agent's secrets.
 
 ### When the PR's setup is older than the base
@@ -176,7 +183,7 @@ Do this:
 
 1. Get the PR's current head SHA (`gh pr view <N> --json headRefOid --jq .headRefOid`, or the GitHub MCP).
 2. If it matches the SHA you tested, post. Compare it before posting, in a separate step or behind `&&` on an explicit comparison; never chain the check and the post with `;`, which posts whatever the check found.
-3. If it doesn't, new commits landed while you were testing. Fetch and check out the new head, reinstall if the lockfile changed (with the secrets stripped), restart the servers, and check the fingerprint. Re-run every check on the new head and re-record every video of the PR, in a new `pr-browser-qa` run directory. Videos of the merge base stay valid while the merge base is the same. For the CI-only comment, read the new diff and confirm CI still covers everything, or go back to step 2. Then go back to 1.
+3. If it doesn't, new commits landed while you were testing. Fetch and check out the new head, reinstall if the lockfile changed (with the secrets stripped, and Workiva credentials handled as in "Workiva credentials"), restart the servers, and check the fingerprint. Re-run every check on the new head and re-record every video of the PR, in a new `pr-browser-qa` run directory. Videos of the merge base stay valid while the merge base is the same. For the CI-only comment, read the new diff and confirm CI still covers everything, or go back to step 2. Then go back to 1.
 
 Keep looping until the head stops moving. **The comment names only the SHA you ended on**, everywhere, plus the merge base for base comparisons. Don't mention the SHAs you started on or passed through, and don't describe the re-runs.
 
