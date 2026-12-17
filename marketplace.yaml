@@ -75,6 +75,14 @@ plugins:
       - devex/local-development/pr-browser-qa/agents/pr-browser-qa-tester.md
       - devex/local-development/pr-browser-qa/agents/pr-browser-qa-fixer.md
 
+  pr-cloud-agent-qa:
+    name: PR Cloud Agent QA
+    description: Hands a pull request to a Cursor Cloud Agent that QAs it end to end and posts the results on the PR, with annotated videos for UI changes (through pr-browser-qa, included) and the exact requests and responses for backend changes.
+
+    skills:
+      - devex/local-development/pr-cloud-agent-qa
+      - devex/local-development/pr-browser-qa
+
   cloud-agents:
     name: Workiva Cloud Agent env setup
     description: Org policy for dedicated Workiva Cursor Cloud Agent Environment Setup sessions only.

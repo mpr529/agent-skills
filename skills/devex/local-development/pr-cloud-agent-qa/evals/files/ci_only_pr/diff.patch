@@ -1,0 +1,36 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 13322fe..8e27001 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -6,10 +6,13 @@ on:
+ jobs:
+   test:
+     runs-on: ubuntu-latest
++    strategy:
++      matrix:
++        node: [20, 22]
+     steps:
+       - uses: actions/checkout@v4
+       - uses: actions/setup-node@v4
+         with:
+-          node-version: 20
++          node-version: ${{ matrix.node }}
+       - run: pnpm install --frozen-lockfile
+       - run: pnpm test
+diff --git a/src/utils/formatBytes.test.ts b/src/utils/formatBytes.test.ts
+index aed818e..9684097 100644
+--- a/src/utils/formatBytes.test.ts
++++ b/src/utils/formatBytes.test.ts
+@@ -9,4 +9,12 @@ describe('formatBytes', () => {
+   it('formats kilobytes', () => {
+     expect(formatBytes(1536)).toBe('1.5 KB');
+   });
++
++  it('formats the 1 KB boundary', () => {
++    expect(formatBytes(1024)).toBe('1.0 KB');
++  });
++
++  it('stops at terabytes', () => {
++    expect(formatBytes(1024 ** 5)).toBe('1024.0 TB');
++  });
+ });

@@ -1,0 +1,39 @@
+{
+  "number": 58,
+  "title": "Retry webhook deliveries with backoff",
+  "state": "OPEN",
+  "isDraft": false,
+  "url": "https://github.com/acme/workbench/pull/58",
+  "author": {
+    "login": "qa-runner"
+  },
+  "baseRefName": "main",
+  "headRefName": "feat/webhook-retries",
+  "headRefOid": "c41e8d2a9b7f6e5d4c3b2a1908f7e6d5c4b3a291",
+  "body": "Webhook deliveries now retry up to 5 times with backoff on network errors, 5xx and 429, instead of failing on the first error. 4xx responses other than 429 still fail immediately.\n\nAdds `attempts` and `last_attempt_at` to `webhook_deliveries` so on-call can see how many tries a delivery took.\n\n## Test plan\n- [x] `go test ./services/webhooks/...`\n- [x] Migration applied and rolled back locally\n",
+  "labels": [
+    {
+      "name": "backend"
+    }
+  ],
+  "files": [
+    {
+      "path": "services/webhooks/dispatcher.go",
+      "additions": 32,
+      "deletions": 10
+    },
+    {
+      "path": "services/webhooks/dispatcher_test.go",
+      "additions": 45,
+      "deletions": 0
+    },
+    {
+      "path": "services/webhooks/migrations/0007_add_delivery_attempts.sql",
+      "additions": 7,
+      "deletions": 0
+    }
+  ],
+  "changedFiles": 3,
+  "additions": 84,
+  "deletions": 10
+}
