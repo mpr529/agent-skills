@@ -22,7 +22,8 @@ This repository defines the **standard, endorsed way of working with AI agents**
 | Skill Authoring | `eng-skill-authoring` | `general-skill-creator` |
 | P&T Taxonomy | `eng-pt-taxonomy` | `workiva-pt-taxonomy` |
 | Dart to TypeScript Migration | `eng-dart-to-typescript-migration` | `dart-to-ts-migration` |
-| PR Browser QA | `eng-pr-browser-qa` | `pr-browser-qa`, `pr-cloud-agent-qa` |
+| PR Browser QA | `eng-pr-browser-qa` | `pr-browser-qa` |
+| PR Cloud Agent QA | `eng-pr-cloud-agent-qa` | `pr-cloud-agent-qa`, `pr-browser-qa` |
 | Workiva Cloud Agent env setup | `cloud-agent-setup` (Cursor only) | `cloud-agent-setup`, `cloud-agent-docker`, `cloud-agent-wk-local` |
 
 The `cloud-agents` plugin is the exception to the `eng-<plugin-key>` naming: ai-marketplace publishes it as `cloud-agent-setup`, for Cursor only, through an override on its side.
@@ -60,7 +61,7 @@ pnpx skills install https://github.com/Workiva/agent-skills/tree/master/skills/e
 pnpx skills add workiva/agent-skills/skills/engineering/frontend/typescript-development
 ```
 
-**Skills that use other skills.** Some skills call others and stop with a message when one is missing. For example, `pr-lifecycle` uses `pr-plan`, `pr-prepare`, `pr-qa` and `pr-description-sync`, and `pr-cloud-agent-qa` uses `pr-browser-qa`. Install the whole `skills/devex/local-development` folder to get them together. If you upgrade a single skill, install the skills it names as well:
+**Skills that use other skills.** Some skills call others and stop with a message when one is missing. For example, `pr-lifecycle` uses `pr-plan`, `pr-prepare`, `pr-qa` and `pr-description-sync`, and `pr-cloud-agent-qa` uses `pr-browser-qa` (its plugin includes both). Install the whole `skills/devex/local-development` folder to get them together. If you upgrade a single skill, install the skills it names as well:
 
 ```sh
 pnpx skills install https://github.com/Workiva/agent-skills/tree/master/skills/devex/local-development/pr-plan
