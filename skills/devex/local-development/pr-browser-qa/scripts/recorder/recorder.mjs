@@ -9,8 +9,12 @@
 //   - a caption strip below it with the scenario number, title, real/mocked badge, step, result,
 //     and a PR / commit / environment line
 // So the annotation text never covers the app's own UI.
+//
+// With narrate: true, `say` lines are spoken with a local text-to-speech engine and mixed into the
+// MP4 as an audio track. Without it they're skipped, so one script can record either way.
 import { chromium } from 'playwright';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -20,6 +24,9 @@ import { promisify } from 'node:util';
 const run = promisify(execFile);
 const OVERLAY_PATH = fileURLToPath(new URL('./overlay.js', import.meta.url));
 const CAPTION_HEIGHT = 150;
+// setup-recorder.sh --narrate installs Piper and its voice next to this file.
+const PIPER_PYTHON = fileURLToPath(new URL('./piper/bin/python', import.meta.url));
+const PIPER_VOICE = fileURLToPath(new URL('./voices/en_US-lessac-medium.onnx', import.meta.url));
 
 const STATUS = {
   pass: { color: '#15803d', icon: '✓', word: 'Pass' },
@@ -100,6 +107,48 @@ async function requireFfmpeg() {
   }
 }
 
+const works = async (cmd, args) => {
+  try {
+    await run(cmd, args);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/** Piper if setup-recorder.sh --narrate installed it, else macOS `say`, else espeak-ng, else null. */
+async function findSpeechEngine() {
+  const python = process.env.PR_BROWSER_QA_PIPER_PYTHON || PIPER_PYTHON;
+  const voice = process.env.PR_BROWSER_QA_PIPER_VOICE || PIPER_VOICE;
+  if (existsSync(python) && existsSync(voice) && (await works(python, ['-m', 'piper', '--help']))) {
+    return { name: 'piper', python, voice, ext: 'wav' };
+  }
+  if (process.platform === 'darwin' && (await works('say', ['-v', '?']))) return { name: 'say', ext: 'aiff' };
+  if (await works('espeak-ng', ['--version'])) return { name: 'espeak-ng', ext: 'wav' };
+  return null;
+}
+
+function synthesize(engine, text, file) {
+  const [cmd, args] = {
+    piper: [engine.python, ['-m', 'piper', '-m', engine.voice, '-f', file]],
+    say: ['say', ['-o', file, '-f', '-']],
+    'espeak-ng': ['espeak-ng', ['-s', '165', '-w', file, '--stdin']],
+  }[engine.name];
+  return new Promise((resolve, reject) => {
+    const child = spawn(cmd, args, { stdio: ['pipe', 'ignore', 'pipe'] });
+    let stderr = '';
+    child.stderr.on('data', (d) => (stderr += d));
+    child.on('error', reject);
+    child.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`${engine.name} exited with ${code}: ${stderr}`))));
+    child.stdin.end(text);
+  });
+}
+
+async function durationMs(file) {
+  const { stdout } = await run('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file]);
+  return Math.round(parseFloat(stdout) * 1000);
+}
+
 /**
  * Starts a recorded browser session.
  *
@@ -115,6 +164,9 @@ async function requireFfmpeg() {
  * @param {{width:number,height:number}} [opts.viewport] The app's viewport. The video is this wide
  *   and 150 px taller, for the caption strip.
  * @param {number} [opts.pace]  Multiplier for every built-in pause. 1 = default, 0.7 = snappier.
+ * @param {boolean} [opts.narrate] Speak every `say` line into the video's audio track. When false,
+ *   `say` lines are skipped. When no speech engine is installed, it warns and records silently;
+ *   finish() then returns narrated: false.
  * @param {boolean} [opts.headless]
  */
 export async function startRecording({
@@ -125,10 +177,16 @@ export async function startRecording({
   total,
   viewport = { width: 1440, height: 900 },
   pace = 1,
+  narrate = false,
   headless = true,
 }) {
   if (!name || !outDir || !session) throw new Error('startRecording needs name, outDir, and session');
   await requireFfmpeg();
+  const engine = narrate ? await findSpeechEngine() : null;
+  if (narrate && !engine) {
+    console.warn('narrate: no speech engine found (run setup-recorder.sh --narrate); recording without narration.');
+  }
+  const clips = [];
   const raw = typeof session === 'string' ? JSON.parse(await fs.readFile(session, 'utf8')) : session;
   // capture-session.mjs wraps the storageState; a cloud login script saves it bare.
   const saved = raw.storageState ? raw : { storageState: raw };
@@ -204,6 +262,8 @@ export async function startRecording({
   };
 
   const wait = (ms) => page.waitForTimeout(Math.round(ms * pace));
+  // Waits out whatever part of a helper's usual pause the narration didn't already fill.
+  const waitRest = (ms, spokenMs) => page.waitForTimeout(Math.max(Math.round(ms * pace) - spokenMs, 0));
   const rectOf = async (locator) => {
     await locator.scrollIntoViewIfNeeded();
     const box = await locator.boundingBox();
@@ -257,6 +317,23 @@ export async function startRecording({
     page,
     context,
 
+    /**
+     * Speaks one line into the video and returns how many ms it took, or 0 without narration.
+     * The next action waits until the line has finished, so lines never overlap or lag the screen.
+     */
+    async say(text) {
+      if (!engine || !text) return 0;
+      // The clip is placed where this call started, so the screen keeps showing the current state
+      // with the voice over it while the clip is being generated.
+      const start = Date.now();
+      const file = path.join(tmp, `say-${clips.length}.${engine.ext}`);
+      await synthesize(engine, text, file);
+      const spokenMs = (await durationMs(file)) + 250;
+      clips.push({ file, offsetMs: start - t0, text });
+      await page.waitForTimeout(Math.max(spokenMs - (Date.now() - start), 0));
+      return Date.now() - start;
+    },
+
     /** Full-screen title card. Use once at the start, before the first navigation. */
     async intro({ title, lines = [], hold = 4500 }) {
       await card({ kicker: 'QA walkthrough', title, lines, hold });
@@ -267,7 +344,7 @@ export async function startRecording({
      * opens a chapter in <name>.chapters.json. `mocked` is false for real data, true, or a short note of
      * what was mocked ("403 from the sandboxes API").
      */
-    async scenario(n, title, { mocked = false, hold = 1600 } = {}) {
+    async scenario(n, title, { mocked = false, hold = 1600, say } = {}) {
       closeChapter();
       await overlay('clearHighlights');
       current = { n, title, mocked: Boolean(mocked), startMs: now(), results: [], status: null };
@@ -281,13 +358,16 @@ export async function startRecording({
         step: '',
         result: null,
       });
-      await wait(hold);
+      await waitRest(hold, await qa.say(say));
     },
 
-    /** Sets the caption's step line, just before an action, e.g. "Typing a name that's taken". */
-    async step(text, { hold = 700 } = {}) {
-      await setCaption({ step: text || '' });
-      await wait(hold);
+    /**
+     * Sets the caption's step line, just before an action, e.g. "Typing a name that's taken".
+     * With only `say`, the step line is left as it is.
+     */
+    async step(text, { hold = 700, say } = {}) {
+      if (text || !say) await setCaption({ step: text || '' });
+      await waitRest(hold, await qa.say(say));
     },
 
     async pause(ms = 1500) {
@@ -302,46 +382,46 @@ export async function startRecording({
       return box;
     },
 
-    async click(locator, text, { after = 1000 } = {}) {
-      if (text) await qa.step(text);
+    async click(locator, text, { after = 1000, say } = {}) {
+      if (text || say) await qa.step(text, { say });
       const box = await qa.point(locator);
       await overlay('pulse', box.x + box.width / 2, box.y + box.height / 2);
       await locator.click();
       await wait(after);
     },
 
-    async hover(locator, text, { after = 1200 } = {}) {
-      if (text) await qa.step(text);
+    async hover(locator, text, { after = 1200, say } = {}) {
+      if (text || say) await qa.step(text, { say });
       await qa.point(locator);
       await locator.hover();
       await wait(after);
     },
 
     /** Types visibly. Use fill() for long text the viewer doesn't need to watch. */
-    async type(locator, value, text, { delay = 45, after = 900, clear = true } = {}) {
-      if (text) await qa.step(text);
+    async type(locator, value, text, { delay = 45, after = 900, clear = true, say } = {}) {
+      if (text || say) await qa.step(text, { say });
       await qa.click(locator, null, { after: 150 });
       if (clear) await locator.fill('');
       await locator.pressSequentially(value, { delay });
       await wait(after);
     },
 
-    async fill(locator, value, text, { after = 900 } = {}) {
-      if (text) await qa.step(text);
+    async fill(locator, value, text, { after = 900, say } = {}) {
+      if (text || say) await qa.step(text, { say });
       await qa.point(locator);
       await locator.fill(value);
       await wait(after);
     },
 
-    async select(locator, value, text, { after = 900 } = {}) {
-      if (text) await qa.step(text);
+    async select(locator, value, text, { after = 900, say } = {}) {
+      if (text || say) await qa.step(text, { say });
       await qa.point(locator);
       await locator.selectOption(value);
       await wait(after);
     },
 
-    async press(key, text, { after = 900 } = {}) {
-      if (text) await qa.step(text);
+    async press(key, text, { after = 900, say } = {}) {
+      if (text || say) await qa.step(text, { say });
       await page.keyboard.press(key);
       await wait(after);
     },
@@ -352,8 +432,8 @@ export async function startRecording({
      * `target` is a locator or an offset { dx, dy } from the start point. `from` and `to` are points
      * inside the source and target boxes (default: their centers).
      */
-    async drag(locator, target, text, { from, to, steps = 20, after = 1000 } = {}) {
-      if (text) await qa.step(text);
+    async drag(locator, target, text, { from, to, steps = 20, after = 1000, say } = {}) {
+      if (text || say) await qa.step(text, { say });
       const box = await qa.point(locator);
       const start = {
         x: box.x + (from ? from.x : box.width / 2),
@@ -383,11 +463,12 @@ export async function startRecording({
     },
 
     /** Neutral blue box around an element. hold = 0 keeps it until clearCallouts(). */
-    async callout(locator, label, { color = INFO, hold = 1800 } = {}) {
+    async callout(locator, label, { color = INFO, hold = 1800, say } = {}) {
       const box = await rectOf(locator);
       await overlay('highlight', box, { color, label });
+      const spokenMs = await qa.say(say);
       if (hold > 0) {
-        await wait(hold);
+        await waitRest(hold, spokenMs);
         await overlay('clearHighlights');
       }
     },
@@ -403,7 +484,7 @@ export async function startRecording({
      * 'Inline error: "A workspace with this name already exists in this sandbox."'.
      * The box is cleared after `hold`; pass keep: true to leave it up until the next clear.
      */
-    async result(status, observed, { locator, label, hold = 2800, keep = false } = {}) {
+    async result(status, observed, { locator, label, hold = 2800, keep = false, say } = {}) {
       const s = STATUS[status];
       if (!s) throw new Error(`result status must be one of ${Object.keys(STATUS).join(', ')}`);
       if (!current) throw new Error('Call scenario() before result()');
@@ -421,7 +502,7 @@ export async function startRecording({
       await saveStill(still);
       current.results.push({ status, observed, atMs: now(), still: path.basename(still) });
       if (current.status === null || RANK[status] > RANK[current.status]) current.status = status;
-      await wait(hold);
+      await waitRest(hold, await qa.say(say));
       // Clear the box after its hold: if the page changes before the next check, a box left at
       // its old coordinates would frame whatever moves there. The still is already saved.
       if (!keep) await overlay('clearHighlights');
@@ -482,8 +563,9 @@ export async function startRecording({
     },
 
     /**
-     * Closes the browser, stacks the app and caption videos into one MP4, and writes
-     * <name>.chapters.json. Prints each chapter's start time. Returns { video, chapters, stillsDir }.
+     * Closes the browser, stacks the app and caption videos into one MP4 (with the spoken lines as
+     * its audio track, when narrated), and writes <name>.chapters.json. Prints each chapter's start
+     * time and each spoken line's. Returns { video, chapters, stillsDir, narrated, narration }.
      */
     async finish({ hold = 1200, crf = 28 } = {}) {
       closeChapter();
@@ -497,15 +579,30 @@ export async function startRecording({
       await browser.close();
 
       const dest = path.join(outDir, `${name}.mp4`);
+      // Inputs 0 and 1 are the app and caption videos; each spoken clip follows, placed at the time
+      // it was spoken (measured from the app video's start, like the chapter times).
+      let filter =
+        `[0:v]setpts=PTS-STARTPTS[a];[1:v]setpts=PTS-STARTPTS,scale=${viewport.width}:${CAPTION_HEIGHT}[c];` +
+        `[a][c]vstack=inputs=2:shortest=1,scale=trunc(iw/2)*2:trunc(ih/2)*2[v]`;
+      let audio = ['-an'];
+      if (clips.length) {
+        const delayed = clips.map((c, i) => `[${i + 2}:a]adelay=${c.offsetMs}:all=1[s${i}]`);
+        const mix =
+          clips.length === 1
+            ? delayed[0].replace('[s0]', '[aout]')
+            : `${delayed.join(';')};${clips.map((_, i) => `[s${i}]`).join('')}amix=inputs=${clips.length}:normalize=0[aout]`;
+        filter += `;${mix}`;
+        audio = ['-map', '[aout]', '-c:a', 'aac', '-b:a', '96k'];
+      }
       await run('ffmpeg', [
         '-v', 'error', '-y',
         '-i', appWebm,
         '-ss', (captionLead / 1000).toFixed(3), '-i', captionWebm,
-        '-filter_complex',
-        `[0:v]setpts=PTS-STARTPTS[a];[1:v]setpts=PTS-STARTPTS,scale=${viewport.width}:${CAPTION_HEIGHT}[c];` +
-          `[a][c]vstack=inputs=2:shortest=1,scale=trunc(iw/2)*2:trunc(ih/2)*2[v]`,
+        ...clips.flatMap((c) => ['-i', c.file]),
+        '-filter_complex', filter,
         '-map', '[v]', '-c:v', 'libx264', '-preset', 'slow', '-crf', String(crf), '-pix_fmt', 'yuv420p',
-        '-movflags', '+faststart', '-an', dest,
+        ...audio,
+        '-movflags', '+faststart', dest,
       ]);
       await fs.rm(tmp, { recursive: true, force: true });
 
@@ -523,7 +620,12 @@ export async function startRecording({
       const { size } = await fs.stat(dest);
       console.log(`video ${dest} (${(size / 1024 / 1024).toFixed(1)} MB)`);
       for (const c of out) console.log(`${c.start}  ${c.n}. ${c.title}  [${c.status ?? 'no result'}]`);
-      return { video: dest, chapters: out, stillsDir };
+      const narration = clips.map((c) => ({ atMs: c.offsetMs, text: c.text }));
+      if (narrate) {
+        console.log(engine ? `narration (${engine.name}):` : 'narration: none (no speech engine)');
+        for (const l of narration) console.log(`  ${(l.atMs / 1000).toFixed(1)}s  ${l.text}`);
+      }
+      return { video: dest, chapters: out, stillsDir, narrated: clips.length > 0, narration };
     },
   };
 

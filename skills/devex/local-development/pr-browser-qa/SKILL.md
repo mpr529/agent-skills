@@ -3,7 +3,7 @@ name: pr-browser-qa
 description: Browser QA of a front-end GitHub pull request. Plans every branch the PR adds, reads the backend handlers through a Sourcegraph MCP when present so mocks cover every status and payload they return, runs the app from a worktree, and hands testing to a tester subagent that drives the UI through Playwright, mocks states a test user can't reach, screenshots each scenario (or records one annotated video) and writes a QA comment. Runs locally, where the user signs in to a debuggable Chrome and pastes the comment, or in a cloud agent (Cursor Cloud Agent, Claude Code on the web), where it signs in with test-account secrets and posts the comment itself. On the user's own PR a fixer subagent fixes defects and QA re-runs; on someone else's it drafts a review. Use for "QA this PR", "test this PR in the browser", "self-QA my PR", "capture QA screenshots", "record a QA video", "write a QA comment", or checking a PR's UI states, error handling or copy end to end. Not for backend-only, library or CI-only PRs.
 metadata:
   owner: forrestmusgrove-wk
-  version: "1.1.0"
+  version: "1.2.0"
 ---
 
 # Skill: pr-browser-qa
@@ -12,7 +12,9 @@ Test a pull request's behaviour in the real running app, cover every branch it a
 
 **Portability.** Built for Claude Code. It relies on subagents, a structured question tool (AskUserQuestion), background tasks (`run_in_background`, `TaskStop`), and the Playwright MCP attached to a browser over CDP; the Chrome DevTools MCP is optional. In other tools: Cursor, Copilot, Codex and Gemini CLI all support MCP and subagents, so it works there with these substitutions. Ask questions as plain chat messages and wait for the answer. Have the user start dev servers in their own terminal (the "I'll start them" option in step 6). If the tool has no subagents, do the tester's and fixer's work yourself, in a fresh pass, following their agent files.
 
-**Invocation.** `/pr-browser-qa [PR number or URL] [mode=local|cloud]` in Claude Code, `@pr-browser-qa` in Cursor. Default PR: the current branch's PR. `mode=` overrides the detection in step 0.
+**Invocation.** `/pr-browser-qa [PR number or URL] [mode=local|cloud] [keep_servers=true] [narrate=true]` in Claude Code, `@pr-browser-qa` in Cursor. Default PR: the current branch's PR. `mode=` overrides the detection in step 0. Both options are off unless passed, and a skill that calls this one can turn them on:
+- `keep_servers=true`: at the end, leave the dev servers you started running on the PR head instead of stopping them (step 11), e.g. so follow-up questions in the same session can use the app.
+- `narrate=true`: in video mode, speak a short voice-over for each failing scenario: what should happen, and what happened instead (`references/video-walkthrough.md`, "Narration"). It has no effect on screenshots.
 
 ## Files and agents
 
@@ -34,7 +36,7 @@ SKILL_DIR="${CLAUDE_SKILL_DIR:-$(find_skill_dir pr-browser-qa)}"
 - `references/cloud-mode.md`: everything that differs when no human is present.
 - `references/video-walkthrough.md`: video mode. How the tester records the walkthrough, and the comment that goes with it. Cloud mode's differences are in its last section.
 - `scripts/launch-debug-chrome.sh`: launches Chrome with a CDP port and an isolated profile (local mode).
-- `scripts/setup-recorder.sh`: installs the video recorder (a pinned Playwright, in `~/.cache/pr-browser-qa-recorder`, or `PR_BROWSER_QA_RECORDER_DIR`) and copies in `scripts/recorder/`. In cloud mode, `--into "$QA_TMP"` installs nothing and reuses the Playwright the tests use.
+- `scripts/setup-recorder.sh`: installs the video recorder (a pinned Playwright, in `~/.cache/pr-browser-qa-recorder`, or `PR_BROWSER_QA_RECORDER_DIR`) and copies in `scripts/recorder/`. In cloud mode, `--into "$QA_TMP"` installs nothing and reuses the Playwright the tests use. `--narrate` also sets up text-to-speech for `narrate=true`.
 - `scripts/recorder/`: `capture-session.mjs` (local only: copies the signed-in session out of the debug browser), `recorder.mjs` (the recording helpers and the caption strip), and `overlay.js` (the cursor and evidence boxes drawn on the app).
 - `agents/pr-browser-qa-tester.md` and `agents/pr-browser-qa-fixer.md`: the two subagents.
 
@@ -60,7 +62,7 @@ Check these up front, and stop with a clear message if one is missing:
 - `git`, and an authenticated `gh` (`gh auth status`).
 - **Local:** a Playwright MCP server with its tools available (`browser_tabs`, `browser_navigate`, `browser_run_code_unsafe`, `browser_take_screenshot`, …). For the MCPs to share the user's signed-in browser, they must attach to the CDP port instead of launching their own: the Playwright MCP needs `--cdp-endpoint=http://127.0.0.1:<port>`, and the optional Chrome DevTools MCP needs `--browser-url=http://127.0.0.1:<port>`. The port is `PR_BROWSER_QA_CDP_PORT`, default 9222. Step 7 verifies the attachment.
 - **Cloud:** Node, and Playwright available to the repo or installable (see `references/cloud-mode.md`).
-- **Video mode:** `ffmpeg`, which is required: it stacks the caption strip under the app. Locally, also `node` and npm registry access (for the recorder) and an installed Chrome. Step 7 checks these, only once video is chosen. In cloud mode the recorder reuses the Playwright and browser the tests use.
+- **Video mode:** `ffmpeg`, which is required: it stacks the caption strip under the app. Locally, also `node` and npm registry access (for the recorder) and an installed Chrome. Step 7 checks these, only once video is chosen. In cloud mode the recorder reuses the Playwright and browser the tests use. With `narrate=true`, also `python3` with `venv` for Piper (macOS `say` or `espeak-ng` work as fallbacks); if none works, the video is recorded without narration and the comment says so.
 
 The PR must change something you can see or exercise in a browser. If it only touches a backend, a library, tests or CI, say so, name what it changes instead, and stop. Write nothing and set nothing up.
 
@@ -116,7 +118,7 @@ Show the user a compact version (scenario titles, real or mocked, the possible U
 - **Screenshots (Recommended):** one screenshot per scenario, each dragged onto its own placeholder in the comment.
 - **Annotated video:** one video of every scenario, dragged in once. What the comment would say about each scenario (real or mocked, what was observed, exact copy, pass or fail) is shown on screen instead, and the comment keeps a short chapter table. The tester still tests everything the same way first; the video is a replay, recorded afterwards from a copy of the signed-in session.
 
-Write the answer into the plan's `Evidence` line (`planning.md`). In video mode the screenshot slug column can stay empty, and each scenario that sends a real write (a request that creates, deletes or changes server state) is marked in its setup column, so the tester knows not to send it again in the replay. Cloud mode doesn't ask: it records video in a Cursor Cloud Agent, where the video can be linked as an artifact, and uses screenshots elsewhere (`references/cloud-mode.md`).
+Write the answer into the plan's `Evidence` line (`planning.md`), as `video, narrated` when video was picked and `narrate=true` was passed. In video mode the screenshot slug column can stay empty, and each scenario that sends a real write (a request that creates, deletes or changes server state) is marked in its setup column, so the tester knows not to send it again in the replay. Cloud mode doesn't ask: it records video in a Cursor Cloud Agent (`video, narrated` with `narrate=true`), where the video can be linked as an artifact, and uses screenshots elsewhere (`references/cloud-mode.md`).
 
 ## 6. Dev servers
 
@@ -139,7 +141,7 @@ Then check that the Playwright MCP is attached to *that* browser. List the CDP b
 - If `browser_tabs` shows a different set of tabs (typically a single fresh `about:blank` while the CDP list has others), the MCP launched its own separate browser: the user's MCP config lacks the CDP endpoint. Show them the arg from **Requirements**, and tell them to restart their session after adding it.
 - If `browser_tabs` fails because no browser is reachable, the browser isn't running on the expected port, or it was closed. Re-run the script.
 
-**Video mode only:** run `"$SKILL_DIR/scripts/setup-recorder.sh"` now, before the user signs in, so a setup problem shows up early. Its last line is the recorder directory, which goes to the tester. If it fails (no `node`, no `ffmpeg`, no npm registry access, or no Chrome that launches headless), tell the user and offer to switch to screenshots. (Cloud mode sets the recorder up after it installs Playwright, and falls back to screenshots without asking; see `references/cloud-mode.md`.)
+**Video mode only:** run `"$SKILL_DIR/scripts/setup-recorder.sh"` now (with `--narrate` when the plan says `video, narrated`), before the user signs in, so a setup problem shows up early. If it reports that narration is unavailable, carry on: the video is recorded without it. Its last line is the recorder directory, which goes to the tester. If it fails (no `node`, no `ffmpeg`, no npm registry access, or no Chrome that launches headless), tell the user and offer to switch to screenshots. (Cloud mode sets the recorder up after it installs Playwright, and falls back to screenshots without asking; see `references/cloud-mode.md`.)
 
 ## 8. Pause for sign-in
 
@@ -178,6 +180,7 @@ In video mode, for a run that didn't stop early:
 - look at the stills in `run-<K>/video/stills/` instead of screenshots (every fail, and a sample of the passes);
 - check that `run-<K>/session/` is gone, since it held live session tokens. Delete it if the tester didn't;
 - check that the video exists, is under 10 MB, and that the comment's chapter times match that video's `video/<name>.chapters.json`;
+- when the plan says `video, narrated` and a scenario failed, check that the video has an audio track (`ffprobe -v error -show_entries stream=codec_type -of csv=p=0 <video>` lists `audio`), or that the comment says why it was recorded without narration;
 - if the tester reported the user's tab was signed out after recording, ask the user to sign in again before any re-run.
 
 - **Stopped early** (`signed-out`, `browser-closed` or `app-unreachable`): an interruption, not a PR defect. Follow "Resuming an interrupted run" in `references/triage.md`.
@@ -194,7 +197,7 @@ Use the last run's results:
    - Rename files to the reference's pattern, matching them to placeholders by slug, and update the placeholders to match.
    - Delete unreferenced files from the final folder, and tell the user which.
    - For a placeholder whose screenshot doesn't exist, remove the `[upload …]` line, add "(screenshot missing)" to that scenario's sentence, and tell the user which scenario it was and offer to re-take it. Never create a stand-in file.
-4. Stop the dev servers you started in step 6 (`TaskStop` with their task ids), without asking, and confirm their ports no longer listen. Leave alone servers the user started or that were already running.
+4. Stop the dev servers you started in step 6 (`TaskStop` with their task ids), without asking, and confirm their ports no longer listen. Leave alone servers the user started or that were already running. **With `keep_servers=true`**, leave the ones you started running instead: check that the worktree is at the PR head you tested and that the app URL still serves it (the same check as step 6), and report how to stop them.
 
 In video mode, do these instead of items 1 and 3:
 - Copy each `run-<K>/video/pr<N>-qa-walkthrough*.mp4` to `<root>/pr-<N>-qa-walkthrough*.mp4`, replacing any older ones.
@@ -206,10 +209,10 @@ Report to the user:
 - the counts of pass, fail, env and skipped;
 - any `env` notes worth raising elsewhere;
 - whether fixes were made, pushed or left local, and any review that was posted;
-- which dev servers you stopped, with the commands to start them again (e.g. to re-take a screenshot).
+- which dev servers you stopped, with the commands to start them again (e.g. to re-take a screenshot), or, with `keep_servers=true`, which are still running, at which URL, and how to stop them.
 
 If the base branch has no repo config (check with `git show "origin/<base>:.claude/pr-browser-qa.yml"` if this session hasn't read it), offer the `.claude/pr-browser-qa.yml` you'd write from what this run learned, for the user to commit. If it has one, don't offer a new one. Then offer cleanup of what actually exists (check first, and leave out anything that doesn't), and do it only on a yes:
-- the worktree (`git worktree remove`) and the `pr-browser-qa/<N>` branch, but only if it has no unpushed commits the user wants to keep;
+- the worktree (`git worktree remove`) and the `pr-browser-qa/<N>` branch, but only if it has no unpushed commits the user wants to keep, and not while servers kept by `keep_servers=true` run from it;
 - `<root>/.pr-browser-qa/pr-<N>/`.
 
 Leave the browser and its profile alone; the user may reuse the sign-in.
