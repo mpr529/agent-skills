@@ -153,7 +153,13 @@ does not invoke the package through a shim path.
 
 `session create` help (offline): `--slug`, `--team`, `--message`, `--wait`,
 `--timeout-ms`, `--json`. `--wait` only waits until the delivery names a
-session (exit 3 and `{"error":{"code":"pending"}}` on timeout). The command
+session (exit 3 and `{"error":{"code":"pending"}}` on timeout). `ask` waits up
+to 15 minutes (`DELIVERY_TIMEOUT_MS` in `lib/config.mjs`), because Mary's
+deployment has taken several minutes to allocate a session. A skipped or
+failed delivery still ends the wait at once. Waiting for a session, the
+15-minute turn limit (`TURN_TIMEOUT_MS`), and setup fit inside the `ask` job's
+45-minute `timeout-minutes`, which in turn fits inside the dispatcher's
+80-minute limit. The command
 module also accepts a hidden `--messages-file` whose value is a JSON array of
 one string. Success JSON contains `deliveryId`, `workflowId`, `sessionMode`
 (`event` or `continuation`), and `sessionId`. A delivery status of `skipped`
