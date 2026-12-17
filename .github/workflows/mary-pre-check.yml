@@ -20,13 +20,13 @@ concurrency:
 
 jobs:
   review:
-    name: Mary review runner
+    name: Mary Infosec Review
     runs-on: small-al2023
     timeout-minutes: 95
     permissions:
       contents: read
       pull-requests: read
-      checks: write
+      checks: read
       actions: write
     steps:
       - name: Fail closed on a fork pull request
