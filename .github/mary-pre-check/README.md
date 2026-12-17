@@ -178,11 +178,18 @@ and does not call it.
 
 When a CLI call fails, `ask-mary.mjs` prints a single sanitized `detail:` line
 after the reason code on stdout: which call failed (`session create` vs
-`session get poll`), the exit code, any `error.code`, and the first non-empty
-stderr line. Token-like strings (long base64/hex runs, `Bearer` values,
-`key=value` secrets, and any value matching `CURSOR_API_KEY`) are redacted and
-the line is capped at 300 characters. `MARY_STATUS_FILE`, reason codes, and the
-verdict contract are unchanged.
+`session get poll`), the exit code, any `error.code`, the delivery id, the first
+line of `error.message`, and the first non-empty stderr line. Under `--json` the
+CLI writes its error to stdout, so `error.message` usually carries the cause.
+The delivery id comes from `error.details.deliveryId` on a `pending` wait, or
+from the `Delivery <id> was skipped|failed` message, so a failed delivery can
+be looked up on the agent platform. The CLI does not report a workflow id on
+failure. Token-like strings (long base64/hex runs, `Bearer` values, `key=value`
+secrets, and any value matching `CURSOR_API_KEY`) are redacted from the message
+and stderr, and the line is capped at 300 characters. The delivery id is printed
+whole only when it is a plain id of at most 64 letters, digits, `_`, or `-` that
+holds no fragment of the key; otherwise it is dropped. `MARY_STATUS_FILE`,
+reason codes, and the verdict contract are unchanged.
 
 The call is `--slug mary_infosec --team 11975558 --wait --json`. The message
 is exactly:

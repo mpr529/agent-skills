@@ -5,7 +5,7 @@ import path from "node:path";
 import { describe, it } from "node:test";
 
 import { askMary, sanitizeCliDetail } from "../ask-mary.mjs";
-import { readCliErrorCode } from "../lib/cli-shape.mjs";
+import { readCliErrorCode, readCliErrorDetail } from "../lib/cli-shape.mjs";
 import { tempDir } from "./helpers.mjs";
 
 function fakeChild({ stdout = "", stderr = "", exitCode = 0, error = null }) {
@@ -275,6 +275,79 @@ describe("ask-mary CLI diagnostics", () => {
     assert.equal(readCliErrorCode(JSON.stringify({ ok: true })), "");
   });
 
+  it("reads the delivery id from a failed delivery message or a pending wait's details", () => {
+    const failed = readCliErrorDetail(JSON.stringify({
+      error: { code: "failed", message: "Delivery del_8f3a2b1c9d0e4f5a6b7c8d9e was failed; it reached no session." },
+    }));
+    assert.equal(failed.deliveryId, "del_8f3a2b1c9d0e4f5a6b7c8d9e");
+    assert.equal(failed.message, "Delivery del_8f3a2b1c9d0e4f5a6b7c8d9e was failed; it reached no session.");
+
+    const pending = readCliErrorDetail(JSON.stringify({
+      error: { code: "pending", message: "Delivery del_1 has no session yet.", details: { deliveryId: "del_1" } },
+    }));
+    assert.equal(pending.deliveryId, "del_1");
+
+    assert.equal(readCliErrorDetail(JSON.stringify({ error: { code: "failed", message: "Delivery a b was failed; it reached no session." } })).deliveryId, "");
+    assert.equal(readCliErrorDetail(JSON.stringify({ error: { details: { deliveryId: "del::x" } } })).deliveryId, "");
+    assert.deepEqual(readCliErrorDetail("not json"), { message: "", deliveryId: "" });
+  });
+
+  it("prints the whole delivery id and the CLI message when a delivery fails", async () => {
+    const dir = tempDir();
+    const deliveryId = "del_8f3a2b1c9d0e4f5a6b7c8d9e";
+    const result = await askMary({
+      apiKey: "test-api-key-value",
+      nonceFile: path.join(dir, "nonce"),
+      messageFile: path.join(dir, "message.json"),
+      replyFile: path.join(dir, "reply.txt"),
+      pr: 307,
+      baseSha: "a".repeat(40),
+      headSha: "b".repeat(40),
+      entry: path.join(dir, "entry.js"),
+      spawnImpl() {
+        return fakeChild({
+          exitCode: 1,
+          stdout: JSON.stringify({ error: { code: "failed", message: `Delivery ${deliveryId} was failed; it reached no session.` } }),
+        });
+      },
+    });
+    assert.equal(result.reason, "delivery_failed");
+    assert.match(result.detail, new RegExp(`^detail: call=session create exit=1 error_code=failed delivery=${deliveryId} message=Delivery `));
+    assert.match(result.detail, /was failed; it reached no session\.$/);
+  });
+
+  it("prints the delivery id from a pending wait that timed out", async () => {
+    const dir = tempDir();
+    const result = await askMary({
+      apiKey: "test-api-key-value",
+      nonceFile: path.join(dir, "nonce"),
+      messageFile: path.join(dir, "message.json"),
+      replyFile: path.join(dir, "reply.txt"),
+      pr: null,
+      baseSha: "a".repeat(40),
+      headSha: "b".repeat(40),
+      entry: path.join(dir, "entry.js"),
+      spawnImpl() {
+        return fakeChild({
+          exitCode: 3,
+          stdout: JSON.stringify({ error: { code: "pending", message: "Delivery del_42 has no session yet.", details: { deliveryId: "del_42" } } }),
+        });
+      },
+    });
+    assert.equal(result.reason, "timeout");
+    assert.equal(result.detail.includes("error_code=pending delivery=del_42 "), true);
+  });
+
+  it("drops a delivery id that is malformed or holds a fragment of the key", () => {
+    const fakeKey = "cur_fake_9a8b7c6d5e4f3a2b1c0d";
+    const leaky = sanitizeCliDetail({ call: "session create", exitCode: 1, deliveryId: `del_${fakeKey.slice(-8)}`, apiKey: fakeKey });
+    assert.equal(leaky.includes("delivery="), false);
+    assert.equal(leaky.includes(fakeKey.slice(-8)), false);
+    const malformed = sanitizeCliDetail({ call: "session create", exitCode: 1, deliveryId: "del ::error::x" });
+    assert.equal(malformed.includes("delivery="), false);
+    assert.equal(malformed.includes("::"), false);
+  });
+
   it("main prints reason then sanitized detail and keeps MARY_STATUS_FILE to reason only", () => {
     const dir = tempDir();
     const sdkDir = path.join(dir, "node_modules", "@grok", "agent-sdk");
@@ -320,7 +393,7 @@ describe("ask-mary CLI diagnostics", () => {
     const lines = stdout.trim().split("\n");
     assert.equal(lines.length, 2);
     assert.equal(lines[0], "cli_exit");
-    assert.match(lines[1], /^detail: call=session create exit=1 error_code=e_fail stderr=Auth failed for \[REDACTED\]$/);
+    assert.match(lines[1], /^detail: call=session create exit=1 error_code=e_fail message=bad stderr=Auth failed for \[REDACTED\]$/);
     assert.equal(stdout.includes(apiKey), false);
     assert.equal(stdout.includes("Gate review:"), false);
     assert.equal(stdout.includes("second line"), false);
