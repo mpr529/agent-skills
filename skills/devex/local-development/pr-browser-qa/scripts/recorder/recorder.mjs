@@ -120,7 +120,8 @@ const works = async (cmd, args) => {
 async function findSpeechEngine() {
   const python = process.env.PR_BROWSER_QA_PIPER_PYTHON || PIPER_PYTHON;
   const voice = process.env.PR_BROWSER_QA_PIPER_VOICE || PIPER_VOICE;
-  if (existsSync(python) && existsSync(voice) && (await works(python, ['-m', 'piper', '--help']))) {
+  // Piper also needs the voice's config, which sits next to the model as <voice>.onnx.json.
+  if (existsSync(python) && existsSync(voice) && existsSync(`${voice}.json`) && (await works(python, ['-m', 'piper', '--help']))) {
     return { name: 'piper', python, voice, ext: 'wav' };
   }
   if (process.platform === 'darwin' && (await works('say', ['-v', '?']))) return { name: 'say', ext: 'aiff' };
@@ -187,6 +188,7 @@ export async function startRecording({
     console.warn('narrate: no speech engine found (run setup-recorder.sh --narrate); recording without narration.');
   }
   const clips = [];
+  const unspoken = [];
   const raw = typeof session === 'string' ? JSON.parse(await fs.readFile(session, 'utf8')) : session;
   // capture-session.mjs wraps the storageState; a cloud login script saves it bare.
   const saved = raw.storageState ? raw : { storageState: raw };
@@ -320,6 +322,8 @@ export async function startRecording({
     /**
      * Speaks one line into the video and returns how many ms it took, or 0 without narration.
      * The next action waits until the line has finished, so lines never overlap or lag the screen.
+     * If the speech engine fails, the line is skipped with a warning and the recording carries on;
+     * finish() lists the skipped lines.
      */
     async say(text) {
       if (!engine || !text) return 0;
@@ -327,8 +331,15 @@ export async function startRecording({
       // with the voice over it while the clip is being generated.
       const start = Date.now();
       const file = path.join(tmp, `say-${clips.length}.${engine.ext}`);
-      await synthesize(engine, text, file);
-      const spokenMs = (await durationMs(file)) + 250;
+      let spokenMs;
+      try {
+        await synthesize(engine, text, file);
+        spokenMs = (await durationMs(file)) + 250;
+      } catch (err) {
+        console.warn(`narrate: ${engine.name} couldn't speak "${text}": ${err.message}`);
+        unspoken.push({ atMs: start - t0, text });
+        return 0;
+      }
       clips.push({ file, offsetMs: start - t0, text });
       await page.waitForTimeout(Math.max(spokenMs - (Date.now() - start), 0));
       return Date.now() - start;
@@ -565,7 +576,8 @@ export async function startRecording({
     /**
      * Closes the browser, stacks the app and caption videos into one MP4 (with the spoken lines as
      * its audio track, when narrated), and writes <name>.chapters.json. Prints each chapter's start
-     * time and each spoken line's. Returns { video, chapters, stillsDir, narrated, narration }.
+     * time and each spoken line's. Returns { video, chapters, stillsDir, narrated, narration, unspoken },
+     * where unspoken lists the lines the speech engine failed on.
      */
     async finish({ hold = 1200, crf = 28 } = {}) {
       closeChapter();
@@ -624,8 +636,10 @@ export async function startRecording({
       if (narrate) {
         console.log(engine ? `narration (${engine.name}):` : 'narration: none (no speech engine)');
         for (const l of narration) console.log(`  ${(l.atMs / 1000).toFixed(1)}s  ${l.text}`);
+        if (unspoken.length) console.log(`narration: ${unspoken.length} line(s) couldn't be spoken:`);
+        for (const l of unspoken) console.log(`  ${(l.atMs / 1000).toFixed(1)}s  ${l.text}`);
       }
-      return { video: dest, chapters: out, stillsDir, narrated: clips.length > 0, narration };
+      return { video: dest, chapters: out, stillsDir, narrated: clips.length > 0, narration, unspoken };
     },
   };
 

@@ -68,7 +68,7 @@ command -v ffmpeg >/dev/null || {
 }
 
 if [[ "$narrate" == 1 ]]; then
-  piper_ok() { "$dir/piper/bin/python" -m piper --help >/dev/null 2>&1 && [[ -f "$dir/voices/$PIPER_VOICE.onnx" ]]; }
+  piper_ok() { "$dir/piper/bin/python" -m piper --help >/dev/null 2>&1 && [[ -f "$dir/voices/$PIPER_VOICE.onnx" && -f "$dir/voices/$PIPER_VOICE.onnx.json" ]]; }
   if ! piper_ok; then
     echo "Setting up Piper text-to-speech for narration." >&2
     { python3 -m venv "$dir/piper" &&
