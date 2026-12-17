@@ -6,7 +6,8 @@ export const DEBOUNCE_MS = 180_000;
 export const SPOOF_RELIST_MS = 5_000;
 export const TURN_TIMEOUT_MS = 15 * 60 * 1000;
 export const TURN_POLL_MS = 5_000;
-export const DELIVERY_TIMEOUT_MS = 120_000;
+// Keep the worker's ask timeout-minutes above this plus TURN_TIMEOUT_MS plus setup.
+export const DELIVERY_TIMEOUT_MS = 15 * 60 * 1000;
 
 export const MAX_DIFF_FILES = 300;
 export const MAX_PATCH_BYTES = 1_000_000;

@@ -19,6 +19,20 @@ export function readCliErrorCode(stdout) {
   return typeof code === "string" ? code : "";
 }
 
+export const DELIVERY_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+const DELIVERY_MESSAGE_RE = /^Delivery (\S+) (?:was \w+; it reached no session|has no session yet)\.$/;
+
+// The CLI names the delivery in error.details.deliveryId on a pending wait,
+// and only in error.message when the delivery was skipped or failed.
+export function readCliErrorDetail(stdout) {
+  const error = errorOf(parseJson(stdout));
+  const message = typeof error?.message === "string" ? error.message : "";
+  const fromDetails = error?.details?.deliveryId;
+  const fromMessage = DELIVERY_MESSAGE_RE.exec(message)?.[1];
+  const candidate = typeof fromDetails === "string" ? fromDetails : fromMessage ?? "";
+  return { message, deliveryId: DELIVERY_ID_RE.test(candidate) ? candidate : "" };
+}
+
 export function classifyCliError(stdout, exitCode) {
   const error = errorOf(parseJson(stdout));
   const message = String(error?.message ?? "");
