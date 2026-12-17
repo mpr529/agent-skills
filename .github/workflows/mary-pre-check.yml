@@ -71,7 +71,8 @@ jobs:
 
       - name: Write gate-file deferral summary
         if: steps.decide.outputs.reason == 'gate_files' && steps.decide.outputs.call_mary == 'false'
-        run: echo "Deferred: changes Mary's own gate, needs code-owner review" >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          echo "Deferred: changes Mary's own gate, needs code-owner review" >> "$GITHUB_STEP_SUMMARY"
 
   review:
     name: Mary Infosec Review
