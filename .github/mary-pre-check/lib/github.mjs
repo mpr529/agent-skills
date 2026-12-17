@@ -203,6 +203,11 @@ export function githubFetch({ token, repo, fetchImpl = globalThis.fetch }) {
       const runs = body.check_runs ?? [];
       return { check_runs: runs, complete: runs.length === body.total_count };
     },
+    async listAnnotations(checkRunId) {
+      const response = await request(`${root}/check-runs/${checkRunId}/annotations?per_page=100`, token, fetchImpl);
+      const body = await response.json();
+      return Array.isArray(body) ? body : [];
+    },
     async listPushRuns(sha) {
       const url = `${root}/actions/workflows/mary-pre-check.yml/runs?event=push&head_sha=${sha}&per_page=100`;
       const response = await request(url, token, fetchImpl);

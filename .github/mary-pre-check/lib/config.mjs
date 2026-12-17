@@ -30,6 +30,7 @@ export const WORKER_ACTOR = "github-actions[bot]";
 export const WORKER_POLL_MS = 15_000;
 export const WORKER_TIMEOUT_MS = 80 * 60 * 1000;
 export const WORKER_RUN_NAME_RE = /^Mary worker pr=([0-9]+|none) head=[0-9a-f]{40} entry=[0-9]+$/;
+export const VERIFY_ANNOTATION_TITLE = "Mary verify";
 export const ARTIFACTORY_REGISTRY = "https://workivaeast.jfrog.io/workivaeast/api/npm/npm-prod/";
 
 export const SEVERITIES = ["none", "info", "low", "moderate", "high", "critical"];

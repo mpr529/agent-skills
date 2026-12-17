@@ -29,6 +29,10 @@ const REASONS = new Set([
   "dispatch_mismatch",
 ]);
 
+export function isRejectionReason(value) {
+  return REASONS.has(value) && value !== "ready" && value !== "ready_gate_files";
+}
+
 export function validateCollectOutputs(values) {
   const keys = Object.keys(values);
   for (const key of keys) {
