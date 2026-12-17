@@ -12,9 +12,9 @@ Test a pull request's behaviour in the real running app, cover every branch it a
 
 **Portability.** Built for Claude Code. It relies on subagents, a structured question tool (AskUserQuestion), background tasks (`run_in_background`, `TaskStop`), and the Playwright MCP attached to a browser over CDP; the Chrome DevTools MCP is optional. In other tools: Cursor, Copilot, Codex and Gemini CLI all support MCP and subagents, so it works there with these substitutions. Ask questions as plain chat messages and wait for the answer. Have the user start dev servers in their own terminal (the "I'll start them" option in step 6). If the tool has no subagents, do the tester's and fixer's work yourself, in a fresh pass, following their agent files.
 
-**Invocation.** `/pr-browser-qa [PR number or URL] [mode=local|cloud] [keep_servers=true] [narrate=true]` in Claude Code, `@pr-browser-qa` in Cursor. Default PR: the current branch's PR. `mode=` overrides the detection in step 0. Both options are off unless passed, and a skill that calls this one can turn them on:
+**Invocation.** `/pr-browser-qa [PR number or URL] [mode=local|cloud] [keep_servers=true] [narrate_failures=true]` in Claude Code, `@pr-browser-qa` in Cursor. Default PR: the current branch's PR. `mode=` overrides the detection in step 0. Both options are off unless passed, and a skill that calls this one can turn them on:
 - `keep_servers=true`: at the end, leave the dev servers you started running on the PR head instead of stopping them (step 11), e.g. so follow-up questions in the same session can use the app.
-- `narrate=true`: in video mode, speak a short voice-over for each failing scenario: what should happen, and what happened instead (`references/video-walkthrough.md`, "Narration"). It has no effect on screenshots.
+- `narrate_failures=true`: in video mode, speak a short voice-over for each failing scenario: what should happen, and what happened instead (`references/video-walkthrough.md`, "Narration"). It has no effect on screenshots.
 
 ## Files and agents
 
@@ -36,7 +36,7 @@ SKILL_DIR="${CLAUDE_SKILL_DIR:-$(find_skill_dir pr-browser-qa)}"
 - `references/cloud-mode.md`: everything that differs when no human is present.
 - `references/video-walkthrough.md`: video mode. How the tester records the walkthrough, and the comment that goes with it. Cloud mode's differences are in its last section.
 - `scripts/launch-debug-chrome.sh`: launches Chrome with a CDP port and an isolated profile (local mode).
-- `scripts/setup-recorder.sh`: installs the video recorder (a pinned Playwright, in `~/.cache/pr-browser-qa-recorder`, or `PR_BROWSER_QA_RECORDER_DIR`) and copies in `scripts/recorder/`. In cloud mode, `--into "$QA_TMP"` installs nothing and reuses the Playwright the tests use. `--narrate` also sets up text-to-speech for `narrate=true`.
+- `scripts/setup-recorder.sh`: installs the video recorder (a pinned Playwright, in `~/.cache/pr-browser-qa-recorder`, or `PR_BROWSER_QA_RECORDER_DIR`) and copies in `scripts/recorder/`. In cloud mode, `--into "$QA_TMP"` installs nothing and reuses the Playwright the tests use. `--narrate` also sets up text-to-speech for `narrate_failures=true`.
 - `scripts/recorder/`: `capture-session.mjs` (local only: copies the signed-in session out of the debug browser), `recorder.mjs` (the recording helpers and the caption strip), and `overlay.js` (the cursor and evidence boxes drawn on the app).
 - `agents/pr-browser-qa-tester.md` and `agents/pr-browser-qa-fixer.md`: the two subagents.
 
@@ -62,7 +62,7 @@ Check these up front, and stop with a clear message if one is missing:
 - `git`, and an authenticated `gh` (`gh auth status`).
 - **Local:** a Playwright MCP server with its tools available (`browser_tabs`, `browser_navigate`, `browser_run_code_unsafe`, `browser_take_screenshot`, …). For the MCPs to share the user's signed-in browser, they must attach to the CDP port instead of launching their own: the Playwright MCP needs `--cdp-endpoint=http://127.0.0.1:<port>`, and the optional Chrome DevTools MCP needs `--browser-url=http://127.0.0.1:<port>`. The port is `PR_BROWSER_QA_CDP_PORT`, default 9222. Step 7 verifies the attachment.
 - **Cloud:** Node, and Playwright available to the repo or installable (see `references/cloud-mode.md`).
-- **Video mode:** `ffmpeg`, which is required: it stacks the caption strip under the app. Locally, also `node` and npm registry access (for the recorder) and an installed Chrome. Step 7 checks these, only once video is chosen. In cloud mode the recorder reuses the Playwright and browser the tests use. With `narrate=true`, also `python3` with `venv` for Piper (macOS `say` or `espeak-ng` work as fallbacks); if none works, the video is recorded without narration and the comment says so.
+- **Video mode:** `ffmpeg`, which is required: it stacks the caption strip under the app. Locally, also `node` and npm registry access (for the recorder) and an installed Chrome. Step 7 checks these, only once video is chosen. In cloud mode the recorder reuses the Playwright and browser the tests use. With `narrate_failures=true`, also `python3` with `venv` for Piper (macOS `say` or `espeak-ng` work as fallbacks); if none works, the video is recorded without narration and the comment says so.
 
 The PR must change something you can see or exercise in a browser. If it only touches a backend, a library, tests or CI, say so, name what it changes instead, and stop. Write nothing and set nothing up.
 
@@ -118,7 +118,7 @@ Show the user a compact version (scenario titles, real or mocked, the possible U
 - **Screenshots (Recommended):** one screenshot per scenario, each dragged onto its own placeholder in the comment.
 - **Annotated video:** one video of every scenario, dragged in once. What the comment would say about each scenario (real or mocked, what was observed, exact copy, pass or fail) is shown on screen instead, and the comment keeps a short chapter table. The tester still tests everything the same way first; the video is a replay, recorded afterwards from a copy of the signed-in session.
 
-Write the answer into the plan's `Evidence` line (`planning.md`), as `video, narrated` when video was picked and `narrate=true` was passed. In video mode the screenshot slug column can stay empty, and each scenario that sends a real write (a request that creates, deletes or changes server state) is marked in its setup column, so the tester knows not to send it again in the replay. Cloud mode doesn't ask: it records video in a Cursor Cloud Agent (`video, narrated` with `narrate=true`), where the video can be linked as an artifact, and uses screenshots elsewhere (`references/cloud-mode.md`).
+Write the answer into the plan's `Evidence` line (`planning.md`), as `video, narrated` when video was picked and `narrate_failures=true` was passed. In video mode the screenshot slug column can stay empty, and each scenario that sends a real write (a request that creates, deletes or changes server state) is marked in its setup column, so the tester knows not to send it again in the replay. Cloud mode doesn't ask: it records video in a Cursor Cloud Agent (`video, narrated` with `narrate_failures=true`), where the video can be linked as an artifact, and uses screenshots elsewhere (`references/cloud-mode.md`).
 
 ## 6. Dev servers
 
