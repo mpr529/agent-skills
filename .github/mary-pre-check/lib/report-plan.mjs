@@ -1,10 +1,41 @@
-import { BASE_BRANCH, CHECK_NAME, DETERMINATION_REASONS, GREEN_SEVERITIES, REPO, SEVERITIES, WORKFLOW_PATH } from "./config.mjs";
+import { DELIVERY_ID_RE, SESSION_ID_RE } from "./cli-shape.mjs";
+import { BASE_BRANCH, CHECK_NAME, DETERMINATION_REASONS, GREEN_SEVERITIES, REPO, SEVERITIES, SLUG, TEAM, WORKFLOW_PATH } from "./config.mjs";
 import { describeReason } from "./reason-text.mjs";
 import { capSummary, escapeAnnotation, presentField, presentReason, presentTitle, wrapStopCommands } from "../escape.mjs";
 
 const JOB_DETAILS_RE = new RegExp(`^https://github\\.com/${REPO}/actions/runs/([0-9]+)/job/[0-9]+$`);
 
 export const DEFERRED_GATE_SUMMARY = "Deferred: changes Mary's own gate, needs code-owner review";
+
+export const LOOKUP_DELIVERY_REASONS = new Set(["timeout", "delivery_failed", "no_final_message"]);
+
+export function allowlistedSessionId(value) {
+  return typeof value === "string" && SESSION_ID_RE.test(value) ? value : "";
+}
+
+export function allowlistedDeliveryId(value) {
+  return typeof value === "string" && DELIVERY_ID_RE.test(value) ? value : "";
+}
+
+export function sessionLookupCommand(sessionId) {
+  return `agent-sdk session get ${sessionId} --prod --slug ${SLUG} --team ${TEAM} --view events`;
+}
+
+// Same lines in the Validate step log and, when this verdict is the one shown,
+// immediately after Mary's report. Delivery is only for a wait that produced no reply.
+export function sessionLookupLines({ sessionId = "", deliveryId = "", reason = "" } = {}) {
+  const lines = [];
+  const session = allowlistedSessionId(sessionId);
+  if (session !== "") {
+    lines.push(`Mary session: ${session}`);
+    lines.push(`Mary session lookup: ${sessionLookupCommand(session)}`);
+  }
+  if (LOOKUP_DELIVERY_REASONS.has(reason)) {
+    const delivery = allowlistedDeliveryId(deliveryId);
+    if (delivery !== "") lines.push(`Delivery: ${delivery}`);
+  }
+  return lines;
+}
 
 export function determination(verdict) {
   if (!verdict || verdict.withheld !== false) return { determined: false, maxSeverity: "" };
@@ -67,6 +98,9 @@ export function summaryText({
   pushAlert = "",
   collectNotes = [],
   verifyReason = "",
+  sessionId = "",
+  deliveryId = "",
+  lookupReason = "",
 }) {
   if (plan?.conclusion === "skipped") return DEFERRED_GATE_SUMMARY;
   const lines = [
@@ -81,6 +115,7 @@ export function summaryText({
     lines.push(`Verify reason: ${escapeAnnotation(verifyReason, 64)}`, escapeAnnotation(describeReason(verifyReason), 300));
   }
   lines.push(reportUrl ? `Mary's report: ${reportUrl}` : "Mary's report: none. Mary was not called, or no worker run was started.");
+  lines.push(...sessionLookupLines({ sessionId, deliveryId, reason: lookupReason }));
   if (gateFilesChanged) lines.push("Gate files changed. Mary was still called.");
   for (const note of collectNotes ?? []) {
     if (typeof note === "string" && note !== "") {

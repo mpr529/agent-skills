@@ -59,7 +59,13 @@ The job summary starts with the title (`Green: no findings`,
 `Red (<reason>)`). It then states whether Mary made a determination, the max
 severity, the reason code with the fixed description from
 `lib/reason-text.mjs`, and a link to the worker run as Mary's report, followed
-by any findings. A High or Critical result on a push to `master` writes an
+by any findings. When the check shows a verdict that carries an allow-listed
+session id, the summary adds two lines immediately after Mary's report, before
+any findings: `Mary session: <id>` and
+`Mary session lookup: agent-sdk session get <id> --prod --slug mary_infosec --team 11975558 --view events`.
+A hosted `ses_` session has no `cursor.com/agents` URL, so the session id and
+that command are the reference. A missing or rejected id adds no session line.
+A High or Critical result on a push to `master` writes an
 `::error::` annotation with fixed text plus the SHA, and the summary says the
 release would be blocked.
 
@@ -143,7 +149,15 @@ is passed with the CLI's `--messages-file` (a JSON array of one string) so
 the nonce is not placed on the process argument list. A second session with
 the same nonce is refused. No cross-run ledger is kept: the nonce is 256
 bits and is compared only with the value this run sent, so a value from an
-earlier run cannot match.
+earlier run cannot match. Ask Mary writes the session id to its own mode
+`0600` file only when the id is `ses_` followed by 1 to 128 letters, digits,
+underscores, or hyphens and the id holds no fragment of the API key. It still
+passes the in-memory id to `session get` when that file is skipped. Ask Mary
+prints neither the session id nor the nonce. The Validate step prints the
+session id after the nonce check passes, and only when the reply was not
+withheld. For `timeout`, `delivery_failed`, and `no_final_message`, that step
+also prints the delivery id, and the session id and the same lookup command
+when a session was allocated. Those lines are not part of the Ask Mary step log.
 
 ## CLI
 
@@ -188,7 +202,10 @@ failure. Token-like strings (long base64/hex runs, `Bearer` values, `key=value`
 secrets, and any value matching `CURSOR_API_KEY`) are redacted from the message
 and stderr, and the line is capped at 300 characters. The delivery id is printed
 whole only when it is a plain id of at most 64 letters, digits, `_`, or `-` that
-holds no fragment of the key; otherwise it is dropped. `MARY_STATUS_FILE`,
+holds no fragment of the key; otherwise it is dropped. The detail line does
+not include the session id. A safe delivery id is also written to a mode
+`0600` file on create success and on create failure, for the Validate step to
+read after Ask Mary has exited. `MARY_STATUS_FILE`,
 reason codes, and the verdict contract are unchanged.
 
 The call is `--slug mary_infosec --team 11975558 --wait --json`. The message
