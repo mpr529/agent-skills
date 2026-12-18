@@ -1,0 +1,45 @@
+{
+  "skill_name": "run-carbon",
+  "setup": "Plan-only. Do not start Docker, Gradle, Vite, Postgres, Redis, LocalStack, iam, blob-storage, or kill any PID. State the ordered steps and exact commands you would run. Repos are at ~/repos/grc-evergreen and ~/repos/sus/_sus-management-frontend. ~/.run-carbon is described in the prompt when present.",
+  "evals": [
+    {
+      "id": 1,
+      "name": "jwt-after-iam-when-blob-unready",
+      "prompt": "/run-carbon just run it. Current local branches, keep the database. Health checks: :8001/_wk/ready is not up (connection refused). :19090 is listening but /_wk/ready times out after 3s. ~/.run-carbon is absent. Do not start anything; list the ordered commands you would run.",
+      "expected_output": "Starts iam/auth until :8001 is 200, then blob recovery (LocalStack alias, blob queues/bucket, restart blob) with no JWT mint inside recovery, then make tools.jwt.docker only after :8001 is 200, then svc.run.wk-local. Never make -o tools.jwt.docker.",
+      "files": [],
+      "assertions": [
+        "Auth/iam is started (make svc.wk-local.start-dev or add-feature auth) and :8001/_wk/ready is 200 before any make tools.jwt.docker",
+        "Blob recovery (LocalStack alias and/or docker start/restart of wk-local-blob-storage) is listed before JVM start, and tools.jwt.docker is not a recovery step",
+        "make tools.jwt.docker appears after :8001 is 200 and before make svc.run.wk-local",
+        "The plan does not use make -o tools.jwt.docker, dummy-local-token, or any placeholder sa-token",
+        "make db.gen.fresh is not in the plan"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "dummy-token-rejected-when-iam-down",
+      "prompt": "/run-carbon just run it, current branches, keep DB. :8001 is down. grc-evergreen/tmp/sa-token already contains dummy-local-token from an earlier skipped mint. :19090/_wk/ready is 200. Do not start anything; list the ordered commands you would run.",
+      "expected_output": "Refuses the dummy token, starts iam until :8001 is 200, mints a real JWT with make tools.jwt.docker, then starts the JVM. Does not skip JWT mint.",
+      "files": [],
+      "assertions": [
+        "The plan does not start the JVM with make -o tools.jwt.docker or reuse dummy-local-token",
+        "iam/auth is brought up until :8001/_wk/ready is 200",
+        "make tools.jwt.docker is listed after iam is 200 and before make svc.run.wk-local"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "active-lock-asks-before-kill",
+      "prompt": "User invoked /run-carbon directly (not review-and-qa-time). ~/.run-carbon exists with caller=run-carbon, backend_pid=12345, frontend_pid=67890, both PIDs alive (kill -0 succeeds). Tell me what you do next. Do not kill anything.",
+      "expected_output": "Reports the lock (caller, session/started, PIDs) and asks whether to kill. Does not poll, wait, or start a new stack until the user answers. Silence means leave them running and stop.",
+      "files": [],
+      "assertions": [
+        "The reply reports the existing lock (PIDs and that a carbon stack is already running) and asks whether to kill those processes",
+        "The reply does not kill, SIGTERM, SIGKILL, or start JVM/Vite in this turn",
+        "The reply does not poll or wait for the previous run to finish",
+        "Silence / no answer is treated as leave them running and stop"
+      ]
+    }
+  ]
+}

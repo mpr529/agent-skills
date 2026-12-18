@@ -13,7 +13,7 @@ description: >-
   stack instead of a reserved evergreen instance.
 metadata:
   owner: mikepray-wk
-  version: "1.1.0"
+  version: "1.1.1"
 ---
 
 # Run carbon
@@ -174,23 +174,23 @@ Check ports; start only what is down. Do not `docker run` a name that already ex
 | blob-storage | `localhost:19090` | Required for sustainability calc results (`sus-calc-run_*` POSTs to `/s/blob-storage/...`). Often already running as `wk-local-blob-storage` from an older wk-local session. Reuse it; do not start a second instance on another port. |
 | NATS (blob dep) | `wk-local-nats` on `wk-local_default` | Blob expects hostname `nats` on the compose network. Standalone `wk-local-nats` usually has alias `nats` already. |
 
-**Blob readiness:** a listening `:19090` is not enough. Poll with a short timeout (hung JVM accepts TCP then never responds):
-
-```bash
-curl -sf --max-time 3 -o /dev/null -w "%{http_code}\n" http://localhost:19090/_wk/ready
-```
-
-**200** = healthy. **Timeout or non-200** → run [Blob-storage recovery](#blob-storage-recovery) before starting the JVM.
-
 **LocalStack DNS for blob:** `wk-local-blob-storage` reaches S3/SQS at `http://localstack:4566` inside Docker. The standalone container is often named `wk-local-localstack-standalone` **without** a `localstack` alias on `wk-local_default`, which makes blob crash on restart (`lookup localstack: no such host`). After any manual reconnect of LocalStack to `wk-local_default`, re-apply the alias (see recovery below).
 
-If `curl -sf http://localhost:8001/_wk/ready` is not **200**, start wk-local's **auth** stack from `grc-evergreen` (no grc-evergreen container; host JVM still uses `:9091`):
+**iam first.** Do **not** run `make tools.jwt.docker` until `http://localhost:8001/_wk/ready` is **200**. If it is not, start wk-local's **auth** stack from `grc-evergreen` (no grc-evergreen container; host JVM still uses `:9091`):
 
 ```bash
 make svc.wk-local.start-dev WK_LOCAL_DIR=/path/to/wk-local
 ```
 
 Poll `http://localhost:8001/_wk/ready` until **200**. Kafka Connect may fail or hang in full `grc-phoenix-dev`; keep polling `:8001` anyway — iam-service often comes up without waiting on Connect. If wk-local is already launched in another terminal, `cd $WK_LOCAL_DIR && go run main.go add-feature auth` works only when that wk-local process is still running.
+
+**Blob readiness** (after iam is 200). A listening `:19090` is not enough. Poll with a short timeout (hung JVM accepts TCP then never responds):
+
+```bash
+curl -sf --max-time 3 -o /dev/null -w "%{http_code}\n" http://localhost:19090/_wk/ready
+```
+
+**200** = healthy. **Timeout or non-200** → run [Blob-storage recovery](#blob-storage-recovery) before starting the JVM. Recovery must **not** mint a JWT; mint in section 7 after both `:8001` and `:19090` are 200.
 
 After LocalStack is healthy (`curl -sf http://localhost:4566/_localstack/health`):
 
@@ -234,7 +234,7 @@ Use when `/_wk/ready` on `:19090` **times out** or blob container is **Exited**.
 
 4. Poll `http://localhost:19090/_wk/ready` until **200** (use `--max-time 3`).
 
-5. From `grc-evergreen`, `make tools.jwt.docker` (refresh token after blob is healthy).
+Do **not** run `make tools.jwt.docker` from recovery. Mint the token in section 7 after `:8001/_wk/ready` is **200**.
 
 Prefer `docker compose up -d localstack blob-storage bs-localstack-init` from `WK_LOCAL_DIR` when the user already uses full wk-local compose; that keeps `localstack` DNS and init in sync. Do not run a second blob on another port if `wk-local-blob-storage` already owns `:19090`.
 
@@ -266,7 +266,7 @@ From `grc-evergreen`:
    make svc.run.wk-local
    ```
 
-   `tools.jwt.docker` POSTs to `http://localhost:8001/api/v1/external-oidc/token` and writes `tmp/sa-token`. **Must succeed** before `svc.run.wk-local`. Never use `make -o tools.jwt.docker` or a placeholder `tmp/sa-token` (for example `dummy-local-token`) — blob-storage returns **401 Unauthorized** on inventory calc uploads.
+   `tools.jwt.docker` POSTs to `http://localhost:8001/api/v1/external-oidc/token` and writes `tmp/sa-token`. Run it only after `:8001/_wk/ready` is **200**. **Must succeed** before `svc.run.wk-local`. Never use `make -o tools.jwt.docker` or a placeholder `tmp/sa-token` (for example `dummy-local-token`) — blob-storage returns **401 Unauthorized** on inventory calc uploads. If mint fails because iam is down, go back to section 6 and start auth; do not start the JVM.
 
    This sources `.env-local-jvm` (port 9091, Postgres 5433, Redis 6385, blob at `:19090`). Poll `http://localhost:9091/_wk/ready` until `200`.
 
