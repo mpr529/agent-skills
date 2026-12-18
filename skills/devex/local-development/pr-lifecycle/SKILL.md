@@ -4,7 +4,7 @@ description: Maintains a full numbered audit trail (via ai-sdlc-artifacts servic
 allowed-tools: Bash(git:*), Bash(gh:*), Bash(make:*), Bash(cat:~/.*), Bash(curl:*), Bash(source:~/.*), Bash(mktemp:*), Bash(printf:*), Bash(read:*), Bash(cp:*), Bash(jq:*), Bash(python3:*), Bash(ls:*), Bash(find:*), Bash(grep:*), Bash(date:*), Bash(cut:*), Bash(head:*), Bash(awk:*)
 metadata:
   owner: jeffrudnick-wk
-  version: 2.22.2
+  version: 2.22.3
 ---
 
 # Skill: pr-lifecycle
@@ -199,9 +199,8 @@ Repo config overrides user config key-by-key (shallow merge). **User-only keys**
 **A repo config must not be able to execute anything.** The repo file is read from the checked-out working tree, i.e. the PR head, so a PR branch controls its contents. No honored key is run as a shell command: repo-scoped keys are integers, globs, check names, or the fixed value `qa_runner: pr-qa`. The earlier `qa_deploy_cmd` / `qa_smoke_tests` keys (verbatim shell from committed config) are removed for this reason and are ignored with a warning if present.
 
 ```bash
-# Resolve a skill's install dir: project dirs first, then user dirs (-d follows symlinks).
-find_skill_dir() { for b in .claude/skills .cursor/skills .agents/skills "$HOME/.claude/skills" "$HOME/.cursor/skills" "$HOME/.agents/skills"; do [ -d "$b/$1" ] && { echo "$b/$1"; return; }; done; }
-SKILL_DIR=$(find_skill_dir pr-lifecycle)
+# Resolve this skill's install dir: project dirs first, then user dirs (-d follows symlinks).
+SKILL_DIR=; for b in .claude/skills .cursor/skills .agents/skills "$HOME/.claude/skills" "$HOME/.cursor/skills" "$HOME/.agents/skills"; do [ -d "$b/pr-lifecycle" ] && { SKILL_DIR="$b/pr-lifecycle"; break; }; done; true
 cp -n "$SKILL_DIR/pr-lifecycle.example.yml" "$SKILL_DIR/pr-lifecycle.yml"   # first run only
 
 REPO_CFG="$(git rev-parse --show-toplevel)/.claude/pr-lifecycle.yml"
@@ -212,7 +211,7 @@ CONFIG_JSON=$(python3 "$SKILL_DIR/load-config.py" "$SKILL_DIR/pr-lifecycle.yml" 
 
 `load-config.py` does the merge described above (its rules are at the top of the file; `tests/pr-lifecycle/test_load_config.py` covers them). If it exits non-zero (missing PyYAML, a missing user file, malformed YAML), it prints nothing on stdout; stop and show the user its message.
 
-**Shell state does not carry over between Bash calls** in most agent tools, so `$SKILL_DIR` and `$CONFIG_JSON` can be empty in a later step. Re-run the `find_skill_dir` and loader lines in the same call as any command that reads them. The Finalization ready step does this itself.
+**Shell state does not carry over between Bash calls** in most agent tools, so `$SKILL_DIR` and `$CONFIG_JSON` can be empty in a later step. Re-run the lookup loop and loader lines in the same call as any command that reads them. The Finalization ready step does this itself.
 
 If the user config is missing, stop and tell the user to create it from the example — there are no silent defaults for Jira/Slack access. A missing repo config is normal: every repo-scoped key falls back to its default (which means no deployed QA — Step 7 is skipped).
 
@@ -246,7 +245,9 @@ After loading config, initialize service access and define helpers (used through
 
 ```bash
 BASE_URL="$artifacts_base_url"
-API_KEY_FILE="${artifacts_api_key_source/#\~/$HOME}"; API_KEY=$(grep '^API_KEY=' "$API_KEY_FILE" | head -1 | cut -d= -f2-)
+V=$artifacts_api_key_source
+case "$V" in "~") V=$HOME;; "~/"*) V="$HOME/${V#??}";; esac
+API_KEY_FILE=$V; API_KEY=$(grep '^API_KEY=' "$API_KEY_FILE" | head -1 | cut -d= -f2-)
 REPO=$(gh repo view --json name -q '.name')
 
 # Returns non-zero (and prints the reason on stderr) if the POST fails or the service says not ok.
@@ -445,7 +446,12 @@ Update README stage (fetch current content, replace the `01 — Ticket` pending 
 
 Runs if `01-ticket` exists but `03-dev-plan` doesn't. Also runs if `03-dev-plan` exists, `plan_review_rounds` is `0`, and `03-plan-approved` doesn't (a trail from before auto-approval existed): write only the auto-approval record.
 
-**pr-plan check (first, before this step writes anything):** whenever this step will draft or revise a plan, run `find_skill_dir pr-plan` (the function from Configuration) and set `PR_PLAN_DIR` to its output. If it prints nothing, or `$PR_PLAN_DIR/scripts/scope_facts.py` is missing, stop before the clarification gate and before any POST, and tell the user: "pr-lifecycle 2.21+ drafts plans with the `pr-plan` skill, which isn't installed. Install it next to pr-lifecycle with `pnpx skills install https://github.com/Workiva/agent-skills/tree/master/skills/devex/local-development/pr-plan` (or install the whole `skills/devex/local-development` folder), then re-run." There is no fallback to an inline template; never write `03-dev-plan` yourself.
+**pr-plan check (first, before this step writes anything):** whenever this step will draft or revise a plan, run the pr-plan check block below. It sets `PR_PLAN_DIR` and exits 3 when that is empty or `$PR_PLAN_DIR/scripts/scope_facts.py` is missing. On exit 3, stop before the clarification gate and before any POST, and tell the user: "pr-lifecycle 2.21+ drafts plans with the `pr-plan` skill, which isn't installed. Install it next to pr-lifecycle with `pnpx skills install https://github.com/Workiva/agent-skills/tree/master/skills/devex/local-development/pr-plan` (or install the whole `skills/devex/local-development` folder), then re-run." There is no fallback to an inline template; never write `03-dev-plan` yourself.
+
+```bash
+PR_PLAN_DIR=; for b in .claude/skills .cursor/skills .agents/skills "$HOME/.claude/skills" "$HOME/.cursor/skills" "$HOME/.agents/skills"; do [ -d "$b/pr-plan" ] && { PR_PLAN_DIR="$b/pr-plan"; break; }; done; true
+[ -f "$PR_PLAN_DIR/scripts/scope_facts.py" ] || { echo "error: pr-plan not installed" >&2; (exit 3); }
+```
 
 ### Clarification gate
 
@@ -475,11 +481,11 @@ Tell the user exactly what's needed and stop — do not proceed to plan writing.
 
 The `pr-plan` skill owns the value gate, drafting, the plan format, the scope facts and the format lint. This step keeps the clarification gate, design review, review rounds and approval, and is the only writer of the `03-dev-plan` stage: pr-plan writes a local file and never POSTs.
 
-Draft: invoke `pr-plan` through your tool's skill mechanism (`/pr-plan` in Claude Code) as `pr-plan draft base={default_branch}`, adding `planner_model={agent_models.planner}` when that key is set. pr-plan runs the value gate (if the capability already exists it stops and says so: stop too), then either documents a plan already worked out in this conversation or runs the planner role (a fresh sub-agent with no session history). It ends with `Plan file: <path>`. Before POSTing, confirm the scope-facts table is the script's own output, in one Bash call that defines `find_skill_dir` (the function from Configuration) first: `python3 "$(find_skill_dir pr-plan)/scripts/scope_facts.py" --plan "<path>" --base {default_branch} --check`. Exit 0: POST that file's content, unchanged, as `03-dev-plan`. Exit 1 (the table was hand-written or edited): POST nothing, re-run pr-plan's Step 3 and Step 4 on the file once, and check again; a second mismatch: POST nothing, relay the message and stop. Exit 2: treat as a pr-plan error (below).
+Draft: invoke `pr-plan` through your tool's skill mechanism (`/pr-plan` in Claude Code) as `pr-plan draft base={default_branch}`, adding `planner_model={agent_models.planner}` when that key is set. pr-plan runs the value gate (if the capability already exists it stops and says so: stop too), then either documents a plan already worked out in this conversation or runs the planner role (a fresh sub-agent with no session history). It ends with `Plan file: <path>`. Before POSTing, confirm the scope-facts table is the script's own output, in one Bash call: the pr-plan check block above, with `&& python3 "$PR_PLAN_DIR/scripts/scope_facts.py" --plan "<path>" --base {default_branch} --check` appended to its guard line (after a space) (so the check runs only when the guard passed). Exit 3 (pr-plan not installed): POST nothing, relay the install message above, stop, and do not retry. Exit 0: POST that file's content, unchanged, as `03-dev-plan`. Exit 1 (the table was hand-written or edited): POST nothing, re-run pr-plan's Step 3 and Step 4 on the file once, and check again; a second mismatch: POST nothing, relay the message and stop. Exit 2: treat as a pr-plan error (below).
 
 If pr-plan stops with an error (lint violations it couldn't fix, a bad scope-facts input), POST nothing, relay its message to the user and stop.
 
-**Revising the plan** (review items 5 and 6 below, and any later human-requested change): never edit the stored plan from memory or from an old temp file. Fetch it first: `PLAN_TMP=$(mktemp -d) && get_artifact 03-dev-plan > "$PLAN_TMP/03-dev-plan.md"` (if that is empty or not a plan, e.g. an error body, stop and tell the user), then invoke `pr-plan revise "$PLAN_TMP/03-dev-plan.md" base={default_branch}` with the findings to address, run the same `--check` (with `find_skill_dir` defined in that call) on the file it prints, and POST it as `03-dev-plan` only when the check exits 0. pr-plan keeps D-numbers stable and regenerates the scope facts. If it stops with errors, POST nothing and relay them. A legacy plan (no `## Review these first`) is converted to the new format by the revise.
+**Revising the plan** (review items 5 and 6 below, and any later human-requested change): never edit the stored plan from memory or from an old temp file. Fetch it first: `PLAN_TMP=$(mktemp -d) && get_artifact 03-dev-plan > "$PLAN_TMP/03-dev-plan.md"` (if that is empty or not a plan, e.g. an error body, stop and tell the user), then invoke `pr-plan revise "$PLAN_TMP/03-dev-plan.md" base={default_branch}` with the findings to address, run the same check (the pr-plan check block with the `--check` command appended to its guard line, in one Bash call) on the file it prints, and POST it as `03-dev-plan` only when that exits 0. Exit 1: re-run pr-plan once on the file and check again. Exit 3: stop and relay the install message. pr-plan keeps D-numbers stable and regenerates the scope facts. If it stops with errors, POST nothing and relay them. A legacy plan (no `## Review these first`) is converted to the new format by the revise.
 
 **If `plan_review_rounds` in config is `0` (default):** there is no design or approval gate to wait for. POST `03-plan-approved` as an auto-approval record (see the template below, `**Mode:** auto`), add the README rows for plan and approval, run **Last action (Step 3, auto-approval):** `python3 "$SKILL_DIR/refresh-cost.py" --refresh --repo {repo} --pr {pr} --ticket "{TICKET}"`, and fall through to Step 4 in this same invocation (the "advance through every satisfiable step" rule).
 
@@ -630,10 +636,11 @@ Once the implementer commits (or implementation commits already existed), check 
 **Scope facts from the real diff.** Fetch the stored plan (never a temp file left from Step 3) and run pr-plan's script against it, in one Bash call. Shell state does not carry between calls, so that call must first set `BASE_URL`, `API_KEY`, `REPO`, `PR_NUMBER` and define `get_artifact` (the Setup helpers above):
 
 ```bash
-find_skill_dir() { for b in .claude/skills .cursor/skills .agents/skills "$HOME/.claude/skills" "$HOME/.cursor/skills" "$HOME/.agents/skills"; do [ -d "$b/$1" ] && { echo "$b/$1"; return; }; done; }
+PR_PLAN_DIR=; for b in .claude/skills .cursor/skills .agents/skills "$HOME/.claude/skills" "$HOME/.cursor/skills" "$HOME/.agents/skills"; do [ -d "$b/pr-plan" ] && { PR_PLAN_DIR="$b/pr-plan"; break; }; done; true
 PLAN_TMP=$(mktemp -d) && get_artifact 03-dev-plan > "$PLAN_TMP/03-dev-plan.md" \
   && { grep -q 'Files to change' "$PLAN_TMP/03-dev-plan.md" || { echo "error: fetching 03-dev-plan returned no plan" >&2; false; }; } \
-  && python3 "$(find_skill_dir pr-plan)/scripts/scope_facts.py" --base {default_branch} --compare "$PLAN_TMP/03-dev-plan.md"
+  && { [ -f "$PR_PLAN_DIR/scripts/scope_facts.py" ] || { echo "error: pr-plan not installed" >&2; (exit 3); }; } \
+  && python3 "$PR_PLAN_DIR/scripts/scope_facts.py" --base {default_branch} --compare "$PLAN_TMP/03-dev-plan.md"
 ```
 
 Put its table, verbatim, under `## Scope facts` in `04-implement`. Its last row, `Changed since plan`, names the rows that differ from the plan's own table (`none` when they match; `n/a` for a legacy plan with no scope facts). **Fallback:** if the fetch fails, pr-plan isn't installed, or the script exits non-zero, write `## Scope facts` with one line, `scope facts unavailable: {the error line}`, and carry on. This never blocks Step 4.
@@ -850,8 +857,7 @@ If this step is re-invoked after the lifecycle is already fully complete, `post_
 1. The `--final` refresh. Run this as one Bash call, as written (it defines its own helper), so the README Result matches what the ready step will do. `refresh-cost.py` owns the Result texts: no flag means ready (and replaces a not-ready Result from an earlier run), `--draft` means `auto_ready` is false, `--config-failed` means the config couldn't be loaded:
 
    ```bash
-   find_skill_dir() { for b in .claude/skills .cursor/skills .agents/skills "$HOME/.claude/skills" "$HOME/.cursor/skills" "$HOME/.agents/skills"; do [ -d "$b/$1" ] && { echo "$b/$1"; return; }; done; }
-   SKILL_DIR=$(find_skill_dir pr-lifecycle)
+   SKILL_DIR=; for b in .claude/skills .cursor/skills .agents/skills "$HOME/.claude/skills" "$HOME/.cursor/skills" "$HOME/.agents/skills"; do [ -d "$b/pr-lifecycle" ] && { SKILL_DIR="$b/pr-lifecycle"; break; }; done; true
    if AUTO_READY=$(python3 "$SKILL_DIR/load-config.py" --auto-ready "$SKILL_DIR/pr-lifecycle.yml" "$(git rev-parse --show-toplevel)/.claude/pr-lifecycle.yml"); then
      if [ "$AUTO_READY" = true ]; then NOT_READY=; else NOT_READY=--draft; fi
    else
@@ -876,8 +882,7 @@ If `06-ci` lists any `## Merge-gate checks (deferred)`, repeat them in the final
 **Mark the PR ready for review.** This step fails closed. Run this as one Bash call, as written: it resolves `auto_ready` again (never from a `$CONFIG_JSON` left over from Step 0) and undrafts only when the loader succeeded and printed exactly `true`:
 
 ```bash
-find_skill_dir() { for b in .claude/skills .cursor/skills .agents/skills "$HOME/.claude/skills" "$HOME/.cursor/skills" "$HOME/.agents/skills"; do [ -d "$b/$1" ] && { echo "$b/$1"; return; }; done; }
-SKILL_DIR=$(find_skill_dir pr-lifecycle)
+SKILL_DIR=; for b in .claude/skills .cursor/skills .agents/skills "$HOME/.claude/skills" "$HOME/.cursor/skills" "$HOME/.agents/skills"; do [ -d "$b/pr-lifecycle" ] && { SKILL_DIR="$b/pr-lifecycle"; break; }; done; true
 AUTO_READY=$(python3 "$SKILL_DIR/load-config.py" --auto-ready "$SKILL_DIR/pr-lifecycle.yml" "$(git rev-parse --show-toplevel)/.claude/pr-lifecycle.yml") || AUTO_READY=load-failed
 IS_DRAFT=$(gh pr view {N} --json isDraft --jq .isDraft)
 if [ "$AUTO_READY" = true ]; then gh pr ready {N}; else echo "auto_ready=$AUTO_READY isDraft=$IS_DRAFT: not undrafting"; fi

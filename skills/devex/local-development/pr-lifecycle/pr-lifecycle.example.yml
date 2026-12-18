@@ -2,7 +2,7 @@
 # Copy to pr-lifecycle.yml inside the skill's install dir and customize. The dir is
 # wherever your tool installed the skill: .claude/skills/pr-lifecycle,
 # .cursor/skills/pr-lifecycle or .agents/skills/pr-lifecycle (project), or the same
-# under ~ (user). SKILL.md's find_skill_dir resolves it.
+# under ~ (user). SKILL.md's lookup loop resolves it.
 #
 # Repo-specific settings (QA runner/paths, merge-gate checks, plan-review depth)
 # belong in the target repo's committed .claude/pr-lifecycle.yml — see

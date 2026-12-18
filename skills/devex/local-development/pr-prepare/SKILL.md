@@ -4,7 +4,7 @@ description: Runs a structured multi-round pre-review cycle before sending a PR 
 allowed-tools: Bash(git:*), Bash(gh:*), Bash(make:*), Bash(cat:~/.*), Bash(curl:*), Bash(jq:*), Bash(grep:*)
 metadata:
   owner: jeffrudnick-wk
-  version: "2.5.4"
+  version: "2.5.5"
 ---
 
 # Skill: pr-prepare
@@ -30,8 +30,7 @@ This skill works in Claude Code, Cursor and other Agent-Skills tools. Tool-speci
 `rounds.yml` must live in the same directory as this skill (alongside `rounds.example.yml`). Resolve that directory (project install dirs first, then user dirs; `-d` follows symlinks), then copy the example:
 
 ```bash
-find_skill_dir() { for b in .claude/skills .cursor/skills .agents/skills "$HOME/.claude/skills" "$HOME/.cursor/skills" "$HOME/.agents/skills"; do [ -d "$b/$1" ] && { echo "$b/$1"; return; }; done; }
-SKILL_DIR=$(find_skill_dir pr-prepare)
+SKILL_DIR=; for b in .claude/skills .cursor/skills .agents/skills "$HOME/.claude/skills" "$HOME/.cursor/skills" "$HOME/.agents/skills"; do [ -d "$b/pr-prepare" ] && { SKILL_DIR="$b/pr-prepare"; break; }; done; true
 cp "$SKILL_DIR/rounds.example.yml" "$SKILL_DIR/rounds.yml"
 ```
 
@@ -121,9 +120,9 @@ list_stages() {
 
 ### Step 0 — load rounds config
 
-Locate and read `rounds.yml` from the skill installation directory (`find_skill_dir` is defined in First-time setup):
+Locate and read `rounds.yml` from the skill installation directory (the same lookup loop as in First-time setup):
 ```bash
-SKILL_DIR=$(find_skill_dir pr-prepare)
+SKILL_DIR=; for b in .claude/skills .cursor/skills .agents/skills "$HOME/.claude/skills" "$HOME/.cursor/skills" "$HOME/.agents/skills"; do [ -d "$b/pr-prepare" ] && { SKILL_DIR="$b/pr-prepare"; break; }; done; true
 ROUNDS_YML="$SKILL_DIR/rounds.yml"
 cat "$ROUNDS_YML" 2>/dev/null
 ```
@@ -150,7 +149,9 @@ Load:
 After loading config, initialize service access:
 ```bash
 BASE_URL="$artifacts_base_url"
-key_file="${artifacts_api_key_source/#\~/$HOME}"
+V=$artifacts_api_key_source
+case "$V" in "~") V=$HOME;; "~/"*) V="$HOME/${V#??}";; esac
+key_file=$V
 API_KEY=$(grep '^API_KEY=' "$key_file" | cut -d= -f2-)
 REPO=$(gh repo view --json name -q '.name')   # slug only (no owner): the service keys on repo name
 ```
@@ -387,14 +388,13 @@ Fixed: {brief list of what changed}
 
 ## Cost refresh (end of run)
 
-Cost tracking is built into pr-lifecycle, not optional there, and this skill keeps it current. As the last action of every run, **always, including when pr-lifecycle invoked you** (there is no skip), look for pr-lifecycle with the same `find_skill_dir` helper (defined in First-time setup). Never hardcode a `~/.claude/skills` path (it breaks Cursor and `.agents` installs). Your first command for this refresh must be exactly this (do not `ls`, `cd` or `cat` a literal skills path, even if you know where pr-lifecycle is installed):
+Cost tracking is built into pr-lifecycle, not optional there, and this skill keeps it current. As the last action of every run, **always, including when pr-lifecycle invoked you** (there is no skip), look for pr-lifecycle with the same lookup loop as in First-time setup, using `PL_DIR` and `pr-lifecycle`. An empty `PL_DIR` means pr-lifecycle is not installed. Never hardcode a `~/.claude/skills` path (it breaks Cursor and `.agents` installs). Your first command for this refresh must be exactly this (do not `ls`, `cd` or `cat` a literal skills path, even if you know where pr-lifecycle is installed):
 
 ```bash
-find_skill_dir() { for b in .claude/skills .cursor/skills .agents/skills "$HOME/.claude/skills" "$HOME/.cursor/skills" "$HOME/.agents/skills"; do [ -d "$b/$1" ] && { echo "$b/$1"; return; }; done; }
-PL_DIR=$(find_skill_dir pr-lifecycle)   # empty = not installed
+PL_DIR=; for b in .claude/skills .cursor/skills .agents/skills "$HOME/.claude/skills" "$HOME/.cursor/skills" "$HOME/.agents/skills"; do [ -d "$b/pr-lifecycle" ] && { PL_DIR="$b/pr-lifecycle"; break; }; done; true
 ```
 
-- **Found:** run the one command (literal values, no shell function needed; add `--ticket "{TICKET}"` if the Jira key is known): `python3 "$PL_DIR/refresh-cost.py" --refresh --repo {repo} --pr {pr}`. It regenerates `09-cost` and the README `Total:` line and cells, records `unknown` with a reason when it can't compute cost (e.g. no usage source found), never fails, and prints a final `Cost: ...` line. The refresh is idempotent: it recomputes totals from the full transcript/usage source and POSTs `09-cost` as an overwrite, so running it here and again from pr-lifecycle's own refresh never double counts.
+- **Found:** run the one command (literal values; add `--ticket "{TICKET}"` if the Jira key is known): `python3 "$PL_DIR/refresh-cost.py" --refresh --repo {repo} --pr {pr}`. It regenerates `09-cost` and the README `Total:` line and cells, records `unknown` with a reason when it can't compute cost (e.g. no usage source found), never fails, and prints a final `Cost: ...` line. The refresh is idempotent: it recomputes totals from the full transcript/usage source and POSTs `09-cost` as an overwrite, so running it here and again from pr-lifecycle's own refresh never double counts.
 - **Not found, or the refresh fails:** never block or fail the run. Say so in the final output as `Cost: unknown (pr-lifecycle not installed)` or `Cost: unknown (refresh failed: {short error})`.
 
 Always end the final output with one `Cost:` line: the README `Total:` figure after the refresh, or the `unknown (...)` form above. Never omit it, and make it the very last line: write nothing after it.

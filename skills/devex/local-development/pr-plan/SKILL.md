@@ -4,7 +4,7 @@ description: Drafts or revises a reviewable implementation plan (the `03-dev-pla
 allowed-tools: Bash(git:*), Bash(python3:*), Bash(find:*), Bash(mktemp:*), Bash(ls:*), Bash(grep:*), Bash(cp:*)
 metadata:
   owner: jeffrudnick-wk
-  version: "1.1.1"
+  version: "1.1.2"
 ---
 
 # Skill: pr-plan
@@ -25,11 +25,10 @@ An unknown argument, or a `revise` file that is missing or unreadable: stop and 
 ## Setup
 
 ```bash
-find_skill_dir() { for b in .claude/skills .cursor/skills .agents/skills "$HOME/.claude/skills" "$HOME/.cursor/skills" "$HOME/.agents/skills"; do [ -d "$b/$1" ] && { echo "$b/$1"; return; }; done; }
-SKILL_DIR=$(find_skill_dir pr-plan)
+SKILL_DIR=; for b in .claude/skills .cursor/skills .agents/skills "$HOME/.claude/skills" "$HOME/.cursor/skills" "$HOME/.agents/skills"; do [ -d "$b/pr-plan" ] && { SKILL_DIR="$b/pr-plan"; break; }; done; true
 ```
 
-If empty, stop: the skill isn't installed in a known location. Shell state may not carry between Bash calls; re-run these two lines in any call that uses `$SKILL_DIR`. Run everything from the target repo's working directory.
+If empty, stop: the skill isn't installed in a known location. Shell state may not carry between Bash calls; re-run this loop in any call that uses `$SKILL_DIR`. Run everything from the target repo's working directory.
 
 In the commands below, `$OUT` is the output directory and `$BASE` the `base=` value (empty when none was given; an empty `--base` means the `origin/HEAD` target). Set both in the same call, since shell state may not carry over.
 

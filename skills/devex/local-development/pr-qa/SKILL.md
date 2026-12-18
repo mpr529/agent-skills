@@ -4,7 +4,7 @@ description: Runs deployed QA for a PR and uploads the plan and results to the a
 allowed-tools: Bash(git:*), Bash(gh:*), Bash(curl:*), Bash(jq:*), Bash(python3:*), Bash(find:*), Bash(mktemp:*), Bash(ls:*), Bash(grep:*), Bash(cut:*), Bash(date:*), Bash(sleep:*)
 metadata:
   owner: jeffrudnick-wk
-  version: "1.5.0"
+  version: "1.5.1"
 ---
 
 # Skill: pr-qa
@@ -62,8 +62,7 @@ Script contract (the script is the repo's own code; this skill only runs it):
 
 1. Resolve the skill dir (project dirs first, then user dirs; `-d` follows symlinks):
    ```bash
-   find_skill_dir() { for b in .claude/skills .cursor/skills .agents/skills "$HOME/.claude/skills" "$HOME/.cursor/skills" "$HOME/.agents/skills"; do [ -d "$b/$1" ] && { echo "$b/$1"; return; }; done; }
-   SKILL_DIR=$(find_skill_dir pr-qa)
+   SKILL_DIR=; for b in .claude/skills .cursor/skills .agents/skills "$HOME/.claude/skills" "$HOME/.cursor/skills" "$HOME/.agents/skills"; do [ -d "$b/pr-qa" ] && { SKILL_DIR="$b/pr-qa"; break; }; done; true
    ```
    If empty, stop and tell the user the skill isn't installed in a known location. Load the **user config** `$SKILL_DIR/pr-qa.yml` (copied from `pr-qa.example.yml`): artifacts service, `secrets_env_file`, `check_env_vars`, `bender_mcp_url`, Slack, and optional personal defaults. `secrets_env_file` and `artifacts_api_key_source` must be different files; if they are the same path, stop and tell the user to split them (the artifacts API key must never be exposed to checks). If missing, stop and tell the user to create it from the example.
 2. PR: `gh pr view <N> --json number,headRefOid,baseRefName,url,title,isDraft`. Record `HEAD_SHA` (full 40 chars) and `BASE_REF`.
@@ -208,14 +207,13 @@ A one-line pointer to the artifact is not a checklist. Then propose which passin
 
 ### Cost refresh (end of run)
 
-Cost tracking is built into pr-lifecycle, not optional there, and this skill keeps it current. As the last action of every run, **always, including when pr-lifecycle invoked you** (there is no skip), look for pr-lifecycle with the same `find_skill_dir` helper (defined in Setup). Never hardcode a `~/.claude/skills` path (it breaks Cursor and `.agents` installs). Your first command for this refresh must be exactly this (do not `ls`, `cd` or `cat` a literal skills path, even if you know where pr-lifecycle is installed):
+Cost tracking is built into pr-lifecycle, not optional there, and this skill keeps it current. As the last action of every run, **always, including when pr-lifecycle invoked you** (there is no skip), look for pr-lifecycle with the same lookup loop as in Setup, using `PL_DIR` and `pr-lifecycle`. An empty `PL_DIR` means pr-lifecycle is not installed. Never hardcode a `~/.claude/skills` path (it breaks Cursor and `.agents` installs). Your first command for this refresh must be exactly this (do not `ls`, `cd` or `cat` a literal skills path, even if you know where pr-lifecycle is installed):
 
 ```bash
-find_skill_dir() { for b in .claude/skills .cursor/skills .agents/skills "$HOME/.claude/skills" "$HOME/.cursor/skills" "$HOME/.agents/skills"; do [ -d "$b/$1" ] && { echo "$b/$1"; return; }; done; }
-PL_DIR=$(find_skill_dir pr-lifecycle)   # empty = not installed
+PL_DIR=; for b in .claude/skills .cursor/skills .agents/skills "$HOME/.claude/skills" "$HOME/.cursor/skills" "$HOME/.agents/skills"; do [ -d "$b/pr-lifecycle" ] && { PL_DIR="$b/pr-lifecycle"; break; }; done; true
 ```
 
-- **Found:** run the one command (literal values, no shell function needed; add `--ticket "{TICKET}"` if the Jira key is known): `python3 "$PL_DIR/refresh-cost.py" --refresh --repo {repo} --pr {pr}`. It regenerates `09-cost` and the README `Total:` line and cells, records `unknown` with a reason when it can't compute cost (e.g. no usage source found), never fails, and prints a final `Cost: ...` line. The refresh is idempotent: it recomputes totals from the full transcript/usage source and POSTs `09-cost` as an overwrite, so running it here and again from pr-lifecycle's own refresh never double counts.
+- **Found:** run the one command (literal values; add `--ticket "{TICKET}"` if the Jira key is known): `python3 "$PL_DIR/refresh-cost.py" --refresh --repo {repo} --pr {pr}`. It regenerates `09-cost` and the README `Total:` line and cells, records `unknown` with a reason when it can't compute cost (e.g. no usage source found), never fails, and prints a final `Cost: ...` line. The refresh is idempotent: it recomputes totals from the full transcript/usage source and POSTs `09-cost` as an overwrite, so running it here and again from pr-lifecycle's own refresh never double counts.
 - **Not found, or the refresh fails:** never block or fail the run. Say so in the final output as `Cost: unknown (pr-lifecycle not installed)` or `Cost: unknown (refresh failed: {short error})`.
 
 Always end the final output with one `Cost:` line: the README `Total:` figure after the refresh, or the `unknown (...)` form above. Never omit it, and make it the very last line: write nothing after it.

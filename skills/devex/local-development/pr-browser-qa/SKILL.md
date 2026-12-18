@@ -3,7 +3,7 @@ name: pr-browser-qa
 description: Browser QA of a front-end GitHub pull request. Plans every branch the PR adds, reads the backend handlers through a Sourcegraph MCP when present so mocks cover every status and payload they return, runs the app from a worktree, and hands testing to a tester subagent that drives the UI through Playwright, mocks states a test user can't reach, screenshots each scenario (or records one annotated video) and writes a QA comment. Runs locally, where the user signs in to a debuggable Chrome and pastes the comment, or in a cloud agent (Cursor Cloud Agent, Claude Code on the web), where it signs in with test-account secrets and posts the comment itself. On the user's own PR a fixer subagent fixes defects and QA re-runs; on someone else's it drafts a review. Use for "QA this PR", "test this PR in the browser", "self-QA my PR", "capture QA screenshots", "record a QA video", "write a QA comment", or checking a PR's UI states, error handling or copy end to end. Not for backend-only, library or CI-only PRs.
 metadata:
   owner: forrestmusgrove-wk
-  version: "1.2.0"
+  version: "1.2.1"
 ---
 
 # Skill: pr-browser-qa
@@ -23,8 +23,8 @@ Test a pull request's behaviour in the real running app, cover every branch it a
 Find this skill's directory once and reuse it. Shell state may not carry between calls, so re-run these lines in any call that uses `$SKILL_DIR`:
 
 ```bash
-find_skill_dir() { for b in .claude/skills .cursor/skills .agents/skills "$HOME/.claude/skills" "$HOME/.cursor/skills" "$HOME/.agents/skills"; do [ -d "$b/$1" ] && { echo "$b/$1"; return; }; done; }
-SKILL_DIR="${CLAUDE_SKILL_DIR:-$(find_skill_dir pr-browser-qa)}"
+SKILL_DIR=; for b in .claude/skills .cursor/skills .agents/skills "$HOME/.claude/skills" "$HOME/.cursor/skills" "$HOME/.agents/skills"; do [ -d "$b/pr-browser-qa" ] && { SKILL_DIR="$b/pr-browser-qa"; break; }; done; true
+[ -z "$CLAUDE_SKILL_DIR" ] || SKILL_DIR=$CLAUDE_SKILL_DIR
 ```
 
 - `references/planning.md`: how to find every scenario, and the `qa-plan.md` format.
