@@ -250,6 +250,7 @@ jobs:
           MARY_REPLY_FILE: ${{ runner.temp }}/mary-reply.txt
           MARY_MESSAGE_FILE: ${{ runner.temp }}/mary-message.json
           MARY_SESSION_FILE: ${{ runner.temp }}/mary-session
+          MARY_DELIVERY_FILE: ${{ runner.temp }}/mary-delivery
           MARY_STATUS_FILE: ${{ runner.temp }}/mary-status
           MARY_PR: ${{ needs.verify.outputs.pr_number }}
           MARY_BASE_SHA: ${{ needs.verify.outputs.base_sha }}
@@ -265,6 +266,8 @@ jobs:
           MARY_NONCE_FILE: ${{ runner.temp }}/mary-nonce
           MARY_REPLY_FILE: ${{ runner.temp }}/mary-reply.txt
           MARY_STATUS_FILE: ${{ runner.temp }}/mary-status
+          MARY_SESSION_FILE: ${{ runner.temp }}/mary-session
+          MARY_DELIVERY_FILE: ${{ runner.temp }}/mary-delivery
           MARY_VERDICT_OUT: ${{ runner.temp }}/verdict.json
           MARY_PR: ${{ needs.verify.outputs.pr_number }}
           MARY_BASE_SHA: ${{ needs.verify.outputs.base_sha }}
@@ -287,6 +290,7 @@ jobs:
           MARY_NONCE_FILE: ${{ runner.temp }}/mary-nonce
           MARY_MESSAGE_FILE: ${{ runner.temp }}/mary-message.json
           MARY_SESSION_FILE: ${{ runner.temp }}/mary-session
+          MARY_DELIVERY_FILE: ${{ runner.temp }}/mary-delivery
         run: node .github/mary-pre-check/delete-sensitive.mjs
 
       - name: Cancel Mary session if this job was cancelled

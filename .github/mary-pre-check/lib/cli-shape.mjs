@@ -20,6 +20,7 @@ export function readCliErrorCode(stdout) {
 }
 
 export const DELIVERY_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+export const SESSION_ID_RE = /^ses_[A-Za-z0-9_-]{1,128}$/;
 const DELIVERY_MESSAGE_RE = /^Delivery (\S+) (?:was \w+; it reached no session|has no session yet)\.$/;
 
 // The CLI names the delivery in error.details.deliveryId on a pending wait,
@@ -64,10 +65,15 @@ export function readCreateResult(stdout, exitCode) {
   if (parsed.sessionMode !== "event" && parsed.sessionMode !== "continuation") {
     return { ok: false, reason: "unrecognised_cli_shape" };
   }
+  const deliveryId = DELIVERY_ID_RE.test(parsed.deliveryId) ? parsed.deliveryId : "";
   if (typeof parsed.sessionId !== "string" || parsed.sessionId === "") {
-    return { ok: false, reason: "no_final_message" };
+    return deliveryId === ""
+      ? { ok: false, reason: "no_final_message" }
+      : { ok: false, reason: "no_final_message", deliveryId };
   }
-  return { ok: true, sessionId: parsed.sessionId, message: null };
+  const result = { ok: true, sessionId: parsed.sessionId, message: null };
+  if (deliveryId !== "") result.deliveryId = deliveryId;
+  return result;
 }
 
 export function readEventsResult(stdout, exitCode) {

@@ -84,9 +84,9 @@ describe("nonce", () => {
   it("is absent from stdout and argv before the verdict", async () => {
     const dir = tempDir();
     const nonce = generateNonce();
-    const logs = [];
+    const printed = [];
     const seen = [];
-    const result = await askMary({
+    const result = await withStdout(printed, () => askMary({
       apiKey: "test-key",
       nonce,
       nonceFile: path.join(dir, "nonce"),
@@ -116,15 +116,77 @@ describe("nonce", () => {
           events: [{ type: "turn.completed", data: { result: "reply without the secret field name" } }],
         }));
       },
-    });
+    }));
     assert.equal(result.ok, true);
     const argv = JSON.stringify(seen);
+    const logged = printed.join("");
     assert.equal(argv.includes(nonce), false);
-    assert.equal(logs.join("").includes(nonce), false);
+    assert.equal(logged.includes(nonce), false);
+    assert.equal(seen.find((args) => args[2] === "get")[3], "ses_1");
+    assert.equal(logged.includes("ses_1"), false);
     assert.equal(fs.readFileSync(path.join(dir, "reply.txt"), "utf8").includes(nonce), false);
     assert.equal(fs.existsSync(path.join(dir, "message.json")), false);
   });
+
+  it("keeps a skipped session id on session get and out of stdout", async () => {
+    const dir = tempDir();
+    const nonce = generateNonce();
+    const sessionId = "bc-cloud-agent";
+    const printed = [];
+    const seen = [];
+    const sessionFile = path.join(dir, "session");
+    const result = await withStdout(printed, () => askMary({
+      apiKey: "test-key",
+      nonce,
+      nonceFile: path.join(dir, "nonce"),
+      messageFile: path.join(dir, "message.json"),
+      replyFile: path.join(dir, "reply.txt"),
+      sessionFile,
+      pr: null,
+      baseSha: "a".repeat(40),
+      headSha: "b".repeat(40),
+      entry: path.join(dir, "entry.js"),
+      turnTimeoutMs: 0,
+      clock: { now: () => 0 },
+      sleep: async () => {},
+      spawnImpl(_exe, args) {
+        seen.push(args);
+        if (args[2] === "create") {
+          return fakeChild(JSON.stringify({
+            deliveryId: "del_1",
+            workflowId: "wf_1",
+            sessionMode: "event",
+            sessionId,
+          }));
+        }
+        return fakeChild(JSON.stringify({
+          sessionId,
+          events: [{ type: "turn.completed", data: { result: "fixture reply" } }],
+        }));
+      },
+    }));
+    assert.equal(result.ok, true);
+    assert.equal(seen.find((args) => args[2] === "get")[3], sessionId);
+    assert.equal(fs.existsSync(sessionFile), false);
+    const logged = printed.join("");
+    assert.equal(logged.includes(sessionId), false);
+    assert.equal(logged.includes(nonce), false);
+    assert.equal(JSON.stringify(seen).includes(nonce), false);
+  });
 });
+
+async function withStdout(printed, fn) {
+  const original = process.stdout.write;
+  process.stdout.write = (chunk) => {
+    printed.push(Buffer.isBuffer(chunk) ? chunk.toString("utf8") : String(chunk));
+    return true;
+  };
+  try {
+    return await fn();
+  } finally {
+    process.stdout.write = original;
+  }
+}
 
 function fakeChild(stdout) {
   return {

@@ -3,6 +3,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 
+import { SLUG, TEAM } from "../lib/config.mjs";
+import { DEFERRED_GATE_SUMMARY, planReview, summaryText } from "../lib/report-plan.mjs";
 import { buildReport } from "../report.mjs";
 import { HEAD, tempDir } from "./helpers.mjs";
 
@@ -258,5 +260,116 @@ describe("summary output", () => {
     const result = await review({ eventName: "push", verdict: verdict("moderate", { pr: null }) });
     assert.equal(result.exitCode, 1);
     assert.equal(result.stdout.includes("::error::"), false);
+  });
+});
+
+function lookupCommand(sessionId) {
+  return `agent-sdk session get ${sessionId} --prod --slug ${SLUG} --team ${TEAM} --view events`;
+}
+
+describe("session lookup in the check summary", () => {
+  it("a green summary includes the lookup command after Mary's report", async () => {
+    const sessionId = "ses_green_review";
+    const result = await review({ verdict: verdict("low", { session_id: sessionId, delivery_id: "del_not_on_success" }) });
+    const reportAt = result.summary.indexOf(`Mary's report: ${WORKER_URL}`);
+    const sessionAt = result.summary.indexOf(`Mary session: ${sessionId}`);
+    const lookupAt = result.summary.indexOf(`Mary session lookup: ${lookupCommand(sessionId)}`);
+    const findingAt = result.summary.indexOf("low: A low finding");
+    assert.ok(reportAt >= 0 && sessionAt > reportAt && lookupAt > sessionAt && findingAt > lookupAt);
+    assert.equal(result.summary.includes("Delivery:"), false);
+    assert.equal(result.summary.includes("del_not_on_success"), false);
+  });
+
+  it("a red severity summary includes the lookup command after Mary's report", async () => {
+    const sessionId = "ses_red_review";
+    const result = await review({ verdict: verdict("high", { session_id: sessionId }) });
+    const reportAt = result.summary.indexOf(`Mary's report: ${WORKER_URL}`);
+    const lookupAt = result.summary.indexOf(`Mary session lookup: ${lookupCommand(sessionId)}`);
+    const findingAt = result.summary.indexOf("high: A high finding");
+    assert.equal(result.green, false);
+    assert.ok(reportAt >= 0 && lookupAt > reportAt && findingAt > lookupAt);
+    assert.match(result.summary, new RegExp(`Mary session: ${sessionId}`));
+  });
+
+  it("a timeout verdict includes the delivery line and the session line", async () => {
+    const result = await review({
+      verdict: {
+        outcome: "fail",
+        reason: "timeout",
+        head_sha: HEAD,
+        gate_files_changed: false,
+        withheld: true,
+        delivery_id: "del_timeout",
+        session_id: "ses_timeout",
+      },
+    });
+    assert.equal(result.reason, "timeout");
+    const reportAt = result.summary.indexOf(`Mary's report: ${WORKER_URL}`);
+    const sessionAt = result.summary.indexOf("Mary session: ses_timeout");
+    const lookupAt = result.summary.indexOf(`Mary session lookup: ${lookupCommand("ses_timeout")}`);
+    const deliveryAt = result.summary.indexOf("Delivery: del_timeout");
+    assert.ok(reportAt >= 0 && sessionAt > reportAt && lookupAt > sessionAt && deliveryAt > lookupAt);
+  });
+
+  it("a timeout verdict omits a missing session id", async () => {
+    const result = await review({
+      verdict: {
+        outcome: "fail",
+        reason: "timeout",
+        head_sha: HEAD,
+        gate_files_changed: false,
+        withheld: true,
+        delivery_id: "del_only",
+      },
+    });
+    assert.equal(result.summary.includes("Mary session:"), false);
+    assert.ok(result.summary.indexOf(`Mary's report: ${WORKER_URL}`) < result.summary.indexOf("Delivery: del_only"));
+  });
+
+  it("missing or rejected ids add no session line", async () => {
+    const missing = await review({ verdict: verdict("low") });
+    assert.equal(missing.summary.includes("Mary session:"), false);
+    const rejected = await review({
+      verdict: verdict("low", { session_id: "ses_bad::set-output", delivery_id: "del_bad::set-output" }),
+    });
+    assert.equal(rejected.summary.includes("Mary session:"), false);
+    assert.equal(rejected.summary.includes("Delivery:"), false);
+    assert.equal(rejected.summary.includes("ses_bad"), false);
+    assert.equal(rejected.summary.includes("::"), false);
+    const newline = await review({
+      verdict: {
+        outcome: "fail",
+        reason: "no_final_message",
+        head_sha: HEAD,
+        withheld: true,
+        session_id: "ses_ok\nbreak",
+        delivery_id: "del_ok\nbreak",
+      },
+    });
+    assert.equal(newline.summary.includes("Mary session:"), false);
+    assert.equal(newline.summary.includes("Delivery:"), false);
+    assert.equal(newline.summary.includes("break"), false);
+  });
+
+  it("a discarded verdict omits the lookup lines", async () => {
+    const result = await review({
+      worker: { ...OK_WORKER, reason: "worker_mismatch" },
+      verdict: verdict("none", { session_id: "ses_discarded", delivery_id: "del_discarded", reason: "timeout", outcome: "fail" }),
+    });
+    assert.equal(result.reason, "worker_mismatch");
+    assert.equal(result.summary.includes("ses_discarded"), false);
+    assert.equal(result.summary.includes("Mary session:"), false);
+    assert.equal(result.summary.includes("Delivery:"), false);
+  });
+
+  it("the deferred summary stays exact", () => {
+    const plan = planReview({ mode: "enforce", reason: "gate_files" });
+    assert.equal(summaryText({
+      plan,
+      sessionId: "ses_deferred",
+      deliveryId: "del_deferred",
+      lookupReason: "timeout",
+    }), DEFERRED_GATE_SUMMARY);
+    assert.equal(DEFERRED_GATE_SUMMARY, DEFERRED);
   });
 });

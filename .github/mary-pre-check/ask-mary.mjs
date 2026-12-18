@@ -5,7 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { DELIVERY_TIMEOUT_MS, REPO, SLUG, TEAM, TURN_POLL_MS, TURN_TIMEOUT_MS } from "./lib/config.mjs";
-import { DELIVERY_ID_RE, readCliErrorCode, readCliErrorDetail, readCreateResult, readEventsResult } from "./lib/cli-shape.mjs";
+import { DELIVERY_ID_RE, SESSION_ID_RE, readCliErrorCode, readCliErrorDetail, readCreateResult, readEventsResult } from "./lib/cli-shape.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const usedNonces = new Set();
@@ -185,19 +185,42 @@ function sanitizeText(value, secrets) {
 // A delivery id is printed whole so it can be looked up on the agent platform,
 // so the long-token rules that would redact it are not applied. It is dropped
 // unless it is a plain id that holds no fragment of a key.
-function safeDeliveryId(value, secrets) {
-  if (typeof value !== "string" || !DELIVERY_ID_RE.test(value)) return "";
-  for (const secret of secrets) {
-    if (secretFragments(secret).some((fragment) => value.includes(fragment))) return "";
-  }
-  return value;
-}
-
-export function sanitizeCliDetail({ call, exitCode, errorCode = "", deliveryId = "", message = "", stderr = "", apiKey = "" }) {
+function apiKeySecrets(apiKey) {
   const secrets = [];
   if (typeof apiKey === "string" && apiKey.length > 0) secrets.push(apiKey);
   const envKey = process.env.CURSOR_API_KEY;
   if (typeof envKey === "string" && envKey.length > 0 && envKey !== apiKey) secrets.push(envKey);
+  return secrets;
+}
+
+function holdsSecretFragment(value, secrets) {
+  for (const secret of secrets) {
+    if (secretFragments(secret).some((fragment) => value.includes(fragment))) return true;
+  }
+  return false;
+}
+
+function safeDeliveryId(value, secrets) {
+  if (typeof value !== "string" || !DELIVERY_ID_RE.test(value)) return "";
+  if (holdsSecretFragment(value, secrets)) return "";
+  return value;
+}
+
+// Same fragment rule as a delivery id. Validate prints this file after the
+// nonce check; session get still uses the in-memory id when the file is skipped.
+function safeSessionId(value, secrets) {
+  if (typeof value !== "string" || !SESSION_ID_RE.test(value)) return "";
+  if (holdsSecretFragment(value, secrets)) return "";
+  return value;
+}
+
+function writePrivateLine(file, value) {
+  if (!file || value === "") return;
+  fs.writeFileSync(file, `${value}\n`, { mode: 0o600 });
+}
+
+export function sanitizeCliDetail({ call, exitCode, errorCode = "", deliveryId = "", message = "", stderr = "", apiKey = "" }) {
+  const secrets = apiKeySecrets(apiKey);
 
   const label = call === "session get poll" ? "session get poll" : "session create";
   const codeText = sanitizeText(errorCode, secrets);
@@ -326,7 +349,10 @@ export async function askMary(options) {
   const created = await runProcess(spawnImpl, createArgs(entry, messageFile), env);
   fs.rmSync(messageFile, { force: true });
   const create = readCreateResult(created.stdout, created.exitCode);
+  const secrets = apiKeySecrets(key);
+  const cliError = readCliErrorDetail(created.stdout);
   if (!create.ok) {
+    writePrivateLine(options.deliveryFile, safeDeliveryId(create.deliveryId || cliError.deliveryId, secrets));
     return {
       ok: false,
       reason: create.reason,
@@ -334,13 +360,15 @@ export async function askMary(options) {
         call: "session create",
         exitCode: created.exitCode,
         errorCode: readCliErrorCode(created.stdout) || created.errorCode,
-        ...readCliErrorDetail(created.stdout),
+        message: cliError.message,
+        deliveryId: cliError.deliveryId,
         stderr: created.stderr,
         apiKey: key,
       }),
     };
   }
-  if (options.sessionFile) fs.writeFileSync(options.sessionFile, `${create.sessionId}\n`, { mode: 0o600 });
+  writePrivateLine(options.deliveryFile, safeDeliveryId(create.deliveryId, secrets));
+  writePrivateLine(options.sessionFile, safeSessionId(create.sessionId, secrets));
   const clock = options.clock ?? { now: () => Date.now() };
   const deadline = clock.now() + (options.turnTimeoutMs ?? TURN_TIMEOUT_MS);
   const sleep = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
@@ -377,6 +405,7 @@ async function main() {
     messageFile: process.env.MARY_MESSAGE_FILE,
     replyFile: process.env.MARY_REPLY_FILE,
     sessionFile: process.env.MARY_SESSION_FILE,
+    deliveryFile: process.env.MARY_DELIVERY_FILE,
     pr: process.env.MARY_PR === "none" || process.env.MARY_PR === "" ? null : Number(process.env.MARY_PR),
     baseSha: process.env.MARY_BASE_SHA,
     headSha: process.env.MARY_HEAD_SHA,

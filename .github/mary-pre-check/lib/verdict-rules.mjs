@@ -198,8 +198,8 @@ function rank(severity) {
   return SEVERITIES.indexOf(severity);
 }
 
-function fail(reason) {
-  return { ok: false, reason, verdict: null, withhold: reason === "secret_pattern" };
+function fail(reason, nonceMatched = false) {
+  return { ok: false, reason, verdict: null, withhold: reason === "secret_pattern", nonceMatched };
 }
 
 export function evaluateReply(reply, expected) {
@@ -247,52 +247,53 @@ export function evaluateReply(reply, expected) {
   }
   if (obj.schema !== "mary-gate/v1") return fail("unknown_schema");
   if (obj.nonce !== expected.nonce) return fail("nonce_mismatch");
-  if (obj.repo !== expected.repo) return fail("repo_mismatch");
-  if (obj.pr !== expected.pr) return fail("pr_mismatch");
-  if (typeof obj.base_sha !== "string" || !SHA_RE.test(obj.base_sha)) return fail("sha_format");
-  if (obj.base_sha !== expected.baseSha) return fail("base_sha_mismatch");
-  if (typeof obj.head_sha !== "string" || !SHA_RE.test(obj.head_sha)) return fail("sha_format");
-  if (obj.head_sha !== expected.headSha) return fail("head_sha_mismatch");
+  const reject = (reason) => fail(reason, true);
+  if (obj.repo !== expected.repo) return reject("repo_mismatch");
+  if (obj.pr !== expected.pr) return reject("pr_mismatch");
+  if (typeof obj.base_sha !== "string" || !SHA_RE.test(obj.base_sha)) return reject("sha_format");
+  if (obj.base_sha !== expected.baseSha) return reject("base_sha_mismatch");
+  if (typeof obj.head_sha !== "string" || !SHA_RE.test(obj.head_sha)) return reject("sha_format");
+  if (obj.head_sha !== expected.headSha) return reject("head_sha_mismatch");
 
   const statusOk = obj.status === "complete" || obj.status === "blocked" || obj.status === "partial";
-  if (!statusOk) return fail("invalid_status");
+  if (!statusOk) return reject("invalid_status");
   if (obj.status === "complete") {
-    if (obj.status_reason !== null) return fail("status_reason_not_null");
+    if (obj.status_reason !== null) return reject("status_reason_not_null");
   } else if (typeof obj.status_reason !== "string") {
-    return fail("invalid_status");
+    return reject("invalid_status");
   } else if (/[\r\n]/.test(obj.status_reason)) {
-    return fail("status_reason_multiline");
+    return reject("status_reason_multiline");
   } else if (obj.status_reason.length > 200) {
-    return fail("status_reason_too_long");
+    return reject("status_reason_too_long");
   } else if (obj.status_reason.trim() === "") {
-    return fail("invalid_status");
+    return reject("invalid_status");
   }
 
   if (typeof obj.max_severity !== "string" || !SEVERITIES.includes(obj.max_severity)) {
-    return fail("invalid_severity");
+    return reject("invalid_severity");
   }
-  if (obj.max_severity !== markerValue) return fail("marker_mismatch");
-  if (!Array.isArray(obj.findings)) return fail("invalid_status");
-  if (obj.findings.length > 20) return fail("too_many_findings");
+  if (obj.max_severity !== markerValue) return reject("marker_mismatch");
+  if (!Array.isArray(obj.findings)) return reject("invalid_status");
+  if (obj.findings.length > 20) return reject("too_many_findings");
 
   let highest = "none";
   for (const finding of obj.findings) {
-    if (typeof finding !== "object" || finding === null || Array.isArray(finding)) return fail("json_not_object");
+    if (typeof finding !== "object" || finding === null || Array.isArray(finding)) return reject("json_not_object");
     for (const key of Object.keys(finding)) {
-      if (!FINDING_KEYS.includes(key)) return fail("extra_finding_key");
+      if (!FINDING_KEYS.includes(key)) return reject("extra_finding_key");
     }
-    if (typeof finding.id !== "string" || finding.id.trim() === "") return fail("empty_id");
-    if (!FINDING_SEVERITIES.includes(finding.severity)) return fail("invalid_severity");
-    if (typeof finding.title !== "string" || finding.title.trim() === "") return fail("title_too_long");
-    if (/[\r\n]/.test(finding.title)) return fail("title_multiline");
-    if (finding.title.length > 120) return fail("title_too_long");
+    if (typeof finding.id !== "string" || finding.id.trim() === "") return reject("empty_id");
+    if (!FINDING_SEVERITIES.includes(finding.severity)) return reject("invalid_severity");
+    if (typeof finding.title !== "string" || finding.title.trim() === "") return reject("title_too_long");
+    if (/[\r\n]/.test(finding.title)) return reject("title_multiline");
+    if (finding.title.length > 120) return reject("title_too_long");
     if (rank(finding.severity) > rank(highest)) highest = finding.severity;
   }
-  if (obj.max_severity !== highest) return fail("findings_mismatch");
-  if (findSecret(gate.block.content)) return fail("secret_pattern");
-  if (obj.status === "blocked") return fail("status_blocked");
-  if (obj.status === "partial") return fail("status_partial");
-  if (proseIsStricter(text, obj.max_severity)) return fail("prose_stricter_than_json");
+  if (obj.max_severity !== highest) return reject("findings_mismatch");
+  if (findSecret(gate.block.content)) return reject("secret_pattern");
+  if (obj.status === "blocked") return reject("status_blocked");
+  if (obj.status === "partial") return reject("status_partial");
+  if (proseIsStricter(text, obj.max_severity)) return reject("prose_stricter_than_json");
 
   const outcome = PASS_SEVERITIES.has(obj.max_severity) ? "pass" : "fail";
   const reason = outcome === "pass"
@@ -304,6 +305,7 @@ export function evaluateReply(reply, expected) {
     ok: outcome === "pass",
     reason,
     withhold: false,
+    nonceMatched: true,
     verdict: {
       schema: obj.schema,
       nonce: obj.nonce,

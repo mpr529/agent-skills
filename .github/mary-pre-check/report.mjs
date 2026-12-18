@@ -128,6 +128,9 @@ export async function buildReport(input, deps) {
     pushAlert,
     collectNotes: Array.isArray(input.collectNotes) ? input.collectNotes : [],
     verifyReason: plan.reason === "worker_rejected" && isRejectionReason(worker?.verifyReason) ? worker.verifyReason : "",
+    sessionId: verdict?.session_id ?? "",
+    deliveryId: verdict?.delivery_id ?? "",
+    lookupReason: typeof verdict?.reason === "string" ? verdict.reason : "",
   });
   if (deps.summaryFile) fs.appendFileSync(deps.summaryFile, `${summary}\n`);
   deps.writeStdout(`${logBlock(summary)}\n`);
