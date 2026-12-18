@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from functools import lru_cache
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -77,8 +78,19 @@ def loops(name):
     return found
 
 
+@lru_cache(maxsize=None)
 def all_loops():
     return [(name, no, var, names, line) for name in SKILLS for no, var, names, line in loops(name)]
+
+
+@lru_cache(maxsize=None)
+def tilde_lines():
+    found = {}
+    for name in TILDE_FILES:
+        for no, line in fenced_lines(skill_md(name)):
+            if TILDE.match(line):
+                found[name] = line.strip()
+    return found
 
 
 def run(script, cwd, home, env=None):
@@ -121,24 +133,10 @@ class Extraction(unittest.TestCase):
             self.assertNotIn("#", line, f"{name}:{no}")
             self.assertNotIn("$(find", line)
 
-    def test_loops_parse(self):
-        for name, no, var, _, line in all_loops():
-            r = subprocess.run([BASH, "-n", "-c", line], capture_output=True, text=True)
-            self.assertEqual(r.returncode, 0, f"{name}:{no}: {r.stderr}")
-
-    def test_tilde_lines_parse(self):
-        for line in self.tilde_lines().values():
-            r = subprocess.run([BASH, "-n", "-c", line], capture_output=True, text=True)
-            self.assertEqual(r.returncode, 0, r.stderr)
-
-    @staticmethod
-    def tilde_lines():
-        found = {}
-        for name in TILDE_FILES:
-            for no, line in fenced_lines(skill_md(name)):
-                if TILDE.match(line):
-                    found[name] = line.strip()
-        return found
+    def test_loops_and_tilde_lines_parse(self):
+        lines = [l for *_, l in all_loops()] + list(tilde_lines().values())
+        r = subprocess.run([BASH, "-n", "-c", "\n".join(lines)], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
 
 
 class LoopBehavior(unittest.TestCase):
@@ -173,11 +171,11 @@ class LoopBehavior(unittest.TestCase):
             for i, expected in enumerate(order):
                 r = run(f'{line}\nprintf %s "${var}"', self.cwd, self.home)
                 self.assertEqual(r.returncode, 0, f"{name}:{no}: {r.stderr}")
-                self.assertEqual(r.stdout, os.path.relpath(expected, self.cwd) if expected.is_relative_to(self.cwd) else str(expected), f"{name}:{no} #{i}")
+                want = os.path.relpath(expected, self.cwd) if expected.is_relative_to(self.cwd) else str(expected)
+                self.assertEqual(r.stdout, want, f"{name}:{no} #{i}")
                 shutil.rmtree(expected)
-            shutil.rmtree(self.tmp / "work" / ".git", True)
-            shutil.rmtree(self.tmp / "work" / ".claude", True)
-            shutil.rmtree(self.tmp / "work" / ".agents", True)
+            for leftover in (".git", ".claude", ".agents"):
+                shutil.rmtree(self.tmp / "work" / leftover, True)
 
     def test_symlinked_skill_dir_counts(self):
         _, _, var, (skill, _), line = next(l for l in all_loops() if l[0] == "pr-plan")
@@ -272,10 +270,10 @@ class LifecyclePrPlanChecks(unittest.TestCase):
 
 class Tilde(unittest.TestCase):
     def test_four_lines_found(self):
-        self.assertEqual(sorted(Extraction.tilde_lines()), sorted(TILDE_FILES))
+        self.assertEqual(sorted(tilde_lines()), sorted(TILDE_FILES))
 
     def test_expansion(self):
-        for name, line in Extraction.tilde_lines().items():
+        for name, line in tilde_lines().items():
             var = re.match(r'case "\$(\w+)"', line).group(1)
             for given, want in (("~/k.env", "/h/k.env"), ("~", "/h"), ("a/~/b", "a/~/b"), ("/abs/k.env", "/abs/k.env")):
                 r = run(f"{var}='{given}'\n{line}\nprintf %s \"${var}\"", "/", "/h")
