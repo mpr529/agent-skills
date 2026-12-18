@@ -4,12 +4,12 @@ description: Record an extra code review (another Claude session, a human, or pa
 allowed-tools: Bash(git:*), Bash(gh:*), Bash(curl:*), Bash(jq:*), Bash(grep:*), Bash(cut:*), Bash(head:*), Bash(python3:*), Bash(cat:~/.*), Read
 metadata:
   owner: jeffrudnick-wk
-  version: "1.1.1"
+  version: "1.1.2"
 ---
 
 # Skill: pr-add-review
 
-**Portability:** works in Claude Code, Cursor and other Agent-Skills tools. `allowed-tools` in the frontmatter is Claude Code syntax; other tools may ignore it. Skills are located with `find_skill_dir` (below), which checks project then user `.claude/`, `.cursor/` and `.agents/` skill dirs. Config lives in the `pr-lifecycle` skill dir (`pr-lifecycle.yml`); it may define optional `agent_models:` (role -> model name) for sub-agent roles. This skill itself uses no sub-agents. Usage/cost data is optional and Claude Code-specific; without it the artifact says `**Usage:** unknown`.
+**Portability:** works in Claude Code, Cursor and other Agent-Skills tools. `allowed-tools` in the frontmatter is Claude Code syntax; other tools may ignore it. Skills are located with a lookup loop (below), which checks project then user `.claude/`, `.cursor/` and `.agents/` skill dirs. Config lives in the `pr-lifecycle` skill dir (`pr-lifecycle.yml`); it may define optional `agent_models:` (role -> model name) for sub-agent roles. This skill itself uses no sub-agents. Usage/cost data is optional and Claude Code-specific; without it the artifact says `**Usage:** unknown`.
 
 Appends one review round to a PR's audit trail without running a review itself. For reviews that already happened elsewhere. To *run* more automated rounds use `/pr-prepare extra`.
 
@@ -21,14 +21,15 @@ Invoke via your tool's skill mechanism (`/pr-add-review` in Claude Code, `@pr-ad
 
 ## Procedure
 
-1. **Config and helpers.** Resolve skill dirs with the helper below, then read `artifacts_base_url` and `artifacts_api_key_source` from `$(find_skill_dir pr-lifecycle)/pr-lifecycle.yml` (needs pr-lifecycle installed; stop and tell the user if `find_skill_dir` prints nothing). `artifacts_api_key_source` is a path to a file containing a line `API_KEY=<key>`; a leading `~` means `$HOME`. If the file or line is missing, stop and tell the user. Define:
+1. **Config and helpers.** Resolve skill dirs with the loop below, then read `artifacts_base_url` and `artifacts_api_key_source` from `$LIFECYCLE_DIR/pr-lifecycle.yml` (needs pr-lifecycle installed; stop and tell the user if `LIFECYCLE_DIR` comes out empty). `artifacts_api_key_source` is a path to a file containing a line `API_KEY=<key>`; a leading `~` means `$HOME`. If the file or line is missing, stop and tell the user. Define:
 
    ```bash
-   find_skill_dir() { for b in .claude/skills .cursor/skills .agents/skills "$HOME/.claude/skills" "$HOME/.cursor/skills" "$HOME/.agents/skills"; do [ -d "$b/$1" ] && { echo "$b/$1"; return; }; done; }
-   LIFECYCLE_DIR=$(find_skill_dir pr-lifecycle)
+   LIFECYCLE_DIR=; for b in .claude/skills .cursor/skills .agents/skills "$HOME/.claude/skills" "$HOME/.cursor/skills" "$HOME/.agents/skills"; do [ -d "$b/pr-lifecycle" ] && { LIFECYCLE_DIR="$b/pr-lifecycle"; break; }; done; true
    SKILL_DIR="$LIFECYCLE_DIR"   # pr-lifecycle's "Daily rate card" snippet (used in step 5) expects $SKILL_DIR
    BASE_URL="$artifacts_base_url"
-   API_KEY_FILE="${artifacts_api_key_source/#\~/$HOME}"
+   V="$artifacts_api_key_source"
+   case "$V" in "~") V="$HOME";; "~/"*) V="$HOME/${V#??}";; esac
+   API_KEY_FILE="$V"
    API_KEY=$(grep '^API_KEY=' "$API_KEY_FILE" | head -1 | cut -d= -f2-)
    REPO=$(gh repo view --json name -q .name)
    PR_NUMBER=<numeric PR number>

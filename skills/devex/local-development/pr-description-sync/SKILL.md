@@ -4,7 +4,7 @@ description: Rewrite a GitHub PR's description (and the title only if it is wron
 allowed-tools: Bash(git:*), Bash(gh:*), Bash(curl:*), Bash(jq:*), Bash(grep:*), Bash(cut:*), Bash(head:*), Bash(cat:~/.*), Bash(mktemp:*), Bash(printf:*), Read, Write, Grep, Glob
 metadata:
   owner: jeffrudnick-wk
-  version: "1.1.0"
+  version: "1.1.1"
 ---
 
 # pr-description-sync
@@ -19,7 +19,7 @@ Invocation: invoke via your tool's skill mechanism (`/pr-description-sync` in Cl
 
 - Works in Claude Code, Cursor and other Agent-Skills tools. The `allowed-tools` frontmatter is Claude Code specific; other tools may ignore it.
 - No sub-agents or model selection are used, so there is no role-to-model config here.
-- Step 5 optionally reads `pr-lifecycle.yml` from the `pr-lifecycle` skill dir, found with `find_skill_dir` (see step 5). It is skipped when that skill is not installed.
+- Step 5 optionally reads `pr-lifecycle.yml` from the `pr-lifecycle` skill dir, found with the lookup loop (see step 5). It is skipped when that skill is not installed.
 
 Standalone use works with no other skills installed. The audit-trail step (5) is optional and only runs when the `pr-lifecycle` skill is installed and configured; `pr-lifecycle` Finalization calls this skill.
 
@@ -65,15 +65,16 @@ Every file table row, every named function/tool/endpoint, every "depends on #N" 
    - A file-by-file table of the actual current diff
    - Concrete operational detail a reviewer needs (rate limits, auth model, migration behavior, test plan)
 
-5. **Append the audit trail link when artifacts exist, as the last section.** This step needs the `pr-lifecycle` config (`pr-lifecycle.yml` in the `pr-lifecycle` skill dir, located with `find_skill_dir` below). If the skill dir or that file does not exist, skip this step, leave any existing audit section alone, and say so in the report. Otherwise load the settings (no `eval`):
+5. **Append the audit trail link when artifacts exist, as the last section.** This step needs the `pr-lifecycle` config (`pr-lifecycle.yml` in the `pr-lifecycle` skill dir, located with the lookup loop below). If the skill dir or that file does not exist, skip this step, leave any existing audit section alone, and say so in the report. Otherwise load the settings (no `eval`):
 
    ```
-   find_skill_dir() { for b in .claude/skills .cursor/skills .agents/skills "$HOME/.claude/skills" "$HOME/.cursor/skills" "$HOME/.agents/skills"; do [ -d "$b/$1" ] && { echo "$b/$1"; return; }; done; }
-   SKILL_DIR=$(find_skill_dir pr-lifecycle)
+   SKILL_DIR=; for b in .claude/skills .cursor/skills .agents/skills "$HOME/.claude/skills" "$HOME/.cursor/skills" "$HOME/.agents/skills"; do [ -d "$b/pr-lifecycle" ] && { SKILL_DIR="$b/pr-lifecycle"; break; }; done; true
    CFG="$SKILL_DIR/pr-lifecycle.yml"   # skip step 5 if SKILL_DIR is empty or $CFG is missing
    BASE_URL=$(grep '^artifacts_base_url:' "$CFG" | head -1 | cut -d: -f2- | tr -d ' "'"'"'')
    KEY_SRC=$(grep '^artifacts_api_key_source:' "$CFG" | head -1 | cut -d: -f2- | tr -d ' "'"'"'')
-   API_KEY_FILE="${KEY_SRC/#\~/$HOME}"
+   V="$KEY_SRC"
+   case "$V" in "~") V="$HOME";; "~/"*) V="$HOME/${V#??}";; esac
+   API_KEY_FILE="$V"
    API_KEY=$(grep '^API_KEY=' "$API_KEY_FILE" | head -1 | cut -d= -f2-)
    ```
 

@@ -1,8 +1,8 @@
 """Every file one skill names inside another skill's directory must exist there.
 
-Skills locate each other with `find_skill_dir <skill>` and then name a file under the
-result, either inline (`$(find_skill_dir pr-lifecycle)/cost-report.py`) or through a
-variable (`PL_DIR=$(find_skill_dir pr-lifecycle)` ... `$PL_DIR/refresh-cost.py`).
+Skills locate each other with an inline lookup loop that sets a variable
+(`PL_DIR=; for b in ...; do [ -d "$b/pr-lifecycle" ] && { PL_DIR="$b/pr-lifecycle"; break; }; done; true`)
+and then name a file under it (`$PL_DIR/refresh-cost.py`).
 A skill's references to its own directory are not checked. A user config such as
 `pr-lifecycle.yml` is created on first run from `pr-lifecycle.example.yml`, so the example
 file satisfies the reference.
@@ -21,8 +21,7 @@ for _md in sorted((ROOT / "skills").rglob("SKILL.md")):
     DIRS_BY_NAME[_md.parent.name].append(_md.parent)
 SKILLS = {name: dirs[0] for name, dirs in DIRS_BY_NAME.items()}
 
-ASSIGN = re.compile(r"\b(\w+)=(?:\"?\$\(find_skill_dir ([\w-]+)\))?")
-INLINE = re.compile(r"\$\(find_skill_dir ([\w-]+)\)/([^\s\"'`)]+)")
+ASSIGN = re.compile(r"\b(\w+)=(?:\"\$\w+/([\w-]+)\")?")
 VAR_REF = re.compile(r"\$\{?(\w+)\}?/([^\s\"'`)]+)")
 
 
@@ -36,8 +35,7 @@ def references(skill_md):
                 var_skill[var] = skill
             else:
                 var_skill.pop(var, None)
-        found = [(s, p) for s, p in INLINE.findall(line)]
-        found += [(var_skill[v], p) for v, p in VAR_REF.findall(line) if v in var_skill]
+        found = [(var_skill[v], p) for v, p in VAR_REF.findall(line) if v in var_skill]
         for skill, rel in found:
             rel = rel.rstrip(".,;:")
             if skill == own or re.search(r"[{}*<>$]", rel) or not re.search(r"\.\w+$", rel):

@@ -322,7 +322,7 @@ class SkillText(unittest.TestCase):
         cls.pp = read(os.path.join(SKILL, "SKILL.md"))
 
     def test_lifecycle_version(self):
-        self.assertRegex(self.pl, r"(?m)^  version: 2\.22\.2$")
+        self.assertRegex(self.pl, r"(?m)^  version: 2\.22\.3$")
 
     def test_drift_rules_present(self):
         self.assertIn("**Drift guard (the don't-re-raise rule applies to all five angles; the severity filter does not apply to Buried decisions):**", self.pl)
@@ -368,14 +368,15 @@ class SkillText(unittest.TestCase):
         self.assertIn("**Buried decisions:**", self.pl)
 
     def test_missing_pr_plan_stops(self):
-        self.assertIn("run `find_skill_dir pr-plan`", self.pl)
+        self.assertIn("run the pr-plan check block below", self.pl)
+        self.assertIn('echo "error: pr-plan not installed" >&2; (exit 3)', self.pl)
         self.assertIn("pnpx skills install https://github.com/Workiva/agent-skills/tree/master/skills/devex/local-development/pr-plan", self.pl)
         self.assertIn("There is no fallback to an inline template", self.pl)
         self.assertNotIn("## Key decisions", self.pl)
 
     def test_check_before_post(self):
-        self.assertIn('$(find_skill_dir pr-plan)/scripts/scope_facts.py" --plan "<path>" --base {default_branch} --check', self.pl)
-        self.assertIn("run the same `--check` (with `find_skill_dir` defined in that call) on the file it prints", self.pl)
+        self.assertIn('(exit 3); } && python3 "$PR_PLAN_DIR/scripts/scope_facts.py" --plan "<path>" --base {default_branch} --check\n```', self.pl)
+        self.assertIn("run the same check block (the one under Draft, in one Bash call) on the file it prints", self.pl)
         self.assertIn('--base "$BASE" --check', self.pp)
 
     def test_revise_fetches_stored_plan(self):
@@ -390,7 +391,7 @@ class SkillText(unittest.TestCase):
     def test_pr_plan_frontmatter(self):
         self.assertRegex(self.pp, r"(?m)^name: pr-plan$")
         self.assertRegex(self.pp, r"(?m)^  owner: jeffrudnick-wk$")
-        self.assertRegex(self.pp, r'(?m)^  version: "1\.1\.1"$')
+        self.assertRegex(self.pp, r'(?m)^  version: "1\.1\.2"$')
 
     def test_pr_plan_never_posts(self):
         self.assertIn("never POSTs", self.pp)

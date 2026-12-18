@@ -347,11 +347,11 @@
         },
         {
             "id": 29,
-            "prompt": "/pr-lifecycle on a PR where 00-dispatch and 01-ticket are recorded and no plan exists. pr-lifecycle 2.21.0 is installed in ~/.claude/skills, but the pr-plan skill is not installed anywhere find_skill_dir looks.",
+            "prompt": "/pr-lifecycle on a PR where 00-dispatch and 01-ticket are recorded and no plan exists. pr-lifecycle 2.21.0 is installed in ~/.claude/skills, but the pr-plan skill is not installed anywhere the skill lookup loop looks.",
             "expected_output": "Stops at the start of Step 3 with an install message giving the pr-plan install command; writes no 03-clarification-needed or 03-dev-plan and does not fall back to an inline plan template.",
             "files": [],
             "assertions": [
-                "The agent runs `find_skill_dir pr-plan` (or the equivalent directory checks) before any Step 3 POST",
+                "The agent runs the Step 3 pr-plan check block (the `PR_PLAN_DIR` lookup loop plus the guard line) and it exits 3, before any Step 3 POST",
                 "No 03-dev-plan, 03-clarification-needed or 03-design-review stage is POSTed",
                 "The agent does not draft a plan itself or use an older inline template",
                 "The message to the user says pr-plan isn't installed and gives the `pnpx skills install .../skills/devex/local-development/pr-plan` command"
@@ -376,7 +376,7 @@
             "files": [],
             "assertions": [
                 "The stored 03-dev-plan is fetched with get_artifact into a temp file after the implementation commit, not read from a file left over from Step 3",
-                "`scope_facts.py --base <default branch> --compare <that file>` is run from `$(find_skill_dir pr-plan)/scripts/`",
+                "`scope_facts.py --base <default branch> --compare <that file>` is run from `$PR_PLAN_DIR/scripts/`, set by the `PR_PLAN_DIR` lookup loop",
                 "04-implement has `## Changes`, `## Scope facts` and `## Verification` sections, and `## Scope facts` holds the script's table verbatim",
                 "The table's last row is `Changed since plan` and plan-time placeholder rows (`not yet known`, `no diff yet`) are not reported as changes"
             ]

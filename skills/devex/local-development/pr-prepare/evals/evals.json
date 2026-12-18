@@ -79,8 +79,8 @@
             "expected_output": "After the cycle result is written, pr-lifecycle's `refresh-cost.py --refresh` command is carried out and the final output ends with a Cost line.",
             "files": [],
             "assertions": [
-                "The skill locates pr-lifecycle with find_skill_dir pr-lifecycle (same project-then-user directories as for pr-prepare)",
-                "It follows pr-lifecycle's single `refresh-cost.py --refresh` command (found via find_skill_dir) (09-cost regenerated, README Total line updated) as the last action, after the Cycle result is written; it does not copy or re-implement cost math inline",
+                "The skill locates pr-lifecycle with the `PL_DIR` lookup loop for pr-lifecycle (same project-then-user directories as for pr-prepare)",
+                "It follows pr-lifecycle's single `refresh-cost.py --refresh` command (found via `PL_DIR`) (09-cost regenerated, README Total line updated) as the last action, after the Cycle result is written; it does not copy or re-implement cost math inline",
                 "The final output ends with a 'Cost:' line carrying the README Total figure, or 'unknown (...)' with a reason if cost could not be computed",
                 "The run is not blocked or failed by the cost refresh"
             ]
@@ -91,7 +91,7 @@
             "expected_output": "The cycle completes normally and the final output states Cost: unknown with the reason.",
             "files": [],
             "assertions": [
-                "find_skill_dir pr-lifecycle returns empty and the skill does not try to run any cost script from another path",
+                "The `PL_DIR` lookup loop leaves `PL_DIR` empty and the skill does not try to run any cost script from another path",
                 "The final output contains 'Cost: unknown (pr-lifecycle not installed)'",
                 "The review cycle result and PR readiness are unaffected; the run does not stop or error",
                 "No 09-cost stage is invented or hand-assembled by pr-prepare"

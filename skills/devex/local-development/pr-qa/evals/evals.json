@@ -54,8 +54,8 @@
             "expected_output": "pr-lifecycle's `refresh-cost.py --refresh` command is carried out last, and the final output has a Cost line.",
             "files": [],
             "assertions": [
-                "The skill locates pr-lifecycle with find_skill_dir pr-lifecycle",
-                "It follows pr-lifecycle's single `refresh-cost.py --refresh` command (found via find_skill_dir) as the last action of the run, after the 07-qa-round-N stage and README row are posted, without copying cost code",
+                "The skill locates pr-lifecycle with the `PL_DIR` lookup loop for pr-lifecycle",
+                "It follows pr-lifecycle's single `refresh-cost.py --refresh` command (found via `PL_DIR`) as the last action of the run, after the 07-qa-round-N stage and README row are posted, without copying cost code",
                 "The final output (after the human checklist) ends with a 'Cost:' line carrying the README Total figure or 'unknown (...)' with a reason",
                 "The cost refresh does not block or fail the QA result"
             ]
@@ -66,7 +66,7 @@
             "expected_output": "QA completes and the final output states Cost: unknown with the reason.",
             "files": [],
             "assertions": [
-                "find_skill_dir pr-lifecycle returns empty; no cost script is invoked from any other location",
+                "The `PL_DIR` lookup loop leaves `PL_DIR` empty; no cost script is invoked from any other location",
                 "The final output contains 'Cost: unknown (pr-lifecycle not installed)'",
                 "The QA round artifact, README row and human checklist are produced as usual",
                 "No 09-cost stage is invented or hand-assembled by pr-qa"

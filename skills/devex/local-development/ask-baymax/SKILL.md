@@ -3,7 +3,7 @@ name: ask-baymax
 description: Ask Baymax (Workiva's Slack and knowledge assistant) a question from the terminal through its dev REST API and get a Markdown answer back. Handles login (pairing code from a Slack DM), a mode-600 token file, READ-ONLY prefixing, follow-up questions and logout. Use when you need an answer from Baymax in a local session, want Baymax to search Slack or internal knowledge, or the user says "ask Baymax", "check with Baymax" or runs /ask-baymax.
 metadata:
   owner: jeffrudnick-wk
-  version: "0.1.0"
+  version: "0.1.1"
 ---
 
 # Skill: ask-baymax
@@ -14,12 +14,11 @@ Owner: Jeff Rudnick (primary); backup owner TBD. Support: #support-baymax-bot.
 
 ## Quick use
 
-Locate the skill first (the commands below run from your project directory, not the skill's):
+Locate the skill first (the commands below run from your project directory, not the skill's). If `SKILL_DIR` comes out empty, the skill is not installed in a known place: stop and ask:
 
 ```bash
-find_skill_dir() { for b in "$(git rev-parse --show-toplevel 2>/dev/null)/.claude/skills" "$(git rev-parse --show-toplevel 2>/dev/null)/.agents/skills" .claude/skills .cursor/skills .agents/skills "$HOME/.claude/skills" "$HOME/.cursor/skills" "$HOME/.agents/skills"; do [ -d "$b/$1" ] && { echo "$b/$1"; return; }; done; }
-SKILL_DIR=$(find_skill_dir ask-baymax)   # empty: the skill is not installed in a known place; stop and ask
-python3 "$SKILL_DIR/scripts/baymax_ask.py" ask "What did the team decide about X?"
+SKILL_DIR=; for b in "$(git rev-parse --show-toplevel 2>/dev/null)/.claude/skills" "$(git rev-parse --show-toplevel 2>/dev/null)/.agents/skills" .claude/skills .cursor/skills .agents/skills "$HOME/.claude/skills" "$HOME/.cursor/skills" "$HOME/.agents/skills"; do [ -d "$b/ask-baymax" ] && { SKILL_DIR="$b/ask-baymax"; break; }; done; true
+[ -n "$SKILL_DIR" ] && python3 "$SKILL_DIR/scripts/baymax_ask.py" ask "What did the team decide about X?"
 ```
 
 Shell state may not carry between Bash calls: set `SKILL_DIR` in every call that runs the script. Below, `baymax_ask.py` stands for `python3 "$SKILL_DIR/scripts/baymax_ask.py"`.
