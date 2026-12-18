@@ -72,9 +72,9 @@ Every file table row, every named function/tool/endpoint, every "depends on #N" 
    CFG="$SKILL_DIR/pr-lifecycle.yml"   # skip step 5 if SKILL_DIR is empty or $CFG is missing
    BASE_URL=$(grep '^artifacts_base_url:' "$CFG" | head -1 | cut -d: -f2- | tr -d ' "'"'"'')
    KEY_SRC=$(grep '^artifacts_api_key_source:' "$CFG" | head -1 | cut -d: -f2- | tr -d ' "'"'"'')
-   V=$KEY_SRC
-   case "$V" in "~") V=$HOME;; "~/"*) V="$HOME/${V#??}";; esac
-   API_KEY_FILE=$V
+   V="$KEY_SRC"
+   case "$V" in "~") V="$HOME";; "~/"*) V="$HOME/${V#??}";; esac
+   API_KEY_FILE="$V"
    API_KEY=$(grep '^API_KEY=' "$API_KEY_FILE" | head -1 | cut -d= -f2-)
    ```
 

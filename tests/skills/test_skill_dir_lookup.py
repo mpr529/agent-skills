@@ -25,7 +25,7 @@ BASH = "/bin/bash" if os.path.exists("/bin/bash") else (shutil.which("bash") or 
 LINT = {
     "find_skill_dir": re.compile(r"find_skill_dir"),
     "${x/...}": re.compile(r"\$\{\w+/"),
-    "${x:-$(...)}": re.compile(r":-\$\("),
+    "${x:-$(...)}": re.compile(r"\$\{[^}]*\$\("),
 }
 
 LOOP = re.compile(r"^\s*(\w+)=; for b in .*; done; true$")
@@ -34,7 +34,7 @@ GUARD = '[ -f "$PR_PLAN_DIR/scripts/scope_facts.py" ] || { echo "error: pr-plan 
 
 # SKILL.md directory -> (expected loop count, allowed (variable, skill name) pairs).
 SKILLS = {
-    "pr-lifecycle": (5, {("SKILL_DIR", "pr-lifecycle"), ("PR_PLAN_DIR", "pr-plan")}),
+    "pr-lifecycle": (6, {("SKILL_DIR", "pr-lifecycle"), ("PR_PLAN_DIR", "pr-plan")}),
     "pr-prepare": (3, {("SKILL_DIR", "pr-prepare"), ("PL_DIR", "pr-lifecycle")}),
     "pr-qa": (2, {("SKILL_DIR", "pr-qa"), ("PL_DIR", "pr-lifecycle")}),
     "pr-plan": (1, {("SKILL_DIR", "pr-plan")}),
@@ -89,7 +89,7 @@ def tilde_lines():
     for name in TILDE_FILES:
         for no, line in fenced_lines(skill_md(name)):
             if TILDE.match(line):
-                found[name] = line.strip()
+                found.setdefault(name, []).append(line.strip())
     return found
 
 
@@ -112,21 +112,19 @@ class Lint(unittest.TestCase):
     def test_lint_catches_banned_forms(self):
         self.assertEqual(lint_hits('SKILL_DIR=$(find_skill_dir pr-qa)'), ["find_skill_dir"])
         self.assertEqual(lint_hits('K="${src/#\\~/$HOME}"'), ["${x/...}"])
-        self.assertEqual(lint_hits('D="${CLAUDE_SKILL_DIR:-$(pwd)}"'), ["${x:-$(...)}"])
+        for form in ('${CLAUDE_SKILL_DIR:-$(pwd)}', '${x-$(pwd)}', '${x:=$(pwd)}', '${x:+$(pwd)}'):
+            self.assertEqual(lint_hits('D="%s"' % form), ["${x:-$(...)}"], form)
         self.assertEqual(lint_hits('P="${F#??}" Q="${price:-us-east-1}"'), [])
 
 
 class Extraction(unittest.TestCase):
     def test_loop_count_and_names(self):
-        total = 0
         for name, (count, allowed) in SKILLS.items():
             found = loops(name)
             self.assertEqual(len(found), count, name)
-            total += len(found)
             for no, var, (checked, assigned), line in found:
                 self.assertEqual(checked, assigned, f"{name}:{no}")
                 self.assertIn((var, checked), allowed, f"{name}:{no}")
-        self.assertEqual(total, 15)
 
     def test_loops_stand_alone_with_no_comment(self):
         for name, no, var, _, line in all_loops():
@@ -134,7 +132,7 @@ class Extraction(unittest.TestCase):
             self.assertNotIn("$(find", line)
 
     def test_loops_and_tilde_lines_parse(self):
-        lines = [l for *_, l in all_loops()] + list(tilde_lines().values())
+        lines = [l for *_, l in all_loops()] + [l for ls in tilde_lines().values() for l in ls]
         r = subprocess.run([BASH, "-n", "-c", "\n".join(lines)], capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
 
@@ -210,7 +208,7 @@ class LifecyclePrPlanChecks(unittest.TestCase):
     def setUpClass(cls):
         text = skill_md("pr-lifecycle").read_text()
         cls.step3 = re.search(r"```bash\n(PR_PLAN_DIR=; for b in [^\n]*; done; true)\n(\[ -f [^\n]*)\n```", text)
-        cls.chain = re.search(r"with `(&& python3 \"\$PR_PLAN_DIR/scripts/scope_facts\.py\" --plan [^`]*--check)` appended to its guard line", text)
+        cls.chain = re.search(r"```bash\nPR_PLAN_DIR=; for b in [^\n]*; done; true\n(\[ -f [^\n]*?; \(exit 3\); \}) (&& python3 \"\$PR_PLAN_DIR/scripts/scope_facts\.py\" --plan \"<path>\" --base \{default_branch\} --check)\n```", text)
         cls.step4 = re.search(r"```bash\n(PR_PLAN_DIR=; for b in [^\n]*; done; true)\n(PLAN_TMP=\$\(mktemp -d\)(?:[^\n]*\\\n)+[^\n]*)\n```", text)
 
     def setUp(self):
@@ -230,6 +228,7 @@ class LifecyclePrPlanChecks(unittest.TestCase):
         self.assertIsNotNone(self.step3)
         self.assertEqual(self.step3.group(2), GUARD)
         self.assertIsNotNone(self.chain)
+        self.assertEqual(self.chain.group(1), GUARD)
         self.assertIsNotNone(self.step4)
 
     def test_step3_block_exits_3_without_pr_plan_and_stops_before_post(self):
@@ -247,7 +246,8 @@ class LifecyclePrPlanChecks(unittest.TestCase):
         self.assertEqual((r.returncode, r.stderr), (0, ""))
 
     def test_check_chain_exit_codes(self):
-        script = lambda: self.step3.group(1) + "\n" + self.step3.group(2) + " " + self.chain.group(1)
+        chain = self.chain.group(2).replace("<path>", "plan.md").replace("{default_branch}", "master")
+        script = lambda: self.step3.group(1) + "\n" + self.chain.group(1) + " " + chain
         self.assertEqual(run(script(), self.cwd, self.home).returncode, 3)
         for code in (0, 1, 2):
             shutil.rmtree(self.cwd / ".claude", True)
@@ -273,11 +273,14 @@ class Tilde(unittest.TestCase):
         self.assertEqual(sorted(tilde_lines()), sorted(TILDE_FILES))
 
     def test_expansion(self):
-        for name, line in tilde_lines().items():
-            var = re.match(r'case "\$(\w+)"', line).group(1)
-            for given, want in (("~/k.env", "/h/k.env"), ("~", "/h"), ("a/~/b", "a/~/b"), ("/abs/k.env", "/abs/k.env")):
-                r = run(f"{var}='{given}'\n{line}\nprintf %s \"${var}\"", "/", "/h")
-                self.assertEqual((r.returncode, r.stdout), (0, want), f"{name}: {given}")
+        cases = (("~/k.env", "/h/k.env"), ("~", "/h"), ("a/~/b", "a/~/b"), ("/abs/k.env", "/abs/k.env"),
+                 ("~otheruser/k.env", "~otheruser/k.env"), ("~/my keys/k.env", "/h/my keys/k.env"))
+        for name, lines in tilde_lines().items():
+            for line in lines:
+                var = re.match(r'case "\$(\w+)"', line).group(1)
+                for given, want in cases:
+                    r = run(f"{var}='{given}'\n{line}\nprintf %s \"${var}\"", "/", "/h")
+                    self.assertEqual((r.returncode, r.stdout), (0, want), f"{name}: {given}")
 
 
 if __name__ == "__main__":

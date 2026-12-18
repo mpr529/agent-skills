@@ -18,7 +18,7 @@ Locate the skill first (the commands below run from your project directory, not 
 
 ```bash
 SKILL_DIR=; for b in "$(git rev-parse --show-toplevel 2>/dev/null)/.claude/skills" "$(git rev-parse --show-toplevel 2>/dev/null)/.agents/skills" .claude/skills .cursor/skills .agents/skills "$HOME/.claude/skills" "$HOME/.cursor/skills" "$HOME/.agents/skills"; do [ -d "$b/ask-baymax" ] && { SKILL_DIR="$b/ask-baymax"; break; }; done; true
-python3 "$SKILL_DIR/scripts/baymax_ask.py" ask "What did the team decide about X?"
+[ -n "$SKILL_DIR" ] && python3 "$SKILL_DIR/scripts/baymax_ask.py" ask "What did the team decide about X?"
 ```
 
 Shell state may not carry between Bash calls: set `SKILL_DIR` in every call that runs the script. Below, `baymax_ask.py` stands for `python3 "$SKILL_DIR/scripts/baymax_ask.py"`.

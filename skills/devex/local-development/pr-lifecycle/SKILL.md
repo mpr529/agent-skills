@@ -245,9 +245,9 @@ After loading config, initialize service access and define helpers (used through
 
 ```bash
 BASE_URL="$artifacts_base_url"
-V=$artifacts_api_key_source
-case "$V" in "~") V=$HOME;; "~/"*) V="$HOME/${V#??}";; esac
-API_KEY_FILE=$V; API_KEY=$(grep '^API_KEY=' "$API_KEY_FILE" | head -1 | cut -d= -f2-)
+V="$artifacts_api_key_source"
+case "$V" in "~") V="$HOME";; "~/"*) V="$HOME/${V#??}";; esac
+API_KEY_FILE="$V"; API_KEY=$(grep '^API_KEY=' "$API_KEY_FILE" | head -1 | cut -d= -f2-)
 REPO=$(gh repo view --json name -q '.name')
 
 # Returns non-zero (and prints the reason on stderr) if the POST fails or the service says not ok.
@@ -481,11 +481,18 @@ Tell the user exactly what's needed and stop — do not proceed to plan writing.
 
 The `pr-plan` skill owns the value gate, drafting, the plan format, the scope facts and the format lint. This step keeps the clarification gate, design review, review rounds and approval, and is the only writer of the `03-dev-plan` stage: pr-plan writes a local file and never POSTs.
 
-Draft: invoke `pr-plan` through your tool's skill mechanism (`/pr-plan` in Claude Code) as `pr-plan draft base={default_branch}`, adding `planner_model={agent_models.planner}` when that key is set. pr-plan runs the value gate (if the capability already exists it stops and says so: stop too), then either documents a plan already worked out in this conversation or runs the planner role (a fresh sub-agent with no session history). It ends with `Plan file: <path>`. Before POSTing, confirm the scope-facts table is the script's own output, in one Bash call: the pr-plan check block above, with `&& python3 "$PR_PLAN_DIR/scripts/scope_facts.py" --plan "<path>" --base {default_branch} --check` appended to its guard line (after a space) (so the check runs only when the guard passed). Exit 3 (pr-plan not installed): POST nothing, relay the install message above, stop, and do not retry. Exit 0: POST that file's content, unchanged, as `03-dev-plan`. Exit 1 (the table was hand-written or edited): POST nothing, re-run pr-plan's Step 3 and Step 4 on the file once, and check again; a second mismatch: POST nothing, relay the message and stop. Exit 2: treat as a pr-plan error (below).
+Draft: invoke `pr-plan` through your tool's skill mechanism (`/pr-plan` in Claude Code) as `pr-plan draft base={default_branch}`, adding `planner_model={agent_models.planner}` when that key is set. pr-plan runs the value gate (if the capability already exists it stops and says so: stop too), then either documents a plan already worked out in this conversation or runs the planner role (a fresh sub-agent with no session history). It ends with `Plan file: <path>`. Before POSTing, confirm the scope-facts table is the script's own output, by running this check block in one Bash call, with `<path>` and `{default_branch}` filled in (the check runs only when the guard passed):
+
+```bash
+PR_PLAN_DIR=; for b in .claude/skills .cursor/skills .agents/skills "$HOME/.claude/skills" "$HOME/.cursor/skills" "$HOME/.agents/skills"; do [ -d "$b/pr-plan" ] && { PR_PLAN_DIR="$b/pr-plan"; break; }; done; true
+[ -f "$PR_PLAN_DIR/scripts/scope_facts.py" ] || { echo "error: pr-plan not installed" >&2; (exit 3); } && python3 "$PR_PLAN_DIR/scripts/scope_facts.py" --plan "<path>" --base {default_branch} --check
+```
+
+Exit 3 (pr-plan not installed): POST nothing, relay the install message above, stop, and do not retry. Exit 0: POST that file's content, unchanged, as `03-dev-plan`. Exit 1 (the table was hand-written or edited): POST nothing, re-run pr-plan's Step 3 and Step 4 on the file once, and check again; a second mismatch: POST nothing, relay the message and stop. Exit 2: treat as a pr-plan error (below).
 
 If pr-plan stops with an error (lint violations it couldn't fix, a bad scope-facts input), POST nothing, relay its message to the user and stop.
 
-**Revising the plan** (review items 5 and 6 below, and any later human-requested change): never edit the stored plan from memory or from an old temp file. Fetch it first: `PLAN_TMP=$(mktemp -d) && get_artifact 03-dev-plan > "$PLAN_TMP/03-dev-plan.md"` (if that is empty or not a plan, e.g. an error body, stop and tell the user), then invoke `pr-plan revise "$PLAN_TMP/03-dev-plan.md" base={default_branch}` with the findings to address, run the same check (the pr-plan check block with the `--check` command appended to its guard line, in one Bash call) on the file it prints, and POST it as `03-dev-plan` only when that exits 0. Exit 1: re-run pr-plan once on the file and check again. Exit 3: stop and relay the install message. pr-plan keeps D-numbers stable and regenerates the scope facts. If it stops with errors, POST nothing and relay them. A legacy plan (no `## Review these first`) is converted to the new format by the revise.
+**Revising the plan** (review items 5 and 6 below, and any later human-requested change): never edit the stored plan from memory or from an old temp file. Fetch it first: `PLAN_TMP=$(mktemp -d) && get_artifact 03-dev-plan > "$PLAN_TMP/03-dev-plan.md"` (if that is empty or not a plan, e.g. an error body, stop and tell the user), then invoke `pr-plan revise "$PLAN_TMP/03-dev-plan.md" base={default_branch}` with the findings to address, run the same check block (the one under Draft, in one Bash call) on the file it prints, and POST it as `03-dev-plan` only when that exits 0. Exit 1: re-run pr-plan once on the file and check again. Exit 3: stop and relay the install message. pr-plan keeps D-numbers stable and regenerates the scope facts. If it stops with errors, POST nothing and relay them. A legacy plan (no `## Review these first`) is converted to the new format by the revise.
 
 **If `plan_review_rounds` in config is `0` (default):** there is no design or approval gate to wait for. POST `03-plan-approved` as an auto-approval record (see the template below, `**Mode:** auto`), add the README rows for plan and approval, run **Last action (Step 3, auto-approval):** `python3 "$SKILL_DIR/refresh-cost.py" --refresh --repo {repo} --pr {pr} --ticket "{TICKET}"`, and fall through to Step 4 in this same invocation (the "advance through every satisfiable step" rule).
 

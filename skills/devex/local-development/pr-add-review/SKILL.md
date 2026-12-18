@@ -27,9 +27,9 @@ Invoke via your tool's skill mechanism (`/pr-add-review` in Claude Code, `@pr-ad
    LIFECYCLE_DIR=; for b in .claude/skills .cursor/skills .agents/skills "$HOME/.claude/skills" "$HOME/.cursor/skills" "$HOME/.agents/skills"; do [ -d "$b/pr-lifecycle" ] && { LIFECYCLE_DIR="$b/pr-lifecycle"; break; }; done; true
    SKILL_DIR="$LIFECYCLE_DIR"   # pr-lifecycle's "Daily rate card" snippet (used in step 5) expects $SKILL_DIR
    BASE_URL="$artifacts_base_url"
-   V=$artifacts_api_key_source
-   case "$V" in "~") V=$HOME;; "~/"*) V="$HOME/${V#??}";; esac
-   API_KEY_FILE=$V
+   V="$artifacts_api_key_source"
+   case "$V" in "~") V="$HOME";; "~/"*) V="$HOME/${V#??}";; esac
+   API_KEY_FILE="$V"
    API_KEY=$(grep '^API_KEY=' "$API_KEY_FILE" | head -1 | cut -d= -f2-)
    REPO=$(gh repo view --json name -q .name)
    PR_NUMBER=<numeric PR number>

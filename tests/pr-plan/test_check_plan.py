@@ -375,8 +375,8 @@ class SkillText(unittest.TestCase):
         self.assertNotIn("## Key decisions", self.pl)
 
     def test_check_before_post(self):
-        self.assertIn('`&& python3 "$PR_PLAN_DIR/scripts/scope_facts.py" --plan "<path>" --base {default_branch} --check` appended to its guard line', self.pl)
-        self.assertIn("run the same check (the pr-plan check block with the `--check` command appended to its guard line, in one Bash call) on the file it prints", self.pl)
+        self.assertIn('(exit 3); } && python3 "$PR_PLAN_DIR/scripts/scope_facts.py" --plan "<path>" --base {default_branch} --check\n```', self.pl)
+        self.assertIn("run the same check block (the one under Draft, in one Bash call) on the file it prints", self.pl)
         self.assertIn('--base "$BASE" --check', self.pp)
 
     def test_revise_fetches_stored_plan(self):

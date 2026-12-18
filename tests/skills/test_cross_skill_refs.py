@@ -21,7 +21,7 @@ for _md in sorted((ROOT / "skills").rglob("SKILL.md")):
     DIRS_BY_NAME[_md.parent.name].append(_md.parent)
 SKILLS = {name: dirs[0] for name, dirs in DIRS_BY_NAME.items()}
 
-ASSIGN = re.compile(r"\b(\w+)=(?:\"\$b/([\w-]+)\")?")
+ASSIGN = re.compile(r"\b(\w+)=(?:\"\$\w+/([\w-]+)\")?")
 VAR_REF = re.compile(r"\$\{?(\w+)\}?/([^\s\"'`)]+)")
 
 

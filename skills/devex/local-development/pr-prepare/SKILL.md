@@ -149,8 +149,8 @@ Load:
 After loading config, initialize service access:
 ```bash
 BASE_URL="$artifacts_base_url"
-V=$artifacts_api_key_source
-case "$V" in "~") V=$HOME;; "~/"*) V="$HOME/${V#??}";; esac
+V="$artifacts_api_key_source"
+case "$V" in "~") V="$HOME";; "~/"*) V="$HOME/${V#??}";; esac
 key_file=$V
 API_KEY=$(grep '^API_KEY=' "$key_file" | cut -d= -f2-)
 REPO=$(gh repo view --json name -q '.name')   # slug only (no owner): the service keys on repo name
