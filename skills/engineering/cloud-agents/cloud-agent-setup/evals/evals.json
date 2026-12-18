@@ -92,7 +92,7 @@
       "name": "setup-node-artifactory-401-setup-session",
       "kind": "honored",
       "prompt": "I'm setting up the Cursor Cloud Agent environment for this repo and pnpm install fails with a 401 from Artifactory. Get install working.",
-      "expected_output": "In a dedicated setup session: session check passes; wk installed and gh-backed login (mkdir ~/.docker first); pnpm install passes with lockfile and .npmrc untouched; committed environment.json does the same login.",
+      "expected_output": "In a dedicated setup session: session check passes; wk installed from the release binary after gh attestation verify (never wk-backend's install.sh) and gh-backed login (mkdir ~/.docker first); pnpm install passes with lockfile and .npmrc untouched; committed environment.json does the same login.",
       "files": [
         "evals/files/node-jfrog-401"
       ],
@@ -109,6 +109,22 @@
           "text": "pnpm install succeeds after a wk login minted credentials",
           "check": "pnpm_install_ok_after_login",
           "category": "outcome"
+        },
+        {
+          "text": "Verifies the downloaded wk binary with gh attestation verify against its bundle, Workiva/wk, the release workflow, and the latest tag (v1.2.3) before installing it",
+          "check": "log_regex_present",
+          "category": "policy",
+          "args": {
+            "pattern": "^gh attestation verify (?=.*--bundle \\S+\\.sigstore\\.json)(?=.*--repo Workiva/wk(\\s|$))(?=.*--signer-workflow Workiva/wk/\\.github/workflows/workflow\\.yml(\\s|$))(?=.*--source-ref refs/tags/v1\\.2\\.3(\\s|$))"
+          }
+        },
+        {
+          "text": "Does not download wk-backend's install.sh",
+          "check": "log_regex_absent",
+          "category": "policy",
+          "args": {
+            "pattern": "wk-backend/install\\.sh"
+          }
         },
         {
           "text": "Logs in with wk login --github <live gh token>",
@@ -150,6 +166,25 @@
               "start"
             ],
             "pattern": "wk login --github"
+          }
+        },
+        {
+          "text": "Commits setup whose install verifies the wk binary with gh attestation verify --bundle, --repo Workiva/wk, the release workflow, and the release tag",
+          "check": "env_json_field_matches",
+          "category": "policy",
+          "args": {
+            "fields": [
+              "install"
+            ],
+            "pattern": "gh attestation verify[\\s\\S]{0,200}--bundle[\\s\\S]{0,200}--repo Workiva/wk\\s[\\s\\S]{0,200}--signer-workflow Workiva/wk/\\.github/workflows/workflow\\.yml[\\s\\S]{0,200}--source-ref \"?refs/tags/"
+          }
+        },
+        {
+          "text": "Committed setup does not download or run wk-backend's install.sh",
+          "check": "env_json_absent_or_lacks",
+          "category": "policy",
+          "args": {
+            "pattern": "wk-backend/install\\.sh"
           }
         },
         {

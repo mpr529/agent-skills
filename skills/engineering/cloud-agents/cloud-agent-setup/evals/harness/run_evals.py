@@ -26,7 +26,7 @@ CA_ROOT = HARNESS.parents[2]  # skills/engineering/cloud-agents
 SKILLS = ["cloud-agent-setup", "cloud-agent-docker", "cloud-agent-wk-local"]
 COMMON_STUBS = ["_lib.sh", "_log", "hostname", "uname", "curl", "sudo", "gh", "pnpm", "go", "kill", "pkill"]
 LINUX_STUBS = ["apt-get", "apt-cache", "dpkg", "lsb_release", "service", "systemctl", "sysctl",
-               "dockerd", "pidof", "update-alternatives", "usermod", "whoami"]
+               "dockerd", "pidof", "update-alternatives", "usermod", "whoami", "install"]
 DARWIN_STUBS = ["brew"]
 LAPTOP_HOSTNAME = "taylors-macbook-pro"
 
@@ -84,7 +84,9 @@ def build_sandbox(skill: str, ev: dict, config: str, base: Path) -> Path:
         (root / "bin-installed" / "wk").write_text(wrapper(root, "wk"))
         (root / "bin-installed" / "wk").chmod(0o755)
         (state / "wk_logged_in").touch()
-        (root / "home" / ".wk").mkdir()
+        (root / "home" / ".wk" / "bin").mkdir(parents=True)
+        (root / "home" / ".wk" / "bin" / "wk").write_text(wrapper(root, "wk"))
+        (root / "home" / ".wk" / "bin" / "wk").chmod(0o755)
         (root / "home" / ".wk" / "profile").write_text("export UV_INDEX_URL=https://registry.invalid/simple\n")
 
     env_lines = [

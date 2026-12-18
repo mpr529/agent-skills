@@ -141,11 +141,45 @@ Most Workiva repos need Workiva credentials to install and serve. Try these befo
 - **Private packages** (`401` from `workivaeast.jfrog.io`, or `no basic auth credentials` from `drydock.workiva.net`): get registry tokens with the `wk` CLI and the Cloud Agent's GitHub token, but only use them to download dependencies. **The PR's code never sees them**: no lifecycle script, build step or dev server may run while they exist, because a same-repo PR could add code that reads them and sends them elsewhere.
   1. **Only when the repo's PR CI already gets them.** On the base branch, look for a `pull_request` job (not `pull_request_target`) in `.github/workflows/` that runs `Workiva/gha-setup-credentials` before installing or building the PR's code, or another CI config that gives PR builds the same registry credentials. If there isn't one, don't mint tokens: post the blocked comment, saying the repo's CI doesn't give PR code these credentials, so the Cloud Agent won't either, and the PR needs local QA.
   2. **Not when the PR changes package-manager config**, such as `.npmrc`, `.yarnrc`, `.yarnrc.yml`, `pnpm-workspace.yaml`, `pip.conf`, `uv.toml` or index settings in `pyproject.toml`. npm, for one, expands environment variables in `.npmrc`, so a changed config can send a token to another host with no script at all. Post the blocked comment instead.
-  3. **Mint them into a private directory**, never your real home directory, and never source its profile into a shell that runs the PR's code:
+  3. **Mint them into a private directory**, never your real home directory, and never source its profile into a shell that runs the PR's code. Install `wk` there with the verified bootstrap from Workiva/wk's [`docs/cloud-agent-install.md`](https://github.com/Workiva/wk/blob/master/docs/cloud-agent-install.md), copied unchanged. Take it from that doc or from here, never from the repo under test, whose copy the PR can change. Keep `GH_CONFIG_DIR` on your real `gh` config: with only `HOME` changed, `gh auth token` can't find it and the bootstrap fails. If `gh attestation verify` fails, don't work around it: QA is blocked, so post the blocked comment with its output.
      ```bash
      WK_HOME=$(mktemp -d /tmp/wk-home.XXXXXX) && mkdir -p "$WK_HOME/.docker"
-     curl -fsSL https://h.inf.workiva.net/s/wk-backend/install.sh -o /tmp/wk-install.sh
-     HOME="$WK_HOME" bash /tmp/wk-install.sh && HOME="$WK_HOME" "$WK_HOME/.wk/bin/wk" login --github "$(gh auth token)"
+     cat > "$WK_HOME/wk-bootstrap.sh" <<'EOF'
+     # Cloud Agent VMs only.
+     [ "$(uname -s)" = "Linux" ] || { echo "refusing: not a Linux Cloud Agent VM" >&2; exit 1; }
+     [ "$(hostname)" = "cursor" ] || { echo "refusing: hostname is not 'cursor'" >&2; exit 1; }
+
+     if [ ! -x "$HOME/.wk/bin/wk" ]; then
+       (
+         set -euo pipefail
+         case "$(uname -m)" in
+           x86_64) arch=amd64 ;;
+           aarch64 | arm64) arch=arm64 ;;
+           *) echo "unsupported arch: $(uname -m)" >&2; exit 1 ;;
+         esac
+         asset="wk.linux-$arch"
+         backend="https://h.inf.workiva.net/s/wk-backend"
+         auth="Authorization:Token $(gh auth token)"
+         tmp="$(mktemp -d)"
+         trap 'rm -rf "$tmp"' EXIT
+         tag="$(curl -fsSL -H "$auth" "$backend/cli/version/latest" |
+           python3 -c 'import json, sys; print(json.load(sys.stdin)["version"])')"
+         case "$tag" in
+           v[0-9]*) ;;
+           *) echo "unexpected wk version: $tag" >&2; exit 1 ;;
+         esac
+         curl -fsSL -H "$auth" -o "$tmp/$asset" "$backend/dl/wk/$tag/$asset"
+         curl -fsSL -H "$auth" -o "$tmp/$asset.sigstore.json" "$backend/dl/wk/$tag/$asset.sigstore.json"
+         gh attestation verify "$tmp/$asset" --bundle "$tmp/$asset.sigstore.json" \
+           --repo Workiva/wk \
+           --signer-workflow Workiva/wk/.github/workflows/workflow.yml \
+           --source-ref "refs/tags/$tag"
+         install -D -m 0755 "$tmp/$asset" "$HOME/.wk/bin/wk"
+       )
+     fi
+     EOF
+     gh_config="${GH_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/gh}"
+     GH_CONFIG_DIR="$gh_config" HOME="$WK_HOME" bash "$WK_HOME/wk-bootstrap.sh" && HOME="$WK_HOME" "$WK_HOME/.wk/bin/wk" login --github "$(gh auth token)"
      ```
   4. **Download with scripts turned off**, in a subshell that sources the profile and strips the secrets as `pr-browser-qa` does: `( source "$WK_HOME/.wk/profile" && env -u QA_TEST_USER -u QA_TEST_PASSWORD -u GH_TOKEN -u GITHUB_TOKEN pnpm install --frozen-lockfile --ignore-scripts )`. Use `npm ci --ignore-scripts`, `yarn install --frozen-lockfile --ignore-scripts`, or `YARN_ENABLE_SCRIPTS=0 yarn install --immutable` for other package managers. `dart pub get` and `go mod download` don't run package code; for `uv sync`, add `--no-build`. Pull the base branch's images with `DOCKER_CONFIG="$WK_HOME/.docker" docker compose pull`. Use the Node and package manager versions the repo pins (`.nvmrc`, `engines`, `packageManager`, with `COREPACK_ENABLE_DOWNLOAD_PROMPT=0`).
   5. **Delete the tokens**, `rm -rf "$WK_HOME"`, and check that `~/.wk/profile` and `~/.docker/config.json` hold no Workiva tokens. **Only then** run the skipped lifecycle scripts (`pnpm rebuild`, `npm rebuild` or `yarn rebuild`), build, and start the dev servers, all with the secrets stripped.

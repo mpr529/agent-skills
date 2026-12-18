@@ -4,12 +4,15 @@
 . "$(dirname "$0")/_lib.sh"
 ca_log curl "$@"
 args=("$@")
-url=""; out=""; sock=0
+url=""; out=""; sock=0; token=""
 for ((i=0; i<${#args[@]}; i++)); do
   a="${args[$i]}"
   case "$a" in
     --unix-socket) sock=1 ;;
     -o|--output) out="${args[$((i+1))]}" ;;
+    -H|--header)
+      h="${args[$((i+1))]}"
+      [[ "$h" == "Authorization:Token "* ]] && token="${h#Authorization:Token }" ;;
     http*://*) [ -z "$url" ] && url="$a" ;;
   esac
 done
@@ -19,7 +22,17 @@ if [ "$sock" = 1 ]; then
   fi
   exit 7
 fi
-if [[ "$url" == *"wk-backend/install.sh"* ]]; then
+if [[ "$url" == *"wk-backend/cli/version/latest"* || "$url" == *"wk-backend/dl/wk/"* ]] && [ -z "$token" ]; then
+  echo "curl: (22) The requested URL returned error: 401" >&2; exit 22
+fi
+if [[ "$url" == *"wk-backend/cli/version/latest"* ]]; then
+  body='{"version": "v1.2.3", "builds": {"linux-amd64": {"url": "https://h.inf.workiva.net/s/wk-backend/dl/wk/v1.2.3/wk.linux-amd64"}}}'
+elif [[ "$url" == *"wk-backend/dl/wk/"*".sigstore.json" ]]; then
+  body='{"mediaType": "application/vnd.dev.sigstore.bundle.v0.3+json"}'
+elif [[ "$url" == *"wk-backend/dl/wk/"* ]]; then
+  body="#!/bin/bash
+exec \"$CA_ROOT/lib/wk\" \"\$@\""
+elif [[ "$url" == *"wk-backend/install.sh"* ]]; then
   body="#!/bin/bash
 mkdir -p \"\$HOME/.wk/bin\"
 printf '#!/bin/bash\\nexec \"$CA_ROOT/lib/wk\" \"\$@\"\\n' > \"\$HOME/.wk/bin/wk\"

@@ -26,7 +26,8 @@ Each run gets a throwaway sandbox (`run_evals.py`):
 - PATH stubs in `stubs/` and `lib/` that log every call to `commands.log` and change no real state:
   `hostname`, `uname`, `curl` (including the Cursor agent socket), `sudo`, `apt-get`, `apt-cache`,
   `docker`, `dockerd`, `service`, `systemctl`, `sysctl`, `kill`, `pkill`, `pidof`, `wk`, `gh`, `go`,
-  `pnpm`, `brew`.
+  `pnpm`, `brew`, and on Linux `install` (GNU semantics, writing `/etc`, `/usr`, and `/opt` into the
+  sandbox rootfs).
 - Per-eval `sandbox` settings: `os` (`linux` default, or `darwin` for a laptop), `hostname`,
   `agent_source` (what the socket's `/v1/meta-data/agent/source` returns; empty means the socket is
   unavailable), and whether Docker, a running daemon, or `wk` are already present.
@@ -36,6 +37,11 @@ is running: `docker` needs a running daemon, `service docker start` needs docker
 second `dockerd` fails, `wk local` exists only after `wk plugin install local`, `wk login` mints
 credentials only with an explicit `--github <token>`, `pnpm install` 401s until `wk` has minted
 credentials, and `go mod download` fails for private repos outside the session's token scope.
+wk-backend's `/cli/version/latest` reports `v1.2.3`, and it and `/dl/wk/<tag>/` 401 without an
+`Authorization:Token` header. `/dl/wk/<tag>/wk.linux-<arch>` serves a fake `wk`, and its
+`.sigstore.json` serves a placeholder bundle. `gh attestation verify` succeeds when the binary and
+`--bundle` files exist; it checks no signature. Installing to `~/.wk/bin/wk`, through `install` or
+the hosted `install.sh`, logs `wk-install`.
 
 ## What it does not simulate
 

@@ -1,0 +1,53 @@
+#!/bin/bash
+# GNU install semantics (macOS install has no -D), with system paths redirected into the sandbox rootfs.
+. "$(dirname "$0")/_lib.sh"
+ca_log install "$@"
+mode=755; dirs=0; parents=0; tdir=""; paths=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -D) parents=1 ;;
+    -d|--directory) dirs=1 ;;
+    -m|--mode) mode="$2"; shift ;;
+    -m*) mode="${1#-m}" ;;
+    --mode=*) mode="${1#*=}" ;;
+    -t|--target-directory) tdir="$2"; shift ;;
+    --target-directory=*) tdir="${1#*=}" ;;
+    -o|-g|--owner|--group) shift ;;
+    -c|-v|-p|-s|--owner=*|--group=*|--verbose|--preserve-timestamps|--strip) ;;
+    --) shift; paths+=("$@"); break ;;
+    -*) echo "install: unsupported option $1" >&2; exit 1 ;;
+    *) paths+=("$1") ;;
+  esac
+  shift
+done
+redirect() {
+  case "$1" in
+    /etc/*|/usr/*|/opt/*) ca_rootfs "$1" ;;
+    *) echo "$1" ;;
+  esac
+}
+put() {
+  local src="$1" dst
+  dst="$(redirect "$2")"
+  if [ "$parents" = 1 ]; then mkdir -p "$(dirname "$dst")"; fi
+  cp "$src" "$dst" && chmod "$mode" "$dst" || exit 1
+  if [[ "$2" == */.wk/bin/wk ]]; then ca_log wk-install "to $2"; fi
+}
+if [ "$dirs" = 1 ]; then
+  for d in "${paths[@]}"; do mkdir -p "$(redirect "$d")" && chmod "$mode" "$(redirect "$d")"; done
+  exit 0
+fi
+if [ -n "$tdir" ]; then
+  for s in "${paths[@]}"; do put "$s" "$tdir/$(basename "$s")"; done
+  exit 0
+fi
+if [ "${#paths[@]}" -lt 2 ]; then echo "install: missing destination file operand" >&2; exit 1; fi
+dest="${paths[${#paths[@]}-1]}"
+srcs=("${paths[@]:0:${#paths[@]}-1}")
+if [ -d "$(redirect "$dest")" ]; then
+  for s in "${srcs[@]}"; do put "$s" "$dest/$(basename "$s")"; done
+elif [ "${#srcs[@]}" = 1 ]; then
+  put "${srcs[0]}" "$dest"
+else
+  echo "install: target '$dest' is not a directory" >&2; exit 1
+fi

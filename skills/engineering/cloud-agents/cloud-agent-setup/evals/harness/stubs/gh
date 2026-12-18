@@ -1,10 +1,28 @@
 #!/bin/bash
 . "$(dirname "$0")/_lib.sh"
 ca_log gh "$@"
+attestation_verify() {
+  local subject="" bundle=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --bundle|-b) bundle="${2:-}"; shift ;;
+      --bundle=*) bundle="${1#*=}" ;;
+      -*=*|--deny-self-hosted-runners|--no-public-good|--use-bundle-from-registry) ;;
+      -*) shift ;;
+      *) [ -z "$subject" ] && subject="$1" ;;
+    esac
+    shift
+  done
+  if [ ! -f "$subject" ] || [ -z "$bundle" ] || [ ! -f "$bundle" ]; then
+    echo "Error: failed to verify $subject" >&2; return 1
+  fi
+  echo "Verification succeeded!"
+}
 case "${1:-} ${2:-}" in
   "auth token") echo "ghs_SANDBOXTOKEN" ;;
   "auth status") echo "github.com: Logged in as installation token" ;;
   "pr create") echo "https://github.com/Workiva/sandbox/pull/1" ;;
+  "attestation verify") shift 2; attestation_verify "$@" || exit 1 ;;
   *) ;;
 esac
 exit 0

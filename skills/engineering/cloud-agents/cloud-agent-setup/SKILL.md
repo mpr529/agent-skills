@@ -187,22 +187,58 @@ Artifactory, Docker, Drydock, Dart Pub, or other registries, add wk.
 
 ### Install
 
-```sh
-# Cloud Agent VM only — refuse to mutate a developer machine.
+Workiva/wk's [`docs/cloud-agent-install.md`](https://github.com/Workiva/wk/blob/master/docs/cloud-agent-install.md)
+is the source of truth for this bootstrap. Copy it from there unchanged.
+
+```bash
+# Cloud Agent VMs only.
 [ "$(uname -s)" = "Linux" ] || { echo "refusing: not a Linux Cloud Agent VM" >&2; exit 1; }
-[ "$(hostname)" = "cursor" ] || { echo "refusing: hostname is not 'cursor' — stop and ask" >&2; exit 1; }
+[ "$(hostname)" = "cursor" ] || { echo "refusing: hostname is not 'cursor'" >&2; exit 1; }
 
-curl -fsSL https://h.inf.workiva.net/s/wk-backend/install.sh -o install.sh && bash install.sh && rm install.sh
+if [ ! -x "$HOME/.wk/bin/wk" ]; then
+  (
+    set -euo pipefail
+    case "$(uname -m)" in
+      x86_64) arch=amd64 ;;
+      aarch64 | arm64) arch=arm64 ;;
+      *) echo "unsupported arch: $(uname -m)" >&2; exit 1 ;;
+    esac
+    asset="wk.linux-$arch"
+    backend="https://h.inf.workiva.net/s/wk-backend"
+    auth="Authorization:Token $(gh auth token)"
+    tmp="$(mktemp -d)"
+    trap 'rm -rf "$tmp"' EXIT
+    tag="$(curl -fsSL -H "$auth" "$backend/cli/version/latest" |
+      python3 -c 'import json, sys; print(json.load(sys.stdin)["version"])')"
+    case "$tag" in
+      v[0-9]*) ;;
+      *) echo "unexpected wk version: $tag" >&2; exit 1 ;;
+    esac
+    curl -fsSL -H "$auth" -o "$tmp/$asset" "$backend/dl/wk/$tag/$asset"
+    curl -fsSL -H "$auth" -o "$tmp/$asset.sigstore.json" "$backend/dl/wk/$tag/$asset.sigstore.json"
+    gh attestation verify "$tmp/$asset" --bundle "$tmp/$asset.sigstore.json" \
+      --repo Workiva/wk \
+      --signer-workflow Workiva/wk/.github/workflows/workflow.yml \
+      --source-ref "refs/tags/$tag"
+    install -D -m 0755 "$tmp/$asset" "$HOME/.wk/bin/wk"
+  )
+fi
 ```
 
-If you run into permissions issues for `/usr/local/bin`, run
-`sudo chown $USER /usr/local/bin`.
+It downloads the latest release binary and its attestation bundle from
+wk-backend, verifies the binary with `gh attestation verify --bundle`, and
+only then installs it. It runs no downloaded script and does nothing when
+`~/.wk/bin/wk` already exists. It needs `gh` 2.49 or later (logged in),
+`curl`, and `python3`. In a committed `.cursor/install.sh`, put it before the
+PATH, profile, and `wk login` steps below.
 
-If the install fails, re-run with extra output:
-
-```sh
-curl -fsSL https://h.inf.workiva.net/s/wk-backend/install.sh -o install.sh && bash -x install.sh && rm install.sh
-```
+If the install fails, save the block to a file and run it with
+`bash -x <file>` to see which step failed. A failed `gh auth token` or a 401
+from wk-backend means `gh` isn't logged in (`gh auth status`). If
+`gh attestation verify` fails, nothing was installed. Do not work around it:
+do not skip or edit the verification, fall back to wk-backend's `install.sh`,
+or fetch `wk` from anywhere else. Stop and report the `gh attestation verify`
+output. Do not propose a Save.
 
 The binary installs to `~/.wk/bin/wk`. Add it to PATH permanently, and load
 the wk profile in every agent shell:
@@ -367,8 +403,9 @@ dockerd is never baked as a running process. Start or adopt it in `start`
   rm -f /tmp/nvm-install.sh
   ```
 
-  The `wk` installer is internal and changes often. Download it to a file as
-  shown in [Install](#install); do not pin its checksum.
+  For `wk`, use the [Install](#install) bootstrap. It checks the release
+  binary's build provenance with `gh attestation verify` instead of a pinned
+  checksum.
 - **Read versions from the repo** (`.tool-versions`, `engines`,
   `packageManager`) instead of hardcoding them in the script.
 - **Node:** use the image's Node when it satisfies `engines.node`, with
