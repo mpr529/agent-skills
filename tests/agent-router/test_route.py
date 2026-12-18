@@ -175,10 +175,17 @@ class RouteCliTest(unittest.TestCase):
                 b"x",
                 {"class": "everyday-edit", "reason": "one"},
             )
+            for label, args in (
+                ("turn-flag", ("--turn", "x", "--turn-file", str(turn_file), "--proposal-file", str(proposal_file))),
+                ("class-flag", ("--class", "everyday-edit", "--turn-file", str(turn_file), "--proposal-file", str(proposal_file))),
+                ("reason-flag", ("--reason", "one", "--turn-file", str(turn_file), "--proposal-file", str(proposal_file))),
+                ("reason-file-flag", ("--reason-file", str(proposal_file), "--turn-file", str(turn_file), "--proposal-file", str(proposal_file))),
+            ):
+                with self.subTest(case=label):
+                    result = run_route(*args)
+                    self.assertEqual(result.returncode, 2)
+                    self.assertIn("unrecognized arguments", result.stderr.decode())
             for label, args, stdin in (
-                ("turn-flag", ("--turn", "x", "--turn-file", str(turn_file), "--proposal-file", str(proposal_file)), b""),
-                ("class-flag", ("--class", "everyday-edit", "--turn-file", str(turn_file), "--proposal-file", str(proposal_file)), b""),
-                ("reason-flag", ("--reason", "one", "--turn-file", str(turn_file), "--proposal-file", str(proposal_file)), b""),
                 ("stdin-without-turn-file", ("--proposal-file", str(proposal_file)), b"x"),
                 ("missing-proposal-file", ("--turn-file", str(turn_file)), b""),
             ):

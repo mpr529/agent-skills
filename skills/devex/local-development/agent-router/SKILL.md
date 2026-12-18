@@ -23,7 +23,7 @@ Classify the first prompt of a task once, pick the model for that kind of work, 
 (cd '<skill-dir>/scripts' && python3 -m router route --turn-file '<tmp-dir>/turn.txt' --proposal-file '<tmp-dir>/proposal.json')
 ```
 
-`<skill-dir>` is this skill's directory. Single quotes keep spaces in paths intact, and a single quote inside a path is written `'\''`. The `cd` into `scripts` is required, because `python3 -m` puts the working directory first on `sys.path`, so a `router.py` at the root of the repo would otherwise run in place of this code. Single-quote every value; double quotes would run `$(...)` and backticks.
+`<skill-dir>` is this skill's directory. Single-quote both `<skill-dir>` and `<tmp-dir>`: single quotes keep spaces in paths intact, and a single quote inside either path is written `'\''`. The `cd` into `scripts` is required, because `python3 -m` puts the working directory first on `sys.path`, so a `router.py` at the root of the repo would otherwise run in place of this code. Single-quote every value; double quotes would run `$(...)` and backticks.
 
 6. Read the JSON the call prints. It holds `model`, `effort`, `fallback`, and `prompt`.
 - When `model` is a slug, start a subagent with `model` set to that slug, and give it the `prompt` value unchanged as its task. Check the subagent's task card for the model that ran, and tell the user in one line if it differs (a personal Anthropic or Google API key in Cursor pins subagents to the parent model, and a personal Google key also hides Gemini models from the subagent list).

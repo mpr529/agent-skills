@@ -3,7 +3,7 @@
   "tool": "cursor",
   "source": "skills/devex/local-development/agent-router/README.md#model-picks-and-clearance (2026-12-11 Cursor picks).",
   "approved_families": ["claude-5.5", "gemini-4"],
-  "clearance_source": "AI Enablement sign-off for the gemini-4 and claude-5.5 families on 2026-12-11, recorded in skills/devex/local-development/agent-router/README.md#model-picks-and-clearance.",
+  "clearance_source": "Reported, not yet written: AI Enablement sign-off for gemini-4 and claude-5.5 on 2026-12-11; Approved AI Tooling Inventory (https://wiki.atl.workiva.net/spaces/PTAI/pages/508335876) did not list these versions as of 2026-12-02.",
   "classes": [
     {
       "id": "everyday-edit",

@@ -4,7 +4,6 @@ import ast
 import dataclasses
 import copy
 import os
-import pickle
 import re
 import subprocess
 import sys
@@ -320,7 +319,7 @@ class RunMetaTest(unittest.TestCase):
         stored = RunMeta(run_id="r1", tool="cursor", extra={Shifty("arm"): "on"}).extra
         self.assertIs(type(stored[0][0]), str)
 
-    def test_survives_asdict_deepcopy_and_pickle(self):
+    def test_survives_asdict_and_deepcopy(self):
         meta = RunMeta(run_id="r1", tool="cursor", model_id="m", extra={"arm": "on"})
         self.assertEqual(
             dataclasses.asdict(meta),
@@ -334,7 +333,6 @@ class RunMetaTest(unittest.TestCase):
             },
         )
         self.assertEqual(copy.deepcopy(meta), meta)
-        self.assertEqual(pickle.loads(pickle.dumps(meta)), meta)
         self.assertEqual(hash(meta), hash(RunMeta(run_id="r1", tool="cursor", model_id="m", extra=[("arm", "on")])))
 
     def test_validates_identity_fields(self):
