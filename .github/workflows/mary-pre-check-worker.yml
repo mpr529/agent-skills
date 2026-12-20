@@ -96,7 +96,7 @@ jobs:
           sparse-checkout-cone-mode: false
 
       - name: Set up Artifactory credentials
-        uses: Workiva/gha-setup-credentials/javascript@f9afbd92b4b8dd332236ab00efa860f8c1b32327 # v3.0.9
+        uses: Workiva/gha-setup-credentials/javascript@6b2655c632de0e55fea5b4b9a83cfb0015e5a032 # v3.0.10
         with:
           package-manager: pnpm
 

@@ -11,7 +11,7 @@ jobs:
     name: Validate Skills
     runs-on: small-al2023
     steps:
-      - uses: Workiva/gha-setup-credentials/javascript@v3.0.9
+      - uses: Workiva/gha-setup-credentials/javascript@v3.0.10
         with:
           package-manager: pnpm
       - uses: actions/checkout@v7
